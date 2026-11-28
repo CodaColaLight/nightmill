@@ -685,7 +685,7 @@ stamp78() { ledger_stamp "$1" | tr -d Z; }
 echo "-- run-check refreshes (criterion 1)"
 rc_cfg 1
 rc_start refresh
-m0=$(mtext 1); l0=$(ledger_lines)
+l0=$(ledger_lines)
 rc_run
 [ "$rc" = 3 ] || fail "run-check refreshes: exit $rc (want the check's 3): $out / $err"
 [ "$out" = "fake out []" ] && [ "$err" = "fake err" ] || fail "run-check refreshes: the output is not the check's alone: [$out] [$err]"

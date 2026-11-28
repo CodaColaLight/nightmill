@@ -476,7 +476,7 @@ whole_key() {
 # rc_refresher N INTERVAL CAP START BRANCH SINCE PARENT: the loop of --run-check (see the header); a subshell
 rc_refresher() {
   local n=$1 interval=$2 cap_s=$3 start=$4 branch0=$5 since0=$6 parent=$7 last=$4 now f mk tmpr st
-  local m_branch m_since m_skill m_role m_step m_reported m_state m_pid me
+  local m_branch m_since m_skill m_role m_step m_reported m_state me
   # its own id, as $! gives it to slot.sh (BASHPID came with bash 4; macOS ships bash 3.2)
   me=${BASHPID:-$(exec sh -c 'echo "$PPID"')}
   mk=$(marker "$n"); tmpr="$state/slot-$n.refresh.$me.tmp"
@@ -491,8 +491,8 @@ rc_refresher() {
     # a due refresh writes only over the marker of the start, finished and reported
     [ -f "$mk" ] || { last=$now; continue; }
     f=$(marker_fields "$n" 2>/dev/null) || { last=$now; continue; }
-    m_branch=""; m_since=""; m_skill=""; m_role=""; m_step=""; m_reported=""; m_state=""; m_pid=""
-    IFS=$'\037' read -r m_branch m_since m_skill m_role m_step m_reported m_state m_pid <<<"$f" || true
+    m_branch=""; m_since=""; m_skill=""; m_role=""; m_step=""; m_reported=""; m_state=""
+    IFS=$'\037' read -r m_branch m_since m_skill m_role m_step m_reported m_state _ <<<"$f" || true
     if [ -n "$m_state" ] || [ "$m_branch" != "$branch0" ] || [ "$m_since" != "$since0" ] || ! is_stamp "$m_reported"; then
       last=$now; continue
     fi
@@ -515,6 +515,8 @@ rc_cleanup() {
 
 if [ "$run_check" = 1 ]; then
   # --run-check --slot N [--affected] (iteration 78): see the header
+  # LEDGER_NOTED is read by ledger_clock (lib/ledger.sh): set, the check's output gets no note of the clock
+  # shellcheck disable=SC2034
   LEDGER_NOTED=1
   n=$slot; dir=$(slot_dir "$n")
   [ -d "$dir" ] || { echo "slot $n has no worktree ($dir)" >&2; exit 1; }
