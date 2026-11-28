@@ -1,6 +1,6 @@
 # Iteration 77: each agent role has an optional reasoning effort next to its model
 
-Status: draft, awaiting approval (#187)
+Status: delivered in iteration 77 (PR #419)
 
 Story #187, epic #47 (unattended runs). A new optional key `roles.<role>.effort` holds the reasoning effort of each of
 the seven roles, one of the values the Agent tool takes (decision 2). The schema checks it, so the validator rejects

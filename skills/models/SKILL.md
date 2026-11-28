@@ -1,9 +1,9 @@
 ---
 name: models
-description: Show which model every agent role runs on, where the value comes from (the config or the default), its rank and whether any reviewer ranks below the role it reviews - one table. Read-only. Use when asked which models the roles use, what the defaults are, or whether the reviewer pairings hold.
+description: Show which model and effort every agent role runs on, where the model comes from (the config or the default), whether the effort comes from the config or is not set, its rank and whether any reviewer ranks below the role it reviews - one table. Read-only. Use when asked which models the roles use, what the defaults are, or whether the reviewer pairings hold.
 ---
 
-Show which model every agent role runs on. This skill reads and changes nothing.
+Show which model and effort every agent role runs on. This skill reads and changes nothing.
 
 Run the script from inside the project (any checkout or worktree), and wait for it:
 

@@ -113,7 +113,7 @@ echo "== roles, models and review"
 check "new keys clean" "$ex" 0 "" "0 errors, 0 warnings"
 check "new keys clean strict" "$ex" 0 "--strict" "0 errors, 0 warnings"
 check "no new keys" '{"github":{"owner":"o","repo":"r","projectNumber":1},"maintainer":{"name":"M"},"verification":{"check":"true"}}' 0 "" "0 errors, 0 warnings"
-check "model not a string" "$(edit "$ex" '"implementer": { "model": "opus" }' '"implementer": { "model": 3 }')" 1 "" "error: roles.implementer.model: expected string, got integer"
+check "model not a string" "$(edit "$ex" '"implementer": { "model": "opus", "effort": "" }' '"implementer": { "model": 3, "effort": "" }')" 1 "" "error: roles.implementer.model: expected string, got integer"
 roles_open='"roles": {'; models_open='"models"'
 case "$ex" in *"$roles_open"*) ;; *) fail "fixture: the roles block is not in the example" ;; esac
 roles_before=${ex%%"$roles_open"*}; models_after=${ex#*"$models_open"}
@@ -129,28 +129,28 @@ check "two fix rounds" "$(edit "$ex" '"maxFixRounds": 3' '"maxFixRounds": 2')" 0
 rolecase=$(edit "$ex" '"codeReviewer"' '"codereviewer"')
 check "role key wrong case" "$rolecase" 0 "" 'warning: roles.codereviewer: unknown key (did you mean "codeReviewer"?)'
 check "role key wrong case strict" "$rolecase" 1 "--strict" 'warning: roles.codereviewer: unknown key (did you mean "codeReviewer"?)'
-check "unknown key in a role" "$(edit "$ex" '"implementer": { "model": "opus" }' '"implementer": { "model": "opus", "effort": "high" }')" 0 "" "warning: roles.implementer.effort: unknown key"
+check "unknown key in a role" "$(edit "$ex" '"implementer": { "model": "opus", "effort": "" }' '"implementer": { "model": "opus", "effort": "", "thinking": "high" }')" 0 "" "warning: roles.implementer.thinking: unknown key"
 # the Agent tool takes only the aliases, so a full model id in a role is an error the validator reports
-printf '%s\n' "$(edit "$ex" '"codeReviewer": { "model": "opus" }' '"codeReviewer": { "model": "claude-opus-5-5" }')" > "$tmp/fullid.json"
+printf '%s\n' "$(edit "$ex" '"codeReviewer": { "model": "opus", "effort": "" }' '"codeReviewer": { "model": "claude-opus-5-5", "effort": "" }')" > "$tmp/fullid.json"
 set +e; out=$(bash "$V" "$tmp/fullid.json" 2>&1); rc=$?; set -e
 [ "$rc" = 1 ] || fail "a full model id in a role: expected exit code 1, got $rc: $out"
 printf '%s\n' "$out" | grep -E '^error: roles\.codeReviewer\.model:' >/dev/null || fail "a full model id in a role: no error on roles.codeReviewer.model in: $out"
 for alias in sonnet opus haiku fable; do
-  check "alias $alias in a role" "$(edit "$ex" '"tester": { "model": "sonnet" }' "\"tester\": { \"model\": \"$alias\" }")" 0 "" "0 errors, 0 warnings"
+  check "alias $alias in a role" "$(edit "$ex" '"tester": { "model": "sonnet", "effort": "" }' "\"tester\": { \"model\": \"$alias\", \"effort\": \"\" }")" 0 "" "0 errors, 0 warnings"
 done
 
 echo "== the reviewer pairing"
-SW='"specWriter": { "model": "opus" }'; SR='"specReviewer": { "model": "opus" }'
-CR='"codeReviewer": { "model": "opus" }'; RK='"ranking": ["haiku", "sonnet", "opus", "fable"]'
+SW='"specWriter": { "model": "opus", "effort": "" }'; SR='"specReviewer": { "model": "opus", "effort": "" }'
+CR='"codeReviewer": { "model": "opus", "effort": "" }'; RK='"ranking": ["haiku", "sonnet", "opus", "fable"]'
 bare='{"github":{"owner":"o","repo":"r","projectNumber":1},"maintainer":{"name":"M"},"verification":{"check":"true"}'
-check "reviewer stronger" "$(edit "$ex" "$SW" '"specWriter": { "model": "sonnet" }')" 0 "" "0 errors, 0 warnings"
-check "code reviewer stronger" "$(edit "$ex" "$CR" '"codeReviewer": { "model": "fable" }')" 0 "" "0 errors, 0 warnings"
-same=$(edit "$(edit "$ex" "$RK" '"ranking": ["haiku", "sonnet=opus", "fable"]')" "$SR" '"specReviewer": { "model": "sonnet" }')
+check "reviewer stronger" "$(edit "$ex" "$SW" '"specWriter": { "model": "sonnet", "effort": "" }')" 0 "" "0 errors, 0 warnings"
+check "code reviewer stronger" "$(edit "$ex" "$CR" '"codeReviewer": { "model": "fable", "effort": "" }')" 0 "" "0 errors, 0 warnings"
+same=$(edit "$(edit "$ex" "$RK" '"ranking": ["haiku", "sonnet=opus", "fable"]')" "$SR" '"specReviewer": { "model": "sonnet", "effort": "" }')
 check "same level in one entry" "$same" 0 "" "0 errors, 0 warnings"
-check "spec reviewer below spec writer" "$(edit "$ex" "$SR" '"specReviewer": { "model": "sonnet" }')" 1 "" \
+check "spec reviewer below spec writer" "$(edit "$ex" "$SR" '"specReviewer": { "model": "sonnet", "effort": "" }')" 1 "" \
   'error: roles.specReviewer.model: specReviewer on "sonnet" ranks below specWriter on "opus"' "1 error, 0 warnings"
 # two errors on one path sort by their text: fixer before implementer
-printf '%s\n' "$(edit "$ex" "$CR" '"codeReviewer": { "model": "haiku" }')" > "$tmp/pair2.json"
+printf '%s\n' "$(edit "$ex" "$CR" '"codeReviewer": { "model": "haiku", "effort": "" }')" > "$tmp/pair2.json"
 set +e; out=$(bash "$V" "$tmp/pair2.json" 2>&1); rc=$?; set -e
 [ "$rc" = 1 ] || fail "code reviewer below two producers: expected exit code 1, got $rc"
 want=$'error: roles.codeReviewer.model: codeReviewer on "haiku" ranks below fixer on "opus"\nerror: roles.codeReviewer.model: codeReviewer on "haiku" ranks below implementer on "opus"\n2 errors, 0 warnings'
@@ -160,15 +160,15 @@ $got
 Wanted:
 $want"
 nosonnet='"ranking": ["haiku", "opus", "fable"]'
-unr=$(edit "$(edit "$ex" "$RK" "$nosonnet")" "$SR" '"specReviewer": { "model": "sonnet" }')
+unr=$(edit "$(edit "$ex" "$RK" "$nosonnet")" "$SR" '"specReviewer": { "model": "sonnet", "effort": "" }')
 check "unranked reviewer" "$unr" 0 "" 'warning: roles.specReviewer.model: model "sonnet" is not in models.ranking, so specReviewer cannot be compared' "0 errors, 1 warning"
 check "unranked reviewer strict" "$unr" 1 "--strict" 'warning: roles.specReviewer.model: model "sonnet" is not in models.ranking, so specReviewer cannot be compared'
-check "unranked producer" "$(edit "$(edit "$ex" "$RK" "$nosonnet")" '"implementer": { "model": "opus" }' '"implementer": { "model": "sonnet" }')" 0 "" \
+check "unranked producer" "$(edit "$(edit "$ex" "$RK" "$nosonnet")" '"implementer": { "model": "opus", "effort": "" }' '"implementer": { "model": "sonnet", "effort": "" }')" 0 "" \
   'warning: roles.implementer.model: model "sonnet" is not in models.ranking, so implementer cannot be compared' "0 errors, 1 warning"
-check "tester and worker are not compared" "$(edit "$(edit "$ex" "$RK" '"ranking": ["sonnet", "opus", "fable"]')" '"tester": { "model": "sonnet" }' '"tester": { "model": "haiku" }')" 0 "" "0 errors, 0 warnings"
+check "tester and worker are not compared" "$(edit "$(edit "$ex" "$RK" '"ranking": ["sonnet", "opus", "fable"]')" '"tester": { "model": "sonnet", "effort": "" }' '"tester": { "model": "haiku", "effort": "" }')" 0 "" "0 errors, 0 warnings"
 check "defaults fill a missing role" "$bare"',"roles":{"specReviewer":{"model":"sonnet"}}}' 1 "" \
   'error: roles.specReviewer.model: specReviewer on "sonnet" ranks below specWriter on "opus"' "1 error, 0 warnings"
-check "an empty model takes the default" "$(edit "$ex" "$SR" '"specReviewer": { "model": "" }')" 0 "" "0 errors, 0 warnings"
+check "an empty model takes the default" "$(edit "$ex" "$SR" '"specReviewer": { "model": "", "effort": "" }')" 0 "" "0 errors, 0 warnings"
 check "the keys are absent" "$bare}" 0 "" "0 errors, 0 warnings"
 printf '%s\n' "$(edit "$ex" "$RK" '"ranking": ["haiku", "fable"]')" > "$tmp/norank.json"
 set +e; out=$(bash "$V" "$tmp/norank.json" 2>&1); rc=$?; set -e
@@ -180,6 +180,25 @@ $got
 Wanted:
 $want"
 check "a bad ranking gives only its own error" "$(edit "$ex" "$RK" '"ranking": "opus"')" 1 "" "error: models.ranking: expected array, got string" "1 error, 0 warnings"
+
+echo "== the effort of a role (iteration 77)"
+T='"tester": { "model": "sonnet", "effort": "" }'
+for lv in low medium high xhigh max; do
+  check "effort $lv in a role" "$(edit "$ex" "$T" "\"tester\": { \"model\": \"sonnet\", \"effort\": \"$lv\" }")" 0 "" "0 errors, 0 warnings"
+done
+check "effort strict" "$(edit "$ex" "$T" '"tester": { "model": "sonnet", "effort": "max" }')" 0 "--strict" "0 errors, 0 warnings"
+check "an empty effort is not set" "$ex" 0 "" "0 errors, 0 warnings"
+EP='error: roles.%s.effort: must match the pattern ^(low|medium|high|xhigh|max)?$, got "%s"'
+# shellcheck disable=SC2059
+check "effort outside the set" "$(edit "$ex" '"implementer": { "model": "opus", "effort": "" }' '"implementer": { "model": "opus", "effort": "huge" }')" 1 "" "$(printf "$EP" implementer huge)" "1 error, 0 warnings"
+# shellcheck disable=SC2059
+check "effort in another case" "$(edit "$ex" "$CR" '"codeReviewer": { "model": "opus", "effort": "High" }')" 1 "" "$(printf "$EP" codeReviewer High)"
+# shellcheck disable=SC2059
+check "effort with a trailing space" "$(edit "$ex" "$T" '"tester": { "model": "sonnet", "effort": "high " }')" 1 "" "$(printf "$EP" tester 'high ')"
+check "effort not a string" "$(edit "$ex" '"worker": { "model": "haiku", "effort": "" }' '"worker": { "model": "haiku", "effort": 3 }')" 1 "" "error: roles.worker.effort: expected string, got integer"
+check "effort is not compared" "$(edit "$(edit "$ex" "$SW" '"specWriter": { "model": "opus", "effort": "max" }')" "$SR" '"specReviewer": { "model": "opus", "effort": "low" }')" 0 "" "0 errors, 0 warnings"
+check "a weak model with a high effort still ranks below" "$(edit "$ex" "$CR" '"codeReviewer": { "model": "haiku", "effort": "max" }')" 1 "" \
+  'error: roles.codeReviewer.model: codeReviewer on "haiku" ranks below fixer on "opus"' 'error: roles.codeReviewer.model: codeReviewer on "haiku" ranks below implementer on "opus"'
 
 echo "== enum and closed objects, with a schema of their own"
 mini="$tmp/mini.schema.json"

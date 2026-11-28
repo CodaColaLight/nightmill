@@ -186,6 +186,16 @@ is never launched as a fork: a fork runs on the session's model whatever is pass
 the same rule; the `model:` in `agents/worker.md` is only the default for a project without configuration and
 equals the schema default.
 
+**Which effort.** The effort of a role R is `roles.R.effort` of the configuration when it is present and not the
+empty string; otherwise the role has no effort set. When it is set, pass it explicitly as the `effort` of the
+Agent call on every launch of the role, beside its `model`, in every skill and in every round. When it is not set,
+the Agent call has no `effort`. A skill never passes the session's effort, the effort of another role, or an effort
+the configuration does not set, and it never changes the effort between the launches of one role. When the value
+is not one of `low`, `medium`, `high`, `xhigh`, `max`, or the launch is refused because of it, stop. Print
+`Stopped: the <role> role cannot run at effort <effort>: <the reason>. Nothing was started at another effort.`
+and handle it as a model that cannot be used: nothing further changes, and the line says what already did. The
+maintainer fixes `roles.<role>.effort`. Effort is not compared between a reviewer and the role it reviews.
+
 **When the model cannot be used** (the launch is refused, the model is unknown, or this account cannot run it),
 stop. Print `Stopped: the <role> role cannot run on <model>: <the reason>. Nothing was started on another model.`
 and change nothing further; a status or file already changed stays, and the line says which. The maintainer fixes
@@ -220,7 +230,7 @@ an item of the "Not done" list done anyway, a check that is not green. Everythin
 sent back.
 
 **Rounds.** The first review is round 0. While blocking findings remain and fewer than `review.maxFixRounds` fix rounds
-have been used, the producer fixes exactly the blocking findings (a new agent of the same role and model, never a
+have been used, the producer fixes exactly the blocking findings (a new agent of the same role, model and effort, never a
 fork), runs the check and commits, and the reviewer runs again. A story is reviewed at most `1 + review.maxFixRounds`
 times; with `review.maxFixRounds` at 0 it is reviewed once and nothing is sent back. A reviewer is a fresh agent every
 time and never sees the producer's own account of its work.
@@ -353,7 +363,7 @@ blocking findings open in its body says
 
 The extra round runs the same cycle as a normal round. It is fix round `review.maxFixRounds + 1` (`<k>`), and it follows
 the skill's rules for round `<k>` unchanged: the blocking lines of the last review go to a fresh producer of the same
-role and model (in `/next` and `/fix` test findings first to the `tester`, a test finding answered `stands:` not again;
+role, model and effort (in `/next` and `/fix` test findings first to the `tester`, a test finding answered `stands:` not again;
 the tester's files guarded and an undone round handled as in any round), the producer runs the check and commits (in
 `/spec` the session commits), then one fresh review by the same reviewer role and model with the same prompt (the
 pairing is not checked again). The count of agents, the room on the machine and the gate apply at every launch and
@@ -405,8 +415,8 @@ round never leads to a proposal.
   The check never changes the agent limit, stops an agent or releases a slot; `parallel.roomCheck` false turns it off.
 - Not two tasks over the same files; `parallel.hotFiles` stay with one task. Never pair
   `parallel.doNotPair`. Rebase on the base branch before the PR.
-- Prefer a fresh agent with a short, specific prompt over a fork. Give a role's agent the model that **Agent roles
-  and models** gives it.
+- Prefer a fresh agent with a short, specific prompt over a fork. Give a role's agent the model and the effort that
+  **Agent roles and models** gives it.
 - Do not launch agents just to wait on a dependency; start them when it has merged.
 
 **The pause and the limits** (#165). The pause flag and the limits of every run are checked by the gate,

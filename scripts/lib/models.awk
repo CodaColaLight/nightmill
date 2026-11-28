@@ -1,9 +1,10 @@
 # scripts/lib/models.awk - the table of scripts/models.sh (use it together with json.awk):
 #   MOD_CONFIG=config.json MOD_SCHEMA=schema.json LC_ALL=C awk -f json.awk -f models.awk
 # Prints one table, one row per agent role (role, what it does, the model it runs on, whether the model comes
-# from the config or from the schema default, its rank, and whether its pairing holds), then the ranking, the
-# summary of the pairings and, when the config sets nothing, a line that says so. The texts, the columns and the
-# rules are in docs/specs/iteration-16-models-command.md.
+# from the config or from the schema default, its effort, its rank, and whether its pairing holds), then the
+# ranking, the summary of the pairings and, when the config sets nothing, a line that says so. The texts, the columns
+# and the rules are in docs/specs/iteration-16-models-command.md; the effort column in
+# docs/specs/iteration-77-role-effort.md (decision 6).
 # The effective model of a role is roles.<role>.model of the config when it is a non-empty string, else the default
 # of the schema; the effective ranking is models.ranking of the config, else the default of the schema. The rank of
 # a model is the 1-based position of the first ranking entry that has it as a part of a "="-joined entry.
@@ -36,6 +37,16 @@ function mresolve(role,   n, d) {
     return
   }
   mmodel[role] = "-"; mfrom[role] = "-"
+}
+
+# the effort cell of a role, in meffort[role]: "<value> (config)" for a non-empty string, "invalid (config)" for a
+# value that is not a string, "not set" when it is absent or empty. Effort is never compared.
+function meff(role,   n) {
+  n = mch(mch(mch(croot, "roles"), role), "effort")
+  if (!n) meffort[role] = "not set"
+  else if (jk[n] != "string") meffort[role] = "invalid (config)"
+  else if (jv[n] == "") meffort[role] = "not set"
+  else meffort[role] = jv[n] " (config)"
 }
 
 function mranked(role) {
@@ -88,7 +99,7 @@ BEGIN {
     }
   }
 
-  for (i = 1; i <= nroles; i++) mresolve(roles[i])
+  for (i = 1; i <= nroles; i++) { mresolve(roles[i]); meff(roles[i]) }
 
   # the pairs: the producers each reviewer must rank at least as high as, in the order of the table
   prods["specReviewer"] = "specWriter"
@@ -120,19 +131,20 @@ BEGIN {
   }
 
   # the table: every column but the last as wide as its widest cell, two spaces between, no trailing space
-  w1 = length("role"); w2 = length("does"); w3 = length("model"); w4 = length("from"); w5 = length("rank")
+  w1 = length("role"); w2 = length("does"); w3 = length("model"); w4 = length("from"); w6 = length("effort"); w5 = length("rank")
   for (i = 1; i <= nroles; i++) {
     role = roles[i]
     if (length(role) > w1) w1 = length(role)
     if (length(does[role]) > w2) w2 = length(does[role])
     if (length(mmodel[role]) > w3) w3 = length(mmodel[role])
     if (length(mfrom[role]) > w4) w4 = length(mfrom[role])
+    if (length(meffort[role]) > w6) w6 = length(meffort[role])
     if (length(rank[role]) > w5) w5 = length(rank[role])
   }
-  print mpad("role", w1) "  " mpad("does", w2) "  " mpad("model", w3) "  " mpad("from", w4) "  " mpad("rank", w5) "  check"
+  print mpad("role", w1) "  " mpad("does", w2) "  " mpad("model", w3) "  " mpad("from", w4) "  " mpad("effort", w6) "  " mpad("rank", w5) "  check"
   for (i = 1; i <= nroles; i++) {
     role = roles[i]
-    print mpad(role, w1) "  " mpad(does[role], w2) "  " mpad(mmodel[role], w3) "  " mpad(mfrom[role], w4) "  " mpad(rank[role], w5) "  " check[role]
+    print mpad(role, w1) "  " mpad(does[role], w2) "  " mpad(mmodel[role], w3) "  " mpad(mfrom[role], w4) "  " mpad(meffort[role], w6) "  " mpad(rank[role], w5) "  " check[role]
   }
   print ""
   if (rankok) print "ranking: " rline " (" source ")"

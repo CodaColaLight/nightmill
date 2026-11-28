@@ -229,7 +229,7 @@ for w in 'ranks below' 'is not in models.ranking'; do
 done
 # the validator this lint runs on the example and on the repository's own config has the rule
 pair_cfg=$(mktemp "${TMPDIR:-/tmp}/nightmill-lint.XXXXXX")
-sed 's/"specReviewer": { "model": "opus" }/"specReviewer": { "model": "haiku" }/' templates/nightmill.example.json > "$pair_cfg"
+sed 's/"specReviewer": { "model": "opus", "effort": "" }/"specReviewer": { "model": "haiku", "effort": "" }/' templates/nightmill.example.json > "$pair_cfg"
 if out=$(bash scripts/validate-config.sh "$pair_cfg" 2>&1); then
   echo "FAIL: scripts/validate-config.sh accepted a spec reviewer on a model ranked below the spec writer's"; fail=1
 elif ! printf '%s\n' "$out" | grep -F 'ranks below' >/dev/null; then
@@ -296,6 +296,12 @@ for pair in $role_defaults; do
   [ "$(json_get "$p.properties.model.default")" = "$d" ] || { echo "FAIL: schema: roles.$r.model default is not $d"; fail=1; }
   [ -n "$(json_get "$p.properties.model.description")" ] || { echo "FAIL: schema: roles.$r.model has no description"; fail=1; }
   if json_has "$p.required" || json_has "$p.properties.model.required"; then echo "FAIL: schema: roles.$r has a required list"; fail=1; fi
+  # the effort of a role (iteration 77): the values the Agent tool takes, not set by default, optional
+  [ "$(json_get "$p.properties.effort.type")" = string ] || { echo "FAIL: schema: roles.$r.effort is not a string"; fail=1; }
+  [ "$(json_get "$p.properties.effort.pattern")" = '^(low|medium|high|xhigh|max)?$' ] || { echo "FAIL: schema: roles.$r.effort pattern is not the five levels of the Agent tool"; fail=1; }
+  json_has "$p.properties.effort.default" && [ -z "$(json_get "$p.properties.effort.default")" ] || { echo "FAIL: schema: roles.$r.effort default is not the empty string"; fail=1; }
+  [ -n "$(json_get "$p.properties.effort.description")" ] || { echo "FAIL: schema: roles.$r.effort has no description"; fail=1; }
+  if json_has "$p.properties.effort.required"; then echo "FAIL: schema: roles.$r.effort has a required list"; fail=1; fi
 done
 p=properties.models.properties.ranking
 [ "$(json_get "$p.type")" = array ] || { echo "FAIL: schema: models.ranking is not an array"; fail=1; }
@@ -319,6 +325,9 @@ for f in templates/nightmill.example.json .claude/nightmill.json; do
     if [ "$f" = templates/nightmill.example.json ] && [ "$(json_get "roles.$r.model")" != "$d" ]; then
       echo "FAIL: $f: roles.$r.model is not the schema default $d"; fail=1
     fi
+    if [ "$f" = templates/nightmill.example.json ]; then
+      json_has "roles.$r.effort" && [ -z "$(json_get "roles.$r.effort")" ] || { echo "FAIL: $f: roles.$r.effort is not the schema default (the empty string)"; fail=1; }
+    fi
   done
   json_has models.ranking || { echo "FAIL: $f has no models.ranking"; fail=1; }
   json_has review.maxFixRounds || { echo "FAIL: $f has no review.maxFixRounds"; fail=1; }
@@ -338,6 +347,14 @@ done
 for w in 'roles' 'models.ranking' 'review.maxFixRounds'; do
   grep -qF -- "\`$w" README.md || { echo "FAIL: README.md does not mention $w"; fail=1; }
 done
+roles_row=$(grep -F '| `roles` |' README.md || true)
+grep -qF 'roles.<role>.effort' <<<"$roles_row" || { echo "FAIL: the roles row of the README table does not name roles.<role>.effort"; fail=1; }
+# an agent file carries no effort: the config key is the only source of a role's effort (iteration 77)
+for f in agents/*.md; do
+  if awk 'NR == 1 && $0 != "---" { exit } NR > 1 && $0 == "---" { exit } /^effort:/ { found = 1 } END { exit !found }' "$f"; then
+    echo "FAIL: $f has an effort: line in its frontmatter; a role's effort comes from roles.<role>.effort"; fail=1
+  fi
+done
 
 echo "== agent roles are defined in the workflow skill"
 # The workflow skill names every role of the schema and the key and schema path a model is resolved from (iteration
@@ -351,6 +368,7 @@ done < <(json_keys properties.roles.properties)
 for w in 'roles.<role>.model' 'properties.roles.properties.R.properties.model' 'schema/nightmill.schema.json'; do
   grep -qF -- "$w" "$wf" || { echo "FAIL: $wf does not say: $w"; fail=1; }
 done
+grep -qF -e 'roles.<role>.effort' -e 'roles.R.effort' "$wf" || { echo "FAIL: $wf does not name the key roles.<role>.effort"; fail=1; }
 worker_default=$(json_get properties.roles.properties.worker.properties.model.default)
 worker_model=$(sed -n 's/^model:[[:space:]]*//p' agents/worker.md | head -1)
 [ "$worker_model" = "$worker_default" ] || { echo "FAIL: agents/worker.md has model '$worker_model', the schema default of roles.worker.model is '$worker_default'"; fail=1; }

@@ -4,7 +4,7 @@
 #   models.sh [--config path] [--schema path]
 #
 # Prints one row per role: what it does, the model it runs on, whether that model comes from the config or from the
-# default of the schema, its rank in models.ranking and whether its pairing holds (a reviewer must rank at least as
+# default of the schema, its effort (roles.<role>.effort of the config, or not set; never compared), its rank in models.ranking and whether its pairing holds (a reviewer must rank at least as
 # high as each role it reviews), then the ranking, a summary line and, when the config sets nothing, a line that
 # says so. It only reads. The texts and the rules are in docs/specs/iteration-16-models-command.md.
 # --config  the file to read (default: .claude/nightmill.json of the main checkout, found with
