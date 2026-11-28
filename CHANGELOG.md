@@ -26,6 +26,7 @@
 - Iteration 74 (#345): the check has a time budget: `verification.checkBudgetSeconds` and `verification.stepBudgetSeconds` (default 0, no budget) make tests/check.sh print one OVER BUDGET line without failing, `/status` shows the last check's time against them, and while the check is over budget `/spec` and `/next` ask before they take a story outside `verification.budgetEpic`; a pull request that adds a check step states its time.
 - Iteration 75 (#405): a new test needs no line in the map of tests/check.sh: a bash step that no map line names runs in every selective --affected run, and the lint asks a map line only of the claude steps.
 - Iteration 76 (#411): the check steps check behaviour, not wording: the 14 check steps and the smoke reads that iteration 73 left no longer pin sentences of the skills, the agents and the docs, only contracts (a config key, a command, a file name, a line a script or a skill parses).
+- Iteration 77 (#187): each agent role may set a reasoning effort next to its model (`roles.<role>.effort`: low, medium, high, xhigh or max; default not set): `/spec`, `/next` and `/fix` pass it explicitly on every launch of the role and pass none when it is not set, the validator rejects any other value, `/nightmill:models` shows it beside the model, and the reviewer pairing still compares models only.
 
 ## 0.10.0 (2026-11-27)
 
