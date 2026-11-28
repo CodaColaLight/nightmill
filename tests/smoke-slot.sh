@@ -653,7 +653,8 @@ esac
 exit 0
 EOF
 B=1793878200
-export FAKE_LIB="$here/scripts/lib/ledger.sh" FAKE_CLOCK="$tmp/clock.txt" FAKE_MARKER="$(marker 1)" FAKE_B=$B
+FAKE_MARKER=$(marker 1)
+export FAKE_LIB="$here/scripts/lib/ledger.sh" FAKE_CLOCK="$tmp/clock.txt" FAKE_MARKER FAKE_B=$B
 export FAKE_GATE="$tmp/gate" FAKE_READY="$tmp/ready" FAKE_DONE="$tmp/fdone" FAKE_RAN="$tmp/ran"
 export NIGHTMILL_CLOCK_FILE="$FAKE_CLOCK"
 rc_bg=()
@@ -740,7 +741,6 @@ idle_case() { # idle_case <name> <setup of the marker at the start> <FAKE_PRE> <
   rc_start idle
   eval "$2"
   export FAKE_PRE=$3
-  local before; before=$( [ -f "$(marker 1)" ] && cat "$(marker 1)" || echo ABSENT )
   rc_run
   [ "$rc" = 4 ] || fail "run-check $1: exit $rc (want the check's 4): $out / $err"
   [ -z "$err" ] || [ "$err" = "fake err" ] || fail "run-check $1: standard error: $err"

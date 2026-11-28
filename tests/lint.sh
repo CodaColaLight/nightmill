@@ -649,6 +649,7 @@ grep -qF '"stalledAfterMinutes": { "type": "integer", "minimum": 1, "default": 3
 for f in templates/nightmill.example.json README.md; do
   grep -qF 'stalledAfterMinutes' "$f" || { echo "FAIL: $f does not mention stalledAfterMinutes"; fail=1; }
 done
+grep -qF 'reportRefreshMinutes' README.md || { echo "FAIL: README.md does not mention reportRefreshMinutes"; fail=1; }
 
 echo "== the stage record is wired"
 # The time a story spends in each stage is recorded and shown (iteration 41): scripts/slot.sh appends one line per
