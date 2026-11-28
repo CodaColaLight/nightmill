@@ -187,10 +187,12 @@ rule. The spec file is the writer's.
    Then check the room on the machine (**Parallel work** in the `workflow` skill).
 3. **Launch.** One Agent call: a fresh agent (omit `subagent_type`; not nightmill:worker), not a fork, with the
    `model` that **Agent roles and models** in the `workflow` skill gives the role `specWriter`
-   (`roles.specWriter.model`, else the schema default), passed explicitly, and the prompt below. When the model
-   cannot be used, stop with the line of that section for `specWriter`
-   (`Stopped: the specWriter role cannot run on <model>: <the reason>. Nothing was started on another model.`),
-   add that the status of #<issue> is Spec, and do the clean-up (nothing was written, so the new branch goes).
+   (`roles.specWriter.model`, else the schema default), passed explicitly, and the effort that **Which effort** in the `workflow` skill gives the role, passed explicitly only when it is set, and the prompt
+   below. When the model cannot be used, stop with the line of that section for `specWriter`
+   (`Stopped: the specWriter role cannot run on <model>: <the reason>. Nothing was started on another model.`), and
+   when its effort cannot be used, with the effort line of **Which effort** for `specWriter`
+   (`Stopped: the specWriter role cannot run at effort <effort>: <the reason>. Nothing was started at another effort.`);
+   in either case add that the status of #<issue> is Spec, and do the clean-up (nothing was written, so the new branch goes).
 4. **Read the result.** The subagent's last message ends with the result block below. Check that the tree has
    exactly one change, the spec file, that its first heading starts `# Iteration <N>:` and that it has the line
    `Status: draft, awaiting approval (#<issue>)`. In a resumed run (S5) no change at all is accepted too, when the
@@ -297,8 +299,9 @@ rule are in **Findings and fix rounds** in the `workflow` skill.
 2. **Count and launch.** Count the agents as for the writer. Then check the room on the machine (**Parallel work**
    in the `workflow` skill). One Agent call: `subagent_type`
    `nightmill:spec-reviewer`, not a fork, with the `model` that **Agent roles and models** gives `specReviewer`
-   (`roles.specReviewer.model`, else the schema default), passed explicitly. When the model cannot be used, stop with
-   that section's line for `specReviewer`, naming the status Spec, and do the clean-up.
+   (`roles.specReviewer.model`, else the schema default), passed explicitly, and the effort that **Which effort** in the `workflow` skill gives the role, passed explicitly only when it is set. When the model
+   cannot be used, stop with that section's line for `specReviewer`, and when its effort cannot be used, with the
+   effort line of **Which effort** for `specReviewer`; in either case name the status Spec and do the clean-up.
 3. **The prompt**, filled in by the session. It carries facts, not the writer's own account (its `Criteria`,
    `Decisions` and `Left` lines): the reviewer shares no context with the writer.
 
@@ -351,7 +354,8 @@ are used up** in the `workflow` skill: the rule, the bound of one per pull reque
 
 1. **The checkout.** Switch to the spec branch (`git switch <branch>`); the tree must be clean, else the round does not
    finish with the reason `the checkout is not clean`. Remember the branch you came from.
-2. **The writer.** Count the agents, check the room, then a fresh `specWriter` on its model with the writer's prompt
+2. **The writer.** Count the agents, check the room, then a fresh `specWriter` on its model and its effort (the effort
+   that **Which effort** in the `workflow` skill gives the role, passed explicitly only when it is set) with the writer's prompt
    plus the blocking lines of the last review and "Fix exactly these blocking findings in the spec file and nothing
    else". The form check of "The spec writer" step 4 runs on its result; a failure: the round does not finish.
 3. **The review.** One fresh review as "The spec review" steps 2 and 3 (the pairing is not checked again). No valid
@@ -394,7 +398,8 @@ round k:
 2. **The writer.** Count the agents, check the room, record the round with
    `gh pr comment <pr> --body "Check fix round <k> of <review.maxFixRounds>: <name> (<workflow>) is red; the specWriter role on <model> fixes it."`
    (when it fails, no launch: the hand-over), then launch the spec writer as "The spec writer" step 3 does, on its
-   model, with its prompt, saying "the spec file exists; change only what the failing check needs" (its "Do not
+   model and its effort (the effort that **Which effort** in the `workflow` skill gives the role, passed explicitly
+   only when it is set), with its prompt, saying "the spec file exists; change only what the failing check needs" (its "Do not
    commit" stays), and at its end this paragraph:
 
    ```markdown

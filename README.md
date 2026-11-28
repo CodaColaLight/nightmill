@@ -39,7 +39,7 @@ not a conversation.
 | `/nightmill:fix [N\|all]` | Fixes a bug: failing test first, smallest fix, one PR. `all` fixes every Ready bug, several at once (one per free slot, within the agent limit and the room), and ends with one table. |
 | `/nightmill:story <idea>` | Turns a one-line idea into a story issue under the right epic, in Backlog, after it has shown any open or closed issue with a similar title and asked. |
 | `/nightmill:status` | One table of what waits for the maintainer and what is stuck: board items with their PR and CI state, every slot with what its agent is doing (running, stalled), stale states flagged. Read-only. `--json` prints it as JSON. |
-| `/nightmill:models` | One table of each agent role's model, where it comes from (the config or the default), its rank and whether the reviewer pairings hold. Read-only. |
+| `/nightmill:models` | One table of each agent role's model, where it comes from (the config or the default), its effort, its rank and whether the reviewer pairings hold. Read-only. |
 | `/nightmill-slots [off]` | Opens a read-only pane beside the chat with every slot and its agent (running, stalled, unknown), rereading them every `panelRefreshSeconds`; `off` closes it. Needs Claude Code 2.1.287 or later (see "Watching the run beside the chat"). |
 | `/nightmill:control` | One pass of the opt-in load controller: measures the load and, in `apply` mode, raises or lowers the agent limit within the configured bounds; `/loop 5m /nightmill:control` runs it in a session. |
 | `/nightmill:check` | Runs the project's check command and fixes the cause of a failure. |
@@ -394,7 +394,7 @@ The schema documents every key; the short version:
 | `iterations` | Spec directory and name pattern, CHANGELOG path, milestone pattern, decisions directory, and the most lines a spec may have (`maxSpecLines`, default 0: no limit) |
 | `verification` | The check command, which paths also need a manual check and what that check is, an optional bench rule, how many steps of the check run at once (`checkJobs`, default 4, for a check that reads it), and the platform the project runs on (`platform`: `windows`, `unix` or `all`, default `all`, for a check that reads it; nightmill's own check does not read it and runs the bash tests on every platform), and the time budget of the check (`checkBudgetSeconds`, one run, and `stepBudgetSeconds`, one step; default 0: no budget, for a check that reads them; nightmill's own check prints an OVER BUDGET line and does not fail) and the epic whose stories /spec and /next take without asking while the check is over budget (`budgetEpic`, default 0: none) |
 | `escalation.storyTriggers` | Kinds of change that make a bug a story and block auto-merge |
-| `roles` | The model of each agent role (`roles.<role>.model`, an alias the Agent tool takes: `sonnet`, `opus`, `haiku` or `fable`): `specWriter`, `specReviewer`, `tester`, `implementer`, `codeReviewer`, `fixer`, `worker` |
+| `roles` | The model of each agent role (`roles.<role>.model`, an alias the Agent tool takes: `sonnet`, `opus`, `haiku` or `fable`) and, optionally, its reasoning effort (`roles.<role>.effort`: `low`, `medium`, `high`, `xhigh` or `max`, the values the Agent tool takes; default not set: no effort is passed and the role runs at its usual effort): `specWriter`, `specReviewer`, `tester`, `implementer`, `codeReviewer`, `fixer`, `worker` |
 | `models.ranking` | The models from weakest to strongest, for judging that a reviewer is at least as strong as the role it reviews |
 | `review.maxFixRounds` | How many fix rounds a producer gets after a review, and how many check fix rounds a pull request gets after a red check, over every run (default 3) |
 | `review.watchChecksMinutes` | Minutes a skill watches its pull request's checks after enabling auto-merge, per push (default 30) |
@@ -415,21 +415,21 @@ and an empty string for a label, a status name or `verification.manualCheckText`
 Seven agent roles each run on a model the config names. All of `roles`, `models` and `review` are optional, and
 so is every key inside them: a role that is absent, or whose `model` is empty, takes its default.
 
-| Role | Does | Default model |
-|---|---|---|
-| `specWriter` | Writes the spec of a Ready story | `opus` |
-| `specReviewer` | Reviews a spec before it goes to Spec review | `opus` |
-| `tester` | Writes the failing tests from the approved spec, before the implementer, and a bug's regression test from the report, before the fixer | `sonnet` |
-| `implementer` | Writes the code of an Approved story | `opus` |
-| `codeReviewer` | Reviews the change before the pull request opens | `opus` |
-| `fixer` | Fixes a bug | `opus` |
-| `worker` | Does mechanical, fully specified jobs (the `worker` agent) | `haiku` |
+| Role | Does | Default model | Default effort |
+|---|---|---|---|
+| `specWriter` | Writes the spec of a Ready story | `opus` | not set |
+| `specReviewer` | Reviews a spec before it goes to Spec review | `opus` | not set |
+| `tester` | Writes the failing tests from the approved spec, before the implementer, and a bug's regression test from the report, before the fixer | `sonnet` | not set |
+| `implementer` | Writes the code of an Approved story | `opus` | not set |
+| `codeReviewer` | Reviews the change before the pull request opens | `opus` | not set |
+| `fixer` | Fixes a bug | `opus` | not set |
+| `worker` | Does mechanical, fully specified jobs (the `worker` agent) | `haiku` | not set |
 
 `specReviewer` reviews `specWriter`; `codeReviewer` reviews `implementer` and `fixer`. A reviewer should rank at
 least as high as each role it reviews. The rank comes from `models.ranking`, the models from weakest to
 strongest; models of the same level share one entry, joined by `=`, for example `"opus=claude-opus-5-5"`. A role's
 model is an alias (`sonnet`, `opus`, `haiku`, `fable`): the Agent tool refuses a full model id at launch, so the
-validator reports one as an error. The validator checks the pairing (see below). `review.maxFixRounds` (default 3) is how
+validator reports one as an error. The validator checks the pairing (see below). A role's `effort` is passed to the Agent call when it is set and left out when it is not; the pairing compares models only, and effort is not compared. `review.maxFixRounds` (default 3) is how
 many fix rounds a producer gets after a review.
 
 The workflow skill defines how a skill picks a role's model: the configured model, else the default of the schema,
@@ -445,7 +445,7 @@ runs only when the maintainer answers `extra round`; a finding that needs a deci
 message names the decision. A run nobody answers ends with the pull request as it was opened. The spec pull request
 has the same Review section as a code pull request, and a blocking finding that is still open keeps auto-merge off and is said on the issue.
 `/nightmill:models` prints the table of every
-role, its model, where the model comes from, its rank and whether its pairing holds; it only reads.
+role, its model, where the model comes from, its effort (from the config, or not set), its rank and whether its pairing holds; it only reads.
 
 Before the implementer starts, `/next` has a `tester` subagent on its configured model (`agents/tester.md`) write at
 least one test for every acceptance criterion from the approved spec into the slot, uncommitted, and run them to see

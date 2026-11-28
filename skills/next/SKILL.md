@@ -201,8 +201,8 @@ written below.
      tester's `Criteria` lines.
    - **The producer.** Count the agents, check the room, report `check-fix-<k>` (role `implementer`), record the round
      with `gh pr comment <pr> --body "Check fix round <k> of <review.maxFixRounds>: <name> (<workflow>) is red; the implementer role on <model> fixes it."`
-     (when it fails, no launch: the hand-over), then launch the implementer as "The implementer" does, on its model,
-     with its prompt and, at its end, this paragraph:
+     (when it fails, no launch: the hand-over), then launch the implementer as "The implementer" does, on its model
+     and its effort (the effort that **Which effort** in the `workflow` skill gives the role, passed explicitly only when it is set), with its prompt and, at its end, this paragraph:
 
      ```markdown
      The pull request #<pr> is open and its check <name> (<workflow>) is red (check fix round <k> of
@@ -350,9 +350,12 @@ The session keeps the board, the slot and every hard rule; the failing tests are
    producer at a time. Then check the room on the machine (**Parallel work** in the `workflow` skill).
 2. **Launch.** One Agent call: `subagent_type` `nightmill:tester`, not a fork, not nightmill:worker, with the `model`
    that **Agent roles and models** in the `workflow` skill gives the role `tester` (`roles.tester.model`, else the schema
-   default), passed explicitly, and the prompt below. When the model cannot be used, stop with the line of that section
-   for `tester` (`Stopped: the tester role cannot run on <model>: <the reason>. Nothing was started on another model.`)
-   and add that the status of #<issue> is In progress and the slot is taken; no implementer is launched.
+   default), passed explicitly, and the effort that **Which effort** in the `workflow` skill gives the role, passed explicitly only when it is set, and the prompt below. When the model cannot be used, stop
+   with the line of that section for `tester`
+   (`Stopped: the tester role cannot run on <model>: <the reason>. Nothing was started on another model.`), and when
+   its effort cannot be used, with the effort line of **Which effort** for `tester`
+   (`Stopped: the tester role cannot run at effort <effort>: <the reason>. Nothing was started at another effort.`);
+   in either case add that the status of #<issue> is In progress and the slot is taken; no implementer is launched.
 3. **Read the result.** The subagent's last message ends with the block of `agents/tester.md`. Record `<tester files>`,
    the paths of `git -C <slot> status --porcelain --untracked-files=all` (the path after the two status letters; every
    file is listed, not only its directory), then check, in this order:
@@ -416,10 +419,12 @@ went on.
    Then check the room on the machine (**Parallel work** in the `workflow` skill).
 2. **Launch.** One Agent call: a fresh agent (omit `subagent_type`; not nightmill:worker), not a fork, with the
    `model` that **Agent roles and models** in the `workflow` skill gives the role `implementer`
-   (`roles.implementer.model`, else the schema default), passed explicitly, and the prompt below. When the model
-   cannot be used, stop with the line of that section for `implementer`
-   (`Stopped: the implementer role cannot run on <model>: <the reason>. Nothing was started on another model.`)
-   and add that the status of #<issue> is In progress and the slot is taken.
+   (`roles.implementer.model`, else the schema default), passed explicitly, and the effort that **Which effort** in the `workflow` skill gives the role, passed explicitly only when it is set, and the prompt
+   below. When the model cannot be used, stop with the line of that section for `implementer`
+   (`Stopped: the implementer role cannot run on <model>: <the reason>. Nothing was started on another model.`), and
+   when its effort cannot be used, with the effort line of **Which effort** for `implementer`
+   (`Stopped: the implementer role cannot run at effort <effort>: <the reason>. Nothing was started at another effort.`);
+   in either case add that the status of #<issue> is In progress and the slot is taken.
 3. **Read the result.** First check the tester's files (see "The tester's files"); a change is undone there before
    anything below. The subagent's last message ends with the result block below. Check the branch:
    `git -C <slot> status --short` is empty and `git -C <slot> log origin/<git.baseBranch>..HEAD` is not. Do not
@@ -587,7 +592,7 @@ path is not the tester's, and a tester file is the tester's as a whole. The sess
    round is left: report `dispute-<k>` (role `tester`; k is the fix round the exchange uses) and count the agents as in
    "The tester". Then check the room on the machine (**Parallel work** in the `workflow` skill). Record
    `<dispute base>`, the output of `git -C <slot> rev-parse HEAD`, and launch `nightmill:tester`
-   again (one Agent call, not a fork, with the `model` of the role `tester` passed explicitly) with the dispute prompt
+   again (one Agent call, not a fork, with the `model` of the role `tester` passed explicitly and its effort (the effort that **Which effort** in the `workflow` skill gives the role, passed explicitly only when it is set)) with the dispute prompt
    below. Read its result and check it, in this order:
    - `git -C <slot> rev-parse HEAD is still <dispute base>` (the tester committed nothing);
    - every path of `git -C <slot> status --porcelain --untracked-files=all` is a test path by the `Test paths:` line of
@@ -675,8 +680,9 @@ findings format, the rounds and the pairing rule are in **Findings and fix round
 2. **Count and launch.** Count the agents as for the implementer. Then check the room on the machine
    (**Parallel work** in the `workflow` skill). One Agent call: `subagent_type`
    `nightmill:code-reviewer`, not a fork, with the `model` that **Agent roles and models** gives `codeReviewer`
-   (`roles.codeReviewer.model`, else the schema default), passed explicitly. When the model cannot be used, stop with
-   that section's line for `codeReviewer`, naming the status and the slot.
+   (`roles.codeReviewer.model`, else the schema default), passed explicitly, and the effort that **Which effort** in the `workflow` skill gives the role, passed explicitly only when it is set. When the
+   model cannot be used, stop with that section's line for `codeReviewer`, and when its effort cannot be used, with
+   the effort line of **Which effort** for `codeReviewer`; in either case name the status and the slot.
 3. **The prompt**, filled in by the session. It carries facts, not the implementer's own account (its `Criteria`,
    `Left`, `Decisions` and `Disputes` lines) and not the tester's (its `Criteria`, `Failing` and `Answers` lines): the
    reviewer shares no context with either.
@@ -719,16 +725,16 @@ findings format, the rounds and the pairing rule are in **Findings and fix round
    Then fix round k:
    - **Test findings first.** With test findings to send: report `test-finding-<k>` and count the agents as for a
      dispute launch. Then check the room on the machine (**Parallel work** in the `workflow` skill). Record
-     `<dispute base>`, launch `nightmill:tester` (on `roles.tester.model`, passed explicitly, not a fork) with the
-     test-finding prompt below, and check and record its result by rule 5 of "The tester's files", each named path by
+     `<dispute base>`, launch `nightmill:tester` (on `roles.tester.model`, passed explicitly, and its effort
+     (the effort that **Which effort** in the `workflow` skill gives the role, passed explicitly only when it is set), not a fork) with the test-finding prompt below, and check and record its result by rule 5 of "The tester's files", each named path by
      its kind: a path in `<tester files>` is decided by hash; a path that did not exist may be created or left absent;
      an existing file outside `<tester files>` stays unchanged. Every file the tester created is recorded as new in
      `<tester blobs>` and `<tester originals>` (round k). Its `Answers` lines come one per test finding, in their order.
      When their number differs from the number of test findings sent (a missing or an extra line), the result is failed:
      stop with `Stopped: the tester returned failed: <the reason>`, the reason naming both counts, as rule 5 stops
      (status In progress, slot taken; commit, push and revert nothing). A model that cannot be used stops with the line
-     of **Agent roles and models** for `tester`, adding that the status of #<issue> is In progress and the slot is
-     taken.
+     of **Agent roles and models** for `tester`, and an effort that cannot be used with the effort line of **Which
+     effort** for `tester`, adding that the status of #<issue> is In progress and the slot is taken.
    - **Then the implementer.** When there is a code finding or the tester revised or wrote a test (an `Answers` line is
      `revised:`, or it added a new file beside answers that are all `stands:`): report `fix-round-<k>` and launch the
      fix (a fresh implementer, as in "The implementer", with its prompt and, added at the end, the paragraph "The tester has answered the code review" below when the tester was launched in this round,
