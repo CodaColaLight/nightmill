@@ -55,6 +55,23 @@ check "check a boolean" "$(edit "$ex" '"check": "bash scripts/check.sh"' '"check
 check "root an array" "[1]" 1 "" "error: .: expected object, got array"
 check "trailing comma" '{"a": 1,}' 1 "" "error: .: not valid JSON" "1 error, 0 warnings"
 
+echo "== worktrees.reportRefreshMinutes (iteration 78, #193)"
+# a whole number of at least 1 is accepted (and known: no unknown-key warning even with --strict); 0, -1, 1.5 and a
+# string are errors naming the key; the key may be absent; the example config carries the default 5
+grep -q '"reportRefreshMinutes": 5' <<<"$ex" || fail "the example config has no \"reportRefreshMinutes\": 5"
+for v in 1 5 30; do
+  check "reportRefreshMinutes $v" "$(edit "$ex" '"stalledAfterMinutes": 30,' "\"stalledAfterMinutes\": 30, \"reportRefreshMinutes\": $v,")" 0 "--strict" "0 errors, 0 warnings"
+done
+for v in 0 -1 1.5 '"5"'; do
+  printf '%s\n' "$(edit "$ex" '"stalledAfterMinutes": 30,' "\"stalledAfterMinutes\": 30, \"reportRefreshMinutes\": $v,")" > "$tmp/refresh.json"
+  set +e; out=$(bash "$V" "$tmp/refresh.json" 2>&1); rc=$?; set -e
+  [ "$rc" = 1 ] || fail "reportRefreshMinutes $v: expected exit code 1, got $rc: $out"
+  grep -qE '^error: worktrees\.reportRefreshMinutes: ' <<<"$out" || fail "reportRefreshMinutes $v: no error naming worktrees.reportRefreshMinutes: $out"
+done
+printf '%s\n' "$(grep -v '"reportRefreshMinutes"' <<<"$ex")" > "$tmp/refresh-absent.json"
+set +e; out=$(bash "$V" "$tmp/refresh-absent.json" 2>&1); rc=$?; set -e
+[ "$rc" = 0 ] || fail "reportRefreshMinutes absent: exit code $rc: $out"
+
 echo "== an integer is accepted only in digits (bug 136)"
 # 2.0 and 1e0 are whole numbers but not integers in canonical form: slot.sh cannot count with them
 for v in 2.0 2.00 1e0 1E+0 2e0; do

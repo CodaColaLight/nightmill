@@ -613,6 +613,202 @@ rep --report check --slot 1 --skill next --role implementer
 [ "$rc" = 1 ] && [ "$err" = "slot 1 is not in use" ] && [ ! -e "$(marker 1)" ] || fail "a report after the release brought the marker back: $err"
 reset_gh
 
+echo "== run-check (iteration 78, #193): the report time of a slot is refreshed while its check runs"
+# slot.sh --run-check --slot N [--affected] runs verification.check in the slot in the foreground and, while it runs,
+# rewrites the reported time of the slot's marker every worktrees.reportRefreshMinutes (default 5). The clock of the
+# refresher is NIGHTMILL_CLOCK_FILE, which the fake check moves; the only waits are its 1-second ticks and polls of
+# at most 50 x 0.1 s. The agent state stays the one rule of --status --porcelain.
+reset_gh
+# shellcheck source=../scripts/lib/ledger.sh
+. "$here/scripts/lib/ledger.sh"
+cp "$CFG" "$tmp/cfg-rc-base.json"
+FAKE="$tmp/fake-check.sh"
+cat > "$FAKE" <<'EOF'
+#!/usr/bin/env bash
+# the fake verification.check: FAKE_MODE says what it does with the clock file FAKE_CLOCK and the marker FAKE_MARKER
+. "$FAKE_LIB"
+[ -z "${FAKE_RAN:-}" ] || : > "$FAKE_RAN"
+echo "fake out [$*]"; echo "fake err" >&2
+B=$FAKE_B
+rep_of() { grep -o '"reported": "[^"]*"' "$FAKE_MARKER" 2>/dev/null | sed 's/^"reported": "//; s/"$//'; }
+setclk() { echo "$1" > "$FAKE_CLOCK"; }
+want() { # want <epoch>: poll until the reported time is the stamp of that second
+  local s i; s=$(ledger_stamp "$1"); s=${s%Z}
+  for i in $(seq 50); do [ "$(rep_of)" = "$s" ] && return 0; sleep 0.1; done
+  exit 9
+}
+gate() { local i; for i in $(seq 100); do [ -e "$FAKE_GATE" ] && return 0; sleep 0.1; done; exit 8; }
+case "${FAKE_MODE:-}" in
+  quick) exit 0 ;;
+  refresh) setclk $((B + 60)); want $((B + 60)); setclk $((B + 120)); want $((B + 120)); exit 3 ;;
+  gate) setclk $((B + 60)); want $((B + 60)); : > "$FAKE_READY"; gate; : > "$FAKE_DONE"; exit 0 ;;
+  cap) setclk $((B + 61)); sleep 1.5; exit 0 ;;
+  idle) eval "${FAKE_PRE:-:}"; setclk $((B + 120)); sleep 1.5; exit 4 ;;
+  due)
+    first=$(rep_of)
+    setclk $((B + 299)); sleep 1.5
+    [ "$(rep_of)" = "$first" ] || exit 7
+    setclk $((B + 300)); want $((B + 300)); exit 0 ;;
+esac
+exit 0
+EOF
+B=1793878200
+FAKE_MARKER=$(marker 1)
+export FAKE_LIB="$here/scripts/lib/ledger.sh" FAKE_CLOCK="$tmp/clock.txt" FAKE_MARKER FAKE_B=$B
+export FAKE_GATE="$tmp/gate" FAKE_READY="$tmp/ready" FAKE_DONE="$tmp/fdone" FAKE_RAN="$tmp/ran"
+export NIGHTMILL_CLOCK_FILE="$FAKE_CLOCK"
+rc_bg=()
+rc_stop() { : > "$FAKE_GATE"; local p; for p in ${rc_bg[@]+"${rc_bg[@]}"}; do kill -KILL "$p" 2>/dev/null || true; done; rc_bg=(); }
+fail() { rc_stop; echo "FAIL: $*" >&2; exit 1; }
+rc_cfg() { # rc_cfg <refresh minutes or none> [minutesPerIssue]: the test config with the fake check; published
+  local sedargs=(-e "s|\"check\": \"true\"|\"check\": \"bash $FAKE\"|")
+  [ "$1" = none ] || sedargs+=(-e "s/\"slots\": 2,/\"slots\": 2, \"reportRefreshMinutes\": $1,/")
+  [ -z "${2:-}" ] || sedargs+=(-e "s/\"maintainer\"/\"limits\": { \"minutesPerIssue\": $2 }, \"maintainer\"/")
+  sed "${sedargs[@]}" "$tmp/cfg-rc-base.json" > "$CFG"
+  grep -q "bash $FAKE" "$CFG" || fail "run-check: the config copy has no fake check"
+  pubcfg
+}
+rc_start() { # rc_start <mode> [args]: the marker of slot 1 reported at B, the clock at B; the mode's fake check
+  export FAKE_MODE=$1; shift
+  mkdir -p "$tmp/wt/slot-1"
+  hand 1 check "$(ledger_stamp $B | tr -d Z)"
+  echo $B > "$FAKE_CLOCK"; rm -f "$FAKE_GATE" "$FAKE_READY" "$FAKE_DONE" "$FAKE_RAN"
+  RC_ARGS=("$@")
+}
+rc_run() { # rc_run: run it in the foreground; $out, $err, $rc
+  set +e; out=$(bash "$S" --run-check --slot 1 ${RC_ARGS[@]+"${RC_ARGS[@]}"} 2>"$tmp/err.txt"); rc=$?; set -e; err=$(cat "$tmp/err.txt")
+}
+rc_poll() { local i; for i in $(seq 50); do [ -e "$1" ] && return 0; sleep 0.1; done; fail "run-check: $1 did not appear"; }
+no_tmp() { local f; for f in "$S1"/slot-1.refresh.*.tmp "$S1"/slot-1.report.tmp; do [ ! -e "$f" ] || fail "run-check ($1): a temporary file is left: $f"; done; }
+ledger_lines() { if [ -f "$S1/ledger.tsv" ]; then wc -l < "$S1/ledger.tsv" | tr -d ' '; else echo 0; fi; }
+stamp78() { ledger_stamp "$1" | tr -d Z; }
+
+echo "-- run-check refreshes (criterion 1)"
+rc_cfg 1
+rc_start refresh
+l0=$(ledger_lines)
+rc_run
+[ "$rc" = 3 ] || fail "run-check refreshes: exit $rc (want the check's 3): $out / $err"
+[ "$out" = "fake out []" ] && [ "$err" = "fake err" ] || fail "run-check refreshes: the output is not the check's alone: [$out] [$err]"
+[ "$(mget 1 reported)" = "$(stamp78 $((B + 120)))" ] || fail "run-check refreshes: reported is $(mget 1 reported)"
+[ "$(grep -o '"[a-z]*":' "$(marker 1)" | tr -d '\n')" = '"slot":"branch":"since":"skill":"role":"step":"reported":' ] || fail "run-check refreshes: marker keys: $(mtext 1)"
+want=$(printf '{\n  "slot": 1,\n  "branch": "feat/r1",\n  "since": "2026-11-05T09:00:00",\n  "skill": "next",\n  "role": "implementer",\n  "step": "check",\n  "reported": "%s"\n}' "$(stamp78 $((B + 120)))")
+[ "$(mtext 1)" = "$want" ] || fail "run-check refreshes: only reported may change: $(mtext 1)"
+[ "$(tail -c 1 "$(marker 1)" | od -An -c | tr -d ' ')" = '\n' ] || fail "run-check refreshes: no newline at the end"
+[ "$(ledger_lines)" = "$l0" ] || fail "run-check refreshes: the ledger got a line"
+line=$(NIGHTMILL_NOW=$((B + 120 + 1800)) bash "$S" --status --porcelain | sed -n 1p)
+[ "$(printf '%s\n' "$line" | cut -f6)" = running ] || fail "run-check refreshes: not running 1800 s after the last refresh: $line"
+no_tmp refreshes
+
+echo "-- run-check stops (criterion 2)"
+# (a) after the check ended the refresher is gone: a clock far ahead brings no refresh
+m1=$(mtext 1)
+echo $((B + 600)) > "$FAKE_CLOCK"; sleep 1.5
+[ "$(mtext 1)" = "$m1" ] || fail "run-check stops: the marker changed after the check ended: $(mtext 1)"
+[ "$(NIGHTMILL_NOW=$((B + 120 + 1801)) bash "$S" --status --porcelain | sed -n 1p | cut -f6)" = stalled ] || fail "run-check stops: not stalled after the threshold"
+no_tmp "after the end"
+# (b) slot.sh killed with KILL: the refresher stops at its next tick
+rc_start gate
+bash "$S" --run-check --slot 1 >"$tmp/rc.out" 2>"$tmp/rc.err" & pid=$!; rc_bg+=("$pid")
+rc_poll "$FAKE_READY"
+m2=$(mtext 1)
+kill -KILL "$pid"; wait "$pid" 2>/dev/null || true
+echo $((B + 600)) > "$FAKE_CLOCK"; sleep 1.5
+[ "$(mtext 1)" = "$m2" ] || fail "run-check stops: slot.sh was killed and the marker changed: $(mtext 1)"
+: > "$FAKE_GATE"; rc_poll "$FAKE_DONE"
+no_tmp "slot.sh killed"
+# (c) the shell that started slot.sh killed with KILL (slot.sh itself keeps running, so it is the second test)
+rc_start gate
+bash -c 'bash "$1" --run-check --slot 1 >"$2" 2>&1; echo $? > "$3"' x "$S" "$tmp/rc.out" "$tmp/rc.code" & pid=$!; rc_bg+=("$pid")
+rc_poll "$FAKE_READY"
+m3=$(mtext 1)
+kill -KILL "$pid"; wait "$pid" 2>/dev/null || true
+echo $((B + 600)) > "$FAKE_CLOCK"; sleep 1.5
+[ "$(mtext 1)" = "$m3" ] || fail "run-check stops: the parent shell was killed and the marker changed: $(mtext 1)"
+: > "$FAKE_GATE"; rc_poll "$FAKE_DONE"
+no_tmp "parent killed"
+rc_bg=()
+# (d) the cap: limits.minutesPerIssue 1 and a clock past B+60: no refresh
+rc_cfg 1 1
+rc_start cap
+m4=$(mtext 1)
+rc_run
+[ "$rc" = 0 ] || fail "run-check cap: exit $rc: $out / $err"
+[ "$(mtext 1)" = "$m4" ] || fail "run-check cap: a refresh was written after minutesPerIssue: $(mtext 1)"
+# (e) a marker that must not be refreshed: released, taken again, a claim, no report
+rc_cfg 1
+idle_case() { # idle_case <name> <setup of the marker at the start> <FAKE_PRE> <expected marker text, or ABSENT>
+  rc_start idle
+  eval "$2"
+  export FAKE_PRE=$3
+  rc_run
+  [ "$rc" = 4 ] || fail "run-check $1: exit $rc (want the check's 4): $out / $err"
+  [ -z "$err" ] || [ "$err" = "fake err" ] || fail "run-check $1: standard error: $err"
+  local after; after=$( [ -f "$(marker 1)" ] && cat "$(marker 1)" || echo ABSENT )
+  [ "$after" = "$4" ] || fail "run-check $1: the marker is not as expected: [$after]"
+  no_tmp "$1"
+  export FAKE_PRE=
+}
+idle_case released ':' 'rm -f "$FAKE_MARKER"' ABSENT
+hand 1 check "$(stamp78 $B)" "$tmp/alt.json"; sed 's/2026-11-05T09:00:00/2026-11-06T09:00:00/' "$tmp/alt.json" > "$tmp/alt2.json"
+idle_case "taken again" ':' "cp '$tmp/alt2.json' \"\$FAKE_MARKER\"" "$(cat "$tmp/alt2.json")"
+printf '{\n  "slot": 1,\n  "branch": "feat/r1",\n  "since": "2026-11-05T09:00:00",\n  "state": "taking",\n  "skill": "next",\n  "role": "implementer",\n  "step": "check",\n  "reported": "%s"\n}\n' "$(stamp78 $B)" > "$tmp/claim.json"
+idle_case claim "cp '$tmp/claim.json' \"\$FAKE_MARKER\"" ':' "$(cat "$tmp/claim.json")"
+idle_case "no report" "json_marker 1 feat/r1 2026-11-05T09:00:00 > \"\$FAKE_MARKER\"" ':' "$(json_marker 1 feat/r1 2026-11-05T09:00:00)"
+[ "$(NIGHTMILL_NOW=$B bash "$S" --status --porcelain | sed -n 1p | cut -f6)" = unknown ] || fail "run-check: a marker without a report did not stay unknown"
+# (f) refusals: exit 1, one line on standard error, the check is not run
+rc_start refresh
+refuse() { # refuse <expected standard error, or usage> <arguments...>
+  local want=$1; shift
+  rm -f "$FAKE_RAN"
+  rep "$@"
+  [ "$rc" = 1 ] || fail "run-check refusal ($*): exit $rc: $out / $err"
+  if [ "$want" = usage ]; then [[ "$err" == "usage: "* ]] || fail "run-check refusal ($*): no usage line: $err"
+  else [[ "$err" == "$want"* ]] && [ "$(printf '%s\n' "$err" | wc -l | tr -d ' ')" = 1 ] || fail "run-check refusal ($*): message: $err"; fi
+  [ -z "$out" ] || fail "run-check refusal ($*): printed $out"
+  [ ! -e "$FAKE_RAN" ] || fail "run-check refusal ($*): the check ran"
+}
+refuse usage --run-check
+refuse usage --run-check --slot 0
+refuse usage --run-check --slot x
+refuse usage --run-check --slot 1 --status
+refuse usage --run-check --slot 1 --report check --skill next --role implementer
+refuse "slot 7 has no worktree (" --run-check --slot 7
+sed '/"verification"/d' "$tmp/cfg-rc-base.json" > "$CFG"; pubcfg
+refuse "verification.check is not set" --run-check --slot 1
+rc_cfg 1
+
+echo "-- run-check: the refresh interval and the check's arguments (criterion 6)"
+for v in none 0; do
+  rc_cfg "$v"
+  rc_start due
+  rc_run
+  [ "$rc" = 0 ] || fail "run-check interval $v: no refresh at 300 s, or none at 299 s (exit $rc): $out / $err"
+  [ "$err" = "fake err" ] || fail "run-check interval $v: standard error: $err"
+  [ "$(mget 1 reported)" = "$(stamp78 $((B + 300)))" ] || fail "run-check interval $v: reported is $(mget 1 reported)"
+done
+rc_cfg 5
+rc_start quick --affected
+rc_run
+[ "$rc" = 0 ] && [ "$out" = "fake out [--affected]" ] || fail "run-check --affected did not reach the check: $rc [$out]"
+rc_start quick
+rc_run
+[ "$out" = "fake out []" ] || fail "run-check without --affected passed arguments: [$out]"
+# a marker of the previous version, never refreshed, reads the same before and after a check (criterion 7)
+hand 1 check "$(stamp78 $B)"
+before=$(NIGHTMILL_NOW=$((B + 1801)) bash "$S" --status --porcelain | sed -n 1p)
+rc_start quick
+rc_run
+[ "$(NIGHTMILL_NOW=$((B + 1801)) bash "$S" --status --porcelain | sed -n 1p)" = "$before" ] || fail "run-check: a check that ends at once changed what --status shows"
+
+rc_stop
+unset NIGHTMILL_CLOCK_FILE FAKE_MODE FAKE_PRE FAKE_LIB FAKE_CLOCK FAKE_MARKER FAKE_B FAKE_GATE FAKE_READY FAKE_DONE FAKE_RAN
+rm -f "$(marker 1)"
+cp "$tmp/cfg-reports.json" "$CFG"
+pubcfg
+fail() { echo "FAIL: $*" >&2; exit 1; }
+reset_gh
+
 echo "== claim (iteration 34)"
 # claim (iteration 34): a take claims its slot, a marker with "state": "taking" and its process id, before it fetches,
 # switches or warms up. Seven cases: (1) two takes at the same time get different slots, also when origin has moved;

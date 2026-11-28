@@ -40,10 +40,10 @@ th { background: #f3f4f6; }
 <h2>What the words mean</h2>
 <ul>
 <li><span class="running">running</span>: the agent in a busy slot reported a step within the last 30 minutes (worktrees.stalledAfterMinutes).</li>
-<li><span class="stalled">stalled</span>: no report for more than 30 minutes. The session may have ended, crashed or been abandoned, or one step runs long; a slot whose run is over (step done) and that waits for its merge shows it too. Look at it: nothing is stopped or freed.</li>
+<li><span class="stalled">stalled</span>: no report for more than 30 minutes. The session may have ended, crashed or been abandoned, or a step other than the check runs long; a slot whose run is over (step done) and that waits for its merge shows it too. Look at it: nothing is stopped or freed.</li>
 <li><span class="unknown">unknown</span>: a busy slot without a report (taken by hand or by an older version), or a value this page could not read. It is never taken as free or done.</li>
 <li><span class="free">free</span>: no agent works in the slot.</li>
-<li><span class="flagged">stale: ...</span>: flagged as /status flags it: a busy slot whose pull request merged or closed, or that has none after 2 hours.</li>
+<li><span class="flagged">stale: ...</span>: flagged as /status flags it: a busy slot whose pull request merged or closed, or that has none after 2 hours while its agent is not running.</li>
 </ul>
 <script>
 (function () {

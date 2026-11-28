@@ -506,7 +506,8 @@ for w in 'git fetch origin' 'git switch -c' 'git push -u origin'; do
 done
 for f in skills/next/SKILL.md skills/fix/SKILL.md; do
   for w in 'git fetch origin' 'git -C <slot path> rebase origin/' 'git -C <slot path> push -u origin' \
-           'cd <absolute slot path> && <verification.check>' '-m "<message>"'; do
+           'cd <absolute slot path> && <verification.check>' '-m "<message>"' \
+           'scripts/slot.sh" --run-check --slot <n>'; do
     grep -qF -- "$w" "$f" || { echo "FAIL: $f does not write the command in one form: $w"; fail=1; }
   done
 done
@@ -648,6 +649,7 @@ grep -qF '"stalledAfterMinutes": { "type": "integer", "minimum": 1, "default": 3
 for f in templates/nightmill.example.json README.md; do
   grep -qF 'stalledAfterMinutes' "$f" || { echo "FAIL: $f does not mention stalledAfterMinutes"; fail=1; }
 done
+grep -qF 'reportRefreshMinutes' README.md || { echo "FAIL: README.md does not mention reportRefreshMinutes"; fail=1; }
 
 echo "== the stage record is wired"
 # The time a story spends in each stage is recorded and shown (iteration 41): scripts/slot.sh appends one line per

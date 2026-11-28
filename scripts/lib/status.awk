@@ -426,7 +426,8 @@ BEGIN {
         else if (sstate == "closed") flag = "stale: busy, PR closed (slot --abandon " bslot[j] ")"
       }
       if (flag == "" && !sinceok) flag = "stale: busy, since unreadable"
-      else if (flag == "" && k < 0 && sinceage > grace) flag = "stale: busy, no open PR"
+      # a running agent is not flagged for a missing PR: its check may run long (iteration 78, #193)
+      else if (flag == "" && k < 0 && sinceage > grace && sl_agent[s] != "running") flag = "stale: busy, no open PR"
       if (sl_skill[s] == "" && sl_role[s] == "") who = "?"
       else who = (sl_skill[s] == "" ? "?" : sl_skill[s]) "/" (sl_role[s] == "" ? "?" : sl_role[s])
       rep = "-"

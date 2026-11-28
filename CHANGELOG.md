@@ -27,6 +27,7 @@
 - Iteration 75 (#405): a new test needs no line in the map of tests/check.sh: a bash step that no map line names runs in every selective --affected run, and the lint asks a map line only of the claude steps.
 - Iteration 76 (#411): the check steps check behaviour, not wording: the 14 check steps and the smoke reads that iteration 73 left no longer pin sentences of the skills, the agents and the docs, only contracts (a config key, a command, a file name, a line a script or a skill parses).
 - Iteration 77 (#187): each agent role may set a reasoning effort next to its model (`roles.<role>.effort`: low, medium, high, xhigh or max; default not set): `/spec`, `/next` and `/fix` pass it explicitly on every launch of the role and pass none when it is not set, the validator rejects any other value, `/nightmill:models` shows it beside the model, and the reviewer pairing still compares models only.
+- Iteration 78 (#193): a slot whose check runs stays running: slot.sh --run-check runs verification.check in the slot and refreshes the report time every worktrees.reportRefreshMinutes (new key, default 5) until the check ends, slot.sh is killed or its shell is gone; /next, /fix and /nightmill:check run the full and the affected check in a slot through it, and stale: busy, no open PR is no longer raised while the slot's agent is running.
 
 ## 0.10.0 (2026-11-27)
 
