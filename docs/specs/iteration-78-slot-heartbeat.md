@@ -1,6 +1,6 @@
 # Iteration 78: a slot whose check runs is refreshed and shows running, and a running slot is never flagged stale
 
-Status: draft, awaiting approval (#193)
+Status: delivered in iteration 78 (PR #422)
 
 Story #193, epic #47 (unattended runs). A new mode of the slot script, `slot.sh --run-check --slot N [--affected]`,
 runs the project's `verification.check` in slot N's worktree in the foreground and, while that check runs, rewrites
