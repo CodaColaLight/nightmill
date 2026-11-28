@@ -8,6 +8,7 @@
 #   slot.sh --capacity [--slot-count N] [--agent-limit M] [--porcelain]   # show or set the numbers for the session
 #   slot.sh --capacity --clear          # back to the configuration's numbers
 #   slot.sh --report <step> --slot N --skill <skill> --role <role>   # record what the slot's agent is doing
+#   slot.sh --run-check --slot N [--affected]   # run verification.check in slot N, its report time kept fresh
 # Needs git and (for --release and --reap) gh. Run it from inside the project: any checkout or worktree of
 # it. Configuration comes from .claude/nightmill.json on the base branch (origin/HEAD, then git.baseBranch; lib/baseconfig.sh,
 # iteration 48), the working tree's file of the main checkout only without a remote branch, keys under "worktrees"
@@ -55,22 +56,32 @@
 # Checks (bug 322): --release frees a slot only for a merged PR whose last commit is the tip of the local branch, as
 # the reap; --release and --abandon (of a finished take) refuse a slot whose worktree is on another branch;
 # --status creates nothing; a git older than 2.31 is named; gh runs with GH_PROMPT_DISABLED.
+# Run the check (--run-check; iteration 78): runs verification.check of the base branch's configuration (with
+# " --affected" appended when given) with bash -c in the foreground in <root>/slot-N; its output and exit code are the
+# check's, and nothing else is printed. While it runs, a refresher subshell rewrites the "reported" time of the slot's
+# marker every worktrees.reportRefreshMinutes (default 5) minutes, with the same writer as --report and no ledger line,
+# and only while the marker is the one of the start (same branch and since, not a claim, a reported stamp). The
+# refresher looks once a second and stops when the check ends, when slot.sh or the process that started it is gone,
+# or after limits.minutesPerIssue (default 180) minutes; it never outlives slot.sh by more than 1 s.
 set -euo pipefail
 
 usage() {
-  echo "usage: slot.sh --status | --take <branch> [--slot N] [--base <ref>] [--skip-warmup] | --release N | --abandon N | --reap | --capacity [--slot-count N] [--agent-limit M] [--clear] [--porcelain] | --report <step> --slot N --skill <s> --role <r>" >&2
+  echo "usage: slot.sh --status | --take <branch> [--slot N] [--base <ref>] [--skip-warmup] | --release N | --abandon N | --reap | --capacity [--slot-count N] [--agent-limit M] [--clear] [--porcelain] | --report <step> --slot N --skill <s> --role <r> | --run-check --slot N [--affected]" >&2
   exit 1
 }
 
 take=""; release=0; abandon=0; status=0; slot=0; base=""; skip=0; porcelain=0; reap=0
 capacity=0; clear=0; set_slots=""; set_agents=""; has_slots=0; has_agents=0
 report=""; has_report=0; skill=""; has_skill=0; role=""; has_role=0
+run_check=0; affected=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --report) [ $# -ge 2 ] || usage; report=$2; has_report=1; shift ;;
     --skill) [ $# -ge 2 ] || usage; skill=$2; has_skill=1; shift ;;
     --role) [ $# -ge 2 ] || usage; role=$2; has_role=1; shift ;;
     --reap) reap=1 ;;
+    --run-check) run_check=1 ;;
+    --affected) affected=1 ;;
     --capacity) capacity=1 ;;
     --clear) clear=1 ;;
     --slot-count) { [ $# -ge 2 ] && [ "$has_slots" = 0 ]; } || usage; set_slots=$2; has_slots=1; shift ;;
@@ -87,6 +98,14 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+if [ "$run_check" = 1 ]; then
+  # --run-check --slot N [--affected] and nothing else
+  { [ "$slot" -ge 1 ] && [ -z "$take" ] && [ "$release" = 0 ] && [ "$abandon" = 0 ] && [ "$reap" = 0 ] && [ "$status" = 0 ] &&
+    [ "$capacity" = 0 ] && [ "$clear" = 0 ] && [ "$has_slots" = 0 ] && [ "$has_agents" = 0 ] && [ "$has_report" = 0 ] &&
+    [ "$has_skill" = 0 ] && [ "$has_role" = 0 ] && [ "$porcelain" = 0 ] && [ -z "$base" ] && [ "$skip" = 0 ]; } || usage
+elif [ "$affected" = 1 ]; then
+  usage
+fi
 if [ "$has_report" = 1 ]; then
   { [ -z "$take" ] && [ "$release" = 0 ] && [ "$abandon" = 0 ] && [ "$reap" = 0 ] && [ "$status" = 0 ] && [ "$capacity" = 0 ]; } || usage
 elif [ "$has_skill" = 1 ] || [ "$has_role" = 1 ]; then
@@ -114,7 +133,8 @@ main=$(dirname "$gitdir")
 # shellcheck disable=SC2154
 {
   base_config "$main" || { echo "$base_cfg_stop" >&2; exit 1; }
-  [ -z "$base_cfg_note" ] || echo "$base_cfg_note" >&2
+  # --run-check prints nothing but the check's output (iteration 78)
+  [ -z "$base_cfg_note" ] || [ "$run_check" = 1 ] || echo "$base_cfg_note" >&2
   cfg=$base_cfg_file
   [ -f "$cfg" ] || { echo "no $cfg (run /nightmill:init)" >&2; exit 1; }
   if [ -n "$base_cfg_tmp" ]; then
@@ -130,7 +150,7 @@ q() { json_get "$1"; }
 base_branch=$(q git.baseBranch); base_branch=${base_branch:-main}
 [ -n "$base" ] || base="origin/$base_branch"
 root_rel=$(q worktrees.root); root_rel=${root_rel:-"../$(basename "$main")-wt"}
-if [ "$status" = 1 ] && [ ! -d "$main/$root_rel" ]; then
+if { [ "$status" = 1 ] || [ "$run_check" = 1 ]; } && [ ! -d "$main/$root_rel" ]; then
   # --status only reads (bug 322): a missing root is not created; its path is shown from its parent
   root_up=$(cd "$(dirname "$main/$root_rel")" 2>/dev/null && pwd) || root_up=$(dirname "$main/$root_rel")
   root="$root_up/$(basename "$main/$root_rel")"
@@ -215,7 +235,7 @@ resolve() {
 # from <source> <value of the configuration alone>: the text in brackets
 from() { case "$1" in live|WORKER_SLOTS) echo "$1; config $2" ;; *) echo "$1" ;; esac; }
 
-read_capacity
+if [ "$run_check" = 1 ]; then read_capacity 2>/dev/null; else read_capacity; fi
 resolve
 
 # last_slot: the last slot to list or reap: the count, or a higher slot that is busy (retiring)
@@ -440,6 +460,89 @@ hints() { # slot dir branch
     done
   fi
 }
+
+# whole_key KEY LOW HIGH DEFAULT: the configuration's value of KEY when it is a whole number from LOW to HIGH, else
+# DEFAULT (absent, null or unusable alike, without a note)
+whole_key() {
+  local rec kind val
+  rec=$(printf '%s\n' "$JSON_FLAT" | K=$1 LC_ALL=C awk -F '\t' '$1 == ENVIRON["K"] { print $2 "\t" $3 }')
+  kind=${rec%%$'\t'*}; val=${rec#*$'\t'}
+  if [ -n "$rec" ] && [ "$kind" = number ] && [[ "$val" =~ ^[1-9][0-9]{0,8}$ ]] && [ "$val" -ge "$2" ] && [ "$val" -le "$3" ]; then
+    echo "$val"
+  else
+    echo "$4"
+  fi
+}
+# rc_refresher N INTERVAL CAP START BRANCH SINCE PARENT: the loop of --run-check (see the header); a subshell
+rc_refresher() {
+  local n=$1 interval=$2 cap_s=$3 start=$4 branch0=$5 since0=$6 parent=$7 last=$4 now f mk tmpr st
+  local m_branch m_since m_skill m_role m_step m_reported m_state m_pid me
+  # its own id, as $! gives it to slot.sh (BASHPID came with bash 4; macOS ships bash 3.2)
+  me=${BASHPID:-$(exec sh -c 'echo "$PPID"')}
+  mk=$(marker "$n"); tmpr="$state/slot-$n.refresh.$me.tmp"
+  while :; do
+    sleep 1
+    # the stop tests come first: slot.sh gone ($$ is its id in this subshell), its parent gone, the cap
+    kill -0 "$$" 2>/dev/null || exit 0
+    if [ "$parent" -gt 1 ]; then kill -0 "$parent" 2>/dev/null || exit 0; fi
+    ledger_clock; now=$ledger_s
+    [ "$now" -lt $((start + cap_s)) ] || exit 0
+    [ $((now - last)) -ge "$interval" ] || continue
+    # a due refresh writes only over the marker of the start, finished and reported
+    [ -f "$mk" ] || { last=$now; continue; }
+    f=$(marker_fields "$n" 2>/dev/null) || { last=$now; continue; }
+    m_branch=""; m_since=""; m_skill=""; m_role=""; m_step=""; m_reported=""; m_state=""; m_pid=""
+    IFS=$'\037' read -r m_branch m_since m_skill m_role m_step m_reported m_state m_pid <<<"$f" || true
+    if [ -n "$m_state" ] || [ "$m_branch" != "$branch0" ] || [ "$m_since" != "$since0" ] || ! is_stamp "$m_reported"; then
+      last=$now; continue
+    fi
+    if [ -n "${NIGHTMILL_CLOCK_FILE:-}" ]; then st=$(ledger_stamp "$now"); st=${st%Z}; else st=$(date +%Y-%m-%dT%H:%M:%S); fi
+    json_marker_report "$n" "$m_branch" "$m_since" "$m_skill" "$m_role" "$m_step" "$st" > "$tmpr" || { rm -f "$tmpr"; continue; }
+    # moved over the marker only while it still exists; a failed move is tried again on the next tick
+    if [ -f "$mk" ] && mv -f "$tmpr" "$mk"; then last=$now; else rm -f "$tmpr"; fi
+  done
+}
+# rc_cleanup: the EXIT trap of --run-check: the refresher is stopped and waited for, its temporary file removed
+rc_cleanup() {
+  trap '' INT TERM
+  if [ -n "$rc_pid" ]; then
+    kill -TERM "$rc_pid" 2>/dev/null || true
+    wait "$rc_pid" 2>/dev/null || true
+    rm -f "$state/slot-$slot.refresh.$rc_pid.tmp" || true
+    rc_pid=""
+  fi
+}
+
+if [ "$run_check" = 1 ]; then
+  # --run-check --slot N [--affected] (iteration 78): see the header
+  LEDGER_NOTED=1
+  n=$slot; dir=$(slot_dir "$n")
+  [ -d "$dir" ] || { echo "slot $n has no worktree ($dir)" >&2; exit 1; }
+  check_cmd=$(q verification.check)
+  [ -n "$check_cmd" ] || { echo "verification.check is not set" >&2; exit 1; }
+  if [ "$affected" = 1 ]; then check_cmd="$check_cmd --affected"; fi
+  interval=$(( $(whole_key worktrees.reportRefreshMinutes 1 999999 5) * 60 ))
+  cap_s=$(( $(whole_key limits.minutesPerIssue 1 1440 180) * 60 ))
+  parent=$PPID
+  rc_pid=""
+  # the marker of the start: refreshed only when it is a finished marker (an unusable one runs the check unrefreshed)
+  rc_branch=""; rc_since=""; rc_state=""; rc_ok=0
+  if has_marker "$n" && f=$(marker_fields "$n" 2>/dev/null); then
+    IFS=$'\037' read -r rc_branch rc_since _ _ _ _ rc_state _ <<<"$f" || true
+    [ -n "$rc_state" ] || rc_ok=1
+  fi
+  trap rc_cleanup EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  if [ "$rc_ok" = 1 ]; then
+    ledger_clock
+    rc_refresher "$n" "$interval" "$cap_s" "$ledger_s" "$rc_branch" "$rc_since" "$parent" </dev/null >/dev/null 2>&1 &
+    rc_pid=$!
+  fi
+  cd "$dir" || exit 1
+  c=0; bash -c "$check_cmd" || c=$?
+  exit "$c"
+fi
 
 if [ "$capacity" = 1 ]; then
   { [ -z "$take" ] && [ "$release" = 0 ] && [ "$abandon" = 0 ] && [ "$status" = 0 ] && [ "$reap" = 0 ]; } || usage

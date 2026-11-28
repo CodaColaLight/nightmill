@@ -506,7 +506,8 @@ for w in 'git fetch origin' 'git switch -c' 'git push -u origin'; do
 done
 for f in skills/next/SKILL.md skills/fix/SKILL.md; do
   for w in 'git fetch origin' 'git -C <slot path> rebase origin/' 'git -C <slot path> push -u origin' \
-           'cd <absolute slot path> && <verification.check>' '-m "<message>"'; do
+           'cd <absolute slot path> && <verification.check>' '-m "<message>"' \
+           'scripts/slot.sh" --run-check --slot <n>'; do
     grep -qF -- "$w" "$f" || { echo "FAIL: $f does not write the command in one form: $w"; fail=1; }
   done
 done

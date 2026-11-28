@@ -46,7 +46,7 @@ not a conversation.
 | `/nightmill:init` | The install chat: detects what `gh` and the repository can tell, asks the rest one question at a time, shows one plan and, after one confirmation, creates the board with its columns view, the labels, the config, the issue forms, the CLAUDE.md snippet and the permission rules. |
 | `workflow` skill | The process rules. Claude loads it when it touches an issue, a spec, a slot or a PR. |
 | `worker` agent | A cheap subagent for mechanical, fully specified jobs. |
-| `scripts/slot.sh` | Permanent worktree slots: `--take <branch>`, `--release N`, `--abandon N`, `--reap`, `--status`, `--capacity`, `--report <step>`. |
+| `scripts/slot.sh` | Permanent worktree slots: `--take <branch>`, `--release N`, `--abandon N`, `--reap`, `--status`, `--capacity`, `--report <step>`, `--run-check --slot N [--affected]`. |
 | `scripts/stages.sh` | Read-only: the time a story spent in each stage, from the slots' record `ledger.tsv`, for one issue (`--issue N`) or the last N takes (`--last N`). |
 | `scripts/history.sh` | Read-only: how the work went in a window - time per board status, fix rounds and check fix rounds, cost per issue, slot utilisation - from `ledger.tsv` and the board's status changes, as text, JSON (`--json`) or one static page (`--html <dir>`). |
 | `scripts/load.sh` | Read-only: measures CPU load and free memory over a short window, shows the agent limit and the slots in use, and suggests an agent limit with the reason. Changes nothing. |
@@ -152,11 +152,13 @@ pull request. So `/init` has a second plan line, **Run permissions**, that adds 
   subcommands `/next`, `/fix` and their agents run there (status, diff, log, add, commit, stash, the plumbing for
   the tester's files, the two `reset` forms, the rebase and a push with the feature or fix prefix).
 - **Five scripts** at the plugin's folder, `slot`, `room`, `gate`, `validate-config` and `status`, in the bash form, and the
-  quick check (`<verification.check> --quick`).
+  quick check (`<verification.check> --quick`). The full and the affected check in a slot are written through
+  `slot.sh --run-check` and so fall under the slot script's rule.
 
 That makes `21 + 21 × worktrees.slots` rules (63 for 2 slots) and one directory. The skills write each of those
 commands in exactly one form, because a rule matches only the text that is typed: in a slot always
-`git -C <absolute slot path> ...`, the check as `cd <absolute slot path> && <verification.check>`.
+`git -C <absolute slot path> ...`, the quick check as `cd <absolute slot path> && <verification.check> --quick`, the
+full and the affected check as `bash "<plugin>/scripts/slot.sh" --run-check --slot <n> [--affected]`.
 
 - **Why the personal file:** the paths are absolute and differ per machine, and letting an unattended run commit and
   push is the choice of whoever runs it.
@@ -401,7 +403,7 @@ The schema documents every key; the short version:
 | `review.fastLane` | Which bugs `/fix` fixes in one pass, without the tester and the code review: `priorities` (names from `board.priorities`, default none) and `paths` (files or directories the fix may change, default none); a fix outside `paths`, in a hot file, needing a story trigger or partial goes the long way. Absent: every bug goes the long way |
 | `git` | Base branch, branch prefixes, merge flags (with `--auto`, never `--admin`) |
 | `parallel` | Agent cap, hot files, task pairs to avoid, and for `scripts/load.*` the ceiling of its suggestion (`maxSuggestedAgents`, default 4), the memory one agent needs (`memoryPerAgentGB`, default 8) and the measurement window (`loadWindowSeconds`, default 10); and for the room check before each start (`scripts/room.*`) whether it runs (`roomCheck`, default true), the free memory it needs (`roomMinFreeMB`, default 2000), the highest CPU load (`roomMaxCpuPercent`, default 90), the pause between checks (`roomPauseSeconds`, default 60) and the longest wait (`roomMaxWaitMinutes`, default 30); and for the load controller (`scripts/control.*`, `/nightmill:control`) its mode (`controlMode`: `off` by default, `report`, `apply`), its bounds (`controlMinAgents`, default 1; `controlMaxAgents`, default 4), its cooldown (`controlCooldownMinutes`, default 15) and how often it runs (`controlIntervalMinutes`, default 5); and for `/fix all` the most bugs one run starts (`fixAllMaxBugs`, default 0: no limit) |
-| `worktrees` | Slot root, count, port bases, warm-up commands (bash syntax: both `slot.*` and `new-worktree.*` run each in bash), run hints, and `stalledAfterMinutes` (default 30): the minutes without a report after which a busy slot's agent counts as stalled, and `dashboardRefreshSeconds` (default 60): how often `scripts/dashboard.*` rewrites the page in the browser, and `panelRefreshSeconds` (default 15): how often the slots pane beside the chat reads the slots again |
+| `worktrees` | Slot root, count, port bases, warm-up commands (bash syntax: both `slot.*` and `new-worktree.*` run each in bash), run hints, and `stalledAfterMinutes` (default 30): the minutes without a report after which a busy slot's agent counts as stalled, and `reportRefreshMinutes` (default 5): the minutes between the refreshes of a busy slot's report time while `slot.sh --run-check` runs the check in it, and `dashboardRefreshSeconds` (default 60): how often `scripts/dashboard.*` rewrites the page in the browser, and `panelRefreshSeconds` (default 15): how often the slots pane beside the chat reads the slots again |
 | `unattended` | For `scripts/drive.*`: the most minutes one driver run starts steps for (`maxMinutes`, default 240) and the issue its summary is posted on (`summaryIssue`, no default: printed only) |
 | `limits` | The pause flag (`paused`, default false) and the limits of every run: minutes per issue (`minutesPerIssue`, default 180), turns per launch of each role and of a headless session per issue (`turnsPerRole.<role>`, default `session` 200, `specWriter` 150, `specReviewer` 80, `tester` 150, `implementer` 300, `codeReviewer` 80, `fixer` 200, `worker` 40), issues per run (`issuesPerRun`, default 10), cost per issue (`costPerIssueUsd`, default 25). Read from the base branch only ([Limits and the kill switch](#limits-and-the-kill-switch)) |
 
@@ -541,13 +543,25 @@ leaves a claim that slot --status shows as ended; --abandon N frees it.
 
 `/next` and `/fix`, and the implementer and fixer they launch, record their skill, role and current step in the
 slot's marker at each step (`--report <step>`). `/nightmill:status` lists every slot with its agent
-state: **running** while the last report is at most `worktrees.stalledAfterMinutes` minutes old (default 30),
-**stalled** when it is older (the session may have ended, crashed or been abandoned; look at it, and free the slot with
-`--abandon` if it was dropped), **unknown** when the slot has no report (taken by hand or by an older version). A slot
+state: **running** while the last report, or its refresh during the check, is at most
+`worktrees.stalledAfterMinutes` minutes old (default 30), **stalled** when it is older (the session may have ended,
+crashed or been abandoned, or a step other than the check runs long, such as a long code review or the implementation
+between two reports; look at it, and free the slot with `--abandon` if it was dropped), **unknown** when the slot has no report (taken by hand or by an older version). A slot
 still being taken shows unknown with the step taking; one whose take died shows the step take-died. A slot
 whose run is over (step `done`) and that waits for its merge also shows stalled once the threshold has passed;
 `--release`, `--reap` or the next take frees it. Nothing is stopped or freed because a slot is stalled, and a step longer
-than the threshold (a long code review or check) shows stalled while it runs; `/spec` takes no slot and is not shown.
+than the threshold (a long code review) shows stalled while it runs; `/spec` takes no slot and is not shown.
+
+The full and the affected check in a slot run through `slot.sh --run-check --slot N [--affected]`: it runs
+`verification.check` in the slot and, while the check runs, refreshes the marker's report time every
+`worktrees.reportRefreshMinutes` minutes (default 5; keep it below `stalledAfterMinutes`, or the slot shows stalled
+between refreshes), so the agent shows running for as long as the check runs. A refresh writes no line to the record
+and never touches a released slot, a slot taken again, a take's claim or a slot without a report. The refresh stops
+when the check ends, when `slot.sh` or the shell that started it is gone (a closed session, a kill), and at the
+latest after `limits.minutesPerIssue` minutes; it is a subshell of that one command and leaves no process behind.
+`/status` and the dashboard flag a busy slot **stale: busy, no open PR** when its agent is stalled or unknown and it
+has no pull request 2 hours after its take; a running slot is not flagged for that, while a merged or closed pull
+request is flagged whatever the agent does.
 
 ### Where a story's time went
 

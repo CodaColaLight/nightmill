@@ -1,0 +1,11 @@
+ #  Title            Status  Who  PR  Age  Flag
+30  Something ready  Ready   -    -    1d
+
+slots
+slot  State  Agent    Branch       Skill             Step   Report  Since  PR          Flag
+   1  busy   running  feat/run     next/implementer  check     10m     4h  -
+   2  busy   stalled  feat/stall   next/implementer  check      2h     4h  -           stale: busy, no open PR
+   3  busy   unknown  feat/unk     ?                 ?           -     4h  -           stale: busy, no open PR
+   4  busy   running  feat/merged  next/implementer  check     10m     4h  #60 merged  stale: busy, PR merged (slot --release 4)
+   5  busy   running  feat/closed  fix/fixer         test      10m     4h  #61 closed  stale: busy, PR closed (slot --abandon 5)
+capacity: slots 5 (config), agents 2 (default)

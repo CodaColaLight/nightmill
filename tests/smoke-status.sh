@@ -504,6 +504,40 @@ for n in 1 3 4; do
 done
 grep -qxF 'slot 2: the marker is not a JSON object' "$tmp/err.txt" || fail "marker not a JSON object: no note on standard error: $(cat "$tmp/err.txt")"
 
+echo "== iteration 78 (#193): stale: busy, no open PR needs an agent that is not running"
+# scenario f: five slots, since 4 h ago (past the 2-hour grace), no pull request on 1 to 3 (agents running, stalled,
+# unknown), a merged one on slot 4 and a closed one on slot 5 (both running)
+sed 's/"slots": 4/"slots": 5/' "$tmp/with-slots.json" > "$tmp/work/.claude/nightmill.json"
+markers f
+for form in "" --porcelain --json; do
+  run_in "$tmp/work" f $form
+  [ "$code" = 0 ] || fail "scenario f ($form): exit code $code: $(cat "$tmp/err.txt")"
+  case "$form" in
+    "") expect "scenario f" "$FIX/f/expected.txt" ;;
+    --porcelain) expect "scenario f (porcelain)" "$FIX/f/expected-porcelain.txt" ;;
+    --json) expect "scenario f (json)" "$FIX/f/expected.json" ;;
+  esac
+  [ ! -s "$tmp/err.txt" ] || fail "scenario f ($form): status printed on standard error: $(cat "$tmp/err.txt")"
+done
+# a running slot is not flagged, a stalled and an unknown one are; the merged and closed flags do not depend on the agent
+run_in "$tmp/work" f --porcelain
+[ "$(awk -F '\t' '$1 == "slot" && $2 == 1 { print $4 "|" $11 }' "$tmp/out.txt")" = "running|" ] || fail "scenario f: a running slot is flagged or not running"
+[ "$(awk -F '\t' '$1 == "slot" && ($2 == 2 || $2 == 3) { print $4 "|" $11 }' "$tmp/out.txt" | tr '\n' ' ')" = "stalled|stale: busy, no open PR unknown|stale: busy, no open PR " ] || fail "scenario f: stalled and unknown slots are not flagged"
+grep -q 'running.*PR merged' "$tmp/out.txt" && grep -q 'running.*PR closed' "$tmp/out.txt" || fail "scenario f: the merged and closed flags of running slots"
+cp "$tmp/out.txt" "$tmp/f-status.out"
+# the agent field is the one slot.sh --status --porcelain computes (one rule for every view)
+set +e
+(cd "$tmp/work" && NIGHTMILL_NOW=$NOW bash "$here/scripts/slot.sh" --status --porcelain) > "$tmp/f-slot.out" 2> "$tmp/err.txt"
+code=$?
+set -e
+[ "$code" = 0 ] || fail "scenario f: slot.sh --status --porcelain exit code $code: $(cat "$tmp/err.txt")"
+for n in 1 2 3 4 5; do
+  a=$(awk -F '\t' -v n="$n" '$1 == n { print $6 }' "$tmp/f-slot.out")
+  b=$(awk -F '\t' -v n="$n" '$1 == "slot" && $2 == n { print $4 }' "$tmp/f-status.out")
+  [ -n "$a" ] && [ "$a" = "$b" ] || fail "scenario f: slot $n is [$a] in slot.sh and [$b] in status.sh"
+done
+cp "$tmp/with-slots.json" "$tmp/work/.claude/nightmill.json"
+
 echo "== the lint notices a status script that changes the board"
 cp_dir="$tmp/repocopy"; mkdir -p "$cp_dir"
 ( cd "$here" && tar -cf - --exclude=.git . ) | ( cd "$cp_dir" && tar -xf - )

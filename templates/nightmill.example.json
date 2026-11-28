@@ -81,6 +81,7 @@
     "root": "../widgets-wt",
     "slots": 2,
     "stalledAfterMinutes": 30,
+    "reportRefreshMinutes": 5,
     "dashboardRefreshSeconds": 60,
     "panelRefreshSeconds": 15,
     "ports": { "server": 8100, "client": 5200 },

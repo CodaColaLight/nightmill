@@ -396,7 +396,7 @@ The acceptance criteria of the issue, in order: <the criteria, verbatim>.
 The issue body, in full: <body>.
 
 The project's testing rules:
-- the check: `cd <absolute slot path> && <verification.check>` (the quick check: `cd <absolute slot path> && <verification.check> --quick`)
+- the check: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n>` (the quick check: `cd <absolute slot path> && <verification.check> --quick`)
 - the bench rule: <verification.benchRule, or "none">
 - the invariants: <config invariants, one per line>
 
@@ -483,7 +483,7 @@ Do this:
 2. Implement until the tests pass. While you work you may run the quick check, `cd <absolute slot path> && <verification.check> --quick` (only when its first line starts with
    "check: QUICK"; else run the check), to see where you stand; it is not the check of step 3 and you do not report it as
    `check`. <verification.benchRule, when set>
-3. Run the check: `cd <absolute slot path> && <verification.check>`. When it is green, commit the work on the branch
+3. Run the check: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n>`. When it is green, commit the work on the branch
    with `git -C <slot path> add ...` and `git -C <slot path> commit -m "<message>"`, a message that names the story.
    Never commit red.
 
@@ -651,7 +651,7 @@ Your tests are at: <tester files, one per line>. Change only the files named abo
 test paths.
 
 The project's testing rules:
-- the check: `cd <absolute slot path> && <verification.check>` (the quick check: `cd <absolute slot path> && <verification.check> --quick`)
+- the check: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n>` (the quick check: `cd <absolute slot path> && <verification.check> --quick`)
 - the bench rule: <verification.benchRule, or "none">
 - the invariants: <config invariants, one per line>
 
@@ -779,7 +779,7 @@ findings format, the rounds and the pairing rule are in **Findings and fix round
    <path>: this file is not yours: leave it unchanged; write the missing test in a new file on a test path, or say why none is needed.
 
    The project's testing rules:
-   - the check: `cd <absolute slot path> && <verification.check>` (the quick check: `cd <absolute slot path> && <verification.check> --quick`)
+   - the check: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n>` (the quick check: `cd <absolute slot path> && <verification.check> --quick`)
    - the bench rule: <verification.benchRule, or "none">
    - the invariants: <config invariants, one per line>
 
