@@ -22,6 +22,10 @@ Show the table as the script printed it, then add at most three lines:
    **Approved** (waiting for a worker; `/next` takes it).
 2. What is flagged (`stale: ...`) and who fixes it: Review with a merged PR is board automation or the
    maintainer; a busy slot with a merged PR is `slot --release N`, a dropped one `slot --abandon N`;
+   `stale: closed after part <k> of <m> (gh issue reopen <n>)` is an issue at Done whose story was delivered in
+   several pull requests and only an earlier part has merged: the maintainer reopens it with `gh issue reopen <n>`,
+   then runs `/next <n>` (for an issue still open at Done the reopen does nothing and `/next <n>` resumes it at the
+   next part);
    a story at Spec, Spec review, In progress or Review with a branch, a slot or a pull request behind it is continued
    by `/spec N` (Spec, Spec review) or `/next N` (In progress, Review); with nothing behind it the maintainer moves
    it back to Ready or Approved. A `stalled` slot is one whose

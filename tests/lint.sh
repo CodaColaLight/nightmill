@@ -1709,10 +1709,60 @@ sp_gone skills/spec/SKILL.md '`/spec` takes no slot'
 sp_need schema/nightmill.schema.json '"specWarmup": { "type": "boolean", "default": false,'
 json_load templates/nightmill.example.json
 [ "$(json_get worktrees.specWarmup)" = false ] || { echo "FAIL: templates/nightmill.example.json: worktrees.specWarmup is not false"; fail=1; }
-sp_need README.md 'specWarmup' '`/spec` writes and reviews the spec in a slot' '21 + 22 × worktrees.slots'
+sp_need README.md 'specWarmup' '`/spec` writes and reviews the spec in a slot'
 sp_gone README.md '`/spec` takes no slot'
 sp_need skills/workflow/SKILL.md 'in `/fix all` and in `/spec`'
-sp_need skills/init/SKILL.md 'Bash(git -C <S> push -u origin <Sp>*)' '21 + 22 × worktrees.slots'
+sp_need skills/init/SKILL.md 'Bash(git -C <S> push -u origin <Sp>*)'
+
+echo "== a story in several pull requests (iteration 82)"
+# Iteration 82 (#368): a spec may list the pull requests of its story; only the last closes the issue and sets Review.
+# Each pin is searched in the file with newlines made spaces and runs of spaces made one.
+pr_flat() { tr '\n' ' ' < "$1" | sed -E 's/ +/ /g'; }
+pr_need() { # pr_need <file> <text>...
+  local f=$1 flatf t; shift
+  if [ ! -f "$f" ]; then echo "FAIL: $f does not exist"; fail=1; return 0; fi
+  flatf=$(pr_flat "$f")
+  for t in "$@"; do
+    case "$flatf" in *"$t"*) ;; *) echo "FAIL: $f does not say the several-pull-requests item: $t"; fail=1 ;; esac
+  done
+}
+pr_bullet() { # pr_bullet <file> <text>: the bullet (a line starting "- " and the lines after it up to the next bullet, heading or blank line) that holds <text>
+  awk -v want="$2" '
+    function flush() { if (b != "" && index(b, want)) { print b; found = 1 } b = "" }
+    /^- / || /^#/ || /^[ \t]*$/ { flush() }
+    /^- / { b = $0; next }
+    b != "" { b = b " " $0 }
+    END { flush(); if (!found) exit 1 }' "$1" | tr '\n' ' ' | sed -E 's/ +/ /g'
+}
+pr_need skills/next/SKILL.md \
+  'parts.sh" --spec' 'Iteration <N>, part <k> of <m>:' '<git.featurePrefix><N>-p<k>-' \
+  'Part of #<issue>' 'parts.sh" --scan' 'must not close it, but' \
+  'the status stays In progress: read it back' 'Closes #<issue>' \
+  'N2a' 'Resuming #<n> at part' \
+  'is closed, but only part <k> of <m> has merged (PR #<pr>); the rest of the story is not done. Fix: gh issue reopen <n>, then /next <n>.'
+pr_need skills/spec/SKILL.md '## Pull requests' 'parts.sh" --spec'
+pr_need skills/status/SKILL.md 'stale: closed after part'
+pr_need skills/workflow/SKILL.md \
+  'The PR that closes the issue is open' 'stays here until its last one opens' \
+  'except the earlier pull requests of a story delivered in several' 'docs/decisions/0005'
+pr_b=$(pr_bullet skills/workflow/SKILL.md 'only the last one says' || true)
+if [ -z "$pr_b" ]; then
+  echo "FAIL: skills/workflow/SKILL.md has no bullet with 'only the last one says'"; fail=1
+else
+  for t in 'Closes #<issue>' 'Review' 'Part of #<issue>' 'parts.sh --scan' 'a closing keyword stands only next to the issue that pull request closes'; do
+    case "$pr_b" in *"$t"*) ;; *) echo "FAIL: skills/workflow/SKILL.md: the bullet with 'only the last one says' lacks: $t"; fail=1 ;; esac
+  done
+fi
+pr_need skills/init/SKILL.md '6 rules' 'the six scripts of nightmill'
+case "$(pr_flat skills/init/SKILL.md)" in *'`parts`'*|*' parts,'*|*', parts'*|*' parts '*) ;; *) echo "FAIL: skills/init/SKILL.md does not name parts in group D"; fail=1 ;; esac
+pr_need README.md '**Six scripts**'
+[ -f docs/decisions/0005-a-story-in-several-pull-requests.md ] || { echo "FAIL: docs/decisions/0005-a-story-in-several-pull-requests.md does not exist"; fail=1; }
+for f in scripts/parts.sh scripts/lib/parts.awk tests/smoke-parts.sh; do
+  [ -f "$f" ] || { echo "FAIL: $f does not exist"; fail=1; }
+done
+grep -qF 'smoke-parts' tests/check.sh || { echo "FAIL: tests/check.sh does not run smoke-parts"; fail=1; }
+grep -qE '^map scripts/parts\.\*' tests/check.sh || { echo "FAIL: tests/check.sh has no 'map scripts/parts.*' line"; fail=1; }
+grep -qE '^map scripts/lib/parts\.awk' tests/check.sh || { echo "FAIL: tests/check.sh has no 'map scripts/lib/parts.awk' line"; fail=1; }
 
 echo "== shell"
 for f in scripts/*.sh scripts/lib/*.sh tests/*.sh; do

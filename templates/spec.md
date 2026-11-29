@@ -35,6 +35,10 @@ Status: draft, awaiting approval (#<issue>)
 
 <!-- Every file that changes, one line each with what changes; the CHANGELOG bullet in full. -->
 
+## Pull requests
+
+<!-- Optional. Only for a story delivered in more than one pull request: one line per pull request, in order, "<k>. <what> (criteria <numbers, comma-separated | none>)"; the last line closes the issue. -->
+
 ## Risks
 
 <!-- What can go wrong with the change or its rollout, and what limits it. -->

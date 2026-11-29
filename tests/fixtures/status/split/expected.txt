@@ -1,0 +1,12 @@
+ #  Title                    Status       Who  PR          Age  Flag
+20  Second part in progress  In progress  -    #53 merged   5h
+21  Closed after part one    Done         -    #50 merged   1d  stale: closed after part 1 of 2 (gh issue reopen 21)
+not shown: 1 at Done (use --all)
+
+slots
+slot  State  Agent  Branch  Skill  Step  Report  Since  PR  Flag
+   1  free
+   2  free
+   3  free
+   4  free
+capacity: slots 4 (config), agents 2 (default)
