@@ -90,12 +90,19 @@ P() { printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$((NOW - $3))" "$
 fresh() { : > "$PF"; }
 claude_row() { P 50 1 90000 0 300 S 0 / claude; }
 
-out=""; err=""; code=0
+out=""; err=""; code=0; note=""
+strip_note() { # the Git Bash note line, when the text form starts with it, goes to $note; $out keeps the rest
+  note=""
+  case "$out" in
+    "stray: note: "*) note=${out%%$'\n'*}; case "$out" in *$'\n'*) out=${out#*$'\n'} ;; *) out="" ;; esac ;;
+  esac
+}
 run() { # run [args]: strays.sh from the checkout; the output in $out, standard error in $err, the exit code in $code
   set +e
   out=$(cd "$M" && NIGHTMILL_PROCS_FIXTURE="$PF" bash "$ST" "$@" 2> "$tmp/err.txt"; echo "rc=$?")
   set -e
   code=${out##*rc=}; out=${out%rc=*}; out=${out%$'\n'}
+  strip_note
   err=$(cat "$tmp/err.txt")
 }
 code_is() { [ "$code" = "$2" ] || fail "$1: exit code $code, expected $2: $out / $err"; }
@@ -324,7 +331,7 @@ fresh
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*)
     run
-    [ "$(printf '%s\n' "$out" | head -n 1)" = "stray: note: Git Bash shows only processes it started, and a process started by Claude Code shows the parent 1" ] || fail "Git Bash: no note first: $out" ;;
+    [ "$note" = "stray: note: Git Bash shows only processes it started, and a process started by Claude Code shows the parent 1" ] || fail "Git Bash: no note first: $out" ;;
   *)
     run
     case "$out" in *"Git Bash"*) fail "the Git Bash note on another system: $out" ;; esac ;;
@@ -396,6 +403,7 @@ real() { # real: strays.sh with the real readers; $out, $err and $code as run se
   out=$(cd "$M" && env -u NIGHTMILL_PROCS_FIXTURE bash "$ST" "$@" 2> "$tmp/err.txt"; echo "rc=$?")
   set -e
   code=${out##*rc=}; out=${out%rc=*}; out=${out%$'\n'}
+  strip_note
   err=$(cat "$tmp/err.txt")
 }
 real_ok=1
