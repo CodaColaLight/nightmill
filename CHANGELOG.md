@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Iteration 86 (#232): /next writes the spec's delivered status line only once the pull request exists, with its real number: step 5 rebases, adds the CHANGELOG entry, runs the check, commits and pushes; step 6 opens the pull request, then writes Status: delivered in iteration <N> (PR #<pr>), runs the check, commits it as a second commit and pushes it without force, before Review and auto-merge. A run resumed at an open pull request (row N1) puts the line right before auto-merge. New report step status-line.
 - Iteration 84 (#349): limits.minutesPerIssue counts working time: the time after a slot reports stopped, handed-over or done until its next ledger line no longer counts, so a slot stopped or paused while it waits for the maintainer does not breach it; the key now takes 1 to 10080 minutes (one week; was 1440) in scripts/gate.sh, slot.sh --run-check and strays.sh. The default (180), the breach text, the slot marker and the ledger are unchanged.
 - Iteration 83 (#209): tests/smoke-check.sh tests the start order of the steps marked first (with --jobs 2, and ignored with --jobs 1), the claude steps as one ordered group beside the other steps, and two checks at once with one shared TMPDIR that is empty after both have exited.
 
