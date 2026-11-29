@@ -20,7 +20,7 @@ done
 cfg="$project/.claude/nightmill.json"
 [ -f "$cfg" ] || { echo "no $cfg (run /nightmill:init)" >&2; exit 1; }
 json_load "$cfg" || exit 1
-here=$(CDPATH= cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+here=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 src="$here/../templates/ISSUE_TEMPLATE"
 dst="$project/.github/ISSUE_TEMPLATE"
 mkdir -p "$dst"

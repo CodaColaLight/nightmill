@@ -30,7 +30,7 @@ set -euo pipefail
 
 usage() { echo "usage: validate-config.sh [--schema path] [--strict] [config | --base]" >&2; exit 2; }
 
-root=$(CDPATH= cd -- "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+root=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 config=""; schema=""; strict=0; base=0
 while [ $# -gt 0 ]; do
   case "$1" in

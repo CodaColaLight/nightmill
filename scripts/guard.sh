@@ -20,7 +20,7 @@
 # Needs bash and awk, no jq (lib/json.sh reads the event and the config); gh only for a status edit.
 set -uo pipefail
 
-here=$(CDPATH= cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+here=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$here/lib/json.sh"
 
 json_load /dev/stdin 2>/dev/null || exit 0

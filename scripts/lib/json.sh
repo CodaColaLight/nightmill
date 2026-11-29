@@ -25,7 +25,7 @@
 #                             ISSUE and KIND (iteration 79): the keys "issue" (bare) and "issueKind" directly after
 #                             since; an empty or absent ISSUE writes neither, the text of before byte for byte
 
-JSON_LIB_DIR=$(CDPATH= cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+JSON_LIB_DIR=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 JSON_FLAT=""
 
 _json_awk() { LC_ALL=C awk -f "$JSON_LIB_DIR/json.awk"; }
