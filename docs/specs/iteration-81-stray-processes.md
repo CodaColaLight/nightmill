@@ -1,6 +1,6 @@
 # Iteration 81: leftover processes of earlier runs are found and reported before a run starts an agent
 
-Status: draft, awaiting approval (#328)
+Status: delivered in iteration 81 (PR #429)
 
 Story #328, epic #47 (unattended runs). A new read-only script, `scripts/strays.sh [--porcelain]`, lists the processes
 that a run of this project left behind: processes whose working directory is a slot worktree, or the main checkout
