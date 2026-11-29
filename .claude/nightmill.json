@@ -41,8 +41,8 @@
     "benchRule": "A script that runs in the smoke tests keeps its scenario there; a new script flag gets a smoke step in the bash tests",
     "checkJobs": 4,
     "platform": "windows",
-    "checkBudgetSeconds": 300,
-    "stepBudgetSeconds": 120,
+    "checkBudgetSeconds": 360,
+    "stepBudgetSeconds": 180,
     "budgetEpic": 337
   },
   "limits": { "minutesPerIssue": 1440 },
