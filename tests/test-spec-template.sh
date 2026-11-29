@@ -42,6 +42,21 @@ else
     nxt=$(sed -n "$((ln + 2))p" "$tpl")
     case "$nxt" in '<!-- Optional.'*) ;; *) fail "templates/spec.md: the comment under '$h' does not begin 'Optional.'" ;; esac
   done
+  # iteration 82 (#368): the optional section for a story delivered in several pull requests, once, between
+  # '## Files touched' and '## Risks', its comment beginning 'Optional.'
+  c=$(grep -Fxc -- '## Pull requests' "$tpl")
+  if [ "$c" != 1 ]; then
+    fail "templates/spec.md has the heading '## Pull requests' $c times, not once"
+  else
+    ln=$(grep -Fxn -- '## Pull requests' "$tpl" | sed -n '1s/:.*//p')
+    lf=$(grep -Fxn -- '## Files touched' "$tpl" | sed -n '1s/:.*//p')
+    lr=$(grep -Fxn -- '## Risks' "$tpl" | sed -n '1s/:.*//p')
+    if [ -z "$lf" ] || [ -z "$lr" ] || [ "$ln" -le "$lf" ] || [ "$ln" -ge "$lr" ]; then
+      fail "templates/spec.md: '## Pull requests' is not between '## Files touched' and '## Risks'"
+    fi
+    nxt=$(sed -n "$((ln + 2))p" "$tpl")
+    case "$nxt" in '<!-- Optional.'*) ;; *) fail "templates/spec.md: the comment under '## Pull requests' does not begin 'Optional.'" ;; esac
+  fi
   if ! grep -Fq '| # | Acceptance criterion |' "$tpl"; then fail "templates/spec.md has no criteria table"; fi
   for w in S M L; do
     if ! grep -Fq "$w (" "$tpl"; then fail "templates/spec.md: the size estimate does not name the scale '$w'"; fi

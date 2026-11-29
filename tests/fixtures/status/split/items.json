@@ -1,0 +1,50 @@
+{
+  "items": [
+    {
+      "id": "PVTI_20",
+      "content": {
+        "number": 20,
+        "title": "[Story] Second part in progress",
+        "type": "Issue",
+        "repository": "acme/widgets",
+        "url": "https://github.com/acme/widgets/issues/20"
+      },
+      "labels": [
+        "story"
+      ],
+      "status": "In progress",
+      "title": "[Story] Second part in progress"
+    },
+    {
+      "id": "PVTI_21",
+      "content": {
+        "number": 21,
+        "title": "[Story] Closed after part one",
+        "type": "Issue",
+        "repository": "acme/widgets",
+        "url": "https://github.com/acme/widgets/issues/21"
+      },
+      "labels": [
+        "story"
+      ],
+      "status": "Done",
+      "title": "[Story] Closed after part one"
+    },
+    {
+      "id": "PVTI_22",
+      "content": {
+        "number": 22,
+        "title": "[Story] Both parts merged",
+        "type": "Issue",
+        "repository": "acme/widgets",
+        "url": "https://github.com/acme/widgets/issues/22"
+      },
+      "labels": [
+        "story"
+      ],
+      "status": "Done",
+      "title": "[Story] Both parts merged"
+    }
+  ],
+  "totalCount": 3
+}

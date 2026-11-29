@@ -1,0 +1,42 @@
+[
+  {
+    "number": 50,
+    "title": "Iteration 9, part 1 of 2: the scan (#21)",
+    "headRefName": "feat/9-p1-scan",
+    "state": "MERGED",
+    "isDraft": false,
+    "updatedAt": "2026-11-05T11:00:00Z",
+    "statusCheckRollup": [],
+    "closingIssuesReferences": []
+  },
+  {
+    "number": 51,
+    "title": "Iteration 10, part 1 of 2: the first (#22)",
+    "headRefName": "feat/10-p1-x",
+    "state": "MERGED",
+    "isDraft": false,
+    "updatedAt": "2026-11-05T11:00:00Z",
+    "statusCheckRollup": [],
+    "closingIssuesReferences": []
+  },
+  {
+    "number": 52,
+    "title": "Iteration 10, part 2 of 2: the second (#22)",
+    "headRefName": "feat/10-p2-x",
+    "state": "MERGED",
+    "isDraft": false,
+    "updatedAt": "2026-11-05T11:00:00Z",
+    "statusCheckRollup": [],
+    "closingIssuesReferences": []
+  },
+  {
+    "number": 53,
+    "title": "Iteration 11, part 1 of 2: the groundwork (#20)",
+    "headRefName": "feat/11-p1-y",
+    "state": "MERGED",
+    "isDraft": false,
+    "updatedAt": "2026-11-05T11:00:00Z",
+    "statusCheckRollup": [],
+    "closingIssuesReferences": []
+  }
+]

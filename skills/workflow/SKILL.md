@@ -59,16 +59,17 @@ Backlog > Ready > Spec > Spec review > Approved > In progress > Review > Done
 | Spec | An agent is writing the spec | the agent, the moment it picks the story up |
 | Spec review | The spec is written and merged; waiting for the maintainer | the agent, when the spec PR is open |
 | Approved | The maintainer approved the spec; **any** worker may implement it | **only the maintainer** |
-| In progress | Being implemented (stories) or fixed (bugs) | the agent, when it starts |
-| Review | A PR is open | the agent, when the PR opens |
+| In progress | Being implemented (stories) or fixed (bugs); a story in several pull requests stays here until its last one opens | the agent, when it starts, and again when board automation moved a story in several pull requests on while an earlier part is open or merged |
+| Review | The PR that closes the issue is open (for a story in several pull requests, its last one) | the agent, when that PR opens |
 | Done | Merged or closed | the PR's `Closes #N`, or the maintainer |
 
 Bugs skip the spec: Ready > In progress > Review > Done.
 
 The board must show the real state at every moment. Set a status the moment the state changes, then
 **read it back** (`gh project item-list`) before telling anyone a status. Never set Ready or Approved.
-Board automation may overwrite a status seconds after a PR is linked; after opening a PR set Review
-again once the link has registered. Look option ids up at runtime (`gh project field-list`); never
+Board automation may overwrite a status seconds after a PR is linked; after opening a PR that closes the issue set
+Review again once the link has registered, and after opening an earlier part of a story in several pull requests read
+In progress back and set it again when it moved (docs/decisions/0005). Look option ids up at runtime (`gh project field-list`); never
 keep them in notes.
 
 Four statuses are also set by the board's own **workflows**, not only by an agent: Backlog (item added),
@@ -85,13 +86,24 @@ options disables the workflows that pointed at a removed option.
 
 - An agent only works on issues whose status is Ready (spec, or bug fix) or Approved (implementation), and, named
   by number, on a story at Spec, Spec review, In progress or Review to finish its own work (**Picking an issue**).
-- Every PR closes exactly one story or fixes one bug. `/spec` writes the spec for a Ready story, `/next`
+- Every PR closes exactly one story or fixes one bug, except the earlier pull requests of a story delivered in
+  several (below). `/spec` writes the spec for a Ready story, `/next`
   implements an Approved one, `/fix` fixes a bug, `/story` files a story.
 - **Bugs are not iterations**: no spec, milestone, iteration number or CHANGELOG entry. A failing test
   first, then the smallest fix of the cause. A fix that needs one of `escalation.storyTriggers` is a story.
 - **A story only partly done**: file the rest as a new story under the same epic (`/story`), link both
   issues, say so in the PR, and let the PR close the old issue. Never leave a half-done issue open or
-  tick criteria that were not met.
+  tick criteria that were not met. This is for a story that ends partly done; an earlier pull request of a story
+  delivered in several (below) leaves the issue open on purpose, is not a story partly done and files no new story.
+- **A story in several pull requests**: a spec may list the pull requests of its story, in order, under
+  `## Pull requests` (`scripts/parts.sh --spec` reads it); only the last one says `Closes #<issue>` and sets Review;
+  every earlier one says `Part of #<issue>`, carries no closing keyword (close, closes, closed, fix, fixes, fixed,
+  resolve, resolves, resolved) next to the issue number in its title, body or any commit message (GitHub closes on
+  the keyword at the merge, in running prose too, such as "the next pull request closes #N"), is checked with
+  `scripts/parts.sh --scan` before it opens, and leaves the story In progress. An issue closed after an earlier part
+  is reopened by the maintainer (`gh issue reopen <n>`, then `/next <n>`; an archived board item is restored on the
+  board first). For every pull request, by `/fix` or by hand: a closing keyword stands only next to the issue that
+  pull request closes.
 - **Spec first.** The spec is a PR of its own (docs only, auto-merged). Implementation starts only
   from Approved. A spec that needs changes stays in Spec review while it is revised.
 
@@ -104,8 +116,10 @@ options disables the workflows that pointed at a removed option.
    `/spec` also takes Spec and Spec review, and `/next` also takes In progress and Review, but only to finish a story
    whose own artefacts exist: its branch (`<git.specPrefix><N>-*` for `/spec`, `<git.featurePrefix><N>-*` for `/next`,
    N the iteration number; for `/next` also the head of an open pull request that closes the issue), its slot (the
-   busy slot holding that branch, `/spec` and `/next`) and its pull requests (open, merged or closed). A status alone, or a
-   milestone alone, is not an artefact; more than one branch of the iteration is refused. Any other status is refused
+   busy slot holding that branch, `/spec` and `/next`) and its pull requests (open, merged or closed; for `/next` also
+   a merged part pull request of a story in several pull requests). A status alone, or a
+   milestone alone, is not an artefact; more than one branch of the iteration is refused (for `/next` and a story in
+   several pull requests, the branches of the part being made). Any other status is refused
    with one line that names the status found and the skill that takes it, for example
    `#12 is at Approved, not Ready, Spec or Spec review; /next takes it.` At Spec, Spec review, In progress or Review
    without its own artefacts the issue is refused with

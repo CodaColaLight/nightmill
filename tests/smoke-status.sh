@@ -564,6 +564,38 @@ grep -qF '"issue":"203","issueKind":"story"' "$tmp/out.txt" && grep -qF '"issue"
 grep -q '"issue": 0,' "$tmp/wt/.slots/slot-4.json" || fail "scenario g: the marker of slot 4 does not hold issue 0: $(cat "$tmp/wt/.slots/slot-4.json")"
 cp "$tmp/with-slots.json" "$tmp/work/.claude/nightmill.json"
 
+echo "== iteration 82 (#368): an issue closed after an earlier part of its story is flagged"
+# scenario split: #21 at Done with part 1 of 2 merged (flagged, shown without --all), #22 at Done with both parts
+# merged (no flag, hidden without --all), #20 In progress with a part merged (no flag)
+markers split
+flag21='stale: closed after part 1 of 2 (gh issue reopen 21)'
+for form in "" --all --porcelain --json; do
+  run_in "$tmp/work" split $form
+  [ "$code" = 0 ] || fail "scenario split ($form): exit code $code: $(cat "$tmp/err.txt")"
+  case "$form" in
+    "") expect "scenario split" "$FIX/split/expected.txt" ;;
+    --all) expect "scenario split (--all)" "$FIX/split/expected-all.txt" ;;
+    --porcelain) expect "scenario split (porcelain)" "$FIX/split/expected-porcelain.txt" ;;
+    --json) expect "scenario split (json)" "$FIX/split/expected.json" ;;
+  esac
+  [ ! -s "$tmp/err.txt" ] || fail "scenario split ($form): status printed on standard error: $(cat "$tmp/err.txt")"
+done
+run_in "$tmp/work" split
+out=$(cat "$tmp/out.txt")
+[ "$(printf '%s\n' "$out" | awk -v f="$flag21" 'index($0, f) && $1 == 21 { n++ } END { print n + 0 }')" = 1 ] || fail "scenario split: item 21 has no flag '$flag21': $out"
+case "$out" in *'Both parts merged'*) fail "scenario split: item 22 (both parts merged) is shown without --all: $out" ;; esac
+case "$out" in *'not shown: 1 at Done (use --all)'*) ;; *) fail "scenario split: the 'not shown' line must count only item 22: $out" ;; esac
+case "$out" in *'not shown: 2 at Done'*) fail "scenario split: the flagged Done item is counted as hidden: $out" ;; esac
+run_in "$tmp/work" split --all
+[ "$(grep -cF 'stale: closed after part' "$tmp/out.txt")" = 1 ] || fail "scenario split --all: only item 21 carries the flag: $(cat "$tmp/out.txt")"
+run_in "$tmp/work" split --porcelain
+[ "$(awk -F '\t' '$1 == "item" && $2 == 21 { print $7 }' "$tmp/out.txt")" = "$flag21" ] || fail "scenario split: field 7 of the item record of 21 is not the flag: $(cat "$tmp/out.txt")"
+[ "$(awk -F '\t' '$1 == "item" && $2 == 22' "$tmp/out.txt" | wc -l | tr -d ' ')" = 0 ] || fail "scenario split: item 22 is in the porcelain without --all"
+fields_ok "porcelain split"
+run_in "$tmp/work" split --json
+grep -qF "\"flag\":\"$flag21\"" "$tmp/out.txt" || fail "scenario split: the JSON of item 21 has no flag: $(cat "$tmp/out.txt")"
+cp "$tmp/with-slots.json" "$tmp/work/.claude/nightmill.json"
+
 echo "== the lint notices a status script that changes the board"
 cp_dir="$tmp/repocopy"; mkdir -p "$cp_dir"
 ( cd "$here" && tar -cf - --exclude=.git . ) | ( cd "$cp_dir" && tar -xf - )

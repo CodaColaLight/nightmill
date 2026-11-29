@@ -58,6 +58,7 @@ not a conversation.
 | `scripts/gate.sh` | Checks the pause flag and the limits before a step: exit 0 go, 1 paused, 2 cannot check, 3 a limit is breached, 4 the epic is paused. Changes nothing. |
 | `scripts/status.sh` | Read-only: the table behind `/nightmill:status`, also as `--porcelain` or `--json`. |
 | `scripts/models.sh` | Read-only: the table behind `/nightmill:models`. |
+| `scripts/parts.sh` | Read-only: `--spec <file>` lists the pull requests of a story delivered in several (the spec's `## Pull requests`); `--scan --issue N` finds a closing keyword next to #N in a pull request's title, body and commit messages. No network, no file written. |
 | `scripts/validate-config.sh` | Checks a config against the schema: an error per wrong value, a warning per unknown key (an error with `--strict`); `--base` checks the one on the base branch. |
 | `scripts/guard.sh` | The PreToolUse hook: refuses a status edit to Ready or Approved, a merge without `--auto`, a force push, a push to the base branch and the other commands the workflow forbids. |
 | `scripts/session-start.sh` | The SessionStart hook: where the project has no `.claude/nightmill.json`, one line that makes Claude offer `/nightmill:init`. |
@@ -151,11 +152,11 @@ pull request. So `/init` has a second plan line, **Run permissions**, that adds 
 - **The git commands in each slot**, written `git -C <slot> ...` for every slot from 1 to `worktrees.slots`: the
   subcommands `/next`, `/fix` and their agents run there (status, diff, log, add, commit, stash, the plumbing for
   the tester's files, the two `reset` forms, the rebase and a push with the spec, feature or fix prefix).
-- **Five scripts** at the plugin's folder, `slot`, `room`, `gate`, `validate-config` and `status`, in the bash form, and the
+- **Six scripts** at the plugin's folder, `slot`, `room`, `gate`, `validate-config`, `status` and `parts`, in the bash form, and the
   quick check (`<verification.check> --quick`). The full and the affected check in a slot are written through
   `slot.sh --run-check` and so fall under the slot script's rule.
 
-That makes `21 + 22 × worktrees.slots` rules (65 for 2 slots) and one directory. The skills write each of those
+That makes `22 + 22 × worktrees.slots` rules (66 for 2 slots) and one directory. The skills write each of those
 commands in exactly one form, because a rule matches only the text that is typed: in a slot always
 `git -C <absolute slot path> ...`, the quick check as `cd <absolute slot path> && <verification.check> --quick`, the
 full and the affected check as `bash "<plugin>/scripts/slot.sh" --run-check --slot <n> [--affected]`.
@@ -1117,6 +1118,7 @@ bash tests/smoke-hook.sh    # the SessionStart hook
 bash tests/smoke-release.sh # the release script (git only)
 bash tests/smoke-validate.sh # the config validator
 bash tests/smoke-status.sh  # status.sh against fixtures and a fake gh
+bash tests/smoke-parts.sh   # parts.sh: the spec's pull requests and the closing-keyword scan
 bash tests/smoke-template-board.sh # template-board.sh against fixtures and a fake gh
 bash tests/smoke-models.sh  # models.sh: the table of the role models
 bash tests/smoke-load.sh    # load.sh against a fixture of readings

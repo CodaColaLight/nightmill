@@ -130,6 +130,7 @@ add bash smoke-json.sh jq
 add bash smoke-load.sh
 add bash smoke-models.sh
 add bash smoke-panel.sh
+add bash smoke-parts.sh
 add bash smoke-release.sh alone
 add bash smoke-render.sh
 add bash smoke-room.sh
@@ -221,6 +222,8 @@ map scripts/lib/load.sh smoke-load.sh,smoke-room.sh,smoke-control.sh,test-lib-lo
 map scripts/load.* smoke-load.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh
 map scripts/models.* smoke-models.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh
 map scripts/new-worktree.* test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-slot-low-defects.sh
+map scripts/lib/parts.awk smoke-parts.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh
+map scripts/parts.* smoke-parts.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh
 map scripts/panel.* smoke-panel.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh
 map scripts/release.* smoke-release.sh,test-lint-pipefail.sh,test-release-resume.sh,test-release-low-defects.sh,test-script-modes.sh,test-mktemp-template.sh
 map scripts/render-templates.* smoke-render.sh,test-lint-pipefail.sh,test-render-quoting.sh,test-script-modes.sh,test-mktemp-template.sh

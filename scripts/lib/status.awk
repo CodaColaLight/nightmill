@@ -134,6 +134,24 @@ function belongs(k, n) {
   return (index(pcloses[k], "," n ",") > 0 || index(ptitle[k], "(#" n ")") > 0)
 }
 
+# iteration 82 (#368): the merged part pull requests of issue n ("Iteration <N>, part <k> of <m>: <what> (#n)");
+# when one has merged and none with <k> equal to its <m>, the flag of an issue closed after an earlier part, else ""
+function closed_early(n,   k, t, km, kk, mm, best, bm, last) {
+  best = 0; last = 0
+  for (k = 0; k < np; k++) {
+    if (!belongs(k, n) || isspec(k) || prstate(k) != "merged") continue
+    t = ptitle[k]
+    if (t !~ /^Iteration [0-9]+, part [1-9] of [1-9]: ./) continue
+    if (length(t) < length(" (#" n ")") + 1 || substr(t, length(t) - length(" (#" n ")") + 1) != " (#" n ")") continue
+    km = substr(t, index(t, ", part ") + 7, 6)
+    kk = substr(km, 1, 1) + 0; mm = substr(km, 6, 1) + 0
+    if (kk == mm) last = 1
+    if (kk > best) { best = kk; bm = mm }
+  }
+  if (best == 0 || last) return ""
+  return "stale: closed after part " best " of " bm " (gh issue reopen " n ")"
+}
+
 function isspec(k) {
   return (specprefix != "" && substr(phead[k], 1, length(specprefix)) == specprefix)
 }
@@ -325,7 +343,8 @@ BEGIN {
     if (itype[i] != "Issue") continue
     if (epic != "" && index(ilabels[i], "," epic ",") > 0) continue
     if (!(istatus[i] in rank)) continue
-    if (!all && (istatus[i] == st_backlog || istatus[i] == st_done)) {
+    # a Done item closed after an earlier part of its story is shown, and not counted as hidden (iteration 82)
+    if (!all && (istatus[i] == st_backlog || (istatus[i] == st_done && closed_early(inum[i]) == ""))) {
       if (istatus[i] == st_backlog) hidden_backlog++; else hidden_done++
       continue
     }
@@ -371,6 +390,8 @@ BEGIN {
       }
     } else if (s == st_inprogress) {
       if (count_prs(n, "impl", "open draft merged closed") == 0 && nbusy == 0 && !young && (n in age_at)) flag = "stale: In progress, no PR and no busy slot"
+    } else if (s == st_done) {
+      flag = closed_early(n)
     } else if (s == st_spec) {
       if (count_prs(n, "spec", "open draft merged") == 0 && !young && (n in age_at)) flag = "stale: Spec but no spec PR"
     }

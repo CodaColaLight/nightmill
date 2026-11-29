@@ -1,0 +1,7 @@
+item	20	In progress	-	#53 merged	5h		Second part in progress
+item	21	Done	-	#50 merged	1d	stale: closed after part 1 of 2 (gh issue reopen 21)	Closed after part one
+slot	1	free										
+slot	2	free										
+slot	3	free										
+slot	4	free										
+capacity	slots 4 (config), agents 2 (default)

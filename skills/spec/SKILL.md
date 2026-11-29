@@ -258,7 +258,10 @@ rule. The spec file is the writer's.
    exactly that path), that its first heading starts `# Iteration <N>:` and that it has the line
    `Status: draft, awaiting approval (#<issue>)`. In a resumed run (S5) no change at all is accepted too, when the
    spec file on the branch has the right form. That is the form only; whether the spec is good is for the
-   reviewer and the maintainer. The headings of templates/spec.md are checked by the reviewer, not here. In a slot, a
+   reviewer and the maintainer. The headings of templates/spec.md are checked by the reviewer, not here. When the
+   spec has the heading `## Pull requests`,
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/parts.sh" --spec <file> --criteria <c>` exits 0 (`<c>` the count of the
+   issue's acceptance criteria); exit 1 is a wrong form, with its reason (its standard error). In a slot, a
    spec file at `<main checkout>/<spec path>` that did not exist before the launch is a wrong form:
    `Stopped: the specWriter returned partial: the spec file was written in the main checkout, not in slot <s>`. The
    session does not delete or move that file; only the maintainer deletes files.
@@ -325,7 +328,8 @@ Write the spec from the acceptance criteria: exact rules and numbers (numbers li
 issue), a "Not done" list, and the status line `Status: draft, awaiting approval (#<issue>)` directly under the
 title `# Iteration <N>: <what>`. Say whether the change is one of <escalation.storyTriggers> and whether the
 manual check of <verification.manualCheckPaths> applies. Add no scope the issue does not ask for, and do not
-contradict a decision or a spec that exists.
+contradict a decision or a spec that exists. When the story needs more than one pull request, add the section
+`## Pull requests` of the template, one line per pull request in order, the last one closing the issue.
 
 <only when the size limit applies: The spec has at most <iterations.maxSpecLines> lines, every line of the file
 counted (blank lines, headings and the status line too). If the story cannot be specified within that, write no spec
