@@ -53,6 +53,7 @@ not a conversation.
 | `scripts/panel.sh` | Read-only: the slot lines the pane draws, from `slot --status --porcelain`. |
 | `scripts/dashboard.sh` | Read-only: a page in the browser with every slot and its agent (running, stalled), and what waits at Spec review and Approved, rewritten every `dashboardRefreshSeconds`. Changes nothing. |
 | `scripts/room.sh` | Before `/next`, `/spec` and `/fix` start an agent: checks free memory and CPU load, and pauses while the machine has no room. Changes nothing. |
+| `scripts/strays.sh` | Read-only: lists the processes earlier runs left behind in the checkout or a slot, for the room check and `/status`. Stops nothing. |
 | `scripts/control.sh` | One controller pass: measures like the load command and changes the live agent limit (and slot count) only through `slot --capacity`, only in `apply` mode. Stops nothing. |
 | `scripts/drive.sh` | Runs `/nightmill:fix all` and `/nightmill:next <N>` headless in a loop until nothing is Ready or Approved, the time limit is reached or the kill switch is set, then posts one summary. Sets no status. |
 | `scripts/gate.sh` | Checks the pause flag and the limits before a step: exit 0 go, 1 paused, 2 cannot check, 3 a limit is breached, 4 the epic is paused. Changes nothing. |
@@ -773,6 +774,18 @@ start back: it never changes the agent limit, stops an agent or frees a slot. A 
 `worktrees.stalledAfterMinutes` shows stalled in `/status` while it waits. To switch the check off:
 `"parallel": { "roomCheck": false }`.
 
+The room check also names the processes an earlier run left behind (`bash scripts/strays.sh [--porcelain]`, which
+`/status` shows too, as `leftover:` lines): a process whose working directory is a slot worktree, or the main checkout
+when a session started it (a Claude Code process among its ancestors, or orphaned with `CLAUDECODE=1` in its
+environment), at least 10 minutes old, and whose slot is free or its take died, that outlived its step in the slot
+ledger, that uses 10% of a core or more with no run behind it, or that runs longer than `limits.minutesPerIssue`. Each
+line gives the process id, the slot (or none), how long it has run, its CPU and memory use, the reason and the command;
+at most five are shown, `bash scripts/strays.sh` lists them all. The lines never hold a start, and nothing is ever
+stopped: the skill says them before it starts an agent, and the maintainer decides; a stop is a separate step the
+maintainer asks for by process id. Linux and Git Bash read `/proc`; macOS needs `ps` and `lsof`; another system says
+`not checked: unavailable`. Git Bash sees only the processes it started, and a process Claude Code started shows the
+parent 1 there, so its list can name a busy process whose session is alive (it says so in a note).
+
 ### Adjusting the limit to the load
 
 ```sh
@@ -1123,6 +1136,7 @@ bash tests/smoke-template-board.sh # template-board.sh against fixtures and a fa
 bash tests/smoke-models.sh  # models.sh: the table of the role models
 bash tests/smoke-load.sh    # load.sh against a fixture of readings
 bash tests/smoke-room.sh   # room.sh against a fixture of readings
+bash tests/smoke-strays.sh # strays.sh: the leftover processes against a fixture and real busy loops
 bash tests/smoke-control.sh # control.sh against fixtures of readings and a fixed clock
 bash tests/smoke-dashboard.sh # dashboard.sh against fixtures and a fake gh
 bash tests/smoke-panel.sh   # panel.sh against fixtures

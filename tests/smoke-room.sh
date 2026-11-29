@@ -44,6 +44,9 @@ fixture mem-gone "30 - 16000" "40 6500 16000" "50 7000 16000"
 fixture mem-gone-high "95 - 16000" "95 6000 16000" "95 6000 16000"
 fixture all-gone "30 - 16000" "- 6500 16000" "50 7000 16000"
 fixture one "30 6000 16000"
+# iteration 81 (#328): the room check runs strays.sh; every case but the leftover ones sees a machine with no process of the project
+: > "$tmp/fx/procs-empty"
+unset PROCS
 
 status_before=$(git -C "$tmp/work" status --porcelain --untracked-files=all)
 
@@ -52,7 +55,7 @@ run_in() { # run_in <dir> <fixture path> [args]: the output in out.txt and err.t
   shift 2
   t0=$(date +%s)
   set +e
-  (cd "$dir" && NIGHTMILL_LOAD_FIXTURE="$fx" bash "$R" "$@") > "$tmp/out.txt" 2> "$tmp/err.txt"
+  (cd "$dir" && NIGHTMILL_PROCS_FIXTURE="${PROCS:-$tmp/fx/procs-empty}" NIGHTMILL_LOAD_FIXTURE="$fx" bash "$R" "$@") > "$tmp/out.txt" 2> "$tmp/err.txt"
   code=$?
   set -e
   t1=$(date +%s)
@@ -245,7 +248,7 @@ usage_case "13 digits" --since 1234567890123
 usage_case "--since without a value" --since
 usage_case "--since twice" --since 1 --since 2
 set +e
-(cd "$tmp/outside" && GIT_CEILING_DIRECTORIES="$tmp" NIGHTMILL_LOAD_FIXTURE="$tmp/fx/ok" bash "$R") > "$tmp/out.txt" 2> "$tmp/err.txt"
+(cd "$tmp/outside" && GIT_CEILING_DIRECTORIES="$tmp" NIGHTMILL_PROCS_FIXTURE="$tmp/fx/procs-empty" NIGHTMILL_LOAD_FIXTURE="$tmp/fx/ok" bash "$R") > "$tmp/out.txt" 2> "$tmp/err.txt"
 code=$?
 set -e
 code_is "outside a checkout" 2
@@ -261,6 +264,69 @@ run one
 code_is "one sample" 2
 no_out "one sample"
 has_err "one sample" "load: NIGHTMILL_LOAD_FIXTURE needs at least 2 samples"
+
+echo "== 10b. leftover processes (iteration 81, #328)"
+# seven leftovers in the checkout (orphans with the Claude Code mark, busy, two hours old), processor use 70 down to 30
+work_p=$(cd "$tmp/work" && pwd -P)
+mk_procs() { # mk_procs <file>: the fixture of seven leftovers
+  local t i cpu=(70 60 50 45 40 35 30)
+  t=$(date +%s)
+  : > "$1"
+  for i in 0 1 2 3 4 5 6; do
+    printf '%s\t1\t%s\t%s\t100\tS\t1\t%s\tnode s%s.js\n' "$((101 + i))" "$((t - 7200))" "${cpu[$i]}" "$work_p" "$i" >> "$1"
+  done
+}
+mk_procs "$tmp/fx/procs-seven"
+PROCS="$tmp/fx/procs-seven"
+leftover_lines="room: leftover process 101, no slot, running 2h00m, CPU 70%, memory 100 MB, busy with no run behind it: node s0.js
+room: leftover process 102, no slot, running 2h00m, CPU 60%, memory 100 MB, busy with no run behind it: node s1.js
+room: leftover process 103, no slot, running 2h00m, CPU 50%, memory 100 MB, busy with no run behind it: node s2.js
+room: leftover process 104, no slot, running 2h00m, CPU 45%, memory 100 MB, busy with no run behind it: node s3.js
+room: leftover process 105, no slot, running 2h00m, CPU 40%, memory 100 MB, busy with no run behind it: node s4.js
+room: and 2 more leftover processes (bash scripts/strays.sh lists them)"
+run ok
+code_is "leftovers, room" 0
+no_err "leftovers, room"
+expect_out "leftovers, room" "$leftover_lines
+$room_ok"
+run short
+code_is "leftovers, no room" 1
+[ "$(head -n 6 "$tmp/out.txt")" = "$leftover_lines" ] || { cat "$tmp/out.txt"; fail "leftovers, no room: the leftover lines are not first"; }
+line7=$(sed -n 7p "$tmp/out.txt"); case "$line7" in "room: waiting for memory"*) ;; *) { cat "$tmp/out.txt"; fail "leftovers, no room: the waiting line does not follow them"; } ;; esac
+run cpu-gone
+code_is "leftovers, a measure unavailable" 0
+[ "$(sed -n 1p "$tmp/out.txt")" = "room: CPU load not checked: unavailable (sample 2 has no CPU reading)" ] || { cat "$tmp/out.txt"; fail "the unavailable-measure line is not first"; }
+[ "$(sed -n 2p "$tmp/out.txt")" = "$(printf '%s\n' "$leftover_lines" | sed -n 1p)" ] || { cat "$tmp/out.txt"; fail "the leftover lines do not follow the unavailable-measure line"; }
+[ "$(tail -n 1 "$tmp/out.txt")" = "room: yes: free memory 6000 MB (at least 2000), CPU not checked" ] || { cat "$tmp/out.txt"; fail "the result line is not last"; }
+run ok --since "$(date +%s)"
+code_is "leftovers, --since" 0
+has_line "leftovers, --since" "$(printf '%s\n' "$leftover_lines" | sed -n 1p)"
+# one leftover: no "and more" line
+head -n 1 "$tmp/fx/procs-seven" > "$tmp/fx/procs-one"
+PROCS="$tmp/fx/procs-one"
+run ok
+code_is "one leftover" 0
+expect_out "one leftover" "$(printf '%s\n' "$leftover_lines" | sed -n 1p)
+$room_ok"
+printf 'unavailable\tno process list here\n' > "$tmp/fx/procs-unavailable"
+PROCS="$tmp/fx/procs-unavailable"
+run ok
+code_is "leftovers unavailable" 0
+no_err "leftovers unavailable"
+expect_out "leftovers unavailable" "room: leftover processes not checked: unavailable (no process list here)
+$room_ok"
+PROCS="$tmp/fx/procs-missing"
+run ok
+code_is "leftovers, missing fixture" 0
+expect_out "leftovers, missing fixture" "room: leftover processes not checked: stray: cannot read NIGHTMILL_PROCS_FIXTURE: $tmp/fx/procs-missing
+$room_ok"
+PROCS="$tmp/fx/procs-seven"
+set_parallel '"roomCheck": false, "roomPauseSeconds": 90'
+run short
+code_is "leftovers, off" 0
+expect_out "leftovers, off" "room: not checked (parallel.roomCheck is false)"
+par
+unset PROCS
 
 echo "== 11. nothing is changed"
 [ "$(cat "$cfg")" = "$written" ] || fail "the config changed"

@@ -27,6 +27,10 @@
 # <git common dir>/nightmill-check.tsv of the main checkout (written by nightmill's tests/check.sh) against the budgets.
 # --budget prints only that line (or 'check time: no budget set') and exits 0; it needs git and the config, not gh.
 # --porcelain and --json do not show it.
+# The leftover processes (iteration 81, docs/specs/iteration-81-stray-processes.md decision 9): the text form runs
+# scripts/strays.sh and prints, after the capacity line and before the check time line, at most five 'leftover: process'
+# lines and 'leftover: and <j> more ...', or 'leftover: not checked: ...'; nothing for an empty list. --porcelain,
+# --json and --budget do not run it, and it never changes the exit code.
 # NIGHTMILL_NOW (seconds since 1970, with the local time zone taken as UTC) fixes the clock; the smoke test uses it.
 set -euo pipefail
 
@@ -172,5 +176,20 @@ ST_ALL=$all ST_PORCELAIN=$porcelain ST_JSON=$json ST_CAPACITY="${capline#capacit
   ST_SLOTS_CONFIGURED=$slots_configured LC_ALL=C awk -f "$here/lib/status.awk"
 if [ "$slots_configured" = 1 ] && [ "$json" = 0 ]; then
   if [ "$porcelain" = 1 ]; then printf 'capacity\t%s\n' "${capline#capacity: }"; else printf '%s\n' "$capline"; fi
+fi
+# the leftover processes of earlier runs (iteration 81), text form only: the lines of strays.sh, at most five
+if [ "$porcelain" = 0 ] && [ "$json" = 0 ]; then
+  st_rc=0
+  bash "$here/strays.sh" > "$tmp/strays.txt" 2> "$tmp/strays.err" || st_rc=$?
+  case "$st_rc" in
+    0) LC_ALL=C awk '
+         sub(/^stray: process /, "") { n++; if (n <= 5) print "leftover: process " $0 }
+         END { if (n > 5) print "leftover: and " (n - 5) " more (bash scripts/strays.sh lists them)" }' "$tmp/strays.txt" ;;
+    1) st_why=$(sed -n 's/^stray: not checked: //p' "$tmp/strays.txt" | head -n 1)
+       [ -n "$st_why" ] || st_why=$(tr '\n' ' ' < "$tmp/strays.err" | sed 's/ *$//')
+       echo "leftover: not checked: $st_why" ;;
+    *) st_why=$(tr '\n' ' ' < "$tmp/strays.err" | sed 's/ *$//')
+       echo "leftover: not checked: ${st_why:-strays.sh ended with exit code $st_rc}" ;;
+  esac
 fi
 if [ "$porcelain" = 0 ] && [ "$json" = 0 ] && { [ "$b_check" -gt 0 ] || [ "$b_step" -gt 0 ]; }; then check_time_line; fi

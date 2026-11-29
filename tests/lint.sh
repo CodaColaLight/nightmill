@@ -1764,6 +1764,36 @@ grep -qF 'smoke-parts' tests/check.sh || { echo "FAIL: tests/check.sh does not r
 grep -qE '^map scripts/parts\.\*' tests/check.sh || { echo "FAIL: tests/check.sh has no 'map scripts/parts.*' line"; fail=1; }
 grep -qE '^map scripts/lib/parts\.awk' tests/check.sh || { echo "FAIL: tests/check.sh has no 'map scripts/lib/parts.awk' line"; fail=1; }
 
+echo "== strays is wired"
+# Iteration 81 (#328): scripts/strays.sh only reports. Neither script file stops, signals or renices a process, calls gh
+# or a slot script's changing option; the room and status scripts run it; the workflow skill says the leftover line and
+# that a stop is a separate step; the README names it; the test is a step of the check.
+for st_f in scripts/strays.sh scripts/lib/strays.awk tests/smoke-strays.sh; do
+  [ -f "$st_f" ] || { echo "FAIL: $st_f does not exist"; fail=1; }
+done
+for st_f in scripts/strays.sh scripts/lib/strays.awk; do
+  [ -f "$st_f" ] || continue
+  st_code=$(grep -v '^[[:space:]]*#' "$st_f" || true)
+  if grep -qE '(^|[^A-Za-z0-9_.-])(kill|pkill|killall|renice|taskkill|Stop-Process)([^A-Za-z0-9_-]|$)' <<<"$st_code"; then
+    echo "FAIL: $st_f stops or signals a process"; fail=1
+  fi
+  if grep -qE '(^|[^A-Za-z0-9_.-])gh[[:space:]]' <<<"$st_code"; then
+    echo "FAIL: $st_f calls gh"; fail=1
+  fi
+  for st_o in --take --release --abandon --reap --report --run-check --slot-count --agent-limit --clear; do
+    if grep -qF -- "$st_o" <<<"$st_code"; then echo "FAIL: $st_f uses $st_o"; fail=1; fi
+  done
+done
+for st_f in scripts/room.sh scripts/status.sh; do
+  grep -qF 'strays.sh' "$st_f" || { echo "FAIL: $st_f does not run strays.sh"; fail=1; }
+done
+grep -qF 'room: leftover process' skills/workflow/SKILL.md || { echo "FAIL: skills/workflow/SKILL.md does not say the 'room: leftover process' line"; fail=1; }
+case "$(tr '\n' ' ' < skills/workflow/SKILL.md | tr -s ' ')" in *'a stop is a separate step'*) ;; *) echo "FAIL: skills/workflow/SKILL.md does not say that a stop is a separate step"; fail=1 ;; esac
+grep -qF 'strays.sh' README.md || { echo "FAIL: README.md does not name scripts/strays.sh"; fail=1; }
+grep -qF 'smoke-strays' tests/check.sh || { echo "FAIL: tests/check.sh does not run smoke-strays"; fail=1; }
+grep -qE '^map scripts/strays\.\*' tests/check.sh || { echo "FAIL: tests/check.sh has no 'map scripts/strays.*' line"; fail=1; }
+grep -qE '^map scripts/lib/strays\.awk' tests/check.sh || { echo "FAIL: tests/check.sh has no 'map scripts/lib/strays.awk' line"; fail=1; }
+
 echo "== shell"
 for f in scripts/*.sh scripts/lib/*.sh tests/*.sh; do
   bash -n "$f" || { echo "FAIL: $f does not parse"; fail=1; }

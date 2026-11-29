@@ -26,6 +26,9 @@ cat > .claude/nightmill.json <<'EOF'
   "worktrees": { "root": "../wt", "slots": 4 }
 }
 EOF
+# iteration 81 (#328): the text form runs strays.sh; every case but the leftover ones sees a machine with no process of the project
+: > "$tmp/procs-empty"
+export NIGHTMILL_PROCS_FIXTURE="$tmp/procs-empty"
 sed '/"worktrees"/d; s/"specPrefix": "spec\/" },/"specPrefix": "spec\/" }/' .claude/nightmill.json > "$tmp/no-slots.json"
 cp .claude/nightmill.json "$tmp/with-slots.json"
 mkdir "$tmp/plain" && git init -q -b main "$tmp/plain"
@@ -595,6 +598,47 @@ fields_ok "porcelain split"
 run_in "$tmp/work" split --json
 grep -qF "\"flag\":\"$flag21\"" "$tmp/out.txt" || fail "scenario split: the JSON of item 21 has no flag: $(cat "$tmp/out.txt")"
 cp "$tmp/with-slots.json" "$tmp/work/.claude/nightmill.json"
+
+echo "== leftover processes (iteration 81, #328)"
+# one leftover in the free slot 3 of scenario a: a line after the capacity line, the text form only
+echo "$NOW" > "$tmp/clock"
+wt_p=$(cd "$tmp/wt" && pwd -P)
+mkdir -p "$wt_p/slot-3"
+printf '4242\t1\t%s\t0\t12\tS\t0\t%s\tsleep 99999\n' "$((NOW - 7200))" "$wt_p/slot-3" > "$tmp/procs-one"
+leftover_line="leftover: process 4242, slot 3, running 2h00m, CPU 0%, memory 12 MB, slot 3 is free: sleep 99999"
+markers a
+mkdir -p "$tmp/wt/slot-3"
+export NIGHTMILL_CLOCK_FILE="$tmp/clock"
+export NIGHTMILL_PROCS_FIXTURE="$tmp/procs-one"
+run_in "$tmp/work" a
+[ "$code" = 0 ] || fail "leftover: exit code $code: $(cat "$tmp/err.txt")"
+[ "$(tail -n 1 "$tmp/out.txt")" = "$leftover_line" ] || fail "leftover: not the last line: $(tail -n 3 "$tmp/out.txt")"
+[ "$(tail -n 2 "$tmp/out.txt" | head -n 1)" = "capacity: slots 4 (config), agents 2 (default)" ] || fail "leftover: the line does not follow the capacity line"
+[ "$(sed '$d' "$tmp/out.txt")" = "$(cat "$FIX/a/expected.txt")" ] || fail "leftover: the rest of the table changed"
+[ ! -s "$tmp/err.txt" ] || fail "leftover: standard error: $(cat "$tmp/err.txt")"
+run_in "$tmp/work" a --porcelain
+[ "$code" = 0 ] || fail "leftover, porcelain: exit code $code"
+expect "leftover, porcelain" "$FIX/a/expected-porcelain.txt"
+run_in "$tmp/work" a --json
+[ "$code" = 0 ] || fail "leftover, json: exit code $code"
+expect "leftover, json" "$FIX/a/expected.json"
+# with a check budget the check time line stays the last line, after the leftover line
+sed 's/"maintainer": { "name": "Alex" },/"maintainer": { "name": "Alex" },\n  "verification": { "stepBudgetSeconds": 60 },/' "$tmp/with-slots.json" > "$tmp/work/.claude/nightmill.json"
+grep -q stepBudgetSeconds "$tmp/work/.claude/nightmill.json" || fail "leftover: the config copy has no budget"
+run_in "$tmp/work" a
+[ "$code" = 0 ] || fail "leftover, budget: exit code $code: $(cat "$tmp/err.txt")"
+case "$(tail -n 1 "$tmp/out.txt")" in "check time:"*) ;; *) fail "leftover, budget: the check time line is not last: $(tail -n 3 "$tmp/out.txt")" ;; esac
+[ "$(tail -n 2 "$tmp/out.txt" | head -n 1)" = "$leftover_line" ] || fail "leftover, budget: the leftover line is not before the check time line"
+cp "$tmp/with-slots.json" "$tmp/work/.claude/nightmill.json"
+printf 'unavailable\tno process list here\n' > "$tmp/procs-unavailable"
+export NIGHTMILL_PROCS_FIXTURE="$tmp/procs-unavailable"
+run_in "$tmp/work" a
+[ "$code" = 0 ] || fail "leftover unavailable: exit code $code"
+[ "$(tail -n 1 "$tmp/out.txt")" = "leftover: not checked: unavailable (no process list here)" ] || fail "leftover unavailable: $(tail -n 2 "$tmp/out.txt")"
+export NIGHTMILL_PROCS_FIXTURE="$tmp/procs-empty"
+unset NIGHTMILL_CLOCK_FILE
+run_in "$tmp/work" a
+[ "$(cat "$tmp/out.txt")" = "$(cat "$FIX/a/expected.txt")" ] || fail "an empty process list changed the table"
 
 echo "== the lint notices a status script that changes the board"
 cp_dir="$tmp/repocopy"; mkdir -p "$cp_dir"
