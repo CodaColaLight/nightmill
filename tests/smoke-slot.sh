@@ -2487,4 +2487,28 @@ in_repo tw4 --status
 in_repo tw4 --status --porcelain
 [ "$out" = "$(printf '1\tfree\n2\tfree')" ] || fail "twins keys: --status --porcelain does not list slots 1 and 2 only: $out"
 
+echo "== spec take, report and abandon"
+mkbase sp1 main "echo warm > warmed.txt"
+in_repo sp1 --take spec/9-x --skip-warmup
+[ "$rc" = 0 ] || fail "spec take: the take exited $rc: $out / $err"
+case "$out" in *"Slot 1 is yours"*) ;; *) fail "spec take: no 'Slot 1 is yours': $out" ;; esac
+[ ! -f "$tmp/sp1/wt/slot-1/client/warmed.txt" ] || fail "spec take: --skip-warmup ran the warm-up"
+in_repo sp1 --report write-spec --slot 1 --skill spec --role specWriter
+[ "$rc" = 0 ] || fail "spec take: the report exited $rc: $out / $err"
+in_repo sp1 --status --porcelain
+spl=$(printf '%s\n' "$out" | sed -n 1p)
+[ "$(printf '%s\n' "$spl" | cut -f6)" = running ] || fail "spec take: field 6 is not running: $spl"
+[ "$(printf '%s\n' "$spl" | cut -f7)" = spec ] || fail "spec take: field 7 is not spec: $spl"
+[ "$(printf '%s\n' "$spl" | cut -f8)" = specWriter ] || fail "spec take: field 8 is not specWriter: $spl"
+[ "$(printf '%s\n' "$spl" | cut -f9)" = write-spec ] || fail "spec take: field 9 is not write-spec: $spl"
+echo spec > "$tmp/sp1/wt/slot-1/spec.md"
+git -C "$tmp/sp1/wt/slot-1" add spec.md
+git -C "$tmp/sp1/wt/slot-1" -c user.name=t -c user.email=t@example.invalid commit -qm "docs: iteration 9 spec (#1), unfinished"
+in_repo sp1 --abandon 1
+[ "$rc" = 0 ] || fail "spec take: the abandon exited $rc: $out / $err"
+case "$out" in *"Slot 1 is free (was spec/9-x; the local branch is kept"*) ;; *) fail "spec take: wrong abandon line: $out" ;; esac
+in_repo sp1 --status --porcelain
+[ "$(printf '%s\n' "$out" | sed -n 1p)" = "$(printf '1\tfree')" ] || fail "spec take: slot 1 is not free after the abandon: $out"
+git -C "$tmp/sp1/work" rev-parse --verify -q refs/heads/spec/9-x >/dev/null || fail "spec take: the branch spec/9-x was not kept"
+
 echo "SMOKE OK"

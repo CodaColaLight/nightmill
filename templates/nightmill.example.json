@@ -86,6 +86,7 @@
     "panelRefreshSeconds": 15,
     "ports": { "server": 8100, "client": 5200 },
     "warmup": [{ "dir": "client", "command": "npm ci", "lockfile": "client/package-lock.json" }],
+    "specWarmup": false,
     "runHints": [
       "PORT={port.server} npm run server",
       "VITE_PORT={port.client} npm run dev"

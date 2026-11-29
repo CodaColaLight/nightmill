@@ -231,6 +231,7 @@
           },
           "description": "Commands that make a slot ready to build, for example npm ci."
         },
+        "specWarmup": { "type": "boolean", "default": false, "description": "true runs the worktrees.warmup commands when /spec takes a slot too; by default /spec takes its slot with --skip-warmup, because a spec only writes a document." },
         "runHints": {
           "type": "array",
           "items": { "type": "string" },

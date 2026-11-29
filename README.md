@@ -34,7 +34,7 @@ not a conversation.
 
 | Piece | What it does |
 |---|---|
-| `/nightmill:spec [N]` | Takes a Ready story and writes its spec from `templates/spec.md` as its own PR, sets Spec review and stops. With a number it also continues a story that a run left at Spec or Spec review, from the first step that left nothing behind. |
+| `/nightmill:spec [N]` | Takes a Ready story and writes its spec from `templates/spec.md` as its own PR, in a slot (or, without slots, in a branch of the checkout), sets Spec review and stops. With a number it also continues a story that a run left at Spec or Spec review, from the first step that left nothing behind. |
 | `/nightmill:next [N]` | Takes an Approved story and implements it: slot, tests, code, check, PR, auto-merge. With nothing Approved it lists the Ready stories and points to `/spec`. With a number it also continues a story that a run left at In progress or Review, from the first step that left nothing behind. |
 | `/nightmill:fix [N\|all]` | Fixes a bug: failing test first, smallest fix, one PR. `all` fixes every Ready bug, several at once (one per free slot, within the agent limit and the room), and ends with one table. |
 | `/nightmill:story <idea>` | Turns a one-line idea into a story issue under the right epic, in Backlog, after it has shown any open or closed issue with a similar title and asked. |
@@ -150,12 +150,12 @@ pull request. So `/init` has a second plan line, **Run permissions**, that adds 
   `--continue`, `git stash push` and `list`, `git ls-tree`, `git rev-parse`.
 - **The git commands in each slot**, written `git -C <slot> ...` for every slot from 1 to `worktrees.slots`: the
   subcommands `/next`, `/fix` and their agents run there (status, diff, log, add, commit, stash, the plumbing for
-  the tester's files, the two `reset` forms, the rebase and a push with the feature or fix prefix).
+  the tester's files, the two `reset` forms, the rebase and a push with the spec, feature or fix prefix).
 - **Five scripts** at the plugin's folder, `slot`, `room`, `gate`, `validate-config` and `status`, in the bash form, and the
   quick check (`<verification.check> --quick`). The full and the affected check in a slot are written through
   `slot.sh --run-check` and so fall under the slot script's rule.
 
-That makes `21 + 21 × worktrees.slots` rules (63 for 2 slots) and one directory. The skills write each of those
+That makes `21 + 22 × worktrees.slots` rules (65 for 2 slots) and one directory. The skills write each of those
 commands in exactly one form, because a rule matches only the text that is typed: in a slot always
 `git -C <absolute slot path> ...`, the quick check as `cd <absolute slot path> && <verification.check> --quick`, the
 full and the affected check as `bash "<plugin>/scripts/slot.sh" --run-check --slot <n> [--affected]`.
@@ -403,7 +403,7 @@ The schema documents every key; the short version:
 | `review.fastLane` | Which bugs `/fix` fixes in one pass, without the tester and the code review: `priorities` (names from `board.priorities`, default none) and `paths` (files or directories the fix may change, default none); a fix outside `paths`, in a hot file, needing a story trigger or partial goes the long way. Absent: every bug goes the long way |
 | `git` | Base branch, branch prefixes, merge flags (with `--auto`, never `--admin`) |
 | `parallel` | Agent cap, hot files, task pairs to avoid, and for `scripts/load.*` the ceiling of its suggestion (`maxSuggestedAgents`, default 4), the memory one agent needs (`memoryPerAgentGB`, default 8) and the measurement window (`loadWindowSeconds`, default 10); and for the room check before each start (`scripts/room.*`) whether it runs (`roomCheck`, default true), the free memory it needs (`roomMinFreeMB`, default 2000), the highest CPU load (`roomMaxCpuPercent`, default 90), the pause between checks (`roomPauseSeconds`, default 60) and the longest wait (`roomMaxWaitMinutes`, default 30); and for the load controller (`scripts/control.*`, `/nightmill:control`) its mode (`controlMode`: `off` by default, `report`, `apply`), its bounds (`controlMinAgents`, default 1; `controlMaxAgents`, default 4), its cooldown (`controlCooldownMinutes`, default 15) and how often it runs (`controlIntervalMinutes`, default 5); and for `/fix all` the most bugs one run starts (`fixAllMaxBugs`, default 0: no limit) |
-| `worktrees` | Slot root, count, port bases, warm-up commands (bash syntax: both `slot.*` and `new-worktree.*` run each in bash), run hints, and `stalledAfterMinutes` (default 30): the minutes without a report after which a busy slot's agent counts as stalled, and `reportRefreshMinutes` (default 5): the minutes between the refreshes of a busy slot's report time while `slot.sh --run-check` runs the check in it, and `dashboardRefreshSeconds` (default 60): how often `scripts/dashboard.*` rewrites the page in the browser, and `panelRefreshSeconds` (default 15): how often the slots pane beside the chat reads the slots again |
+| `worktrees` | Slot root, count, port bases, warm-up commands (bash syntax: both `slot.*` and `new-worktree.*` run each in bash), run hints, and `stalledAfterMinutes` (default 30): the minutes without a report after which a busy slot's agent counts as stalled, and `reportRefreshMinutes` (default 5): the minutes between the refreshes of a busy slot's report time while `slot.sh --run-check` runs the check in it, and `dashboardRefreshSeconds` (default 60): how often `scripts/dashboard.*` rewrites the page in the browser, and `panelRefreshSeconds` (default 15): how often the slots pane beside the chat reads the slots again, and specWarmup (default false): run the warm-up when /spec takes a slot, which it otherwise skips |
 | `unattended` | For `scripts/drive.*`: the most minutes one driver run starts steps for (`maxMinutes`, default 240) and the issue its summary is posted on (`summaryIssue`, no default: printed only) |
 | `limits` | The pause flag (`paused`, default false) and the limits of every run: minutes per issue (`minutesPerIssue`, default 180), turns per launch of each role and of a headless session per issue (`turnsPerRole.<role>`, default `session` 200, `specWriter` 150, `specReviewer` 80, `tester` 150, `implementer` 300, `codeReviewer` 80, `fixer` 200, `worker` 40), issues per run (`issuesPerRun`, default 10), cost per issue (`costPerIssueUsd`, default 25). Read from the base branch only ([Limits and the kill switch](#limits-and-the-kill-switch)) |
 
@@ -514,6 +514,9 @@ never makes a take fail. A slot whose pull request is open, closed without a mer
 busy until `--release` or `--abandon` (`/fix all` abandons it itself). Each freed slot is reported in one line:
 `Slot 1 is free (was feat/a, PR #12), released automatically.`
 
+`/spec` writes and reviews the spec in a slot, taken without the warm-up (`worktrees.specWarmup` true runs it), and
+frees it with `--abandon` when its run ends, finished or stopped; the local branch is kept.
+
 `/fix all` runs one bug per slot and frees a bug's slot itself once its branch is on its open pull request
 (`--abandon`; the local branch is kept, so a few slots serve a long list); a slot whose bug was skipped stays busy with
 its files for the maintainer; overlapping bugs (a file named in both issues, the same `parallel.hotFiles` entry,
@@ -541,7 +544,7 @@ leaves a claim that slot --status shows as ended; --abandon N frees it.
 
 ### What a slot's agent is doing
 
-`/next` and `/fix`, and the implementer and fixer they launch, record their skill, role and current step in the
+`/next`, `/fix` and `/spec`, and the implementer and fixer they launch, record their skill, role and current step in the
 slot's marker at each step (`--report <step>`). `/nightmill:status` lists every slot with its agent
 state: **running** while the last report, or its refresh during the check, is at most
 `worktrees.stalledAfterMinutes` minutes old (default 30), **stalled** when it is older (the session may have ended,
@@ -550,7 +553,7 @@ between two reports; look at it, and free the slot with `--abandon` if it was dr
 still being taken shows unknown with the step taking; one whose take died shows the step take-died. A slot
 whose run is over (step `done`) and that waits for its merge also shows stalled once the threshold has passed;
 `--release`, `--reap` or the next take frees it. Nothing is stopped or freed because a slot is stalled, and a step longer
-than the threshold (a long code review) shows stalled while it runs; `/spec` takes no slot and is not shown.
+than the threshold (a long code review) shows stalled while it runs.
 
 The full and the affected check in a slot run through `slot.sh --run-check --slot N [--affected]`: it runs
 `verification.check` in the slot and, while the check runs, refreshes the marker's report time every
@@ -591,7 +594,7 @@ or `not freed`) and one row per stage:
 `time` is the summed duration; `share` the row's part of the total. The total runs from the claim to the merge. A time
 that cannot be known is **unknown**, never `0s`, and its share `-`: a take by an older version (no take line) has an
 unknown `not-reported` row and an unknown total. An issue no slot took, or that an older version freed, prints
-`#N: no record`. `/spec` takes no slot and is not recorded. `tests/check.sh` prints the time of each of its steps and
+`#N: no record`. A take of `/spec` is freed with `--abandon`: `--last` shows it, `--issue` does not. `tests/check.sh` prints the time of each of its steps and
 a `Times:` block with the total.
 For totals across issues and takes over a night or a month, see [How the work went](#how-the-work-went).
 
@@ -633,7 +636,7 @@ not be read, never 0. The `note:` lines at the end say what was not counted or n
 object on one line (durations in seconds, money with two decimals, `null` for `-` and `?`). `--html <dir>` writes one
 file, `<dir>/index.html`, with the same tables and a bar per status and per slot: one `<style>` block, no script, no
 link, nothing loaded, so it opens without a network or a server; open it yourself, the script opens no browser.
-Spec review rounds (`/spec` takes no slot) and headless runs started by hand (no `run` line) are not in it.
+Spec review rounds (a spec's slot is abandoned, so its rounds count toward no issue; its time counts toward the slots) and headless runs started by hand (no `run` line) are not in it.
 
 ### Watching the run in a browser
 
