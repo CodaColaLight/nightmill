@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.0.0 (2026-11-29)
+
 - Iteration 82 (#368): a story can be delivered in several pull requests: the spec lists them under "## Pull requests" (scripts/parts.sh --spec reads it), each but the last says "Part of #<issue>" and is checked for closing keywords in its title, body and commit messages (scripts/parts.sh --scan), the story stays In progress until the last one opens, /next <issue> goes on with the next part after one merged, and /next and /status name an issue closed after an earlier part with the fix gh issue reopen <n>.
 - Iteration 81 (#328): leftover processes of earlier runs are found and reported before a run starts an agent. The new read-only scripts/strays.sh lists processes in a slot worktree, or in the main checkout when a session started them (CLAUDECODE=1 in their environment), that are at least 10 minutes old and whose slot is free, that outlived their step in the slot ledger, that use 10% of a core or more with no run behind them, or that run longer than limits.minutesPerIssue, with pid, slot, age, CPU, memory and command; room.sh and /status show them, the workflow skill says them before a start, and nothing is ever stopped (the maintainer decides). Linux and Git Bash read /proc, macOS ps and lsof; elsewhere it says it cannot check. No config key.
 - Iteration 80: /spec writes and reviews the spec in a slot (taken with --skip-warmup unless the new key worktrees.specWarmup is true), reports its steps with skill spec, and frees the slot with --abandon when its run ends, keeping the branch; the main checkout is no longer switched. /init adds a slot rule for a push with the spec prefix. Without slots /spec is unchanged (#204).
