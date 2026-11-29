@@ -203,7 +203,7 @@ has "$all" "gate: limit: #21 has been worked on for 180 minutes in this run; the
 reset_ledger
 
 echo "== working time: an open stopped period"
-for name in stopped handed-over done; do
+for name in stopped handed-over 'done'; do
   add_step 100 1 "$name"
   clock_at 3000
   gate --issue 21 --slot 1; want_code 0 "an open period after $name"
