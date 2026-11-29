@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Iteration 80: /spec writes and reviews the spec in a slot (taken with --skip-warmup unless the new key worktrees.specWarmup is true), reports its steps with skill spec, and frees the slot with --abandon when its run ends, keeping the branch; the main checkout is no longer switched. /init adds a slot rule for a push with the spec prefix. Without slots /spec is unchanged (#204).
 - Iteration 79 (#203): the slot table of the dashboard shows the story or bug each busy slot works on, as story #n
   or bug #n linked to the issue: /next and /fix record it at the take (slot.sh --take <branch> --issue <n> --kind
   story|bug, new marker keys issue and issueKind), reports keep it, and slot.sh --status --porcelain, status.sh

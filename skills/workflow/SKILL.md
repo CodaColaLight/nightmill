@@ -104,7 +104,7 @@ options disables the workflows that pointed at a removed option.
    `/spec` also takes Spec and Spec review, and `/next` also takes In progress and Review, but only to finish a story
    whose own artefacts exist: its branch (`<git.specPrefix><N>-*` for `/spec`, `<git.featurePrefix><N>-*` for `/next`,
    N the iteration number; for `/next` also the head of an open pull request that closes the issue), its slot (the
-   busy slot holding that branch, `/next` only) and its pull requests (open, merged or closed). A status alone, or a
+   busy slot holding that branch, `/spec` and `/next`) and its pull requests (open, merged or closed). A status alone, or a
    milestone alone, is not an artefact; more than one branch of the iteration is refused. Any other status is refused
    with one line that names the status found and the skill that takes it, for example
    `#12 is at Approved, not Ready, Spec or Spec review; /next takes it.` At Spec, Spec review, In progress or Review
@@ -369,7 +369,7 @@ the tester's files guarded and an undone round handled as in any round), the pro
 pairing is not checked again). The count of agents, the room on the machine and the gate apply at every launch and
 before the push, as for any round. A dispute the producer raises in the extra round is not sent to the tester (no round
 is left): it stays open. The reports are those of a normal round (`test-finding-<k>`, `fix-round-<k>`, `code-review`;
-`/spec` reports nothing). The skill says the steps around it (the push, `gh pr edit`, the auto-merge step again). A
+`/spec` in a slot `fix-round-<k>` and `spec-review`, without slots nothing). The skill says the steps around it (the push, `gh pr edit`, the auto-merge step again). A
 round that does not finish (a `Stopped:` line of one of its launches, a `failed` or wrong-form result, an undone round,
 a review that cannot be had, a checkout that is not clean, a rejected push or a failed `gh pr edit`) prints the round's
 `Stopped:` line when it has one, then
@@ -384,11 +384,11 @@ round never leads to a proposal.
 ## Parallel work
 
 - One task per slot. Slots are permanent worktrees with warm build output; take one with the slot
-  script (`--take <branch>`), free it after the merge (`--release N`), or, in `/fix all`,
-  once its pull request is open and its branch pushed (`--abandon N`; see `/fix`), list them (`--status`). The
+  script (`--take <branch>`), free it after the merge (`--release N`), or, in `/fix all` and in `/spec`,
+  once its pull request is open and its branch pushed or its run stopped (`--abandon N`; see those skills), list them (`--status`). The
   script is at `${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh`. A skill
-  that works in a slot reports each step with `--report <step>` (the steps are in `/next` and
-  `/fix`), and `/status` shows the slot `running` while the last report is at most `worktrees.stalledAfterMinutes`
+  that works in a slot reports each step with `--report <step>` (the steps are in `/next`,
+  `/fix` and `/spec`), and `/status` shows the slot `running` while the last report is at most `worktrees.stalledAfterMinutes`
   old, `stalled` after that (also a slot that waits for its merge after its last step, `done`), `unknown` without a
   report.
 - In a slot every git command is `git -C <absolute slot path> ...`; `/init`'s **Run permissions** covers exactly the
@@ -410,7 +410,7 @@ round never leads to a proposal.
   `Stopped: no room on this machine to start the <role, slot, manual check or check> after <w> min: <the details of its gave-up line>. Nothing was started.`
   The check itself commits, pushes, reverts, stops or releases nothing, and the board status stays. In `/next` and
   `/fix` the slot (taken or not), the branch and the files stay as they are; `/spec` does its clean-up of "The spec
-  writer" step 5, as for its other `Stopped:` lines. Exit 2, or a script that cannot run: say once per run
+  writer" step 5 (in a slot it frees the slot), as for its other `Stopped:` lines. Exit 2, or a script that cannot run: say once per run
   `The room check failed: <its standard error on one line>; starting without it.` and start.
   The check never changes the agent limit, stops an agent or releases a slot; `parallel.roomCheck` false turns it off.
 - Not two tasks over the same files; `parallel.hotFiles` stay with one task. Never pair
@@ -518,7 +518,7 @@ The pull request stays at Review the whole time; the watch sets no status.
   Absent or `null` (or no `review`): 30, nothing said. Any other value that is not a whole number of at least 1:
   print `review.watchChecksMinutes must be a whole number of at least 1; using 30` and go on with 30.
 - **Before the watch**, in this order (each failure is the hand-over below, with its reason, before any watch call):
-  `<checkout>` is the slot that holds the branch, else the session's checkout; a resumed `/next` (row N1) whose branch
+  `<checkout>` is the slot that holds the branch, else the session's checkout; a resumed `/next` (row N1) or `/spec` (rows S1 and R1) whose branch
   has no local ref creates it after `git fetch origin` with `git branch --no-track <branch> origin/<branch>` (failing:
   `the branch could not be created: <the first line of git's message>`); the pull request's head
   (`gh pr view <pr> --json headRefOid --jq .headRefOid`) equals `git -C <slot path> rev-parse refs/heads/<branch>` in a
@@ -558,7 +558,7 @@ The pull request stays at Review the whole time; the watch sets no status.
      `gh api --allow-escape-sequences repos/<owner>/<repo>/actions/jobs/<job>/logs` prints the whole job log, and its
      last 200 lines (read from the saved output) are `<the log>`; a link that is not an Actions job, or a failed
      call, gives `not available: <the link>`.
-  2. *The checkout* of the skill (its slot, its single checkout, or `/spec`'s switch to the spec branch; a tree that
+  2. *The checkout* of the skill (its slot, its single checkout, `/spec`'s slot, or its single checkout switched to the spec branch; a tree that
      is not clean is the hand-over with the reason `the checkout is not clean`).
   3. *The producer*: count the agents, check the room, report `check-fix-<k>`, then record the round on the pull
      request: `gh pr comment <pr> --body "Check fix round <k> of <review.maxFixRounds>: <name> (<workflow>) is red; the <role> role on <model> fixes it."`
@@ -569,7 +569,8 @@ The pull request stays at Review the whole time; the watch sets no status.
      finding: nothing is pushed; while the count read again leaves a round, round k + 1 starts at step 3 with the
      findings added; else the hand-over with the reason `the fix of round <k> has blocking review findings: <the lines>`.
      Then, before the push, *the round's paths* (#111): `git -C <slot path> diff --name-only --no-renames <the pull request's head>..HEAD`
-     in a slot (in `/spec` `git diff --name-only --no-renames <the pull request's head>`, the uncommitted spec file). A
+     in a slot (in `/spec` `git -C <slot path> diff --name-only --no-renames <the pull request's head>`, without slots
+     `git diff --name-only --no-renames <the pull request's head>`, the uncommitted spec file). A
      path that starts with `.claude/` or `.github/` is not pushed: the hand-over with the reason
      `the fix of round <k> changes <path>, under .claude/ or .github/, which is never auto-merged`. Nothing new is
      posted on the pull request.

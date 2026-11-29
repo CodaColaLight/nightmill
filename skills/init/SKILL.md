@@ -249,14 +249,15 @@ Build the full list of changes. Mark each line **create**, **change** or **exist
     `Bash(git push -u origin <Fx>*)`, `Bash(git pull --ff-only)`, `Bash(git rebase origin/<B>)`,
     `Bash(git rebase --continue)`, `Bash(git stash push *)`, `Bash(git stash list)`, `Bash(git ls-tree *)`,
     `Bash(git rev-parse *)`, `Bash(<C> --quick)`.
-  - **B. Each slot**, 21 rules per slot `<S>`, for n from 1 to `worktrees.slots`, in this order:
+  - **B. Each slot**, 22 rules per slot `<S>`, for n from 1 to `worktrees.slots`, in this order:
     `Bash(git -C <S> status *)`, `Bash(git -C <S> diff *)`, `Bash(git -C <S> log *)`, `Bash(git -C <S> add *)`,
     `Bash(git -C <S> commit *)`, `Bash(git -C <S> stash push *)`, `Bash(git -C <S> stash list)`,
     `Bash(git -C <S> stash pop *)`, `Bash(git -C <S> hash-object *)`, `Bash(git -C <S> rev-parse *)`,
     `Bash(git -C <S> ls-tree *)`, `Bash(git -C <S> merge-base *)`, `Bash(git -C <S> reset --mixed -q *)`,
     `Bash(git -C <S> reset -q -- *)`, `Bash(git -C <S> update-index *)`, `Bash(git -C <S> checkout-index *)`,
     `Bash(git -C <S> symbolic-ref *)`, `Bash(git -C <S> rebase origin/<B>)`, `Bash(git -C <S> rebase --continue)`,
-    `Bash(git -C <S> push -u origin <Fe>*)`, `Bash(git -C <S> push -u origin <Fx>*)`. A slot added later (a higher
+    `Bash(git -C <S> push -u origin <Fe>*)`, `Bash(git -C <S> push -u origin <Fx>*)`,
+    `Bash(git -C <S> push -u origin <Sp>*)`. A slot added later (a higher
     `worktrees.slots`, `--capacity --slot-count`) has no rules until `/init` runs again.
   - **C. Edits in the slots**, one rule: `Edit(//<R as POSIX path, without its leading slash>/slot-*/**)`, for
     example `Edit(//Users/a/work/app-wt/slot-*/**)` or, on Windows, `Edit(//c/Users/a/work/app-wt/slot-*/**)`.
@@ -267,7 +268,7 @@ Build the full list of changes. Mark each line **create**, **change** or **exist
     `kept: <k> script rules for another plugin folder`.
   - **E. The directory**: `<R>` once in `permissions.additionalDirectories` (the array is created when missing),
     so files in the slots are read without a prompt and a `cd` into a slot is read-only.
-  - **Count.** `21 + 21 × worktrees.slots` rules and one directory: 63 rules for 2 slots, 105 for 4.
+  - **Count.** `21 + 22 × worktrees.slots` rules and one directory: 65 rules for 2 slots, 109 for 4.
   - **Never broader.** Each rule names its subcommand before the first `*`. No bare `git push` rule, no wildcard
     for git as a whole or for `git -C` in any directory, no hard reset, no `git stash drop`, `git branch -D`,
     `git clean` or `git checkout`. Refusing the forbidden actions is the job of **Deny rules** and the plugin's guard hook (#110), not this line's.

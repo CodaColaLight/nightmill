@@ -476,7 +476,7 @@ for w in 'Bash(git push *)' 'Bash(git push:*)' 'Bash(git *)' 'Bash(git:*)' 'Bash
 done
 if grep -qE 'Bash\([^)]*slot-\* ' "$ini"; then echo "FAIL: $ini has a slot-* wildcard inside a Bash( rule"; fail=1; fi
 # the skills' slot git commands each have a B rule
-for f in skills/next/SKILL.md skills/fix/SKILL.md agents/tester.md; do
+for f in skills/next/SKILL.md skills/fix/SKILL.md skills/spec/SKILL.md agents/tester.md; do
   while IFS= read -r c; do
     sub=${c##* }
     case "$c" in
@@ -1674,6 +1674,45 @@ echo "== no PowerShell script is left, and none is named (#365)"
 # Iteration 68 (#365, decision record 0004 step 4): only tests/check.ps1 and the two image tools are PowerShell files, and
 # no text outside docs/ and CHANGELOG.md names another one (tests/test-no-powershell.sh, rules 1 and 2 and their cases).
 bash tests/test-no-powershell.sh "$PWD" || fail=1
+
+echo "== /spec works in a slot"
+# Iteration 80 (#204): /spec takes a slot, reports its steps with skill spec, and frees the slot with --abandon.
+# Each pin is searched in the file with newlines made spaces and runs of spaces made one.
+sp_need() { # sp_need <file> <text>...
+  local f=$1 flatf t; shift
+  flatf=$(tr '\n' ' ' < "$f" | sed -E 's/ +/ /g')
+  for t in "$@"; do
+    case "$flatf" in *"$t"*) ;; *) echo "FAIL: $f does not say the spec-in-slot item: $t"; fail=1 ;; esac
+  done
+}
+sp_gone() { # sp_gone <file> <text>...
+  local f=$1 flatf t; shift
+  flatf=$(tr '\n' ' ' < "$f" | sed -E 's/ +/ /g')
+  for t in "$@"; do
+    case "$flatf" in *"$t"*) echo "FAIL: $f still says: $t"; fail=1 ;; esac
+  done
+}
+sp_need skills/spec/SKILL.md \
+  'scripts/slot.sh" --take <git.specPrefix><N>-<slug>' \
+  'git -C <slot path> commit -m "docs: iteration <N> spec (#<issue>)"' \
+  'git -C <slot path> push -u origin <branch>' \
+  'the main checkout is never switched' \
+  '--skill spec --role <role>' 'write-spec' 'spec-review' 'slot-taken' \
+  'scripts/slot.sh" --abandon <n>' 'Slot <s> is held:' ', unfinished' \
+  'Stopped: no slot is free for the spec of #<n>: all <k> slots are busy' \
+  'gh api -X POST repos/<owner>/<repo>/milestones' 'no free iteration number' \
+  'Without slots, `/spec` runs as it does today' \
+  '--skip-warmup' 'worktrees.specWarmup' \
+  'Work in the checkout at <absolute slot path>' \
+  'do not create or switch branches, do not edit any other file'
+sp_gone skills/spec/SKILL.md '`/spec` takes no slot'
+sp_need schema/nightmill.schema.json '"specWarmup": { "type": "boolean", "default": false,'
+json_load templates/nightmill.example.json
+[ "$(json_get worktrees.specWarmup)" = false ] || { echo "FAIL: templates/nightmill.example.json: worktrees.specWarmup is not false"; fail=1; }
+sp_need README.md 'specWarmup' '`/spec` writes and reviews the spec in a slot' '21 + 22 × worktrees.slots'
+sp_gone README.md '`/spec` takes no slot'
+sp_need skills/workflow/SKILL.md 'in `/fix all` and in `/spec`'
+sp_need skills/init/SKILL.md 'Bash(git -C <S> push -u origin <Sp>*)' '21 + 22 × worktrees.slots'
 
 echo "== shell"
 for f in scripts/*.sh scripts/lib/*.sh tests/*.sh; do
