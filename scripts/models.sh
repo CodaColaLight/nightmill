@@ -19,7 +19,7 @@ set -euo pipefail
 usage() { echo "usage: models.sh [--config path] [--schema path]" >&2; exit 2; }
 die() { echo "models.sh: $*" >&2; exit 2; }
 
-here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+here=$(CDPATH= cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 config=""; schema=""
 while [ $# -gt 0 ]; do
   case "$1" in

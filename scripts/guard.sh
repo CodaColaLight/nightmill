@@ -20,7 +20,7 @@
 # Needs bash and awk, no jq (lib/json.sh reads the event and the config); gh only for a status edit.
 set -uo pipefail
 
-here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+here=$(CDPATH= cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$here/lib/json.sh"
 
 json_load /dev/stdin 2>/dev/null || exit 0
@@ -32,10 +32,8 @@ cmd=$(json_get tool_input.command)
 root=${CLAUDE_PROJECT_DIR:-$PWD}
 cfg="$root/.claude/nightmill.json"
 [ -f "$cfg" ] || exit 0
-# json_get (lib/json.sh) reads JSON_FLAT; json_load leaves it as it is on failure, so a config that is not valid JSON
+# json_get (lib/json.sh) reads JSON_FLAT; json_load empties it on failure, so a config that is not valid JSON
 # gives the defaults below, not the event.
-# shellcheck disable=SC2034
-JSON_FLAT=""
 json_load "$cfg" 2>/dev/null || :
 owner=$(json_get github.owner)
 number=$(json_get github.projectNumber)

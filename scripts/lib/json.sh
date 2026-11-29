@@ -5,7 +5,7 @@
 # A key that contains a dot, a bracket, a tab or a newline cannot be addressed by path.
 #
 #   json_load FILE            parse FILE and keep the records in JSON_FLAT; prints the error and returns 1
-#                             for an unreadable or invalid file
+#                             for an unreadable or invalid file, and then JSON_FLAT is empty (the previous document is gone)
 #   json_check FILE           like json_load but keeps nothing (is the file valid JSON?)
 #   json_get PATH [DEFAULT]   the string value at PATH, decoded; DEFAULT (empty when not given) when the
 #                             path is absent, null, an object or an array
@@ -25,14 +25,14 @@
 #                             ISSUE and KIND (iteration 79): the keys "issue" (bare) and "issueKind" directly after
 #                             since; an empty or absent ISSUE writes neither, the text of before byte for byte
 
-JSON_LIB_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+JSON_LIB_DIR=$(CDPATH= cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 JSON_FLAT=""
 
 _json_awk() { LC_ALL=C awk -f "$JSON_LIB_DIR/json.awk"; }
 
 json_load() {
   local out
-  out=$(JSON_MODE=flat JSON_FILE="$1" _json_awk) || return 1
+  out=$(JSON_MODE=flat JSON_FILE="$1" _json_awk) || { JSON_FLAT=""; return 1; }
   JSON_FLAT=$out
 }
 

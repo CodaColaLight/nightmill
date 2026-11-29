@@ -149,6 +149,7 @@ add bash test-guard-rules.sh alone
 add bash test-json-bom.sh
 add bash test-json-speed.sh
 add bash test-lib-load.sh
+add bash test-lib-low-defects.sh
 add bash test-lint-pipefail.sh
 add bash test-lintcopy-output.sh slow nogitbash
 add bash test-mktemp-template.sh

@@ -31,7 +31,7 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$config" ] || usage
 
-here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+here=$(CDPATH= cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=$(dirname "$here")
 # shellcheck source=lib/json.sh
 . "$here/lib/json.sh"

@@ -18,7 +18,7 @@ set -euo pipefail
 usage_text="usage: history.sh [--from <t>] [--to <t>] | [--run <stamp>]   [--json | --html <dir>]"
 usage() { echo "$usage_text" >&2; exit 2; }
 
-here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+here=$(CDPATH= cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$here/lib/json.sh"
 . "$here/lib/ledger.sh"
 

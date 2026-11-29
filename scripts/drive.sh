@@ -33,7 +33,7 @@ case "${1:-}" in
 esac
 if [ $# -gt 0 ]; then echo "$usage_line" >&2; exit 2; fi
 
-here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+here=$(CDPATH= cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=scripts/lib/json.sh
 . "$here/lib/json.sh"
 # shellcheck source=scripts/lib/baseconfig.sh
