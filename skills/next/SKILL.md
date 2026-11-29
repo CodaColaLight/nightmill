@@ -120,22 +120,26 @@ written below.
    (its last result counts), first copy the text of each of those paths and of each disputed file that is not committed
    (`git -C <slot> diff -- <path>` for a changed file, the file for a new one) for step 8, then set them aside with
    `git -C <slot> stash push --include-untracked -m "Unmet tests for #<issue>: <title>" -- <the paths>`, so the tree is
-   clean for the rebase and for the release of the slot. Add the CHANGELOG entry for iteration N, only when
-   `iterations.changelog` on the branch has no entry for iteration N, and change the spec's status line to
-   `Status: delivered in iteration <N> (PR #<pr>)`, only when it is not already `Status: delivered in iteration <N> ...`,
-   and commit both (nothing to commit when both are there; for a part that is not the last, the status line is not
-   changed, only the CHANGELOG entry by its rule):
-   `git -C <slot path> add <iterations.changelog> <the spec>`, `git -C <slot path> commit -m "<message>"`. Rebase on
-   `origin/<git.baseBranch>`: `git fetch origin` in the main checkout, then `git -C <slot path> rebase origin/<git.baseBranch>`;
-   on a CHANGELOG conflict keep both entries in iteration order, `git -C <slot path> add <iterations.changelog>`, then
-   `git -C <slot path> rebase --continue`. Push with `git -C <slot path> push -u origin <branch>`; a rejected push stops
+   clean for the rebase and for the release of the slot. Rebase on `origin/<git.baseBranch>` (the tree is clean):
+   `git fetch origin` in the main checkout, then `git -C <slot path> rebase origin/<git.baseBranch>`; on a CHANGELOG
+   conflict (an entry an earlier run committed) keep both entries in iteration order,
+   `git -C <slot path> add <iterations.changelog>`, then `git -C <slot path> rebase --continue`. Then add the CHANGELOG
+   entry for iteration N, only when `iterations.changelog` on the branch has no entry for iteration N. Step 5 does not
+   read or write the spec: its status line is written in step 6, once the pull request has a number. Check the room on
+   the machine (**Parallel work** in the `workflow` skill), then run the check:
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n>` (or with `--affected`). It runs also when there
+   is nothing to commit: it is the check before the pull request. Green: when the CHANGELOG changed,
+   `git -C <slot path> add <iterations.changelog>` and `git -C <slot path> commit -m "<message>"` (nothing to commit
+   when the entry was there). Red, after the fixing rules of the check skill: nothing is committed or pushed. Stop with
+   `Stopped: the check before the commit of #<issue> is red: <its last line>. Nothing was pushed or opened; the status of #<issue> is In progress and the slot is taken.`
+   (report `stopped`). Then push with `git -C <slot path> push -u origin <branch>`; a rejected push stops
    with `Stopped: the push of <branch> was rejected: <first line of git's message>. Nothing was opened; the status of #<issue> is In progress and the slot is taken.` Without slots the
    same commands run in the checkout without `-C <slot path>` (`git rebase origin/<git.baseBranch>`,
-   `git push -u origin <branch>`). Every commit message is passed with `-m "<message>"`, never through a command
-   substitution or a heredoc. For a part that is not the last, after the push and before `gh pr create`, the keyword
-   scan of "A story in several pull requests" runs on the pull request's title, body and commits.
-   Before you run the check for that commit, check the room on the machine (**Parallel work** in the `workflow` skill).
-6. Open a PR, only when no open pull request has the branch as its head (an open one is reused and its body is not
+   `git push -u origin <branch>`), the check as `<verification.check>` (or with ` --affected`). Every commit message is
+   passed with `-m "<message>"`, never through a command substitution or a heredoc. For a part that is not the last,
+   after the push and before `gh pr create`, the keyword scan of "A story in several pull requests" runs on the pull
+   request's title, body and commits.
+6. Open a PR with `gh pr create`, only when no open pull request has the branch as its head (an open one is reused and its body is not
    rewritten), titled `Iteration <N>: <what> (#<issue>)` with `Closes #<issue>` (a part of a story in several pull
    requests: the title and the `Part of #<issue>` line of "A story in several pull requests"), directly under it the line
    `Written by the implementer role on <model>.` (`<model>` is the exact string passed as `model` in the
@@ -174,7 +178,30 @@ written below.
    with one `disputed` line per open dispute; `tester:` is the tester's last `Answers` line for that test, `stands: ...`,
    or `not asked: no fix round left`. A disputed file that was already committed and left committed goes on the line
    `committed as it was, disputed`, not on the `set aside` line; each of the two lines appears only when it has a
-   path. Set the status to **Review**, read it back, and check it
+   path. `<pr>` is the number at the end of the URL `gh pr create` prints, or the reused pull request's number.
+
+   **The delivered status line**, only for a story of one pull request and for the last part (a part that is not the
+   last writes no status line and makes no second commit):
+   1. Report the step `status-line`.
+   2. In the spec in the slot's tree, replace the first line that starts with `Status: ` by
+      `Status: delivered in iteration <N> (PR #<pr>)`, only when it is not exactly that line (a line naming another
+      number, a placeholder or the draft line is replaced; the right line is left). When the file then has no change
+      against HEAD (`git -C <slot path> status --porcelain -- <the spec>` prints nothing), nothing more happens here.
+   3. Otherwise check the room on the machine, then run the check as in step 5:
+      `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n>` (or with `--affected`).
+   4. Green: `git -C <slot path> add <the spec>`,
+      `git -C <slot path> commit -m "docs: iteration <N> delivered in PR #<pr> (#<issue>)"`, then
+      `git -C <slot path> push -u origin <branch>`, a fast-forward of the pull request's branch: a new commit, never
+      forced and never an amend.
+   5. Red, after the fixing rules of the check skill: nothing is committed or pushed and auto-merge is not enabled;
+      the edit stays in the tree (no restore command is allowed; row N1 picks it up). Stop with
+      `Stopped: the check before the delivered status line of #<issue> is red: <its last line>. PR #<pr> is open without auto-merge; the status of #<issue> is In progress and the slot is taken.`
+      (report `stopped`). A rejected push stops with
+      `Stopped: the push of <branch> was rejected: <first line of git's message>. PR #<pr> is open without auto-merge; the status of #<issue> is In progress and the slot is taken.`
+   6. Without slots the same commands run in the session's checkout without `-C <slot path>`, the check as
+      `<verification.check>` (or with ` --affected`).
+
+   Then set the status to **Review**, read it back, and check it
    again after a minute (board automation may have changed it). For a part that is not the last, Review is not set:
    the status stays In progress: read it back, and again after a minute; when it reads anything else, set In progress
    and read it back.
@@ -278,6 +305,7 @@ reports nothing.
 | the manual check (step 4), when it applies | `session` | `manual-check` |
 | the CHANGELOG entry and the rebase (step 5) | `session` | `changelog` |
 | opening the pull request (step 6) | `session` | `pull-request` |
+| the delivered status line (step 6) | `session` | `status-line` |
 | before each watch call (step 9) | `session` | `watch-checks` |
 | just before the producer's launch of check fix round k (step 9) | `implementer` | `check-fix-<k>` |
 | just before the reviewer's launch of check fix round k (step 9) | `codeReviewer` | `check-review-<k>` |
@@ -332,7 +360,7 @@ The table is read top to bottom; the first row that matches decides.
 
 | # | Found | Resumes at | Then |
 |---|---|---|---|
-| N1 | an open pull request that closes the issue, or for a split story an open part pull request | `Review`, or for a part that is not the last `the open part` | a part that is not the last: the scan of "A story in several pull requests" (its title and body read by `gh pr view <pr> --json title,body`), then In progress set when it is not, read back, again after a minute, then step 7 and step 9 as for a closing one; a closing one: set Review when it is not, read it back, again after a minute; step 7 only when its `autoMergeRequest` is empty and its body does not have `Auto-merge is not enabled`; then step 9 (Watching the checks), with the full `review.watchChecksMinutes` and the check fix rounds the pull request's records leave; report `done` to the slot that holds its branch, if any, when the watch ends green or out of time |
+| N1 | an open pull request that closes the issue, or for a split story an open part pull request | `Review`, or for a part that is not the last `the open part` | a part that is not the last: the scan of "A story in several pull requests" (its title and body read by `gh pr view <pr> --json title,body`), then In progress set when it is not, read back, again after a minute, then step 7 and step 9 as for a closing one; a closing one: set Review when it is not, read it back, again after a minute; then **the delivered status line** of step 6 with that pull request's number, `Status: delivered in iteration <N> (PR #<pr>)` (a line already right changes nothing; a line missing, wrong or left uncommitted by a stopped run is written, checked, committed and pushed, with its red-check and rejected-push stops), in the checkout that "The checkout" of step 9 gives a resumed run (the slot that holds the branch, else `--take <branch> --issue <n> --kind story` and the report `resumed`; without slots `git switch <branch>`, the tree clean but for the spec; a take that fails stops with the take's line); a part that is not the last writes no line; step 7 only when its `autoMergeRequest` is empty and its body does not have `Auto-merge is not enabled`; then step 9 (Watching the checks), with the full `review.watchChecksMinutes` and the check fix rounds the pull request's records leave; report `done` to the slot that holds its branch, if any, when the watch ends green or out of time |
 | N2 | a merged one that closes the issue, none open; for a split story the merged last part | refused: `#<n>: its pull request #<pr> has merged; its Closes sets Done. Nothing was changed.` | |
 | N2a | a split story, the issue open, parts 1 to k-1 merged, none open | `part <k> of <m>` | In progress set when it is not, read back; N3 on part k's pull requests; then the branch of part k: none, step 2.2 (the take of the part's branch) and steps 3 to 9; one, N5 to N9 on it. A merged part above an unmerged one is refused: `#<n>: part <j> of <m> has merged (PR #<pr>) but part <k> has not; the maintainer decides. Nothing was changed.` |
 | N3 | only closed, unmerged ones | refused: `#<n>: its pull request #<pr> was closed without a merge; the maintainer decides. Nothing was changed.` | |
@@ -414,7 +442,7 @@ Without the section the story is one pull request and nothing here applies.
 - **The status of a part that is not the last.** After its pull request opens, the status stays In progress: read it
   back, and again after a minute; when it reads anything else (board automation), set In progress and read it back.
   Review is not set. Step 7 (auto-merge, with its rules and its two checks) and step 9 (the watch) run as for any pull
-  request. Step 5 writes the CHANGELOG entry by its rule (only when none for iteration N exists) and changes the
+  request. Step 5 writes the CHANGELOG entry by its rule (only when none for iteration N exists); step 6 changes the
   spec's status line only in the last part. Step 8 applies only to the last part: a partial earlier part is not
   auto-merged (step 7), files no new story (the later parts deliver the rest of the open issue), and its final message
   says `Part <k> of <m> of #<issue> is partial; the maintainer decides before the next part.`

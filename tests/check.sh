@@ -153,6 +153,7 @@ add bash test-lib-low-defects.sh
 add bash test-lint-pipefail.sh
 add bash test-lintcopy-output.sh slow nogitbash
 add bash test-mktemp-template.sh
+add bash test-next-status-line.sh
 add bash test-release-low-defects.sh
 add bash test-release-resume.sh
 add bash test-render-quoting.sh
@@ -242,7 +243,7 @@ map skills/* test-script-modes.sh,test-watch-checks.sh,test-guard-rules.sh,claud
 map skills/check/* smoke-check.sh
 map skills/fix/* test-fix-pick.sh,test-watch-checks.sh
 map skills/init/* smoke-check.sh,test-skill-config-fallback.sh,test-guard-rules.sh
-map skills/next/* test-resume-stuck.sh,test-watch-checks.sh
+map skills/next/* test-resume-stuck.sh,test-watch-checks.sh,test-next-status-line.sh
 map skills/spec/* test-resume-stuck.sh,test-spec-template.sh,test-watch-checks.sh,test-guard-rules.sh
 map skills/status/* test-resume-stuck.sh
 map skills/story/* test-story-dedup.sh

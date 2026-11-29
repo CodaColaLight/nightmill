@@ -1,6 +1,6 @@
 # Iteration 86: /next writes the delivered status line after the pull request exists, with its real number
 
-Status: draft, awaiting approval (#232)
+Status: delivered in iteration 86 (PR #439)
 
 Story #232, epic #107 (hardening from the code review), replacing bug #121 (finding MD-S6 of the code review of
 0.2.0). Today step 5 of `skills/next/SKILL.md` writes `Status: delivered in iteration <N> (PR #<pr>)` and commits it
