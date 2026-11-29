@@ -1,6 +1,6 @@
 # Iteration 82: a story delivered in several pull requests is closed only by the last one
 
-Status: draft, awaiting approval (#368)
+Status: delivered in iteration 82 (PR #428)
 
 Story #368 under epic #47 (unattended runs). A spec may now list the pull requests of its story, in order, in an
 optional section `## Pull requests` with one line per part; the last line is the one that closes the issue. `/next`
