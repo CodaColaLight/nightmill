@@ -215,6 +215,39 @@ gate --issue 21 --slot 1; want_code 3 "check-fix-1 opens no period"
 has "$all" "has been worked on for 3000 minutes" "check-fix-1 opens no period"
 reset_ledger
 
+echo "== working time: a period ends at any next line of the slot (decision 2.2)"
+# another step name than resumed: stopped at 60, slot-taken at 1560: 159 working at 1659, 180 at 1680
+for name in slot-taken implement check-fix-1 stopped-again; do
+  add_step 60 1 stopped
+  add_step 1560 1 "$name"
+  clock_at 1659
+  gate --issue 21 --slot 1; want_code 0 "a period ended by step $name: 159 working minutes"
+  clock_at 1680
+  gate --issue 21 --slot 1; want_code 3 "a period ended by step $name: 180 working minutes"
+  has "$all" "has been worked on for 180 minutes" "a period ended by step $name"
+  reset_ledger
+done
+# a free line of the slot
+add_step 60 1 stopped
+printf 'free\t%s\t1\tfeat/work\treleased\t\t\t\t\t\t\n' "$(stamp_at 1560)" >> "$L"
+clock_at 1680
+gate --issue 21 --slot 1; want_code 3 "a period ended by a free line: 180 working minutes"
+has "$all" "has been worked on for 180 minutes" "a period ended by a free line"
+reset_ledger
+# a take line ends it at its claim (field 9), not at its stamp (field 2): claim at 1560, stamp at 1565.
+# The take of the fixture stays the last one of the slot, so the start is T0.
+{
+  printf 'step\t%s\t1\tfeat/work\tstopped\tnext\tsession\t\t\t\n' "$(stamp_at 60)"
+  printf 'take\t%s\t1\tfeat/work\ttake\t\t\t\t%s\t%s\t\n' "$(stamp_at 1565)" "$(stamp_at 1560)" "$(stamp_at 1565)"
+  cat "$fx/ledger.tsv"
+} > "$L"
+clock_at 1679
+gate --issue 21 --slot 1; want_code 0 "a period ended by a take: 179 working minutes"
+clock_at 1680
+gate --issue 21 --slot 1; want_code 3 "a period ended by a take at its claim: 180 working minutes"
+has "$all" "has been worked on for 180 minutes" "a period ended by a take at its claim"
+reset_ledger
+
 echo "== working time: another slot's stop"
 add_step 10 2 stopped
 clock_at 180
