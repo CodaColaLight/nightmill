@@ -49,7 +49,7 @@ main_p=$(cd "$main" && pwd -P)
 limit=180
 if [ "$(json_kind limits.minutesPerIssue 2>/dev/null || true)" = number ]; then
   v=$(json_get limits.minutesPerIssue)
-  if [[ "$v" =~ ^[1-9][0-9]{0,3}$ ]] && [ "$v" -le 1440 ]; then limit=$v; fi
+  if [[ "$v" =~ ^[1-9][0-9]{0,4}$ ]] && [ "$v" -le 10080 ]; then limit=$v; fi
 fi
 
 root_p=""

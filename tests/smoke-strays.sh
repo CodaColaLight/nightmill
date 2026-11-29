@@ -195,6 +195,16 @@ fresh; P 133 1 $((201 * 60)) 0 10 S 0 "$R/slot-1" "sleep 99"
 expect_list "limit 200, 201 min" 133
 run
 text_has "limit 200" "(200 min)"
+write_config '"minutesPerIssue": 2000'
+fresh; P 135 1 $((1500 * 60)) 0 10 S 0 "$R/slot-1" "sleep 99"
+expect_list "limit 2000, 1500 min" ""
+fresh; P 136 1 $((2001 * 60)) 0 10 S 0 "$R/slot-1" "sleep 99"
+expect_list "limit 2000, 2001 min" 136
+run
+text_has "limit 2000" "running longer than limits.minutesPerIssue (2000 min)"
+write_config '"minutesPerIssue": 10081'
+fresh; P 137 1 $((181 * 60)) 0 10 S 0 "$R/slot-1" "sleep 99"
+expect_list "limit 10081 counts as 180" 137
 write_config '"minutesPerIssue": 0'
 fresh; P 134 1 $((181 * 60)) 0 10 S 0 "$R/slot-1" "sleep 99"
 expect_list "limit 0 counts as 180" 134

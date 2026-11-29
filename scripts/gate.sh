@@ -13,7 +13,8 @@
 # issue's epic and its labels). It writes nothing, fetches nothing and changes nothing on GitHub.
 # The checks, in this order; the first that holds prints its line and exits:
 #   the config and its limits values (exit 2), limits.paused (exit 1), with --issue the label paused on the epic
-#   (exit 4), the cost of the issue over the run lines of the ledger, its minutes in this run (exit 3), with --role
+#   (exit 4), the cost of the issue over the run lines of the ledger, its working minutes in this run (decision 2 of
+#   docs/specs/iteration-84-working-time-limit.md) (exit 3), with --role
 #   the turns of the role (exit 3); else the lines "gate: issues per run: <k>", with --issue
 #   "gate: spent on #<n>: $<x> of $<l>", and "gate: go".
 # Exit code 0 go, 1 the project is paused, 2 cannot check (also a usage error), 3 a limit is breached, 4 the issue's
@@ -107,7 +108,7 @@ if [ -n "$r" ]; then
   [ "$kind" = boolean ] || cannot "limits.paused must be true or false, got $(shown "$kind" "$val")"
   paused=$val
 fi
-minutes=$(whole minutesPerIssue 1 1440 180) || exit 2
+minutes=$(whole minutesPerIssue 1 10080 180) || exit 2
 roles="session specWriter specReviewer tester implementer codeReviewer fixer worker"
 role_limit=""
 for rl in $roles; do
@@ -190,7 +191,37 @@ if [ -n "$issue" ]; then
     ledger_clock
     # ledger_s is set by ledger_clock (lib/ledger.sh)
     # shellcheck disable=SC2154
-    el=$(( (ledger_s - start) / 60 )); [ "$el" -ge 0 ] || el=0
+    # the idle periods of the slot (iteration 84 decision 2): from a step stopped, handed-over or done to the slot's
+    # next line (or to now), each clipped to [start, now]
+    idle=0
+    if [ -n "$slot" ] && [ -n "$record" ]; then
+      idle=$(LC_ALL=C awk -F '\t' -v s="$slot" -v S="$start" -v now="$ledger_s" '
+        # epoch: a copy of the one in lib/stages.awk
+        function isstamp(x) { return x ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z$/ }
+        function epoch(x,    y, m, d, era, yoe, doy, doe) {
+          y = substr(x, 1, 4) + 0; m = substr(x, 6, 2) + 0; d = substr(x, 9, 2) + 0
+          if (m <= 2) y = y - 1
+          era = int((y >= 0 ? y : y - 399) / 400)
+          yoe = y - era * 400
+          doy = int((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1
+          doe = yoe * 365 + int(yoe / 4) - int(yoe / 100) + doy
+          return (era * 146097 + doe - 719468) * 86400 + substr(x, 12, 2) * 3600 + substr(x, 15, 2) * 60 + substr(x, 18, 2)
+        }
+        function close_at(e,    b, l) {
+          if (!open) return
+          b = (begin > S) ? begin : S; if (e > now) e = now
+          l = e - b; if (l > 0) idle += l
+          open = 0
+        }
+        ($1 == "take" || $1 == "step" || $1 == "free") && $3 == s && isstamp($2) {
+          if ($1 == "take") close_at(isstamp($9) ? epoch($9) : epoch($2))
+          else close_at(epoch($2))
+          if ($1 == "step" && ($5 == "stopped" || $5 == "handed-over" || $5 == "done")) { open = 1; begin = epoch($2) }
+        }
+        END { close_at(now + 0); printf "%d", idle + 0 }' "$record")
+      [[ "$idle" =~ ^[0-9]+$ ]] || idle=0
+    fi
+    el=$(( (ledger_s - start - idle) / 60 )); [ "$el" -ge 0 ] || el=0
     if [ "$el" -ge "$minutes" ]; then
       echo "gate: limit: #$issue has been worked on for $el minutes in this run; the limit is $minutes (limits.minutesPerIssue)"
       exit 3

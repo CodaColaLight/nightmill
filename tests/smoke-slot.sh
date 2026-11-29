@@ -753,6 +753,7 @@ case "${FAKE_MODE:-}" in
   refresh) setclk $((B + 60)); want $((B + 60)); setclk $((B + 120)); want $((B + 120)); exit 3 ;;
   gate) setclk $((B + 60)); want $((B + 60)); : > "$FAKE_READY"; gate; : > "$FAKE_DONE"; exit 0 ;;
   cap) setclk $((B + 61)); sleep 1.5; exit 0 ;;
+  capwide) setclk $((B + 12000)); want $((B + 12000)); exit 0 ;;
   idle) eval "${FAKE_PRE:-:}"; setclk $((B + 120)); sleep 1.5; exit 4 ;;
   due)
     first=$(rep_of)
@@ -854,6 +855,12 @@ m4=$(mtext 1)
 rc_run
 [ "$rc" = 0 ] || fail "run-check cap: exit $rc: $out / $err"
 [ "$(mtext 1)" = "$m4" ] || fail "run-check cap: a refresh was written after minutesPerIssue: $(mtext 1)"
+# (d2) a limit above one day (iteration 84, #349): minutesPerIssue 1441 and a clock past B+200 minutes: a refresh is written
+rc_cfg 1 1441
+rc_start capwide
+rc_run
+[ "$rc" = 0 ] || fail "run-check cap above one day: exit $rc: $out / $err"
+[ "$(mget 1 reported)" = "$(stamp78 $((B + 12000)))" ] || fail "run-check cap above one day: no refresh after 200 minutes with minutesPerIssue 1441: $(mtext 1)"
 # (e) a marker that must not be refreshed: released, taken again, a claim, no report
 rc_cfg 1
 idle_case() { # idle_case <name> <setup of the marker at the start> <FAKE_PRE> <expected marker text, or ABSENT>
