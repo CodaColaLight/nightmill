@@ -7,7 +7,10 @@
 #   room.sh --since <seconds>  # a check while waiting: the value of the "room: call again with" line
 #
 # Run it from inside the project: any checkout or worktree of it. It measures with scripts/lib/load.sh and only reads:
-# it writes nothing, calls no slot script and never changes the agent limit. When there is no room it prints why,
+# it writes nothing, calls no slot script itself and never changes the agent limit. It runs scripts/strays.sh, which
+# reads slot.sh --status --porcelain, and prints its leftover processes (at most five 'room: leftover process' lines,
+# then 'room: and <j> more ...') or 'room: leftover processes not checked: ...' after the unavailable-measure lines and
+# before the result line; they never change the exit code (docs/specs/iteration-81-stray-processes.md decision 8). When there is no room it prints why,
 # pauses parallel.roomPauseSeconds and exits 1; the skill calls it again with --since, and the script ends the wait
 # itself after parallel.roomMaxWaitMinutes.
 # Exit code 0 start (room, switched off, or nothing that could be checked holds it), 1 no room yet (paused; call again
@@ -79,6 +82,21 @@ else
   if [ -n "$details" ]; then details="$details; "; fi
   details="${details}CPU $LOAD_CPU%, limit at most $ROOM_MAX_CPU%"
 fi
+
+# the leftover processes of earlier runs (iteration 81): the lines of strays.sh, at most five, before the one result
+# line; they never change the exit code and never hold a start
+st_rc=0
+st_out=$(bash "$here/strays.sh" 2>&1) || st_rc=$?
+case "$st_rc" in
+  0) printf '%s\n' "$st_out" | LC_ALL=C awk '
+       sub(/^stray: process /, "") { n++; if (n <= 5) print "room: leftover process " $0 }
+       END { if (n > 5) print "room: and " (n - 5) " more leftover processes (bash scripts/strays.sh lists them)" }' ;;
+  1) st_why=$(printf '%s\n' "$st_out" | sed -n 's/^stray: not checked: //p' | head -n 1)
+     [ -n "$st_why" ] || st_why=$(printf '%s' "$st_out" | tr '\n' ' ' | sed 's/ *$//')
+     echo "room: leftover processes not checked: $st_why" ;;
+  *) st_why=$(printf '%s' "$st_out" | tr '\n' ' ' | sed 's/ *$//')
+     echo "room: leftover processes not checked: ${st_why:-strays.sh ended with exit code $st_rc}" ;;
+esac
 
 # room is judged before the clock: a check that finds room starts however long the wait was
 if [ "$short" = 0 ] && [ "$high" = 0 ]; then

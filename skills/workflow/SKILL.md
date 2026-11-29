@@ -426,6 +426,10 @@ round never leads to a proposal.
   `/fix` the slot (taken or not), the branch and the files stay as they are; `/spec` does its clean-up of "The spec
   writer" step 5 (in a slot it frees the slot), as for its other `Stopped:` lines. Exit 2, or a script that cannot run: say once per run
   `The room check failed: <its standard error on one line>; starting without it.` and start.
+  A `room: leftover process` line names a process an earlier run left behind (`scripts/strays.sh`): say it before
+  that start, once per run for each process id, and go on; never stop it on your own: the maintainer decides,
+  and a stop is a separate step, only when the maintainer asks for it by process id and confirms that id before it runs.
+  The `room: leftover processes not checked` line is said once per run, like the other `not checked` lines.
   The check never changes the agent limit, stops an agent or releases a slot; `parallel.roomCheck` false turns it off.
 - Not two tasks over the same files; `parallel.hotFiles` stay with one task. Never pair
   `parallel.doNotPair`. Rebase on the base branch before the PR.

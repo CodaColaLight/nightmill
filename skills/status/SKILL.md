@@ -33,6 +33,8 @@ Show the table as the script printed it, then add at most three lines:
    `done` the run is over and the slot waits for its merge): a `/next` run left there is continued by `/next N` (the
    issue of the slot's iteration), or the maintainer looks at it and, if it was dropped, frees
    it with `slot --abandon N`; a merged one is freed by `slot --release N`, `--reap` or the next take.
+   A `leftover:` line is a process an earlier run left behind: the maintainer decides whether to stop it; say so and
+   stop nothing.
 3. That nothing was changed.
 
 Do not fix a flag yourself, do not move a card, do not release a slot: say what would fix it and let the
