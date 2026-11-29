@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tests/smoke-check.sh - the parallel check and its quick mode (iteration 42): tests/check.sh against fixture steps
 # (NIGHTMILL_CHECK_STEPS, lines <name> TAB <command> [TAB <kind> [TAB <reason>]]), the order and the verdict, the
-# limit of 1, the quick mode, --only and the usage errors, the limit from the config, two checks at once, and the
+# limit of 1, the start order of the steps marked first, the group of the claude steps, the quick mode, --only and the usage errors, the limit from the config, two checks at once, and the
 # lint section that keeps the check's step list and CI in step. NIGHTMILL_CLOCK_FILE holds one fixed time, so every
 # duration is 0s. Needs bash, git and awk, no jq.
 set -euo pipefail
@@ -87,6 +87,44 @@ run_check "$tmp/abc.txt" --jobs 3
 ic=$(grep -n '^start c$' "$log" | head -n 1 | cut -d: -f1); ia=$(grep -n '^end a$' "$log" | head -n 1 | cut -d: -f1)
 { [ -n "$ic" ] && [ -n "$ia" ] && [ "$ic" -lt "$ia" ]; } || fail "limit 3: c did not start before a ended: $(tr '\n' ',' < "$log")"
 [ "$(tail -n +2 <<<"$out")" = "$(tail -n +2 <<<"$out1")" ] || fail "limit 3: the output differs from --jobs 1 beyond the header: [$out] vs [$out1]"
+
+echo "== the start order: first"
+# a step marked first starts before the others (iteration 42, decision 1); with one lane the marks are ignored
+slog="$tmp/start.log"
+mk_first() { # mk_first <file> <a's wait>
+  {
+    printf 'a\techo "start a" >> "%s"; %s echo "out of a"\n' "$slog" "$2"
+    printf 'b\techo "start b" >> "%s"; echo "out of b"\n' "$slog"
+    printf 'c\techo "start c" >> "%s"; echo "out of c"\tbash\t\tfirst\n' "$slog"
+  } > "$1"
+}
+mk_first "$tmp/first.txt" "$(barrier "grep -q 'start c' '$slog'");"
+: > "$slog"
+run_check "$tmp/first.txt" --jobs 2
+[ "$rc" = 0 ] || fail "first, --jobs 2: exit $rc: $out $err"
+ic=$(grep -n '^start c$' "$slog" | head -n 1 | cut -d: -f1); ib=$(grep -n '^start b$' "$slog" | head -n 1 | cut -d: -f1)
+{ [ -n "$ic" ] && [ -n "$ib" ] && [ "$ic" -lt "$ib" ]; } || fail "first, --jobs 2: c did not start before b: $(tr '\n' ',' < "$slog")"
+[ "$(printf '%s\n' "$out" | grep -E '^-- [abc]: ' | sed -E 's/^-- ([abc]):.*/\1/' | tr '\n' ' ')" = "a b c " ] || fail "first, --jobs 2: result lines not in list order: $out"
+mk_first "$tmp/first1.txt" ""
+: > "$slog"
+run_check "$tmp/first1.txt" --jobs 1
+[ "$rc" = 0 ] || fail "first, --jobs 1: exit $rc: $out $err"
+[ "$(tr '\n' ',' < "$slog")" = "start a,start b,start c," ] || fail "first, --jobs 1: the mark was not ignored: $(tr '\n' ',' < "$slog")"
+[ "$(printf '%s\n' "$out" | grep -E '^-- [abc]: ' | sed -E 's/^-- ([abc]):.*/\1/' | tr '\n' ' ')" = "a b c " ] || fail "first, --jobs 1: result lines not in list order: $out"
+
+echo "== the claude steps form one ordered group"
+glog="$tmp/group.log"
+{
+  printf 'x\techo "start x" >> "%s"; %s; echo "out of x"; echo "end x" >> "%s"\tclaude\n' "$glog" "$(barrier "grep -q 'end z' '$glog'")" "$glog"
+  printf 'y\techo "start y" >> "%s"; echo "out of y"; echo "end y" >> "%s"\tclaude\n' "$glog" "$glog"
+  printf 'z\techo "start z" >> "%s"; echo "out of z"; echo "end z" >> "%s"\n' "$glog" "$glog"
+} > "$tmp/group.txt"
+: > "$glog"
+run_check "$tmp/group.txt" --jobs 3
+[ "$rc" = 0 ] || fail "group: exit $rc: $out $err"
+ix=$(grep -n '^end x$' "$glog" | head -n 1 | cut -d: -f1); iy=$(grep -n '^start y$' "$glog" | head -n 1 | cut -d: -f1)
+{ [ -n "$ix" ] && [ -n "$iy" ] && [ "$ix" -lt "$iy" ]; } || fail "group: the second claude step started before the first ended: $(tr '\n' ',' < "$glog")"
+[ "$(printf '%s\n' "$out" | grep -E '^-- [xyz]: ' | sed -E 's/^-- ([xyz]):.*/\1/' | tr '\n' ' ')" = "x y z " ] || fail "group: result lines not in list order: $out"
 
 echo "== quick"
 qlog="$tmp/quick.log"
@@ -677,7 +715,7 @@ run_real --only @gitbash-8
 grep -qxF 'check: no Git Bash part 8 (the step list makes 7)' <<<"$err" || fail "groups, real list: no 'no Git Bash part 8 (the step list makes 7)' line: $err"
 
 echo "== two checks at once"
-mkdir -p "$tmp/tmpA" "$tmp/tmpB"
+mkdir -p "$tmp/tmpshared"
 for r in A B; do
   o=B; [ "$r" = B ] && o=A
   {
@@ -687,7 +725,7 @@ for r in A B; do
   } > "$tmp/two$r.txt"
 done
 for r in A B; do
-  ( TMPDIR="$tmp/tmp$r" NIGHTMILL_CHECK_STEPS="$tmp/two$r.txt" bash "$nrepo/tests/check.sh" --jobs 2 > "$tmp/out$r.txt" 2>&1; echo $? > "$tmp/rc$r.txt" ) &
+  ( TMPDIR="$tmp/tmpshared" NIGHTMILL_CHECK_STEPS="$tmp/two$r.txt" bash "$nrepo/tests/check.sh" --jobs 2 > "$tmp/out$r.txt" 2>&1; echo $? > "$tmp/rc$r.txt" ) &
 done
 wait
 for r in A B; do
@@ -698,8 +736,8 @@ for r in A B; do
   has_line "$outr" "run $r" || fail "two checks: run $r lacks its own line: $outr"
   if grep -qxF "run $o" <<<"$outr"; then fail "two checks: run $r holds the line of run $o: $outr"; fi
   [ "$(printf '%s\n' "$outr" | grep -E '^-- (run|render|hook): ' | sed -E 's/^-- ([a-z]+):.*/\1/' | tr '\n' ' ')" = "run render hook " ] || fail "two checks: run $r sections not in list order: $outr"
-  [ -z "$(ls -A "$tmp/tmp$r")" ] || fail "two checks: run $r left files in its TMPDIR: $(ls -A "$tmp/tmp$r")"
 done
+[ -z "$(ls -A "$tmp/tmpshared")" ] || fail "two checks: the shared TMPDIR is not empty after both runs: $(ls -A "$tmp/tmpshared")"
 
 echo "== summary"
 # --summary <file> appends the wall time and the five slowest steps (iteration 55, decision 6). The clock is moved by the steps.
