@@ -43,7 +43,8 @@ label `blocked`, `Stopped: limit: <reason>. Labelled blocked.`; no status is set
    the lane line of "The fast lane", rule 2.
 3. **Set the status to In progress** and read it back (`gh project item-list`, `gh project field-list`,
    `gh project item-edit`). Before it, check the room on the machine (**Parallel work** in the `workflow` skill).
-   Work in a slot: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --take <git.fixPrefix><number>-<slug>`; `--release N` after the
+   Work in a slot: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --take <git.fixPrefix><number>-<slug> --issue <number> --kind bug`
+   (the bug's issue number twice: in the branch, and in the slot's marker so that the slot shows the bug); `--release N` after the
    merge (in "Batch mode" the slot is freed once its pull request is open). In a single checkout without slots,
    `git fetch origin`, then `git switch -c <git.fixPrefix><number>-<slug> origin/<git.baseBranch>`. In a slot every git
    command, the session's own included, is `git -C <slot path> ...` with the absolute slot path, never
@@ -886,7 +887,8 @@ differences (step 7 does not run: `/fix all` watches no pull request):
   3. **A start**, for the first waiting bug that overlaps no bug in flight (see "Overlapping bugs wait"): read it
      (`gh issue view N --json number,title,labels,body`) and record its named files; step 2 (is it a bug?): a story is
      skipped as `needs a story`, with no status change and no slot, and the start goes on with the next waiting bug;
-     check the room for the take (the take's warm-up is a slot build), then take (see "One take at a time"). On
+     check the room for the take (the take's warm-up is a slot build), then take with the form of step 3,
+     `--take <git.fixPrefix><number>-<slug> --issue <number> --kind bug` (see "One take at a time"). On
      `Slot <n> is yours`: the claim, once the claim protocol exists, then set In progress and read it back, report
      `slot-taken`, and go on with "The tester" (count, room, launch). On `all <k> slots are busy`: the bug stays first
      in waiting, and no start is tried until an event that could free a slot. On any other failure of the take, the

@@ -1,6 +1,6 @@
 # Iteration 79: the slot table of the dashboard shows the story or bug each busy slot works on
 
-Status: draft, awaiting approval (#203)
+Status: delivered in iteration 79 (PR #424)
 
 Story #203, epic #47 (unattended runs). A new option pair of the take, `slot.sh --take <branch> --issue <n> --kind
 story|bug`, writes the issue number and its kind into the slot's marker as two new keys, `issue` and `issueKind`;

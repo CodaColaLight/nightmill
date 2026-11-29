@@ -11,8 +11,8 @@ item	15	Review	-	#42 open, ci fail	30m		A legacy status failing
 item	8	Spec	-	-	5h	stale: Spec but no spec PR	Spec with no spec PR
 item	9	Spec	-	-	40m		Fresh spec
 item	10	Ready	-	-	6d		Ready item
-slot	1	busy	unknown	feat/busy	?	?	-	2h	#33 open, ci fail	
-slot	2	busy	unknown	feat/fresh	?	?	-	20m	-	
-slot	3	free								
-slot	4	free								
+slot	1	busy	unknown	feat/busy	?	?	-	2h	#33 open, ci fail			
+slot	2	busy	unknown	feat/fresh	?	?	-	20m	-			
+slot	3	free										
+slot	4	free										
 capacity	slots 4 (config), agents 2 (default)

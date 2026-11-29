@@ -511,6 +511,12 @@ for f in skills/next/SKILL.md skills/fix/SKILL.md; do
     grep -qF -- "$w" "$f" || { echo "FAIL: $f does not write the command in one form: $w"; fail=1; }
   done
 done
+# iteration 79 (#203): a take of /next passes its story and a take of /fix its bug, so that the slot's marker holds the
+# issue (kind (b), the command form; the wording around it is the manual check's)
+grep -qF -- '--issue <n> --kind story' skills/next/SKILL.md || { echo "FAIL: skills/next/SKILL.md does not write the take with its story: --issue <n> --kind story"; fail=1; }
+grep -qF -- '--issue <number> --kind bug' skills/fix/SKILL.md || { echo "FAIL: skills/fix/SKILL.md does not write the take with its bug: --issue <number> --kind bug"; fail=1; }
+# the README says where the issue number of a slot comes from
+grep -qF -- '--issue N --kind story|bug' README.md || { echo "FAIL: README.md does not carry: --issue N --kind story|bug"; fail=1; }
 # each skill that injects the config declares allowed-tools for the injection
 for f in skills/*/SKILL.md; do
   grep -q '^!`' "$f" || continue
@@ -965,10 +971,18 @@ for f in scripts/dashboard.sh scripts/lib/dashboard.awk tests/smoke-dashboard.sh
 done
 for f in scripts/dashboard.sh scripts/lib/dashboard.awk; do
   [ -f "$f" ] || continue
-  if grep -nE -- '--take|--release|--abandon|--reap|--report|--capacity|-Take|-Release|-Abandon|-Reap|-Report|-Capacity|item-edit|pr merge|issue edit|issue comment|mutation|(^|[^A-Za-z0-9_-])gh +[a-z]|HttpListener|TcpListener|socat|nc -l|http\.server|Start-Process|xdg-open|open http|cmd /c start|<form|<button|<input|<a |href|src=|<link|@import|url\(|fetch\(|XMLHttpRequest|WebSocket|localStorage|sessionStorage' "$f" | grep -v -E '^[0-9]+:[[:space:]]*#' | grep . >/dev/null; then
+  if grep -nE -- '--take|--release|--abandon|--reap|--report|--capacity|-Take|-Release|-Abandon|-Reap|-Report|-Capacity|item-edit|pr merge|issue edit|issue comment|mutation|(^|[^A-Za-z0-9_-])gh +[a-z]|HttpListener|TcpListener|socat|nc -l|http\.server|Start-Process|xdg-open|open http|cmd /c start|<form|<button|<input|src=|<link|@import|url\(|fetch\(|XMLHttpRequest|WebSocket|localStorage|sessionStorage' "$f" | grep -v -E '^[0-9]+:[[:space:]]*#' | grep . >/dev/null; then
     echo "FAIL: $f changes, serves, opens or links something; the dashboard only reads and shows"; fail=1
   fi
 done
+# iteration 79 (#203): the page links only to the issues on GitHub (decision 9): a line of the renderer that holds href or
+# an anchor must also hold https://github.com/, and the dashboard script has neither
+if grep -nE -- 'href|<a ' scripts/lib/dashboard.awk 2>/dev/null | grep -v -E '^[0-9]+:[[:space:]]*#' | grep -v -F 'https://github.com/' | grep . >/dev/null; then
+  echo "FAIL: scripts/lib/dashboard.awk links to something other than https://github.com/"; fail=1
+fi
+if grep -nE -- 'href|<a ' scripts/dashboard.sh 2>/dev/null | grep -v -E '^[0-9]+:[[:space:]]*#' | grep . >/dev/null; then
+  echo "FAIL: scripts/dashboard.sh links something; only the renderer builds the issue links"; fail=1
+fi
 f=scripts/lib/dashboard.awk
 for w in 'http-equiv="refresh"' '&amp;' '&lt;' '&gt;' '&quot;' '&#39;'; do
   grep -qF -- "$w" "$f" 2>/dev/null || { echo "FAIL: $f does not carry: $w"; fail=1; }

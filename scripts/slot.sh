@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/slot.sh - permanent worktrees, one per worker slot (nightmill).
 #   slot.sh --status [--porcelain]      # --porcelain: one tab separated line per slot, for scripts
-#   slot.sh --take feat/foo [--slot 2] [--base origin/main] [--skip-warmup]
+#   slot.sh --take feat/foo [--slot 2] [--base origin/main] [--skip-warmup] [--issue N --kind story|bug]
 #   slot.sh --release 1                 # after the PR merged
 #   slot.sh --abandon 1                 # free a slot whose task was dropped (no merged PR)
 #   slot.sh --reap                      # free every busy slot whose PR has merged (--take does this first)
@@ -63,10 +63,15 @@
 # and only while the marker is the one of the start (same branch and since, not a claim, a reported stamp). The
 # refresher looks once a second and stops when the check ends, when slot.sh or the process that started it is gone,
 # or after limits.minutesPerIssue (default 180) minutes; it never outlives slot.sh by more than 1 s.
+# Issue (iteration 79): --take <branch> --issue N --kind story|bug writes the keys "issue" (a JSON number, 1 to
+# 999999999) and "issueKind" ("story" or "bug") into the claim, a claim left behind and the finished marker, directly
+# after since; --report and the refresh of --run-check keep a usable pair as it is and write neither key otherwise.
+# --status --porcelain prints them as fields 11 and 12 of a busy line, both empty without a usable pair (a take by
+# hand, a release, a marker of an older version, a value of another kind or form).
 set -euo pipefail
 
 usage() {
-  echo "usage: slot.sh --status | --take <branch> [--slot N] [--base <ref>] [--skip-warmup] | --release N | --abandon N | --reap | --capacity [--slot-count N] [--agent-limit M] [--clear] [--porcelain] | --report <step> --slot N --skill <s> --role <r> | --run-check --slot N [--affected]" >&2
+  echo "usage: slot.sh --status | --take <branch> [--slot N] [--base <ref>] [--skip-warmup] [--issue N --kind story|bug] | --release N | --abandon N | --reap | --capacity [--slot-count N] [--agent-limit M] [--clear] [--porcelain] | --report <step> --slot N --skill <s> --role <r> | --run-check --slot N [--affected]" >&2
   exit 1
 }
 
@@ -74,11 +79,14 @@ take=""; release=0; abandon=0; status=0; slot=0; base=""; skip=0; porcelain=0; r
 capacity=0; clear=0; set_slots=""; set_agents=""; has_slots=0; has_agents=0
 report=""; has_report=0; skill=""; has_skill=0; role=""; has_role=0
 run_check=0; affected=0
+issue=""; has_issue=0; issue_kind=""; has_kind=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --report) [ $# -ge 2 ] || usage; report=$2; has_report=1; shift ;;
     --skill) [ $# -ge 2 ] || usage; skill=$2; has_skill=1; shift ;;
     --role) [ $# -ge 2 ] || usage; role=$2; has_role=1; shift ;;
+    --issue) { [ $# -ge 2 ] && [ "$has_issue" = 0 ]; } || usage; issue=$2; has_issue=1; shift ;;
+    --kind) { [ $# -ge 2 ] && [ "$has_kind" = 0 ]; } || usage; issue_kind=$2; has_kind=1; shift ;;
     --reap) reap=1 ;;
     --run-check) run_check=1 ;;
     --affected) affected=1 ;;
@@ -98,6 +106,14 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+if [ "$has_issue" = 1 ] || [ "$has_kind" = 1 ]; then
+  # --issue N --kind story|bug: both, only with --take, N 1 to 999999999 in digits (iteration 79)
+  { [ "$has_issue" = 1 ] && [ "$has_kind" = 1 ] && [ -n "$take" ] && [ "$release" = 0 ] && [ "$abandon" = 0 ] &&
+    [ "$reap" = 0 ] && [ "$status" = 0 ] && [ "$capacity" = 0 ] && [ "$clear" = 0 ] && [ "$has_slots" = 0 ] &&
+    [ "$has_agents" = 0 ] && [ "$has_report" = 0 ] && [ "$has_skill" = 0 ] && [ "$has_role" = 0 ] &&
+    [ "$run_check" = 0 ] && [ "$porcelain" = 0 ] && [[ "$issue" =~ ^[1-9][0-9]{0,8}$ ]] &&
+    { [ "$issue_kind" = story ] || [ "$issue_kind" = bug ]; }; } || usage
+fi
 if [ "$run_check" = 1 ]; then
   # --run-check --slot N [--affected] and nothing else
   { [ "$slot" -ge 1 ] && [ -z "$take" ] && [ "$release" = 0 ] && [ "$abandon" = 0 ] && [ "$reap" = 0 ] && [ "$status" = 0 ] &&
@@ -253,14 +269,19 @@ slot_dir() { echo "$root/slot-$1"; }
 marker() { echo "$state/slot-$1.json"; }
 has_marker() { [ -f "$(marker "$1")" ]; }
 marker_field() { ( json_load "$(marker "$1")" && json_get "$2" ); }
-# marker_fields N: branch, since, skill, role, step, reported, state and pid of the marker, separated by the unit
-# separator (\037, not whitespace, so that empty fields stay); empty when absent. Exit code 3 and nothing printed
-# when the marker is not valid JSON or its top level is not an object (iteration 57, #329)
+# marker_fields N: branch, since, skill, role, step, reported, state, pid, issue and issueKind of the marker, separated
+# by the unit separator (\037, not whitespace, so that empty fields stay); empty when absent. issue and issueKind are
+# both empty unless the pair is usable (iteration 79: issue a JSON number of 1 to 999999999 in digits, issueKind the
+# string story or bug). Exit code 3 and nothing printed when the marker is not valid JSON or its top level is not an
+# object (iteration 57, #329)
 marker_fields() {
   ( json_load "$(marker "$1")" 2>/dev/null || exit 3
     [ "$(json_kind "")" = object ] || exit 3
-    printf '%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s' "$(json_get branch)" "$(json_get since)" "$(json_get skill)" "$(json_get role)" \
-      "$(json_get step)" "$(json_get reported)" "$(json_get state)" "$(json_get pid)" )
+    mi=$(json_get issue); mk_=$(json_get issueKind)
+    if ! { [ "$(json_kind issue)" = number ] && [[ "$mi" =~ ^[1-9][0-9]{0,8}$ ]] && [ "$(json_kind issueKind)" = string ] &&
+      { [ "$mk_" = story ] || [ "$mk_" = bug ]; }; }; then mi=""; mk_=""; fi
+    printf '%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s' "$(json_get branch)" "$(json_get since)" "$(json_get skill)" "$(json_get role)" \
+      "$(json_get step)" "$(json_get reported)" "$(json_get state)" "$(json_get pid)" "$mi" "$mk_" )
 }
 # my_pid: the process id a claim records: the Windows id where there is one (Git for Windows, MSYS2, Cygwin), else $$
 my_pid() { if [ -r "/proc/$$/winpid" ]; then cat "/proc/$$/winpid"; else echo "$$"; fi; }
@@ -285,7 +306,7 @@ claim_of() {
   claim=none; claim_pid=""
   has_marker "$1" || return 0
   f=$(marker_fields "$1" 2>/dev/null) || f=""
-  IFS=$'\037' read -r _ _ _ _ _ _ st p <<<"$f" || true
+  IFS=$'\037' read -r _ _ _ _ _ _ st p _ <<<"$f" || true
   claim_from "$st" "$p"
 }
 # claim_line N: the refusal of a command on a taking slot (decision 7 of iteration 34)
@@ -476,7 +497,7 @@ whole_key() {
 # rc_refresher N INTERVAL CAP START BRANCH SINCE PARENT: the loop of --run-check (see the header); a subshell
 rc_refresher() {
   local n=$1 interval=$2 cap_s=$3 start=$4 branch0=$5 since0=$6 parent=$7 last=$4 now f mk tmpr st
-  local m_branch m_since m_skill m_role m_step m_reported m_state me
+  local m_branch m_since m_skill m_role m_step m_reported m_state m_issue m_kind me
   # its own id, as $! gives it to slot.sh (BASHPID came with bash 4; macOS ships bash 3.2)
   me=${BASHPID:-$(exec sh -c 'echo "$PPID"')}
   mk=$(marker "$n"); tmpr="$state/slot-$n.refresh.$me.tmp"
@@ -491,13 +512,13 @@ rc_refresher() {
     # a due refresh writes only over the marker of the start, finished and reported
     [ -f "$mk" ] || { last=$now; continue; }
     f=$(marker_fields "$n" 2>/dev/null) || { last=$now; continue; }
-    m_branch=""; m_since=""; m_skill=""; m_role=""; m_step=""; m_reported=""; m_state=""
-    IFS=$'\037' read -r m_branch m_since m_skill m_role m_step m_reported m_state _ <<<"$f" || true
+    m_branch=""; m_since=""; m_skill=""; m_role=""; m_step=""; m_reported=""; m_state=""; m_issue=""; m_kind=""
+    IFS=$'\037' read -r m_branch m_since m_skill m_role m_step m_reported m_state _ m_issue m_kind <<<"$f" || true
     if [ -n "$m_state" ] || [ "$m_branch" != "$branch0" ] || [ "$m_since" != "$since0" ] || ! is_stamp "$m_reported"; then
       last=$now; continue
     fi
     if [ -n "${NIGHTMILL_CLOCK_FILE:-}" ]; then st=$(ledger_stamp "$now"); st=${st%Z}; else st=$(date +%Y-%m-%dT%H:%M:%S); fi
-    json_marker_report "$n" "$m_branch" "$m_since" "$m_skill" "$m_role" "$m_step" "$st" > "$tmpr" || { rm -f "$tmpr"; continue; }
+    json_marker_report "$n" "$m_branch" "$m_since" "$m_skill" "$m_role" "$m_step" "$st" "$m_issue" "$m_kind" > "$tmpr" || { rm -f "$tmpr"; continue; }
     # moved over the marker only while it still exists; a failed move is tried again on the next tick
     if [ -f "$mk" ] && mv -f "$tmpr" "$mk"; then last=$now; else rm -f "$tmpr"; fi
   done
@@ -614,7 +635,10 @@ if [ "$has_report" = 1 ]; then
   mk=$(marker "$n")
   json_load "$mk" 2>/dev/null || { echo "slot $n: the marker is not valid JSON" >&2; exit 1; }
   tmpr="$state/slot-$n.report.tmp"
-  json_marker_report "$n" "$(json_get branch)" "$(json_get since)" "$skill" "$role" "$report" "$(date +%Y-%m-%dT%H:%M:%S)" > "$tmpr"
+  # the issue pair of the take is kept when it is usable (iteration 79)
+  r_issue=""; r_kind=""
+  if r_f=$(marker_fields "$n" 2>/dev/null); then IFS=$'\037' read -r _ _ _ _ _ _ _ _ r_issue r_kind <<<"$r_f" || true; fi
+  json_marker_report "$n" "$(json_get branch)" "$(json_get since)" "$skill" "$role" "$report" "$(date +%Y-%m-%dT%H:%M:%S)" "$r_issue" "$r_kind" > "$tmpr"
   # moved over the marker only while it still exists: a report never brings back a released slot
   if [ -f "$mk" ]; then
     mv -f "$tmpr" "$mk"
@@ -626,8 +650,9 @@ if [ "$has_report" = 1 ]; then
 fi
 
 if [ "$status" = 1 ] && [ "$porcelain" = 1 ]; then
-  # A free slot: <n> TAB free. A busy slot, ten fields: <n> TAB busy TAB <branch> TAB <since> TAB <retiring> TAB
-  # <agent> TAB <skill> TAB <role> TAB <step> TAB <reported>; retiring for a busy slot above the count, else empty;
+  # A free slot: <n> TAB free. A busy slot, twelve fields: <n> TAB busy TAB <branch> TAB <since> TAB <retiring> TAB
+  # <agent> TAB <skill> TAB <role> TAB <step> TAB <reported> TAB <issue> TAB <issue kind>; the last two (iteration 79)
+  # empty without a usable pair; a reader ignores fields after those it knows; retiring for a busy slot above the count, else empty;
   # agent: running, stalled or unknown (see the header). A take's claim (iteration 34) is a busy line with the agent
   # unknown, empty skill, role and reported, and the step taking while its take runs or take-died once it has ended
   threshold=$(( $(stalled_after) * 60 ))
@@ -635,10 +660,10 @@ if [ "$status" = 1 ] && [ "$porcelain" = 1 ]; then
   top=$(last_slot)
   for ((i = 1; i <= top; i++)); do
     if has_marker "$i"; then
-      m_branch=""; m_since=""; m_skill=""; m_role=""; m_step=""; m_reported=""; m_state=""; m_pid=""
+      m_branch=""; m_since=""; m_skill=""; m_role=""; m_step=""; m_reported=""; m_state=""; m_pid=""; m_issue=""; m_kind=""
       # a marker that is not a JSON object is a busy slot with empty fields and one note (iteration 57, #329)
       if m_fields=$(marker_fields "$i"); then :; else m_fields=""; echo "slot $i: the marker is not a JSON object" >&2; fi
-      IFS=$'\037' read -r m_branch m_since m_skill m_role m_step m_reported m_state m_pid <<<"$m_fields" || true
+      IFS=$'\037' read -r m_branch m_since m_skill m_role m_step m_reported m_state m_pid m_issue m_kind <<<"$m_fields" || true
       claim_from "${m_state:-}" "${m_pid:-}"
       if [ "$claim" != none ]; then
         m_skill=""; m_role=""; m_reported=""
@@ -650,8 +675,8 @@ if [ "$status" = 1 ] && [ "$porcelain" = 1 ]; then
         age=$((now - $(epoch_of "$m_reported"))); if [ "$age" -lt 0 ]; then age=0; fi
         if [ "$age" -le "$threshold" ]; then agent=running; else agent=stalled; fi
       fi
-      printf '%s\tbusy\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$i" "${m_branch:-}" "${m_since:-}" "$retiring" "$agent" \
-        "${m_skill:-}" "${m_role:-}" "${m_step:-}" "${m_reported:-}"
+      printf '%s\tbusy\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$i" "${m_branch:-}" "${m_since:-}" "$retiring" "$agent" \
+        "${m_skill:-}" "${m_role:-}" "${m_step:-}" "${m_reported:-}" "${m_issue:-}" "${m_kind:-}"
     elif [ "$i" -le "$count" ]; then
       printf '%s\tfree\n' "$i"
     fi
@@ -673,7 +698,7 @@ if [ "$status" = 1 ]; then
       # one read of the marker; one that is not a JSON object is a busy slot (iteration 57, #329)
       if m_fields=$(marker_fields "$i"); then
         m_branch=""; m_since=""; m_state=""; m_pid=""
-        IFS=$'\037' read -r m_branch m_since _ _ _ _ m_state m_pid <<<"$m_fields" || true
+        IFS=$'\037' read -r m_branch m_since _ _ _ _ m_state m_pid _ <<<"$m_fields" || true
         claim_from "${m_state:-}" "${m_pid:-}"
         case "$claim" in
           none) busy="busy: $m_branch since $m_since" ;;
@@ -715,8 +740,8 @@ claim_slot() {
   ledger_clock; claim_at=$ledger_s
   # what the interruption handler needs: the slot, the temporary file and the claim's text (decision 3 of iteration 36)
   claim_n=$n; claim_mk=$mk; claim_tmp=$tmpc
-  claim_text=$(json_marker_taking "$n" "$take" "$claim_since" "$me")
-  ( set -C; json_marker_taking "$n" "$take" "$claim_since" "$me" > "$tmpc" ) || c=$?
+  claim_text=$(json_marker_taking "$n" "$take" "$claim_since" "$me" "$issue" "$issue_kind")
+  ( set -C; json_marker_taking "$n" "$take" "$claim_since" "$me" "$issue" "$issue_kind" > "$tmpc" ) || c=$?
   if [ "$c" != 0 ]; then
     trap ':' INT TERM
     rm -f "$tmpc"
@@ -756,7 +781,7 @@ retry_marker() {
 # leave_claim: the claim stays, rewritten without its pid, so that it is dead at once and --abandon frees it
 leave_claim() {
   local tmpl="$state/slot-$n.left.$me.tmp"
-  if ( set -C; json_marker_taking "$n" "$take" "$claim_since" > "$tmpl" ); then
+  if ( set -C; json_marker_taking "$n" "$take" "$claim_since" "" "$issue" "$issue_kind" > "$tmpl" ); then
     retry_marker mv -f "$tmpl" "$mk" || rm -f "$tmpl"
   else
     rm -f "$tmpl"
@@ -832,7 +857,7 @@ on_signal() {
 # finish_take: the finished marker over the claim, then the hints
 finish_take() {
   local tmpt="$state/slot-$n.take.tmp" c=0
-  json_marker "$n" "$take" "$(date +%Y-%m-%dT%H:%M:%S)" > "$tmpt" || c=$?
+  json_marker "$n" "$take" "$(date +%Y-%m-%dT%H:%M:%S)" "$issue" "$issue_kind" > "$tmpt" || c=$?
   if [ "$c" = 0 ]; then retry_marker mv -f "$tmpt" "$mk" || c=$?; fi
   if [ "$c" = 0 ]; then trap - INT TERM; fi
   if [ "$c" != 0 ]; then

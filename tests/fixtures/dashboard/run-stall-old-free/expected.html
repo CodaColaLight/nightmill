@@ -23,11 +23,11 @@ th { background: #f3f4f6; }
 <p id="stale" class="flagged" hidden>Out of date: this page has not been rewritten for more than 180 s. Is the dashboard script still running?</p>
 <h2>Slots</h2>
 <table>
-<tr><th>slot</th><th>State</th><th>Agent</th><th>Branch</th><th>Skill</th><th>Step</th><th>Report</th><th>Since</th><th>PR</th><th>Flag</th></tr>
-<tr><td class="num">1</td><td>busy</td><td class="running">running</td><td>feat/run</td><td>next/implementer</td><td>check</td><td class="num">5m</td><td class="num">2h</td><td>#33 open, ci fail</td><td></td></tr>
-<tr><td class="num">2</td><td>busy</td><td class="stalled">stalled</td><td>feat/&lt;b&gt;&amp;&#39;x</td><td>fix/fixer</td><td>test</td><td class="num">2h</td><td class="num">4h</td><td>-</td><td class="flagged">stale: busy, no open PR</td></tr>
-<tr><td class="num">3</td><td>busy</td><td class="unknown">unknown</td><td>feat/old</td><td>?</td><td>?</td><td class="num">-</td><td class="num">2d</td><td>#20 merged</td><td class="flagged">stale: busy, PR merged (slot --release 3)</td></tr>
-<tr><td class="num">4</td><td class="free">free</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+<tr><th>slot</th><th>State</th><th>Agent</th><th>Issue</th><th>Branch</th><th>Skill</th><th>Step</th><th>Report</th><th>Since</th><th>PR</th><th>Flag</th></tr>
+<tr><td class="num">1</td><td>busy</td><td class="running">running</td><td>story <a href="https://github.com/acme/widgets/issues/203" target="_blank" rel="noopener">#203</a></td><td>feat/run</td><td>next/implementer</td><td>check</td><td class="num">5m</td><td class="num">2h</td><td>#33 open, ci fail</td><td></td></tr>
+<tr><td class="num">2</td><td>busy</td><td class="stalled">stalled</td><td>bug <a href="https://github.com/acme/widgets/issues/12" target="_blank" rel="noopener">#12</a></td><td>feat/&lt;b&gt;&amp;&#39;x</td><td>fix/fixer</td><td>test</td><td class="num">2h</td><td class="num">4h</td><td>-</td><td class="flagged">stale: busy, no open PR</td></tr>
+<tr><td class="num">3</td><td>busy</td><td class="unknown">unknown</td><td class="unknown">unknown</td><td>feat/old</td><td>?</td><td>?</td><td class="num">-</td><td class="num">2d</td><td>#20 merged</td><td class="flagged">stale: busy, PR merged (slot --release 3)</td></tr>
+<tr><td class="num">4</td><td class="free">free</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
 </table>
 <p>capacity: slots 4 (config), agents 2 (default)</p>
 <h2>Waiting for you</h2>
@@ -42,6 +42,7 @@ th { background: #f3f4f6; }
 <li><span class="running">running</span>: the agent in a busy slot reported a step within the last 30 minutes (worktrees.stalledAfterMinutes).</li>
 <li><span class="stalled">stalled</span>: no report for more than 30 minutes. The session may have ended, crashed or been abandoned, or a step other than the check runs long; a slot whose run is over (step done) and that waits for its merge shows it too. Look at it: nothing is stopped or freed.</li>
 <li><span class="unknown">unknown</span>: a busy slot without a report (taken by hand or by an older version), or a value this page could not read. It is never taken as free or done.</li>
+<li>Issue: the story or bug the slot was taken for, recorded by /next or /fix at the take, with a link to it; unknown for a slot taken by hand, for a release or by an older version.</li>
 <li><span class="free">free</span>: no agent works in the slot.</li>
 <li><span class="flagged">stale: ...</span>: flagged as /status flags it: a busy slot whose pull request merged or closed, or that has none after 2 hours while its agent is not running.</li>
 </ul>

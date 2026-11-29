@@ -89,8 +89,9 @@ written below.
    `iterations.specDir`. Read it completely; the spec is the contract. The iteration number N is the one
    in the spec's file name.
 2. Before it, check the room on the machine (**Parallel work** in the `workflow` skill). Take a slot:
-   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --take <git.featurePrefix><N>-<slug>`, N the iteration
-   number from the spec's file name, so that a resumed run finds the branch. Work in that
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --take <git.featurePrefix><N>-<slug> --issue <n> --kind story`, N the
+   iteration number from the spec's file name, so that a resumed run finds the branch, and `<n>` the story's issue
+   number (not N), so that the slot's marker records the story it works on. Work in that
    worktree; `--release N` after the merge. Without slots, `git fetch origin`, then
    `git switch -c <git.featurePrefix><N>-<slug> origin/<git.baseBranch>`. A resumed run takes the slot as "Resuming a
    story" says ("The slot" there). In a slot every git command, the session's own
@@ -187,7 +188,7 @@ written below.
      the producer's prompt gets the checkout's absolute path for `<absolute slot path>`, and its tree must be clean
      (`git status --porcelain --untracked-files=all` prints nothing), else the hand-over with the reason
      `the checkout is not clean`. A resumed run (row N1) whose branch no slot holds gets a checkout before the
-     producer of its first round as "The slot" (N6) does: with slots `--take <branch>`, then the
+     producer of its first round as "The slot" (N6) does: with slots `--take <branch> --issue <n> --kind story`, then the
      report `resumed` (role `session`), the slot held until the merge; a take that fails is the hand-over with the
      reason `the slot could not be taken: <the take's line>`; without slots `git switch <branch>` (the tree clean,
      else the hand-over with the reason `the checkout is not clean`).
@@ -318,7 +319,8 @@ The table is read top to bottom; the first row that matches decides.
 | N10 | no artefact | refused (no artefact, above) | |
 
 **The slot** (N6). A slot that holds the branch (stalled, unknown or `done`) is reused as it is: no take. Otherwise the
-branch is taken with `--take <branch>` (the take switches to the existing local branch). Without
+branch is taken with `--take <branch> --issue <n> --kind story`, `<n>` the story's issue number (the take switches to
+the existing local branch). Without
 slots, the session's checkout is switched to it (`git switch <branch>`, the tree clean). Right after, report the step
 `resumed` (role `session`) to the slot, so that it shows `running` again; from there every step is reported as today.
 A take that fails because the branch is checked out elsewhere stops with the take's line, as every failed take does.

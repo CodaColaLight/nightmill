@@ -255,7 +255,8 @@ function record(kind, nf, F,   i, line) {
     } else if (kind == "slot") {
       j_slots = j_slots (j_slots == "" ? "" : ",") "{\"slot\":" (F[1] + 0) ",\"state\":" jstr(F[2]) ",\"agent\":" jstr(F[3]) \
         ",\"branch\":" jstr(F[4]) ",\"skill\":" jstr(F[5]) ",\"step\":" jstr(F[6]) ",\"report\":" jstr(F[7]) \
-        ",\"since\":" jstr(F[8]) ",\"pr\":" jstr(F[9]) ",\"flag\":" jstr(F[10]) "}"
+        ",\"since\":" jstr(F[8]) ",\"pr\":" jstr(F[9]) ",\"flag\":" jstr(F[10]) \
+        ",\"issue\":" jstr(F[11]) ",\"issueKind\":" jstr(F[12]) "}"
     }
     return
   }
@@ -297,10 +298,12 @@ BEGIN {
   for (i = 1; i <= nf; i++) load_ages(agefiles[i])
 
   # slots
-  # every line of slot.sh --status --porcelain, in its order; a busy line has ten fields (iteration 23)
+  # every line of slot.sh --status --porcelain, in its order; a busy line has ten fields (iteration 23) and the issue
+  # and its kind as fields 11 and 12 (iteration 79), both empty without a usable pair; later fields are ignored
   nslots = 0; nbusy = 0
   while ((getline line < ENVIRON["ST_SLOTS"]) > 0) {
-    for (f = 1; f <= 10; f++) r[f] = ""
+    delete r
+    for (f = 1; f <= 12; f++) r[f] = ""
     split(line, r, "\t")
     nslots++
     sl_n[nslots] = r[1]; sl_state[nslots] = r[2]
@@ -309,6 +312,9 @@ BEGIN {
       bslot[nbusy] = r[1]; bbranch[nbusy] = r[3]; bsince[nbusy] = r[4]
       sl_busy[nslots] = nbusy
       sl_agent[nslots] = r[6]; sl_skill[nslots] = r[7]; sl_role[nslots] = r[8]; sl_step[nslots] = r[9]; sl_rep[nslots] = r[10]
+      if (r[11] ~ /^[1-9][0-9]?[0-9]?[0-9]?[0-9]?[0-9]?[0-9]?[0-9]?[0-9]?$/ && (r[12] == "story" || r[12] == "bug")) {
+        sl_issue[nslots] = r[11]; sl_ikind[nslots] = r[12]
+      }
     }
   }
   close(ENVIRON["ST_SLOTS"])
@@ -410,7 +416,7 @@ BEGIN {
     R[0, 7] = "Report"; R[0, 8] = "Since"; R[0, 9] = "PR"; R[0, 10] = "Flag"
     RA[1] = 1; RA[7] = 1; RA[8] = 1
     for (s = 1; s <= nslots; s++) {
-      for (c = 1; c <= 10; c++) R[s, c] = ""
+      for (c = 1; c <= 12; c++) R[s, c] = ""
       R[s, 1] = sl_n[s]; R[s, 2] = sl_state[s]
       if (!(s in sl_busy)) continue
       j = sl_busy[s]
@@ -434,11 +440,13 @@ BEGIN {
       if (sl_rep[s] ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]$/) rep = span(nowl - stamp(sl_rep[s]))
       R[s, 3] = sl_agent[s]; R[s, 4] = bbranch[j]; R[s, 5] = who; R[s, 6] = (sl_step[s] == "" ? "?" : sl_step[s])
       R[s, 7] = rep; R[s, 8] = (sinceok ? span(sinceage) : "?"); R[s, 9] = prcell(k); R[s, 10] = flag
+      # cells 11 and 12 (iteration 79): the issue and its kind, for the porcelain and the JSON only
+      if (s in sl_issue) { R[s, 11] = sl_issue[s]; R[s, 12] = sl_ikind[s] }
     }
     if (porcelain) {
       for (s = 1; s <= nslots; s++) {
-        for (c = 1; c <= 10; c++) F[c] = R[s, c]
-        record("slot", 10, F)
+        for (c = 1; c <= 12; c++) F[c] = R[s, c]
+        record("slot", 12, F)
       }
     } else table(nslots, 10)
   }
