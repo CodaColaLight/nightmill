@@ -60,6 +60,11 @@ lstamp() { local s; s=$(ledger_stamp "$1"); printf '%s' "${s%Z}"; } # the local 
 
 dead_pid() { local p; sleep 0 & p=$!; wait "$p" 2>/dev/null || true; printf '%s' "$p"; }
 
+# a process slot.sh sees as alive on every system (on Git Bash it asks for the Windows id, /proc/<pid>/winpid)
+sleep 300 > /dev/null 2>&1 & live_bg=$!
+loops+=("$live_bg")
+live_pid() { if [ -r "/proc/$live_bg/winpid" ]; then cat "/proc/$live_bg/winpid"; else printf '%s' "$live_bg"; fi; }
+
 slots() { # slots <state of slot 1> [<state of slot 2>]: free, running, stalled, taking or died
   local n=0 s
   rm -f "$R/.slots"/slot-*.json
@@ -69,7 +74,7 @@ slots() { # slots <state of slot 1> [<state of slot 2>]: free, running, stalled,
       free) ;;
       running) json_marker_report "$n" "feat/s$n" "$(lstamp $((NOW - 3000)))" next implementer check "$(lstamp $((NOW - 60)))" > "$R/.slots/slot-$n.json" ;;
       stalled) json_marker_report "$n" "feat/s$n" "$(lstamp $((NOW - 9000)))" next implementer check "$(lstamp $((NOW - 7200)))" > "$R/.slots/slot-$n.json" ;;
-      taking) json_marker_taking "$n" "feat/s$n" "$(lstamp $((NOW - 300)))" "$$" > "$R/.slots/slot-$n.json" ;;
+      taking) json_marker_taking "$n" "feat/s$n" "$(lstamp $((NOW - 300)))" "$(live_pid)" > "$R/.slots/slot-$n.json" ;;
       died) json_marker_taking "$n" "feat/s$n" "$(lstamp $((NOW - 300)))" "$(dead_pid)" > "$R/.slots/slot-$n.json" ;;
       *) fail "slots: unknown state $s" ;;
     esac
@@ -101,7 +106,7 @@ reasons() { printf '%s\n' "$out" | awk -F '\t' '$1 == "stray" { printf "%s ", $7
 expect_list() {
   run --porcelain
   code_is "$1" 0
-  [ "$(pids)" = "$2 " ] || [ -z "$2" -a -z "$(pids)" ] || fail "$1: leftovers [$(pids)], expected [$2]: $out"
+  [ "$(pids)" = "$2 " ] || { [ -z "$2" ] && [ -z "$(pids)" ]; } || fail "$1: leftovers [$(pids)], expected [$2]: $out"
 }
 expect_k() { [ "$(checked)" = "$2" ] || fail "$1: $(checked) processes looked at, expected $2: $out"; }
 text_has() { # text_has <name> <needle>: the text form of the last call has the needle
