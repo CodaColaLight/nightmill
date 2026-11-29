@@ -71,7 +71,7 @@ function ref(s,   n, t) {
   return n + length(ISSUE)
 }
 
-function scan_text(   i, line, low, p, len, prev, kw, after, sep, r, txt, nxt, nlow, lead) {
+function scan_text(   i, line, low, p, len, prev, kw, after, sep, gap, r, txt, nxt, nlow, lead) {
   for (i = 1; i <= nl; i++) {
     line = L[i]; low = tolower(line); len = length(low)
     for (p = 1; p <= len; p++) {
@@ -84,8 +84,10 @@ function scan_text(   i, line, low, p, len, prev, kw, after, sep, r, txt, nxt, n
       if (substr(after, 1, 1) == ":") sep = 1
       after = substr(after, sep + 1)
       txt = ""
-      if (match(after, /^[ \t]+/) && (r = ref(substr(after, RLENGTH + 1))) > 0) {
-        txt = substr(line, p, kw + sep + RLENGTH + r)
+      gap = 0
+      if (match(after, /^[ \t]+/)) gap = RLENGTH
+      if (gap > 0 && (r = ref(substr(after, gap + 1))) > 0) {
+        txt = substr(line, p, kw + sep + gap + r)
       } else if (after ~ /^[ \t]*$/ && i < nl) {
         nxt = L[i + 1]; nlow = tolower(nxt)
         lead = 0

@@ -220,6 +220,16 @@ hit "a line break between keyword and number" "the body, line 2" "closes #12"
 scan "t" "line one" "" "closes #12"
 hit "the line number counts blank lines" "the body, line 3" "closes #12"
 
+# the hit text ends at the reference, whatever follows it
+scan "t" "fixes acme/widgets#12 in this change"
+hit "text after owner/repo#12" "the body, line 1" "fixes acme/widgets#12"
+scan "t" "closes GH-12 and more"
+hit "text after GH-12" "the body, line 1" "closes GH-12"
+scan "t" "closes  #12 and more"
+hit "two spaces, text after the number" "the body, line 1" "closes  #12"
+scan "t" "resolves https://github.com/acme/widgets/issues/12 in this change"
+hit "text after an issue URL" "the body, line 1" "resolves https://github.com/acme/widgets/issues/12"
+
 # no hit
 scan "Iteration 9, part 1 of 2: x (#12)" "Part of #12 (part 1 of 2)."
 nohit "Part of #12 and the title"
