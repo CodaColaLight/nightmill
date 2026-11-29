@@ -51,14 +51,18 @@ chmod +x "$tmp/bin/gh"
 markers() { # markers <scenario>: set the busy slots of the scenario; a line with the four report columns (skill,
   # role, step, reported) is a seven-key marker, a line without them the three-key marker of a take
   rm -rf "$tmp/wt"; mkdir -p "$tmp/wt/.slots"
-  local n branch since skill role step reported
-  while IFS=$'\t' read -r n branch since skill role step reported; do
+  # iteration 79 (#203): two more optional columns, issue and kind; a "-" in columns 4 to 7 is empty (read collapses
+  # empty columns), so a line with a pair and no report is a take-only marker
+  local n branch since skill role step reported issue kind
+  while IFS=$'\t' read -r n branch since skill role step reported issue kind; do
     [ -n "$n" ] || continue
+    [ "$skill" != - ] || skill=""
     if [ -n "$skill" ]; then
-      json_marker_report "$n" "$branch" "$since" "$skill" "$role" "$step" "$reported" > "$tmp/wt/.slots/slot-$n.json"
+      json_marker_report "$n" "$branch" "$since" "$skill" "$role" "$step" "$reported" "${issue:-}" "${kind:-}" > "$tmp/wt/.slots/slot-$n.json"
     else
-      json_marker "$n" "$branch" "$since" > "$tmp/wt/.slots/slot-$n.json"
+      json_marker "$n" "$branch" "$since" "${issue:-}" "${kind:-}" > "$tmp/wt/.slots/slot-$n.json"
     fi
+    issue=""; kind=""
   done < "$FIX/$1/markers.txt"
 }
 
@@ -197,8 +201,8 @@ no_cr_one_lf() { # no_cr_one_lf <name>: the last output holds no CR byte and end
   [ "$(tail -c 1 "$tmp/out.txt" | od -An -tx1 | tr -d ' \n')" = 0a ] || fail "$1: the porcelain output does not end with LF"
   [ "$(tail -c 2 "$tmp/out.txt" | od -An -tx1 | tr -d ' \n')" != 0a0a ] || fail "$1: the porcelain output ends with an empty line"
 }
-fields_ok() { # fields_ok <name>: every item line has eight fields and every slot line eleven
-  awk -F '\t' '($1 == "item" && NF != 8) || ($1 == "slot" && NF != 11) { bad = 1; print "  " $0 } END { exit bad }' "$tmp/out.txt" >&2 \
+fields_ok() { # fields_ok <name>: every item line has eight fields and every slot line thirteen (iteration 79)
+  awk -F '\t' '($1 == "item" && NF != 8) || ($1 == "slot" && NF != 13) { bad = 1; print "  " $0 } END { exit bad }' "$tmp/out.txt" >&2 \
     || fail "$1: a porcelain line with the wrong number of fields"
 }
 for scn in a b c; do
@@ -211,7 +215,7 @@ for scn in a b c; do
 done
 markers a
 run_in "$tmp/work" a --porcelain
-grep -qxF "$(printf 'slot\t3\tfree\t\t\t\t\t\t\t\t')" "$tmp/out.txt" || fail "porcelain: a free slot is not slot, 3, free and eight empty fields"
+grep -qxF "$(printf 'slot\t3\tfree\t\t\t\t\t\t\t\t\t\t')" "$tmp/out.txt" || fail "porcelain: a free slot is not slot, 3, free and ten empty fields"
 grep -q "$(printf '^item\t2\t')" "$tmp/out.txt" || fail "porcelain: no item 2 line"
 grep "$(printf '^item\t2\t')" "$tmp/out.txt" | grep "$(printf '\t')Config validator against the schema, run by init and the lint\$" >/dev/null \
   || fail "porcelain: the title of item 2 is not whole: $(grep "$(printf '^item\t2\t')" "$tmp/out.txt")"
@@ -496,7 +500,7 @@ markers c
 printf '{ "slot": 2, "branch": ' > "$tmp/wt/.slots/slot-2.json"
 run_in "$tmp/work" c --porcelain
 [ "$code" = 0 ] || fail "marker not a JSON object: exit code $code: $(cat "$tmp/err.txt")"
-want2=$(printf 'slot\t2\tbusy\tunknown\t\t?\t?\t-\t?\t-\tstale: busy, since unreadable')
+want2=$(printf 'slot\t2\tbusy\tunknown\t\t?\t?\t-\t?\t-\tstale: busy, since unreadable\t\t')
 grep -qxF "$want2" "$tmp/out.txt" || fail "marker not a JSON object: the record of slot 2 is not as expected: $(grep "$(printf '^slot\t2\t')" "$tmp/out.txt")"
 for n in 1 3 4; do
   want=$(grep "$(printf '^slot\t%s\t' "$n")" "$FIX/c/expected-porcelain.txt")
@@ -536,6 +540,28 @@ for n in 1 2 3 4 5; do
   b=$(awk -F '\t' -v n="$n" '$1 == "slot" && $2 == n { print $4 }' "$tmp/f-status.out")
   [ -n "$a" ] && [ "$a" = "$b" ] || fail "scenario f: slot $n is [$a] in slot.sh and [$b] in status.sh"
 done
+cp "$tmp/with-slots.json" "$tmp/work/.claude/nightmill.json"
+
+echo "== iteration 79 (#203): the issue each busy slot works on, in the porcelain and the JSON"
+# scenario g: slot 1 a reported story (203), slot 2 a take-only bug (12), slot 3 no pair, slot 4 an unusable pair (0, story)
+markers g
+for form in "" --porcelain --json; do
+  run_in "$tmp/work" g $form
+  [ "$code" = 0 ] || fail "scenario g ($form): exit code $code: $(cat "$tmp/err.txt")"
+  case "$form" in
+    "") expect "scenario g" "$FIX/g/expected.txt" ;;
+    --porcelain) expect "scenario g (porcelain)" "$FIX/g/expected-porcelain.txt" ;;
+    --json) expect "scenario g (json)" "$FIX/g/expected.json" ;;
+  esac
+  [ ! -s "$tmp/err.txt" ] || fail "scenario g ($form): status printed on standard error: $(cat "$tmp/err.txt")"
+done
+run_in "$tmp/work" g --porcelain
+fields_ok "porcelain g"
+[ "$(awk -F '\t' '$1 == "slot" { print $2 ":" $12 ":" $13 }' "$tmp/out.txt" | tr '\n' ' ')" = "1:203:story 2:12:bug 3:: 4:: " ] || fail "scenario g: cells 11 and 12 are not 203 story, 12 bug, empty, empty: $(grep '^slot' "$tmp/out.txt")"
+run_in "$tmp/work" g --json
+grep -qF '"issue":"203","issueKind":"story"' "$tmp/out.txt" && grep -qF '"issue":"12","issueKind":"bug"' "$tmp/out.txt" || fail "scenario g: the JSON has no issue keys: $(cat "$tmp/out.txt")"
+# the marker with an unusable pair is as written: a JSON number outside the range, with the kind
+grep -q '"issue": 0,' "$tmp/wt/.slots/slot-4.json" || fail "scenario g: the marker of slot 4 does not hold issue 0: $(cat "$tmp/wt/.slots/slot-4.json")"
 cp "$tmp/with-slots.json" "$tmp/work/.claude/nightmill.json"
 
 echo "== the lint notices a status script that changes the board"

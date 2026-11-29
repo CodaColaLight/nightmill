@@ -512,8 +512,8 @@ rep --report "$long40" --slot 1 --skill fix --role fixer
 rep --report check --slot 1 --skill next --role implementer
 r1=$(mget 1 reported)
 porc=$(bash "$S" --status --porcelain)
-[ "$(printf '%s\n' "$porc" | sed -n 1p)" = "1${T}busy${T}feat/r1${T}${t_since}${T}${T}running${T}next${T}implementer${T}check${T}${r1}" ] || fail "porcelain with a report: $porc"
-[ "$(printf '%s\n' "$porc" | sed -n 1p | awk -F '\t' '{ print NF }')" = 10 ] || fail "porcelain: not ten fields: $porc"
+[ "$(printf '%s\n' "$porc" | sed -n 1p)" = "1${T}busy${T}feat/r1${T}${t_since}${T}${T}running${T}next${T}implementer${T}check${T}${r1}${T}${T}" ] || fail "porcelain with a report: $porc"
+[ "$(printf '%s\n' "$porc" | sed -n 1p | awk -F '\t' '{ print NF }')" = 12 ] || fail "porcelain: a busy line has not twelve fields: $porc"
 [ "$(printf '%s\n' "$porc" | sed -n 2p)" = "2${T}free" ] || fail "porcelain: the free line changed: $porc"
 
 # 5 running and stalled by the default threshold (30 minutes); 2026-11-05T11:30:00 is 1793878200 on the clock of the
@@ -573,7 +573,7 @@ done
 # 9 a marker of the previous version is busy with an unknown step
 json_marker 1 feat/r1 2026-11-05T09:00:00 > "$(marker 1)"
 line=$(NIGHTMILL_NOW=$B bash "$S" --status --porcelain | sed -n 1p)
-[ "$line" = "1${T}busy${T}feat/r1${T}2026-11-05T09:00:00${T}${T}unknown${T}${T}${T}${T}" ] || fail "a three-key marker: $line"
+[ "$line" = "1${T}busy${T}feat/r1${T}2026-11-05T09:00:00${T}${T}unknown${T}${T}${T}${T}${T}${T}" ] || fail "a three-key marker: $line"
 hand 1 check yesterday
 [ "$(agent "$B")" = unknown ] || fail "a reported that is not of the form is not unknown"
 # a retiring slot (above the count) takes a report too
@@ -611,6 +611,116 @@ out=$(bash "$S" --release 1 2>/dev/null | tail -n 1)
 [ ! -f "$(marker 1)" ] || fail "release left the marker of a reported slot"
 rep --report check --slot 1 --skill next --role implementer
 [ "$rc" = 1 ] && [ "$err" = "slot 1 is not in use" ] && [ ! -e "$(marker 1)" ] || fail "a report after the release brought the marker back: $err"
+reset_gh
+
+echo "== issue (iteration 79, #203): the take records the issue it works on in the marker"
+# slot.sh --take <branch> --issue <n> --kind story|bug writes the keys issue and issueKind after since; --report and
+# the claim keep them; a marker without a usable pair has fields 11 and 12 of --status --porcelain empty.
+reset_gh
+ikeys() { grep -o '"[A-Za-z]*":' "$(marker "$1")" | tr -d '\n'; }
+iledger() { if [ -f "$S1/ledger.tsv" ]; then wc -l < "$S1/ledger.tsv" | tr -d ' '; else echo 0; fi; }
+ifields() { # ifields <n>: fields 11 and 12 of slot n in --status --porcelain, tab separated
+  bash "$S" --status --porcelain 2>/dev/null | awk -F '\t' -v n="$1" '$1 == n { print $11 "\t" $12 }'
+}
+inf() { bash "$S" --status --porcelain 2>/dev/null | awk -F '\t' -v n="$1" '$1 == n { print NF }'; }
+
+# a take with the pair: exit 0, the marker byte for byte json_marker with the pair
+rep --take feat/i1 --slot 1 --skip-warmup --issue 203 --kind story
+[ "$rc" = 0 ] || fail "take with an issue: exit $rc: $out / $err"
+i_since=$(mget 1 since)
+[ "$(mtext 1)" = "$(json_marker 1 feat/i1 "$i_since" 203 story)" ] || fail "take with an issue: the marker text: $(mtext 1)"
+[ "$(ikeys 1)" = '"slot":"branch":"since":"issue":"issueKind":' ] || fail "take with an issue: marker keys: $(ikeys 1)"
+[ "$(mget 1 issue)" = 203 ] && [ "$(mget 1 issueKind)" = story ] || fail "take with an issue: $(mtext 1)"
+grep -q '"issue": 203,' "$(marker 1)" || fail "take with an issue: the issue is not a bare JSON number: $(mtext 1)"
+[ "$(ifields 1)" = "203${T}story" ] || fail "take with an issue: fields 11 and 12: $(ifields 1)"
+[ "$(inf 1)" = 12 ] || fail "take with an issue: a busy line has not twelve fields: $(bash "$S" --status --porcelain)"
+bash "$S" --status --porcelain | awk -F '\t' '$1 == 2 && $2 == "free" && NF == 2 { ok = 1 } END { exit !ok }' || fail "the free line changed: $(bash "$S" --status --porcelain)"
+
+# criterion 3: a report keeps the pair, a second report too, and no pull request exists
+rep --report check --slot 1 --skill next --role implementer
+[ "$rc" = 0 ] || fail "report with an issue: exit $rc: $err"
+[ "$(ikeys 1)" = '"slot":"branch":"since":"issue":"issueKind":"skill":"role":"step":"reported":' ] || fail "report with an issue: marker keys: $(ikeys 1)"
+[ "$(mget 1 issue)/$(mget 1 issueKind)" = "203/story" ] || fail "report with an issue: $(mtext 1)"
+i_rep=$(mget 1 reported)
+[ "$(mtext 1)" = "$(json_marker_report 1 feat/i1 "$i_since" next implementer check "$i_rep" 203 story)" ] || fail "report with an issue: the marker text: $(mtext 1)"
+rep --report tests --slot 1 --skill next --role implementer
+[ "$rc" = 0 ] && [ "$(mget 1 step)" = tests ] && [ "$(mget 1 issue)/$(mget 1 issueKind)" = "203/story" ] || fail "a second report lost the pair: $(mtext 1)"
+[ "$(ifields 1)" = "203${T}story" ] || fail "fields 11 and 12 after a report: $(ifields 1)"
+
+# criterion 6: without its two key lines the marker is byte for byte the text of the previous version
+grep -v '"issue' "$(marker 1)" > "$tmp/prev-marker.json"
+i_rep=$(mget 1 reported)
+[ "$(cat "$tmp/prev-marker.json")" = "$(json_marker_report 1 feat/i1 "$i_since" next implementer tests "$i_rep")" ] || fail "the report without the pair lines is not the previous text: $(cat "$tmp/prev-marker.json")"
+cp "$(marker 1)" "$tmp/with-pair.json"
+for k in slot branch since skill role step reported state pid; do
+  a=$( json_load "$tmp/with-pair.json" && json_get "$k" )
+  b=$( json_load "$tmp/prev-marker.json" && json_get "$k" )
+  [ "$a" = "$b" ] || fail "json_get $k differs with and without the pair: [$a] [$b]"
+done
+# a marker of the previous version (a take by hand): fields 11 and 12 empty, and a report writes neither key
+json_marker 1 feat/i1 "$i_since" > "$(marker 1)"
+[ "$(ifields 1)" = "${T}" ] && [ "$(inf 1)" = 12 ] || fail "a marker of the previous version: fields 11 and 12: [$(ifields 1)]"
+rep --report check --slot 1 --skill next --role implementer
+[ "$rc" = 0 ] && [ "$(ikeys 1)" = '"slot":"branch":"since":"skill":"role":"step":"reported":' ] || fail "a report on a marker without the pair wrote keys: $(ikeys 1)"
+bash "$S" --abandon 1 >/dev/null
+
+# a bug, and a take without the pair writes the three keys of today
+rep --take feat/i2 --slot 1 --skip-warmup --issue 12 --kind bug
+[ "$rc" = 0 ] && [ "$(mget 1 issue)/$(mget 1 issueKind)" = "12/bug" ] && [ "$(ifields 1)" = "12${T}bug" ] || fail "take of a bug: $rc $(mtext 1)"
+bash "$S" --abandon 1 >/dev/null
+rep --take feat/i3 --slot 1 --skip-warmup
+[ "$rc" = 0 ] && [ "$(ikeys 1)" = '"slot":"branch":"since":' ] && [ "$(ifields 1)" = "${T}" ] || fail "take without the pair: $rc $(ikeys 1)"
+bash "$S" --abandon 1 >/dev/null
+
+# decision 3: the refusals exit 1 with the usage line before anything changes
+l_before=$(iledger)
+irefuse() { # irefuse <arguments...>
+  rep "$@"
+  [ "$rc" = 1 ] || fail "issue refusal ($*): exit $rc: $out / $err"
+  [[ "$err" == "usage: "* ]] || fail "issue refusal ($*): no usage line: $err"
+  [ -z "$out" ] || fail "issue refusal ($*): printed $out"
+  [ ! -e "$(marker 1)" ] || fail "issue refusal ($*): a marker was written: $(mtext 1)"
+  ls "$S1"/slot-1.*.tmp >/dev/null 2>&1 && fail "issue refusal ($*): a temporary file is left"
+  [ "$(iledger)" = "$l_before" ] || fail "issue refusal ($*): the ledger changed"
+  return 0
+}
+irefuse --take feat/i4 --slot 1 --skip-warmup --issue 203
+irefuse --take feat/i4 --slot 1 --skip-warmup --kind story
+irefuse --take feat/i4 --slot 1 --skip-warmup --issue 1 --issue 2 --kind story
+irefuse --take feat/i4 --slot 1 --skip-warmup --issue 1 --kind story --kind bug
+for v in 0 01 x 1e3 -1 1.5 '' 1234567890; do
+  irefuse --take feat/i4 --slot 1 --skip-warmup --issue "$v" --kind story
+done
+irefuse --take feat/i4 --slot 1 --skip-warmup --issue 5 --kind epic
+irefuse --take feat/i4 --slot 1 --skip-warmup --issue 5 --kind ""
+irefuse --status --issue 5 --kind story
+irefuse --report check --slot 1 --skill next --role implementer --issue 5 --kind story
+irefuse --abandon 1 --issue 5 --kind story
+irefuse --capacity --issue 5 --kind story
+rep --take feat/i5 --slot 1 --skip-warmup --issue 999999999 --kind bug
+[ "$rc" = 0 ] && [ "$(mget 1 issue)" = 999999999 ] || fail "the largest issue number was refused: $rc $err"
+bash "$S" --abandon 1 >/dev/null
+
+# criterion 4: a marker with an unusable pair shows no number and a report writes neither key
+unusable() { # unusable <name> <the lines after since, as JSON text>
+  printf '{\n  "slot": 1,\n  "branch": "feat/r1",\n  "since": "2026-11-05T09:00:00"%s\n}\n' "$2" > "$(marker 1)"
+  [ "$(ifields 1)" = "${T}" ] || fail "unusable pair ($1): fields 11 and 12 are [$(ifields 1)]"
+  [ "$(inf 1)" = 12 ] || fail "unusable pair ($1): not twelve fields"
+  rep --report check --slot 1 --skill next --role implementer
+  [ "$rc" = 0 ] || fail "unusable pair ($1): report exit $rc: $err"
+  [ "$(ikeys 1)" = '"slot":"branch":"since":"skill":"role":"step":"reported":' ] || fail "unusable pair ($1): the report wrote keys: $(ikeys 1)"
+}
+unusable "a string" $',\n  "issue": "203",\n  "issueKind": "story"'
+unusable "zero" $',\n  "issue": 0,\n  "issueKind": "story"'
+unusable "a fraction" $',\n  "issue": 1.5,\n  "issueKind": "story"'
+unusable "negative" $',\n  "issue": -4,\n  "issueKind": "bug"'
+unusable "too long" $',\n  "issue": 1234567890,\n  "issueKind": "bug"'
+unusable "an exponent" $',\n  "issue": 1e3,\n  "issueKind": "bug"'
+unusable "a kind that is not one" $',\n  "issue": 203,\n  "issueKind": "epic"'
+unusable "a kind that is a number" $',\n  "issue": 203,\n  "issueKind": 5'
+unusable "no kind" $',\n  "issue": 203'
+unusable "no issue" $',\n  "issueKind": "story"'
+rm -f "$(marker 1)"
 reset_gh
 
 echo "== run-check (iteration 78, #193): the report time of a slot is refreshed while its check runs"
@@ -699,6 +809,15 @@ want=$(printf '{\n  "slot": 1,\n  "branch": "feat/r1",\n  "since": "2026-11-05T0
 line=$(NIGHTMILL_NOW=$((B + 120 + 1800)) bash "$S" --status --porcelain | sed -n 1p)
 [ "$(printf '%s\n' "$line" | cut -f6)" = running ] || fail "run-check refreshes: not running 1800 s after the last refresh: $line"
 no_tmp refreshes
+
+# the pair stays through a refresh (iteration 79, #203)
+rc_start refresh
+json_marker_report 1 feat/r1 2026-11-05T09:00:00 next implementer check "$(stamp78 $B)" 203 story > "$(marker 1)"
+rc_run
+[ "$rc" = 3 ] || fail "run-check with an issue: exit $rc: $out / $err"
+[ "$(mtext 1)" = "$(json_marker_report 1 feat/r1 2026-11-05T09:00:00 next implementer check "$(stamp78 $((B + 120)))" 203 story)" ] || fail "run-check with an issue: the pair did not stay: $(mtext 1)"
+[ "$(NIGHTMILL_NOW=$((B + 120)) bash "$S" --status --porcelain | sed -n 1p | cut -f11,12)" = "203${T}story" ] || fail "run-check with an issue: fields 11 and 12 after a refresh"
+no_tmp "refresh with an issue"
 
 echo "-- run-check stops (criterion 2)"
 # (a) after the check ended the refresher is gone: a clock far ahead brings no refresh
@@ -993,7 +1112,7 @@ claim_case2() {
   st=$(bash "$S" --status)
   grep -qxF "slot 2  ready           taking: feat/s2 since $since (process $pid)" <<<"$st" || fail "claim 2: status does not show slot 2 as taking: $st"
   if grep -q '^slot 2 .*free' <<<"$st"; then fail "claim 2: status shows slot 2 free: $st"; fi
-  [ "$(bash "$S" --status --porcelain | sed -n 2p)" = "2${T}busy${T}feat/s2${T}${since}${T}${T}unknown${T}${T}${T}taking${T}" ] || fail "claim 2: porcelain line of slot 2: $(bash "$S" --status --porcelain)"
+  [ "$(bash "$S" --status --porcelain | sed -n 2p)" = "2${T}busy${T}feat/s2${T}${since}${T}${T}unknown${T}${T}${T}taking${T}${T}${T}" ] || fail "claim 2: porcelain line of slot 2: $(bash "$S" --status --porcelain)"
   c_same "$tmp/want2.json" "$(marker 2)" "claim 2 after the status"
   rep --take feat/s1 --skip-warmup
   [ "$rc" = 0 ] && grep -q 'Slot 1 is yours' <<<"$out" || fail "claim 2: a second take did not get slot 1 (exit $rc): $out / $err"
@@ -1350,6 +1469,31 @@ claim_case7() {
   git -C "$tmp/work" branch -D "$c_winner" >/dev/null
 }
 
+# 8 the claim of a take with an issue carries the pair (iteration 79, #203)
+claim_case8() {
+  claim_reset
+  local p since pid
+  write_cfg "$gate_json"
+  rm -f "$tmp/go"
+  bg_pids=()
+  bg_take c8 --take feat/s8 --slot 2 --issue 203 --kind story; p=$bg_pid
+  waitfor 2 taking
+  since=$(mget 2 since); pid=$(bg_winpid "$p")
+  [ "$(grep -o '"[A-Za-z]*":' "$(marker 2)" | tr -d '\n')" = '"slot":"branch":"since":"issue":"issueKind":"state":"pid":' ] || fail "claim 8: the claim keys: $(cat "$(marker 2)")"
+  printf '{\n  "slot": 2,\n  "branch": "feat/s8",\n  "since": "%s",\n  "issue": 203,\n  "issueKind": "story",\n  "state": "taking",\n  "pid": %s\n}\n' "$since" "$pid" > "$tmp/want8.json"
+  c_same "$tmp/want8.json" "$(marker 2)" "claim 8: the claim of a take with an issue"
+  [ "$(bash "$S" --status --porcelain | sed -n 2p | cut -f9,11,12)" = "taking${T}203${T}story" ] || fail "claim 8: fields 9, 11, 12 while taking: $(bash "$S" --status --porcelain)"
+  [ "$(bash "$S" --status --porcelain | sed -n 2p | awk -F '\t' '{ print NF }')" = 12 ] || fail "claim 8: a taking line has not twelve fields"
+  : > "$tmp/go"
+  bg_wait "$p" c8
+  [ "$rc" = 0 ] || fail "claim 8: the take exited $rc: $out / $err"
+  [ "$(mget 2 issue)/$(mget 2 issueKind)" = "203/story" ] || fail "claim 8: the finished marker lost the pair: $(cat "$(marker 2)")"
+  [ "$(grep -o '"[A-Za-z]*":' "$(marker 2)" | tr -d '\n')" = '"slot":"branch":"since":"issue":"issueKind":' ] || fail "claim 8: the finished marker keys"
+  bg_pids=()
+  bash "$S" --abandon 2 >/dev/null
+  claim_reset
+}
+
 claim_case1
 claim_case2
 claim_case3
@@ -1357,6 +1501,7 @@ claim_case4
 claim_case5
 claim_case6
 claim_case7
+claim_case8
 claim_reset
 
 echo "== marker retries (iteration 35)"
@@ -2460,7 +2605,7 @@ for content in '{ "slot": 2, "branch": ' null; do
   in_repo tw3 --status --porcelain
   [ "$rc" = 0 ] || fail "twins marker ($content): --status --porcelain exited $rc: $out / $err"
   [ "$(printf '%s\n' "$out" | sed -n 1p)" = "$line1" ] || fail "twins marker ($content): line 1 changed: $out"
-  [ "$(printf '%s\n' "$out" | sed -n 2p)" = "$(printf '2\tbusy\t\t\t\tunknown\t\t\t\t')" ] || fail "twins marker ($content): line 2 is not the busy line with an empty branch: $(printf '%s\n' "$out" | sed -n 2p | od -c | head -3)"
+  [ "$(printf '%s\n' "$out" | sed -n 2p)" = "$(printf '2\tbusy\t\t\t\tunknown\t\t\t\t\t\t')" ] || fail "twins marker ($content): line 2 is not the busy line with an empty branch: $(printf '%s\n' "$out" | sed -n 2p | od -c | head -3)"
   [ "$err" = "slot 2: the marker is not a JSON object" ] || fail "twins marker ($content): standard error is not the one line: $err"
   in_repo tw3 --status
   [ "$rc" = 0 ] || fail "twins marker ($content): --status exited $rc: $out / $err"
