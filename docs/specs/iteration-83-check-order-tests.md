@@ -1,6 +1,6 @@
 # Iteration 83: the parallel check's start order, claude group and shared temp folder are tested
 
-Status: draft, awaiting approval (#209)
+Status: delivered in iteration 83 (PR #434)
 
 Story #209, epic #47 (unattended runs). Iteration 42 (#200, PR #208) made `tests/check.sh` run its steps in parallel,
 start the steps marked `first` before the others (its decision 1, criterion 8 of #200) and run the `claude` steps as
