@@ -25,7 +25,7 @@ case $# in
   *) usage ;;
 esac
 
-here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+here=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$here/lib/json.sh"
 
 gitdir=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || die "run dashboard.sh from inside a checkout of the project"

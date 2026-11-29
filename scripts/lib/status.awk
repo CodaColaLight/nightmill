@@ -207,8 +207,22 @@ function clean(s) {
   return s
 }
 
-# the table: rows in R[r, c] (row 0 is the header), widths W[c], right aligned columns in RA[c]
+# characters, not bytes (the awk runs with LC_ALL=C): a UTF-8 continuation byte (0x80-0xBF) has no width
+function ulen(s) {
+  gsub(/[\200-\277]/, "", s)
+  return length(s)
+}
+
+# the first n characters of s, cut only where a character starts
+function ucut(s, n,   i, len, c) {
+  c = 0; len = length(s)
+  for (i = 1; i <= len; i++) if (substr(s, i, 1) !~ /[\200-\277]/ && ++c > n) return substr(s, 1, i - 1)
+  return s
+}
+
+# the table: rows in R[r, c] (row 0 is the header), widths W[c] in characters, right aligned columns in RA[c]
 function pad(s, w, right) {
+  w += length(s) - ulen(s)
   if (right) return sprintf("%" w "s", s)
   return sprintf("%-" w "s", s)
 }
@@ -217,7 +231,7 @@ function table(nrows, ncols,   r, c, line) {
   for (c = 1; c <= ncols; c++) {
     W[c] = 0
     for (r = 0; r <= nrows; r++) R[r, c] = clean(R[r, c])
-    for (r = 0; r <= nrows; r++) if (length(R[r, c]) > W[c]) W[c] = length(R[r, c])
+    for (r = 0; r <= nrows; r++) if (ulen(R[r, c]) > W[c]) W[c] = ulen(R[r, c])
   }
   for (r = 0; r <= nrows; r++) {
     line = ""
@@ -373,7 +387,7 @@ BEGIN {
     i = sidx[a]; n = inum[i]; s = istatus[i]
     title = clean(ititle[i])
     sub(/^\[(Story|Bug)\] /, "", title)
-    if (length(title) > 36) title = substr(title, 1, 33) "..."
+    if (ulen(title) > 36) title = ucut(title, 33) "..."
     want = "impl"
     if (s == st_spec || s == st_specreview) want = "spec"
     k = pick(n, want, "")

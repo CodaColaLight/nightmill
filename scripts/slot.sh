@@ -168,7 +168,7 @@ base_branch=$(q git.baseBranch); base_branch=${base_branch:-main}
 root_rel=$(q worktrees.root); root_rel=${root_rel:-"../$(basename "$main")-wt"}
 if { [ "$status" = 1 ] || [ "$run_check" = 1 ]; } && [ ! -d "$main/$root_rel" ]; then
   # --status only reads (bug 322): a missing root is not created; its path is shown from its parent
-  root_up=$(cd "$(dirname "$main/$root_rel")" 2>/dev/null && pwd) || root_up=$(dirname "$main/$root_rel")
+  root_up=$(CDPATH='' cd -- "$(dirname "$main/$root_rel")" 2>/dev/null && pwd) || root_up=$(dirname "$main/$root_rel")
   root="$root_up/$(basename "$main/$root_rel")"
 else
   mkdir -p "$main/$root_rel"

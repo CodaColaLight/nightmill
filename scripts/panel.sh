@@ -19,7 +19,7 @@ die() { echo "panel: $*" >&2; exit 2; }
 
 [ "$#" -eq 0 ] || usage
 
-here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+here=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=lib/json.sh
 . "$here/lib/json.sh"
 

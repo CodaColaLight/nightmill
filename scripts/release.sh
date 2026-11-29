@@ -80,7 +80,7 @@ if [ "$ghneeded" = 1 ]; then
   [ "$dry" = 0 ] || gh auth status >/dev/null 2>&1 || refuse "gh is not logged in (gh auth login)"
 fi
 
-root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+root=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root"
 git rev-parse --git-dir >/dev/null 2>&1 || refuse "$root is not a git repository"
 

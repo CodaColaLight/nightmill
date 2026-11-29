@@ -50,7 +50,7 @@ done
 if [ -n "$role" ] && [ -z "$turns" ]; then usage; fi
 if [ -z "$role" ] && [ -n "$turns" ]; then usage; fi
 
-here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+here=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=scripts/lib/json.sh
 . "$here/lib/json.sh"
 # shellcheck source=scripts/lib/baseconfig.sh

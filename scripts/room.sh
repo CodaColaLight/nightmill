@@ -34,7 +34,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+here=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=scripts/lib/json.sh
 . "$here/lib/json.sh"
 # shellcheck source=scripts/lib/load.sh
