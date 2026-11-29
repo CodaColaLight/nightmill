@@ -1,6 +1,6 @@
 # Iteration 84: the per-issue time limit counts working time, and can be set up to one week
 
-Status: draft, awaiting approval (#349)
+Status: delivered in iteration 84 (PR #433)
 
 Story #349, epic #47 (unattended runs). Iteration 53 (#165) made `limits.minutesPerIssue` count the wall-clock minutes
 from the later of the slot's take and the driver's step start, with a range of 1 to 1440 (its decision 6.1 and its
