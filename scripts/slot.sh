@@ -545,7 +545,7 @@ if [ "$run_check" = 1 ]; then
   [ -n "$check_cmd" ] || { echo "verification.check is not set" >&2; exit 1; }
   if [ "$affected" = 1 ]; then check_cmd="$check_cmd --affected"; fi
   interval=$(( $(whole_key worktrees.reportRefreshMinutes 1 999999 5) * 60 ))
-  cap_s=$(( $(whole_key limits.minutesPerIssue 1 1440 180) * 60 ))
+  cap_s=$(( $(whole_key limits.minutesPerIssue 1 10080 180) * 60 ))
   parent=$PPID
   rc_pid=""
   # the marker of the start: refreshed only when it is a finished marker (an unusable one runs the check unrefreshed)

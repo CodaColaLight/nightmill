@@ -58,7 +58,13 @@ if [ -n "$lim" ]; then
     [[ "$f" == *'"description":'* ]] || fail "schema: $2 has no description"
   }
   check_key "$(sub_entry "$lim" paused)" limits.paused boolean "" "" false
-  check_key "$(sub_entry "$lim" minutesPerIssue)" limits.minutesPerIssue integer 1 1440 180
+  check_key "$(sub_entry "$lim" minutesPerIssue)" limits.minutesPerIssue integer 1 10080 180
+  mpi=$(sub_entry "$lim" minutesPerIssue | flat)
+  for ph in 'The most working minutes one run spends on one issue' \
+    "The time from the slot's report of stopped, handed-over or done to its next line in the slot ledger (or to now) does not count" \
+    'the time of every other step, a check included, does' 'a whole number from 1 to 10080'; do
+    [[ "$mpi" == *"$ph"* ]] || fail "schema: the description of limits.minutesPerIssue lacks: $ph"
+  done
   check_key "$(sub_entry "$lim" issuesPerRun)" limits.issuesPerRun integer 1 100 10
   check_key "$(sub_entry "$lim" costPerIssueUsd)" limits.costPerIssueUsd number 0.01 10000 25
   tpr=$(sub_entry "$lim" turnsPerRole)
@@ -96,6 +102,10 @@ else
   for k in paused minutesPerIssue turnsPerRole issuesPerRun costPerIssueUsd; do
     case "$row" in *"$k"*) ;; *) fail "README.md: the limits row lacks $k" ;; esac
   done
+  case "$row" in
+    *'(`minutesPerIssue`, default 180, 1 to 10080: working minutes; the time after the slot reports `stopped`, `handed-over` or `done` until its next ledger line does not count)'*) ;;
+    *) fail "README.md: the limits row lacks the working-minutes text of iteration 84" ;;
+  esac
   # the defaults are the schema's
   for pair in minutesPerIssue=180 issuesPerRun=10 costPerIssueUsd=25; do
     k=${pair%=*}

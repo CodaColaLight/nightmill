@@ -72,6 +72,10 @@ printf '%s\n' "$(grep -v '"reportRefreshMinutes"' <<<"$ex")" > "$tmp/refresh-abs
 set +e; out=$(bash "$V" "$tmp/refresh-absent.json" 2>&1); rc=$?; set -e
 [ "$rc" = 0 ] || fail "reportRefreshMinutes absent: exit code $rc: $out"
 
+echo "== limits.minutesPerIssue above one day (iteration 84, #349)"
+check "minutesPerIssue 5000" "$(edit "$ex" '"minutesPerIssue": 180' '"minutesPerIssue": 5000')" 0 "" "0 errors, 0 warnings"
+check "minutesPerIssue 0" "$(edit "$ex" '"minutesPerIssue": 180' '"minutesPerIssue": 0')" 1 "" "error: limits.minutesPerIssue: must be at least 1, got 0"
+
 echo "== an integer is accepted only in digits (bug 136)"
 # 2.0 and 1e0 are whole numbers but not integers in canonical form: slot.sh cannot count with them
 for v in 2.0 2.00 1e0 1E+0 2e0; do

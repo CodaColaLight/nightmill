@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Iteration 84 (#349): limits.minutesPerIssue counts working time: the time after a slot reports stopped, handed-over or done until its next ledger line no longer counts, so a slot stopped or paused while it waits for the maintainer does not breach it; the key now takes 1 to 10080 minutes (one week; was 1440) in scripts/gate.sh, slot.sh --run-check and strays.sh. The default (180), the breach text, the slot marker and the ledger are unchanged.
+
 ## 1.0.0 (2026-11-29)
 
 - Iteration 82 (#368): a story can be delivered in several pull requests: the spec lists them under "## Pull requests" (scripts/parts.sh --spec reads it), each but the last says "Part of #<issue>" and is checked for closing keywords in its title, body and commit messages (scripts/parts.sh --scan), the story stays In progress until the last one opens, /next <issue> goes on with the next part after one merged, and /next and /status name an issue closed after an earlier part with the fix gh issue reopen <n>.

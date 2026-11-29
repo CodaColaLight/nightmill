@@ -489,8 +489,9 @@ No status is set or added: the item stays at Spec, In progress or Review, the sl
 nothing is reverted, pushed or deleted. A `blocked` label already on the issue does not stop a run and is not removed.
 The issue limit, `unattended.maxMinutes`, the kill switch and a pause breach no issue and label nothing.
 
-What each limit counts: `limits.minutesPerIssue` the wall-clock minutes from the later of the slot's take and the
-driver's step start (`NIGHTMILL_RUN_STARTED`); `limits.costPerIssueUsd` the cost of the driver's headless runs of the
+What each limit counts: `limits.minutesPerIssue` the working minutes from the later of the slot's take and the
+driver's step start (`NIGHTMILL_RUN_STARTED`): the time after the slot reports `stopped`, `handed-over` or `done` until
+its next ledger line does not count, so a stopped or paused slot uses none of it; `limits.costPerIssueUsd` the cost of the driver's headless runs of the
 issue, from the ledger; `limits.turnsPerRole.<role>` the tool uses of one launch (checked after it returns), and for
 `session` the driver's `--max-turns` per issue; `limits.issuesPerRun` the issues one `/fix all` run or one driver run
 starts (in a driver step, `NIGHTMILL_ISSUES_LEFT` lowers it to what the driver run has left).

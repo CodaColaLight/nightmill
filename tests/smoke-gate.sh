@@ -183,6 +183,105 @@ gate --issue 21; want_code 0 "not measured"
 has "$(cat "$c/err.txt")" "gate: minutes per issue not measured (no slot and no driver run)" "not measured"
 clock_at 1
 
+# --- iteration 84 (#349): the limit counts working minutes ---
+stamp_at() { # stamp_at <minutes after T0>: the ledger stamp of that moment
+  local e=$((T0 + $1 * 60))
+  date -u -d "@$e" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$e" +%Y-%m-%dT%H:%M:%SZ
+}
+add_step() { # add_step <minutes after T0> <slot> <step name>: one step line appended to the ledger
+  printf 'step\t%s\t%s\tfeat/work\t%s\tnext\tsession\t\t\t\n' "$(stamp_at "$1")" "$2" "$3" >> "$L"
+}
+
+echo "== working time: a stopped period"
+add_step 60 1 stopped
+add_step 1560 1 resumed
+clock_at 1659
+gate --issue 21 --slot 1; want_code 0 "a stopped period: 159 working minutes"
+clock_at 1680
+gate --issue 21 --slot 1; want_code 3 "a stopped period: 180 working minutes"
+has "$all" "gate: limit: #21 has been worked on for 180 minutes in this run; the limit is 180 (limits.minutesPerIssue)" "a stopped period"
+reset_ledger
+
+echo "== working time: an open stopped period"
+for name in stopped handed-over 'done'; do
+  add_step 100 1 "$name"
+  clock_at 3000
+  gate --issue 21 --slot 1; want_code 0 "an open period after $name"
+  reset_ledger
+done
+add_step 100 1 check-fix-1
+clock_at 3000
+gate --issue 21 --slot 1; want_code 3 "check-fix-1 opens no period"
+has "$all" "has been worked on for 3000 minutes" "check-fix-1 opens no period"
+reset_ledger
+
+echo "== working time: a period ends at any next line of the slot (decision 2.2)"
+# another step name than resumed: stopped at 60, slot-taken at 1560: 159 working at 1659, 180 at 1680
+for name in slot-taken implement check-fix-1 stopped-again; do
+  add_step 60 1 stopped
+  add_step 1560 1 "$name"
+  clock_at 1659
+  gate --issue 21 --slot 1; want_code 0 "a period ended by step $name: 159 working minutes"
+  clock_at 1680
+  gate --issue 21 --slot 1; want_code 3 "a period ended by step $name: 180 working minutes"
+  has "$all" "has been worked on for 180 minutes" "a period ended by step $name"
+  reset_ledger
+done
+# a free line of the slot
+add_step 60 1 stopped
+printf 'free\t%s\t1\tfeat/work\treleased\t\t\t\t\t\t\n' "$(stamp_at 1560)" >> "$L"
+clock_at 1680
+gate --issue 21 --slot 1; want_code 3 "a period ended by a free line: 180 working minutes"
+has "$all" "has been worked on for 180 minutes" "a period ended by a free line"
+reset_ledger
+# a take line ends it at its claim (field 9), not at its stamp (field 2): claim at 1560, stamp at 1565.
+# The take of the fixture stays the last one of the slot, so the start is T0.
+{
+  printf 'step\t%s\t1\tfeat/work\tstopped\tnext\tsession\t\t\t\n' "$(stamp_at 60)"
+  printf 'take\t%s\t1\tfeat/work\ttake\t\t\t\t%s\t%s\t\n' "$(stamp_at 1565)" "$(stamp_at 1560)" "$(stamp_at 1565)"
+  cat "$fx/ledger.tsv"
+} > "$L"
+clock_at 1679
+gate --issue 21 --slot 1; want_code 0 "a period ended by a take: 179 working minutes"
+clock_at 1680
+gate --issue 21 --slot 1; want_code 3 "a period ended by a take at its claim: 180 working minutes"
+has "$all" "has been worked on for 180 minutes" "a period ended by a take at its claim"
+reset_ledger
+
+echo "== working time: another slot's stop"
+add_step 10 2 stopped
+clock_at 180
+gate --issue 21 --slot 1; want_code 3 "another slot's stop"
+reset_ledger
+
+echo "== working time: the driver's start inside a stop"
+add_step 60 1 stopped
+add_step 1000 1 resumed
+clock_at 1179
+(cd "$main" && PATH="$tmp/bin:$PATH" NIGHTMILL_RUN_STARTED=$((T0 + 500 * 60)) bash "$G" --issue 21 --slot 1) > "$c/out.txt" 2> "$c/err.txt"
+code=$?; all=$(cat "$c/out.txt" "$c/err.txt")
+want_code 0 "the driver's start inside a stop: 179 working minutes"
+clock_at 1180
+(cd "$main" && PATH="$tmp/bin:$PATH" NIGHTMILL_RUN_STARTED=$((T0 + 500 * 60)) bash "$G" --issue 21 --slot 1) > "$c/out.txt" 2> "$c/err.txt"
+code=$?; all=$(cat "$c/out.txt" "$c/err.txt")
+want_code 3 "the driver's start inside a stop: 180 working minutes"
+reset_ledger
+
+echo "== a limit above one day"
+set_cfg '"limits": { "minutesPerIssue": 2000 }'
+clock_at 1999
+gate --issue 21 --slot 1; want_code 0 "2000 limit at 1999 minutes"
+clock_at 2000
+gate --issue 21 --slot 1; want_code 3 "2000 limit at 2000 minutes"
+has "$all" "has been worked on for 2000 minutes in this run; the limit is 2000 (limits.minutesPerIssue)" "2000 limit at 2000 minutes"
+for v in 1441 10080; do
+  set_cfg "\"limits\": { \"minutesPerIssue\": $v }"
+  clock_at 1
+  gate --issue 21 --slot 1; want_code 0 "limit $v is accepted"
+done
+set_cfg ""
+clock_at 1
+
 echo "== turns"
 gate --role tester --turns 150; want_code 0 "tester 150"
 gate --role tester --turns 151; want_code 3 "tester 151"
@@ -214,9 +313,10 @@ bad() { # bad <limits members> <message>
   [ ! -s "$GH_LOG" ] || fail "bad value ($1): gh was called"
 }
 bad '"paused": "yes"' 'limits.paused must be true or false, got "yes"'
-bad '"minutesPerIssue": 0' 'limits.minutesPerIssue must be a whole number from 1 to 1440, got 0'
-bad '"minutesPerIssue": 1441' 'limits.minutesPerIssue must be a whole number from 1 to 1440, got 1441'
-bad '"minutesPerIssue": 2.5' 'limits.minutesPerIssue must be a whole number from 1 to 1440, got 2.5'
+bad '"minutesPerIssue": 0' 'limits.minutesPerIssue must be a whole number from 1 to 10080, got 0'
+bad '"minutesPerIssue": 10081' 'limits.minutesPerIssue must be a whole number from 1 to 10080, got 10081'
+bad '"minutesPerIssue": 2.5' 'limits.minutesPerIssue must be a whole number from 1 to 10080, got 2.5'
+bad '"minutesPerIssue": "60"' 'limits.minutesPerIssue must be a whole number from 1 to 10080, got "60"'
 bad '"costPerIssueUsd": 0' 'limits.costPerIssueUsd must be a number from 0.01 to 10000, got 0'
 bad '"turnsPerRole": { "tester": "9" }' 'limits.turnsPerRole.tester must be a whole number from 1 to 10000, got "9"'
 bad '"issuesPerRun": 101' 'limits.issuesPerRun must be a whole number from 1 to 100, got 101'
