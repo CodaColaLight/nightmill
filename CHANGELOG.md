@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Iteration 84 (#349): limits.minutesPerIssue counts working time: the time after a slot reports stopped, handed-over or done until its next ledger line no longer counts, so a slot stopped or paused while it waits for the maintainer does not breach it; the key now takes 1 to 10080 minutes (one week; was 1440) in scripts/gate.sh, slot.sh --run-check and strays.sh. The default (180), the breach text, the slot marker and the ledger are unchanged.
+- Iteration 83 (#209): tests/smoke-check.sh tests the start order of the steps marked first (with --jobs 2, and ignored with --jobs 1), the claude steps as one ordered group beside the other steps, and two checks at once with one shared TMPDIR that is empty after both have exited.
 
 ## 1.0.0 (2026-11-29)
 
