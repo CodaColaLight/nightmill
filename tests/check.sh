@@ -157,6 +157,7 @@ add bash test-restricted-path-git.sh
 add bash test-resume-stuck.sh
 add bash test-script-modes.sh
 add bash test-skill-config-fallback.sh
+add bash test-slot-issue-claim.sh
 add bash test-slot-low-defects.sh
 add bash test-slot-number.sh
 add bash test-spec-template.sh first
@@ -225,7 +226,7 @@ map scripts/release.* smoke-release.sh,test-lint-pipefail.sh,test-release-resume
 map scripts/render-templates.* smoke-render.sh,test-lint-pipefail.sh,test-render-quoting.sh,test-script-modes.sh,test-mktemp-template.sh
 map scripts/room.* smoke-room.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,smoke-drive.sh
 map scripts/session-start.* smoke-hook.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh
-map scripts/slot.* smoke-slot.sh,smoke-control.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-skill-config-fallback.sh,test-slot-number.sh,smoke-drive.sh,test-slot-low-defects.sh
+map scripts/slot.* smoke-slot.sh,smoke-control.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-skill-config-fallback.sh,test-slot-number.sh,smoke-drive.sh,test-slot-low-defects.sh,test-slot-issue-claim.sh
 map scripts/stages.* smoke-slot.sh,smoke-stages.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh
 map scripts/status.* smoke-status.sh,smoke-dashboard.sh,test-lint-pipefail.sh,test-status-controls.sh,test-script-modes.sh,test-mktemp-template.sh
 map scripts/template-board.* smoke-template-board.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh

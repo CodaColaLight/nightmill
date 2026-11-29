@@ -4,8 +4,10 @@
 #   status.sh [--all] [--porcelain | --json] | --budget
 #
 # --porcelain prints the same cells for a program, tab separated, one record per line ending with LF:
-# item (#, Status, Who, PR, Age, Flag, Title), note, slot (the ten cells of the Slots section) and capacity
-# (docs/specs/iteration-31-dashboard.md); the text form does not change. --json prints the same cells as one JSON
+# item (#, Status, Who, PR, Age, Flag, Title), note, slot (twelve cells, thirteen fields with the kind: the ten cells of
+# the Slots section, then the issue and its kind, story or bug, both empty when not known; iteration 79) and capacity
+# (docs/specs/iteration-31-dashboard.md); the text form does not change and does not show the last two cells. A slot
+# object of --json has the keys issue and issueKind after flag, strings, "" when not known. --json prints the same cells as one JSON
 # object on one line: {"items":[...],"notes":[...],"slots":[...]|null,"capacity":"..."|null}
 # (docs/specs/iteration-54-history-metrics.md decision 10).
 # Joins the board items, the pull requests and the slots and prints them as one table, Spec review and

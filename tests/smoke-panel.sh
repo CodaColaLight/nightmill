@@ -117,6 +117,23 @@ awk -F '\t' '$1 == "slot" && NF != 8 { bad = 1; print "  " $0 } END { exit bad }
 [ "$(grep -c '^slot' "$tmp/out.txt")" = 4 ] || fail "not four slot records"
 grep -qxF "slot${TAB}4${TAB}free${TAB}${TAB}${TAB}${TAB}${TAB}" "$tmp/out.txt" || fail "the free slot is not slot, 4, free and five empty fields"
 
+echo "== a marker with an issue gives the same rows (iteration 79, #203)"
+# the panel shows no issue: the same fixture with a pair in every marker gives the same records
+while IFS=$'\t' read -r n branch since skill role step reported; do
+  [ -n "$n" ] || continue
+  if [ -n "$skill" ]; then
+    json_marker_report "$n" "$branch" "$since" "$skill" "$role" "$step" "$reported" "10$n" story > "$tmp/wt/.slots/slot-$n.json"
+  else
+    json_marker "$n" "$branch" "$since" "10$n" story > "$tmp/wt/.slots/slot-$n.json"
+  fi
+  grep -q "\"issue\": 10$n," "$tmp/wt/.slots/slot-$n.json" || fail "the marker of slot $n holds no issue: $(cat "$tmp/wt/.slots/slot-$n.json")"
+done < "$FIX/markers.txt"
+run_p "$tmp/work"
+[ "$code" = 0 ] || fail "markers with an issue: exit code $code: $(cat "$tmp/err.txt")"
+[ ! -s "$tmp/err.txt" ] || fail "markers with an issue: the panel printed on standard error: $(cat "$tmp/err.txt")"
+same "markers with an issue" "$FIX/expected.txt"
+rm -rf "$tmp/wt/.slots"; cp -R "$tmp/markers-written" "$tmp/wt/.slots"
+
 echo "== the interval is a config value"
 with_worktrees_key '"panelRefreshSeconds": 30'
 run_p "$tmp/work"

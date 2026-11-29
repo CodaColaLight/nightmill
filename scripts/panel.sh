@@ -106,7 +106,7 @@ PN_CODE="$code" PN_EPOCH="$epoch" PN_LOCAL="$nowlocal" PN_NOTE="$note_every" PN_
     sub(/\r$/, "")
     if (NF == 2 && $1 ~ /^[0-9]+$/ && $2 == "free") {
       rows[++n] = "slot\t" $1 "\tfree\t\t\t\t\t"
-    } else if (NF == 10 && $1 ~ /^[0-9]+$/ && $2 == "busy") {
+    } else if (NF >= 10 && $1 ~ /^[0-9]+$/ && $2 == "busy") {
       if ($7 == "" && $8 == "") who = "?"
       else who = ($7 == "" ? "?" : $7) "/" ($8 == "" ? "?" : $8)
       step = ($9 == "" ? "?" : $9)

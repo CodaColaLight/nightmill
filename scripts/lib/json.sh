@@ -17,10 +17,13 @@
 #   json_keys PATH            the keys of the object at PATH, one per line, in file order (PATH "" = root)
 #   json_has PATH             exit code 0 when PATH exists, also when its value is null
 #   json_quote STRING         STRING as a JSON string literal, like jq's tojson
-#   json_marker SLOT BRANCH SINCE   the slot marker text, byte for byte what jq -n printed before
-#   json_marker_report SLOT BRANCH SINCE SKILL ROLE STEP REPORTED   the marker after a report (iteration 23)
-#   json_marker_taking SLOT BRANCH SINCE [PID]   the marker of a take's claim, "state": "taking" (iteration 34);
-#                             without PID the same text without the pid line (a claim left behind)
+#   json_marker SLOT BRANCH SINCE [ISSUE KIND]   the slot marker text, byte for byte what jq -n printed before
+#   json_marker_report SLOT BRANCH SINCE SKILL ROLE STEP REPORTED [ISSUE KIND]   the marker after a report (iteration 23)
+#   json_marker_taking SLOT BRANCH SINCE [PID [ISSUE KIND]]   the marker of a take's claim, "state": "taking"
+#                             (iteration 34); without PID (or with an empty one) the same text without the pid line
+#                             (a claim left behind)
+#                             ISSUE and KIND (iteration 79): the keys "issue" (bare) and "issueKind" directly after
+#                             since; an empty or absent ISSUE writes neither, the text of before byte for byte
 
 JSON_LIB_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 JSON_FLAT=""
@@ -87,19 +90,34 @@ json_quote() {
   JSON_MODE=quote JSON_S=$1 _json_awk
 }
 
+# _json_issue ISSUE KIND: sets _JSON_ISSUE to the two key lines of a take's issue (iteration 79), each ending in
+# ",<LF>"; empty for an empty ISSUE. ISSUE is written bare, KIND quoted; neither is checked here (slot.sh checks both
+# at the take).
+_json_issue() {
+  _JSON_ISSUE=""
+  [ -n "${1-}" ] || return 0
+  printf -v _JSON_ISSUE '  "issue": %s,\n  "issueKind": %s,\n' "$1" "$(json_quote "${2-}")"
+}
+
 json_marker() {
-  printf '{\n  "slot": %s,\n  "branch": %s,\n  "since": %s\n}\n' "$1" "$(json_quote "$2")" "$(json_quote "$3")"
+  if [ -n "${4-}" ]; then
+    printf '{\n  "slot": %s,\n  "branch": %s,\n  "since": %s,\n  "issue": %s,\n  "issueKind": %s\n}\n' "$1" "$(json_quote "$2")" "$(json_quote "$3")" "$4" "$(json_quote "${5-}")"
+  else
+    printf '{\n  "slot": %s,\n  "branch": %s,\n  "since": %s\n}\n' "$1" "$(json_quote "$2")" "$(json_quote "$3")"
+  fi
 }
 
 json_marker_report() {
-  printf '{\n  "slot": %s,\n  "branch": %s,\n  "since": %s,\n  "skill": %s,\n  "role": %s,\n  "step": %s,\n  "reported": %s\n}\n' \
-    "$1" "$(json_quote "$2")" "$(json_quote "$3")" "$(json_quote "$4")" "$(json_quote "$5")" "$(json_quote "$6")" "$(json_quote "$7")"
+  _json_issue "${8-}" "${9-}"
+  printf '{\n  "slot": %s,\n  "branch": %s,\n  "since": %s,\n%s  "skill": %s,\n  "role": %s,\n  "step": %s,\n  "reported": %s\n}\n' \
+    "$1" "$(json_quote "$2")" "$(json_quote "$3")" "$_JSON_ISSUE" "$(json_quote "$4")" "$(json_quote "$5")" "$(json_quote "$6")" "$(json_quote "$7")"
 }
 
 json_marker_taking() {
-  if [ $# -ge 4 ]; then
-    printf '{\n  "slot": %s,\n  "branch": %s,\n  "since": %s,\n  "state": "taking",\n  "pid": %s\n}\n' "$1" "$(json_quote "$2")" "$(json_quote "$3")" "$4"
+  _json_issue "${5-}" "${6-}"
+  if [ -n "${4-}" ]; then
+    printf '{\n  "slot": %s,\n  "branch": %s,\n  "since": %s,\n%s  "state": "taking",\n  "pid": %s\n}\n' "$1" "$(json_quote "$2")" "$(json_quote "$3")" "$_JSON_ISSUE" "$4"
   else
-    printf '{\n  "slot": %s,\n  "branch": %s,\n  "since": %s,\n  "state": "taking"\n}\n' "$1" "$(json_quote "$2")" "$(json_quote "$3")"
+    printf '{\n  "slot": %s,\n  "branch": %s,\n  "since": %s,\n%s  "state": "taking"\n}\n' "$1" "$(json_quote "$2")" "$(json_quote "$3")" "$_JSON_ISSUE"
   fi
 }

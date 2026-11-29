@@ -8,8 +8,9 @@
 #   DB_ST_NAME, DB_ST_CODE, DB_ST_OUT, DB_ST_ERR  the status child: its name, exit code, standard output and error;
 #   DB_SL_RAN 1 when the slot child ran, DB_SL_NAME, DB_SL_CODE, DB_SL_OUT, DB_SL_ERR  the same for it.
 # Prints the page; docs/specs/iteration-31-dashboard.md has the rules.
-# The page reloads itself with <meta http-equiv="refresh" content="N"> and only shows: no link, form, button,
-# input or request.
+# The page reloads itself with <meta http-equiv="refresh" content="N"> and only shows: no form, button, input or
+# request, and no link but those of the Issue column (iteration 79), to https://github.com/<owner>/<repo>/issues/<n>
+# when DB_O and DB_R are both of [A-Za-z0-9._-] (else the number as text).
 
 # the HTML escaping of every value from outside: & < > " ' and every control byte to one space, in this order
 function esc(s,   out, i, n, c) {
@@ -68,14 +69,23 @@ function agent_td(s) {
   return "<td class=\"unknown\">" esc(s) "</td>"
 }
 
-# one row of the slot table: the ten cells (C[1..10]), from status or from the slot script's fallback form
+# the Issue cell of a busy slot (iteration 79): story #<n> or bug #<n>, the number a link to the issue when the owner
+# and the repository can be put in the address; unknown without a usable pair (the number and the kind checked again)
+function issue_td(n, k) {
+  if (n !~ /^[1-9][0-9]*$/ || length(n) > 9 || (k != "story" && k != "bug")) return "<td class=\"unknown\">unknown</td>"
+  if (!linkok) return "<td>" k " #" n "</td>"
+  return "<td>" k " <a href=\"https://github.com/" ENVIRON["DB_O"] "/" ENVIRON["DB_R"] "/issues/" n "\" target=\"_blank\" rel=\"noopener\">#" n "</a></td>"
+}
+
+# one row of the slot table: the ten cells (C[1..10]) and the issue and its kind (C[11], C[12]), from status or from
+# the slot script's fallback form
 function slot_row(C,   row) {
   row = "<tr><td class=\"num\">" esc(C[1]) "</td>"
   if (C[2] == "free") {
-    emit(row "<td class=\"free\">free</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>")
+    emit(row "<td class=\"free\">free</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>")
     return
   }
-  row = row td(C[2]) agent_td(C[3]) td(C[4]) td(C[5]) td(C[6])
+  row = row td(C[2]) agent_td(C[3]) issue_td(C[11], C[12]) td(C[4]) td(C[5]) td(C[6])
   row = row "<td class=\"num\">" esc(C[7]) "</td><td class=\"num\">" esc(C[8]) "</td>"
   if (C[9] == "\001unknown") row = row "<td class=\"unknown\">unknown</td>"
   else row = row td(C[9])
@@ -87,7 +97,7 @@ function slot_row(C,   row) {
 
 function slot_header() {
   emit("<table>")
-  emit("<tr><th>slot</th><th>State</th><th>Agent</th><th>Branch</th><th>Skill</th><th>Step</th><th>Report</th><th>Since</th><th>PR</th><th>Flag</th></tr>")
+  emit("<tr><th>slot</th><th>State</th><th>Agent</th><th>Issue</th><th>Branch</th><th>Skill</th><th>Step</th><th>Report</th><th>Since</th><th>PR</th><th>Flag</th></tr>")
 }
 
 BEGIN {
@@ -101,13 +111,15 @@ BEGIN {
   if (when == "") when = utc_text(epoch)
   sr = ENVIRON["DB_SR"]; ap = ENVIRON["DB_AP"]
   title = esc(ENVIRON["DB_O"]) "/" esc(ENVIRON["DB_R"])
+  linkok = (ENVIRON["DB_O"] ~ /^[A-Za-z0-9._-]+$/ && ENVIRON["DB_R"] ~ /^[A-Za-z0-9._-]+$/)
 
   st_ok = (ENVIRON["DB_ST_CODE"] == "0")
   nnotes = 0; nitems = 0; nslots = 0; capacity = ""; partial = 0
   if (st_ok) {
     n = lines(ENVIRON["DB_ST_OUT"], L)
     for (i = 1; i <= n; i++) {
-      for (f = 1; f <= 11; f++) F[f] = ""
+      delete F
+      for (f = 1; f <= 13; f++) F[f] = ""
       split(L[i], F, "\t")
       if (F[1] == "item") {
         if (F[3] == sr || F[3] == ap) {
@@ -119,7 +131,7 @@ BEGIN {
         if (index(F[2], "the board has ") == 1 && index(F[2], ", only the first ") > 0) partial = 1
       } else if (F[1] == "slot") {
         nslots++
-        for (f = 1; f <= 10; f++) S[nslots, f] = F[f + 1]
+        for (f = 1; f <= 12; f++) S[nslots, f] = F[f + 1]
       } else if (F[1] == "capacity") capacity = F[2]
     }
     n = lines(ENVIRON["DB_ST_ERR"], L)
@@ -131,12 +143,13 @@ BEGIN {
       if (sl_ok) {
         n = lines(ENVIRON["DB_SL_OUT"], L)
         for (i = 1; i <= n; i++) {
-          for (f = 1; f <= 10; f++) F[f] = ""
+          delete F
+          for (f = 1; f <= 12; f++) F[f] = ""
           split(L[i], F, "\t")
           nslots++
           # the fallback form: the cells by the rule of the Slots section, times as written, PR and Flag unknown
           S[nslots, 1] = F[1]; S[nslots, 2] = F[2]
-          for (f = 3; f <= 10; f++) S[nslots, f] = ""
+          for (f = 3; f <= 12; f++) S[nslots, f] = ""
           if (F[2] == "free") continue
           S[nslots, 3] = F[6]; S[nslots, 4] = F[3]
           if (F[7] == "" && F[8] == "") S[nslots, 5] = "?"
@@ -144,6 +157,7 @@ BEGIN {
           S[nslots, 6] = (F[9] == "" ? "?" : F[9])
           S[nslots, 7] = (F[10] == "" ? "-" : F[10]); S[nslots, 8] = F[4]
           S[nslots, 9] = "\001unknown"; S[nslots, 10] = "\001unknown"
+          S[nslots, 11] = F[11]; S[nslots, 12] = F[12]
         }
         n = lines(ENVIRON["DB_SL_ERR"], L)
         for (i = 1; i <= n; i++) if (L[i] != "") notes[++nnotes] = L[i]
@@ -178,13 +192,13 @@ BEGIN {
   if (ENVIRON["DB_WT"] != "1") emit("<p>No slots: .claude/nightmill.json has no worktrees section.</p>")
   else if (st_ok) {
     slot_header()
-    for (s = 1; s <= nslots; s++) { for (f = 1; f <= 10; f++) C[f] = S[s, f]; slot_row(C) }
+    for (s = 1; s <= nslots; s++) { for (f = 1; f <= 12; f++) C[f] = S[s, f]; slot_row(C) }
     emit("</table>")
     emit("<p>capacity: " esc(capacity) "</p>")
   } else if (sl_ok) {
     emit("<p class=\"unknown\">unknown: the pull requests, CI and flags of the slots could not be read (" esc(st_reason) ")</p>")
     slot_header()
-    for (s = 1; s <= nslots; s++) { for (f = 1; f <= 10; f++) C[f] = S[s, f]; slot_row(C) }
+    for (s = 1; s <= nslots; s++) { for (f = 1; f <= 12; f++) C[f] = S[s, f]; slot_row(C) }
     emit("</table>")
     emit("<p class=\"unknown\">capacity: unknown</p>")
   } else emit("<p class=\"unknown\">unknown: the slots could not be read (" esc(sl_reason) ")</p>")
@@ -211,6 +225,7 @@ BEGIN {
   emit("<li><span class=\"running\">running</span>: the agent in a busy slot reported a step within the last " m " minutes (worktrees.stalledAfterMinutes).</li>")
   emit("<li><span class=\"stalled\">stalled</span>: no report for more than " m " minutes. The session may have ended, crashed or been abandoned, or a step other than the check runs long; a slot whose run is over (step done) and that waits for its merge shows it too. Look at it: nothing is stopped or freed.</li>")
   emit("<li><span class=\"unknown\">unknown</span>: a busy slot without a report (taken by hand or by an older version), or a value this page could not read. It is never taken as free or done.</li>")
+  emit("<li>Issue: the story or bug the slot was taken for, recorded by /next or /fix at the take, with a link to it; unknown for a slot taken by hand, for a release or by an older version.</li>")
   emit("<li><span class=\"free\">free</span>: no agent works in the slot.</li>")
   emit("<li><span class=\"flagged\">stale: ...</span>: flagged as /status flags it: a busy slot whose pull request merged or closed, or that has none after 2 hours while its agent is not running.</li>")
   emit("</ul>")

@@ -60,14 +60,18 @@ chmod +x "$tmp/bin/gh"
 . "$here/scripts/lib/json.sh"
 markers() { # markers <markers.txt>: set the busy slots; a line with the four report columns is a seven-key marker
   rm -rf "$tmp/wt"; mkdir -p "$tmp/wt/.slots"
-  local n branch since skill role step reported
-  while IFS=$'\t' read -r n branch since skill role step reported; do
+  # iteration 79 (#203): columns 8 and 9 are the issue and its kind; a "-" in columns 4 to 7 is empty (read collapses
+  # empty columns), so a line with a pair and no report is a take-only marker
+  local n branch since skill role step reported issue kind
+  while IFS=$'\t' read -r n branch since skill role step reported issue kind; do
     [ -n "$n" ] || continue
+    [ "$skill" != - ] || skill=""
     if [ -n "$skill" ]; then
-      json_marker_report "$n" "$branch" "$since" "$skill" "$role" "$step" "$reported" > "$tmp/wt/.slots/slot-$n.json"
+      json_marker_report "$n" "$branch" "$since" "$skill" "$role" "$step" "$reported" "${issue:-}" "${kind:-}" > "$tmp/wt/.slots/slot-$n.json"
     else
-      json_marker "$n" "$branch" "$since" > "$tmp/wt/.slots/slot-$n.json"
+      json_marker "$n" "$branch" "$since" "${issue:-}" "${kind:-}" > "$tmp/wt/.slots/slot-$n.json"
     fi
+    issue=""; kind=""
   done < "$1"
 }
 
@@ -163,14 +167,50 @@ run_d "$tmp/work" "$FIX" "$pages" --once
 for w in 'data-every="60"' 'data-epoch="1793880000"' 'Rendered at 2026-11-05 12:00:00' '(worktrees.stalledAfterMinutes)' '30 minutes'; do
   has "$w" "self-contained"
 done
+# iteration 79 (#203): the only links are the two anchors of the Issue column, to the issues on GitHub; they are taken
+# out of a copy of the page and the copy still holds none of the words
+anchor_re='<a href="https://github.com/acme/widgets/issues/[0-9]+" target="_blank" rel="noopener">'
+[ "$(grep -oE "$anchor_re" "$page" | wc -l | tr -d ' ')" = 2 ] || fail "self-contained: not exactly two issue links (slots 1 and 2): $(grep -oE "$anchor_re" "$page")"
+sed -E "s#${anchor_re}##g; s#</a>##g" "$page" > "$tmp/page-no-links.html"
+real_page=$page; page="$tmp/page-no-links.html"
 for w in '<link' 'src=' 'href' '@import' 'url(' 'http://' 'https://' '<form' '<button' '<input' '<a ' 'fetch(' 'XMLHttpRequest' 'WebSocket' 'localStorage' 'sessionStorage'; do
   hasnot "$w" "self-contained"
 done
+page=$real_page
 for c in 'project item-list' 'project view' 'pr list' 'api graphql'; do
   grep -q "^$c" "$tmp/gh.log" || fail "gh $c was never called"
 done
 if grep -vE '^(project item-list|project view|pr list|api graphql) ' "$tmp/gh.log" | grep . >/dev/null; then fail "another gh call: $(cat "$tmp/gh.log")"; fi
 if grep -E 'item-edit|item-add|item-archive|pr merge|issue edit|issue comment|issue close|mutation' "$tmp/gh.log"; then fail "the dashboard changed something"; fi
+
+echo "== the Issue column (iteration 79, #203)"
+run_d "$tmp/work" "$FIX" "$pages" --once
+[ "$code" = 0 ] || fail "issue column: exit code $code: $(cat "$tmp/err.txt")"
+has '<th>Agent</th><th>Issue</th><th>Branch</th>' "issue column"
+has '<td>story <a href="https://github.com/acme/widgets/issues/203" target="_blank" rel="noopener">#203</a></td>' "issue column"
+has '<td>bug <a href="https://github.com/acme/widgets/issues/12" target="_blank" rel="noopener">#12</a></td>' "issue column"
+[ "$(grep -F '<tr><td class="num">1</td>' "$page" | grep -cF '<td class="running">running</td><td>story <a href="https://github.com/acme/widgets/issues/203"')" = 1 ] || fail "issue column: slot 1 does not show story #203 after its agent"
+[ "$(grep -F '<tr><td class="num">2</td>' "$page" | grep -cF '</td><td>bug <a href="https://github.com/acme/widgets/issues/12"')" = 1 ] || fail "issue column: slot 2 does not show bug #12"
+grep -F '<tr><td class="num">3</td>' "$page" | grep -F '<td class="unknown">unknown</td><td class="unknown">unknown</td><td>feat/old</td>' >/dev/null || fail "issue column: slot 3 (no pair) does not show unknown between the agent and the branch"
+grep -F '<tr><td class="num">4</td>' "$page" | grep -F 'href' >/dev/null && fail "issue column: the free slot has a link"
+[ "$(grep -F '<tr><td class="num">4</td>' "$page")" = '<tr><td class="num">4</td><td class="free">free</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>' ] || fail "issue column: the free slot row: $(grep -F '<tr><td class="num">4</td>' "$page")"
+has '<li>Issue: the story or bug the slot was taken for' "issue column legend"
+# the fallback form: gh cannot be read, the number still shows
+GH_FAIL=1 run_d "$tmp/work" "$FIX" "$pages" --once
+[ "$code" = 0 ] || fail "issue column, gh fails: exit code $code"
+has '<td>story <a href="https://github.com/acme/widgets/issues/203" target="_blank" rel="noopener">#203</a></td>' "issue column, gh fails"
+has '<td>bug <a href="https://github.com/acme/widgets/issues/12" target="_blank" rel="noopener">#12</a></td>' "issue column, gh fails"
+grep -F '<tr><td class="num">3</td>' "$page" | grep -F '<td class="unknown">unknown</td><td class="unknown">unknown</td><td>feat/old</td>' >/dev/null || fail "issue column, gh fails: slot 3 has no unknown issue cell"
+# an owner outside [A-Za-z0-9._-]: the number as text, no link
+sed 's/"owner": "acme"/"owner": "ac me"/' "$tmp/with-slots.json" > .claude/nightmill.json
+grep -q '"owner": "ac me"' .claude/nightmill.json || fail "the config copy has no owner with a space"
+oddpages="$tmp/oddpages"; mkdir -p "$oddpages"
+run_d "$tmp/work" "$FIX" "$oddpages" --once
+[ "$code" = 0 ] || fail "owner with a space: exit code $code: $(cat "$tmp/err.txt")"
+oddpage=$(ls "$oddpages"/*.html | head -n 1)
+grep -qF '<td>story #203</td>' "$oddpage" && grep -qF '<td>bug #12</td>' "$oddpage" || fail "owner with a space: the number is not shown as text"
+if grep -qF 'href' "$oddpage"; then fail "owner with a space: the page holds a link"; fi
+cp "$tmp/with-slots.json" .claude/nightmill.json
 
 echo "== gh cannot be read"
 GH_FAIL=1 run_d "$tmp/work" "$FIX" "$pages" --once
@@ -197,8 +237,8 @@ hasnot 'unknown: the slots could not be read' "unreadable marker"
 hasnot 'unknown: the board could not be read' "unreadable marker"
 # #329: slot.sh lists that slot as busy and unknown, so status succeeds and the page is
 # expected.html with slot 2's row replaced and the slot script's note in a Notes section before the legend
-row2_old='<tr><td class="num">2</td><td>busy</td><td class="stalled">stalled</td><td>feat/&lt;b&gt;&amp;&#39;x</td><td>fix/fixer</td><td>test</td><td class="num">2h</td><td class="num">4h</td><td>-</td><td class="flagged">stale: busy, no open PR</td></tr>'
-row2_new='<tr><td class="num">2</td><td>busy</td><td class="unknown">unknown</td><td></td><td>?</td><td>?</td><td class="num">-</td><td class="num">?</td><td>-</td><td class="flagged">stale: busy, since unreadable</td></tr>'
+row2_old='<tr><td class="num">2</td><td>busy</td><td class="stalled">stalled</td><td>bug <a href="https://github.com/acme/widgets/issues/12" target="_blank" rel="noopener">#12</a></td><td>feat/&lt;b&gt;&amp;&#39;x</td><td>fix/fixer</td><td>test</td><td class="num">2h</td><td class="num">4h</td><td>-</td><td class="flagged">stale: busy, no open PR</td></tr>'
+row2_new='<tr><td class="num">2</td><td>busy</td><td class="unknown">unknown</td><td class="unknown">unknown</td><td></td><td>?</td><td>?</td><td class="num">-</td><td class="num">?</td><td>-</td><td class="flagged">stale: busy, since unreadable</td></tr>'
 grep -qxF -- "$row2_old" "$FIX/expected.html" || fail "the fixture has no slot 2 row $row2_old"
 ROW_OLD="$row2_old" ROW_NEW="$row2_new" awk '
   $0 == ENVIRON["ROW_OLD"] { print ENVIRON["ROW_NEW"]; next }
@@ -216,10 +256,10 @@ markers "$SFIX/c/markers.txt"
 run_d "$tmp/work" "$SFIX/c" "$pages" --once
 [ "$code" = 0 ] || fail "nothing waits: exit code $code"
 has '<p>Nothing waits for you: no item at Spec review or Approved.</p>' "nothing waits"
-for row in '<tr><td class="num">1</td><td>busy</td><td class="stalled">stalled</td><td>feat/merged</td>' \
-  '<tr><td class="num">2</td><td>busy</td><td class="unknown">unknown</td><td>feat/closed</td>' \
-  '<tr><td class="num">3</td><td>busy</td><td class="stalled">stalled</td><td>feat/stale</td>' \
-  '<tr><td class="num">4</td><td>busy</td><td class="running">running</td><td>feat/new</td>'; do
+for row in '<tr><td class="num">1</td><td>busy</td><td class="stalled">stalled</td><td class="unknown">unknown</td><td>feat/merged</td>' \
+  '<tr><td class="num">2</td><td>busy</td><td class="unknown">unknown</td><td class="unknown">unknown</td><td>feat/closed</td>' \
+  '<tr><td class="num">3</td><td>busy</td><td class="stalled">stalled</td><td class="unknown">unknown</td><td>feat/stale</td>' \
+  '<tr><td class="num">4</td><td>busy</td><td class="running">running</td><td class="unknown">unknown</td><td>feat/new</td>'; do
   has "$row" "nothing waits"
 done
 

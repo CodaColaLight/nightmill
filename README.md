@@ -46,7 +46,7 @@ not a conversation.
 | `/nightmill:init` | The install chat: detects what `gh` and the repository can tell, asks the rest one question at a time, shows one plan and, after one confirmation, creates the board with its columns view, the labels, the config, the issue forms, the CLAUDE.md snippet and the permission rules. |
 | `workflow` skill | The process rules. Claude loads it when it touches an issue, a spec, a slot or a PR. |
 | `worker` agent | A cheap subagent for mechanical, fully specified jobs. |
-| `scripts/slot.sh` | Permanent worktree slots: `--take <branch>`, `--release N`, `--abandon N`, `--reap`, `--status`, `--capacity`, `--report <step>`, `--run-check --slot N [--affected]`. |
+| `scripts/slot.sh` | Permanent worktree slots: `--take <branch> [--issue N --kind story\|bug]`, `--release N`, `--abandon N`, `--reap`, `--status`, `--capacity`, `--report <step>`, `--run-check --slot N [--affected]`. |
 | `scripts/stages.sh` | Read-only: the time a story spent in each stage, from the slots' record `ledger.tsv`, for one issue (`--issue N`) or the last N takes (`--last N`). |
 | `scripts/history.sh` | Read-only: how the work went in a window - time per board status, fix rounds and check fix rounds, cost per issue, slot utilisation - from `ledger.tsv` and the board's status changes, as text, JSON (`--json`) or one static page (`--html <dir>`). |
 | `scripts/load.sh` | Read-only: measures CPU load and free memory over a short window, shows the agent limit and the slots in use, and suggests an agent limit with the reason. Changes nothing. |
@@ -563,6 +563,12 @@ latest after `limits.minutesPerIssue` minutes; it is a subshell of that one comm
 has no pull request 2 hours after its take; a running slot is not flagged for that, while a merged or closed pull
 request is flagged whatever the agent does.
 
+`/next` and `/fix` also record the issue they work on when they take the slot
+(`slot.sh --take <branch> --issue N --kind story|bug`: the story of `/next`, the bug of `/fix`), in the marker keys
+`issue` and `issueKind`. Reports and the refresh during the check keep them, so the number stays from the take until
+the slot is freed and does not need the pull request. A slot taken by hand, for a release or by an older version has
+none and shows **unknown**; nothing guesses the issue from the branch or the pull request.
+
 ### Where a story's time went
 
 The slot scripts keep a record of every take: `<worktrees.root>/.slots/ledger.tsv`, beside the slot markers. It is
@@ -645,7 +651,8 @@ bash scripts/dashboard.sh
 
 It prints a `file://` address; open it once in a browser (the script opens none itself). The page is a file in the
 temporary folder (`nightmill-dashboard-<owner>-<repo>.html`), never in the project. It shows the Slots section of
-`/nightmill:status` (every slot, its agent state, branch, skill and step, the age of the last report, the pull request
+`/nightmill:status` (every slot, its agent state, the story or bug it works on in an `Issue` column (`story #203`,
+`bug #12`, the number a link to the issue on GitHub; `unknown` when not recorded), branch, skill and step, the age of the last report, the pull request
 and CI, the `stale:` flag) and the items at Spec review and Approved with their pull requests and CI. The script
 rewrites it every `worktrees.dashboardRefreshSeconds` seconds (default 60; each rewrite calls `gh` as `/status` does)
 and the page reloads itself as often. No server runs and nothing listens.
@@ -656,9 +663,13 @@ state as a word as well as a colour. A part it cannot read (no `gh`, logged out,
 the reason, never as free or as nothing waiting; the slot states, which need no network, stay.
 
 To stop it, press Ctrl-C in that terminal or close the terminal; nothing keeps running. The page stays as last written
-and, after three intervals without a rewrite, says it is out of date. The page has no buttons or links and changes
-nothing. `--once` renders it once. The data comes from `status.sh --porcelain`,
-which prints the tables of `/status` tab-separated for programs (the record kinds `item`, `note`, `slot`, `capacity`).
+and, after three intervals without a rewrite, says it is out of date. The page has no buttons, and its only links are those
+of the Issue column, to the issues on GitHub; it changes nothing. `--once` renders it once. The data comes from
+`status.sh --porcelain`, which prints the tables of `/status` tab-separated for programs (the record kinds `item`,
+`note`, `slot`, `capacity`); its `slot` records end with the issue and its kind (two cells the text table of `/status`
+does not show), and `status.sh --json` carries them as the keys `issue` and `issueKind`. A busy line of
+`slot.sh --status --porcelain` has twelve fields, the last two the issue and its kind (empty when unknown); a reader
+ignores fields after those it knows.
 
 ### Watching the run beside the chat
 

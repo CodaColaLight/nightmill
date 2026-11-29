@@ -1,7 +1,7 @@
 item	30	Ready	-	-	1d		Something ready
-slot	1	busy	running	feat/run	next/implementer	check	10m	4h	-	
-slot	2	busy	stalled	feat/stall	next/implementer	check	2h	4h	-	stale: busy, no open PR
-slot	3	busy	unknown	feat/unk	?	?	-	4h	-	stale: busy, no open PR
-slot	4	busy	running	feat/merged	next/implementer	check	10m	4h	#60 merged	stale: busy, PR merged (slot --release 4)
-slot	5	busy	running	feat/closed	fix/fixer	test	10m	4h	#61 closed	stale: busy, PR closed (slot --abandon 5)
+slot	1	busy	running	feat/run	next/implementer	check	10m	4h	-			
+slot	2	busy	stalled	feat/stall	next/implementer	check	2h	4h	-	stale: busy, no open PR		
+slot	3	busy	unknown	feat/unk	?	?	-	4h	-	stale: busy, no open PR		
+slot	4	busy	running	feat/merged	next/implementer	check	10m	4h	#60 merged	stale: busy, PR merged (slot --release 4)		
+slot	5	busy	running	feat/closed	fix/fixer	test	10m	4h	#61 closed	stale: busy, PR closed (slot --abandon 5)		
 capacity	slots 5 (config), agents 2 (default)
