@@ -1,6 +1,6 @@
 # Iteration 80: /spec writes and reviews the spec in a slot, so a spec in progress shows in the slot table
 
-Status: draft, awaiting approval (#204)
+Status: delivered in iteration 80 (PR #425)
 
 Story #204, epic #47 (unattended runs). `/spec` no longer creates its branch in the main checkout and switches that
 checkout to it. When the project has slots, it takes one with
