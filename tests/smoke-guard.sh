@@ -182,6 +182,192 @@ B "next last edited query" "gh api graphql -f query='query { repository(owner: \
 GQ "mutation word inside a string" 'query { search(query: "mutation { deleteIssue }", type: ISSUE, first: 1) { issueCount } }' 0
 [ ! -s "$tmp/gh.log" ] || fail "the skills' own mutations: the guard called gh: $(cat "$tmp/gh.log")"
 
+echo "== iteration 85: shell and eval wrappers"
+B "bash -c merge" "bash -c 'gh pr merge 5 --squash'" 2 "$NOAUTO"
+B "sh -c force push" 'sh -c "git push --force origin feat/5-x"' 2 "a force push."
+B "zsh -c push main" "zsh -c 'git push origin main'" 2 "a push to main."
+B "dash -c forced branch delete" "dash -c 'git branch -D feat/5-x'" 2 "$FBD"
+B "/bin/sh -c" "/bin/sh -c 'gh pr merge 5'" 2 "$NOAUTO"
+B "bash.exe -c" "bash.exe -c 'gh pr merge 5'" 2 "$NOAUTO"
+B "bash -lc" "bash -lc 'cd /w/slot-1 && gh pr merge 5 --squash'" 2 "$NOAUTO"
+B "bash -o pipefail -c" "bash -o pipefail -c 'gh pr merge 5'" 2 "$NOAUTO"
+B "bash --norc -c" "bash --norc -c 'gh pr merge 5'" 2 "$NOAUTO"
+B "bash -c --" "bash -c -- 'gh pr merge 5'" 2 "$NOAUTO"
+B "assignment before bash -c" "X=1 bash -c 'gh pr merge 5'" 2 "$NOAUTO"
+B "eval quoted" "eval 'gh pr merge 5 --squash'" 2 "$NOAUTO"
+B "eval words" 'eval gh pr merge 5' 2 "$NOAUTO"
+B "eval push to main" 'eval "git push origin HEAD:main"' 2 "a push to main."
+B "nested bash -c" "bash -c \"bash -c 'gh pr merge 5'\"" 2 "$NOAUTO"
+B "bash -c with joined quotes" "bash -c 'gh pr merge 5 '\"--squash\"" 2 "$NOAUTO"
+B "bash -c with a substitution" "bash -c 'echo \"\$(gh pr merge 5)\"'" 2 "$NOAUTO"
+B "bash -c status edit" 'bash -c "gh project item-edit --id I --project-id P --field-id F --single-select-option-id RID1"' 2 "setting Ready on the board."
+B "bash -c graphql delete" "bash -c \"gh api graphql -f query='mutation { deleteIssue(input: {issueId: \\\"x\\\"}) { clientMutationId } }'\"" 2 "$MUT deleteIssue"
+check "powershell tool, bash -c merge" PowerShell "bash -c 'gh pr merge 5'" 2 "$NOAUTO"
+B "bash -c merge with --auto" "bash -c 'gh pr merge 5 --auto --squash'" 0
+B "bash -c commit message" "bash -c 'git commit -m \"push --force main\"'" 0
+B "bash script is no wrapper" 'bash "/p/scripts/slot.sh" --take feat/5-x --issue 5 --kind story' 0
+B "-c after a script is its argument" "bash /p/s.sh -c 'gh pr merge 5'" 0
+B "bash tests/check.sh" 'bash tests/check.sh' 0
+B "bash -c with no string" 'bash -c' 0
+B "eval with no words" 'eval' 0
+
+echo "== iteration 85: nesting has a limit"
+nest() { local s='echo x' i; for ((i = 0; i < $1; i++)); do s="echo \$($s)"; done; printf '%s' "$s"; }
+B "65 nested substitutions" "$(nest 65)" 2 "more than 64 nested commands"
+B "64 nested substitutions" "$(nest 64)" 0
+
+echo "== iteration 85: a program the guard cannot read"
+UNR="a command whose program is a variable or a substitution"
+B "variable program merge" 'G=gh; $G pr merge 5 --squash' 2 "$UNR"
+B "quoted variable program" '"$G" pr merge 5' 2 "$UNR"
+B "braced variable program with gh in the command" 'G=gh; ${G} pr view 5' 2 "$UNR"
+B "substitution program" '$(echo gh) pr merge 5' 2 "$UNR"
+B "backtick program" '`echo gh` pr merge 5' 2 "$UNR"
+B "ansi-c quoted program" "\$'gh' pr merge 5" 2 "$UNR"
+B "variable program, rest merge" '$G api -X PUT repos/o/r/pulls/5/merge' 2 "$UNR"
+B "variable program, force push" '$G push --force origin x' 2 "$UNR"
+B "variable program, delete" '$G issue delete 5' 2 "$UNR"
+B "variable program, branch -D" '$G branch -D x' 2 "$UNR"
+B "variable program, item-edit" '$G project item-edit --id I' 2 "$UNR"
+B "variable program, graphql" '$G api graphql -f query=x' 2 "$UNR"
+B "program set in another segment" "G='gh pr merge 5'; \$G" 2 "$UNR"
+B "variable program inside bash -c" "bash -c '\$G pr merge 5'" 2 "$UNR"
+B "eval of a variable" "CMD='git push --force'; eval \"\$CMD\"" 2 "$UNR"
+B "variable program, no token" '${G} pr view 5' 0
+B "ARGUMENTS alone" '$ARGUMENTS' 0
+B "quoted variable --version" '"$f" --version' 0
+B "plugin root script" '${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh --status' 0
+B "TMPDIR script" '$TMPDIR/x.sh run' 0
+B "rm of a variable" 'rm -rf "$d"' 0
+
+echo "== iteration 85: here-document bodies"
+NL=$'\n'
+PRBODY='`scripts/guard.sh` reads the event from a file.'"$NL"'$G pr merge 5 is refused now.'"$NL"'bash -c '"'gh pr merge 5'"' is read now.'"$NL"'eval '"'git push --force'"' too.'
+B "pr create body" "gh pr create --title \"x\" --body-file - <<'NIGHTMILL_PR_EOF'$NL$PRBODY${NL}NIGHTMILL_PR_EOF" 0
+B "parts scan body" "bash \"/p/scripts/parts.sh\" --scan --issue 5 --pr - --commits /w/slot-1 origin/main..HEAD <<'NIGHTMILL_PR_EOF'$NL$PRBODY${NL}NIGHTMILL_PR_EOF" 0
+many=''; for ((i = 0; i < 65; i++)); do many="$many"'`x`'"$NL"; done
+B "65 backticked body lines" "cat <<'EOF'$NL${many}EOF" 0
+B "indented delimiter with <<-" "cat <<-EOF$NL"'$G pr merge 5'"$NL"$'\tEOF' 0
+B "body line merge is still refused" "cat <<'EOF'${NL}gh pr merge 5${NL}EOF" 2 "$NOAUTO"
+B "operator line is no body" "\$G pr merge 5 --body-file - <<'EOF'${NL}x${NL}EOF" 2 "$UNR"
+B "after the delimiter no body" "cat <<'EOF'${NL}x${NL}EOF${NL}bash -c 'gh pr merge 5'" 2 "$NOAUTO"
+B "genuine data body" "cat <<'EOF'${NL}"'`echo gh` pr merge 5 and `x` are data.'"${NL}EOF" 0
+B "comment before << is no operator" "true # <<X${NL}bash -c 'gh pr merge 5 --squash'" 2 "$NOAUTO"
+B "comment before << unreadable" "true # <<X${NL}"'$G pr merge 5' 2 "$UNR"
+B "arithmetic << is no operator" "(( a << 2 ))${NL}bash -c 'gh pr merge 5'" 2 "$NOAUTO"
+B "substituted arithmetic << is no operator" "echo \$(( a << 2 ))${NL}bash -c 'gh pr merge 5'" 2 "$NOAUTO"
+B "escaped << is no operator" "echo \\<<X${NL}bash -c 'gh pr merge 5'" 2 "$NOAUTO"
+B "quoted << is no operator" "echo \"<<X\"${NL}bash -c 'gh pr merge 5'" 2 "$NOAUTO"
+B "<< without delimiter" "cat <<${NL}bash -c 'gh pr merge 5'" 2 "$NOAUTO"
+B "<< on a body line" "cat <<'EOF'${NL}x <<Y${NL}EOF${NL}bash -c 'gh pr merge 5'" 2 "$NOAUTO"
+
+echo "== iteration 85: the guard fails closed"
+# fcheck <name> <tool> <command> <exit code> [stderr text]: the guard $fguard, $fbin first on the PATH
+fbin="$tmp/crash"; fguard="$G"; fproj="$tmp/proj"; fplug=""
+mkdir -p "$fbin"
+printf '#!/bin/sh\nexit 139\n' > "$fbin/awk"; chmod +x "$fbin/awk"
+frun() { # frun <event text>: sets code, err and out
+  local errf="$tmp/ferr.txt" penv=()
+  [ -z "$fplug" ] || penv=(CLAUDE_PLUGIN_ROOT="$fplug")
+  env CLAUDE_PROJECT_DIR="$fproj" PATH="$fbin:$tmp/bin:$PATH" ${penv[@]+"${penv[@]}"} bash "$fguard" <<< "$1" > "$tmp/fout.txt" 2> "$errf"
+  code=$?; err=$(cat "$errf"); out=$(cat "$tmp/fout.txt")
+}
+fcheck() {
+  frun '{"tool_name":"'"$2"'","tool_input":{"command":"'"$(jstr "$3")"'"},"cwd":"'"$tmp"'"}'
+  [ "$code" = "$4" ] || fail "$1: expected exit $4, got $code (stderr: $err)"
+  if [ "$4" = 0 ]; then
+    [ -z "$err$out" ] || fail "$1: expected no output, got: $err$out"
+  else
+    case "$err" in *"nightmill guard: refused: "*) ;; *) fail "$1: not a guard line: $err";; esac
+    [ -z "${5:-}" ] || case "$err" in *"$5"*) ;; *) fail "$1: stderr lacks '$5': $err";; esac
+  fi
+}
+FC="the guard failed"
+FR="the guard failed (the event could not be read)"
+fcheck "crash: gh" Bash 'gh pr view 5' 2 "$FR"
+fcheck "crash: git" Bash 'git status' 2 "$FC"
+fcheck "crash: cd then gh" Bash 'cd /w && gh pr view 5' 2 "$FC"
+fcheck "crash: assignment then git" Bash 'X=1 git status' 2 "$FC"
+fcheck "crash: path to git" Bash '/usr/bin/git status' 2 "$FC"
+fcheck "crash: plugin script" Bash 'bash "/p/scripts/slot.sh" --status' 2 "$FC"
+fcheck "crash: eval" Bash 'eval ls' 2 "$FC"
+fcheck "crash: ls" Bash 'ls -la' 0
+fcheck "crash: echo gh" Bash 'echo "gh"' 0
+fcheck "crash: other tool" Edit 'gh pr merge 5' 0
+frun 'this is not json'
+{ [ "$code" = 0 ] && [ -z "$err$out" ]; } || fail "crash: not json: expected exit 0 and no output, got $code: $err$out"
+fproj="$tmp/bare"; fcheck "crash: no config" Bash 'gh pr merge 5' 0; fproj="$tmp/proj"
+fcheck "crash: self-test call" Bash "bash \"$here/scripts/guard.sh\" --self-test" 0
+fplug="$here"
+fcheck "crash: self-test call with the plugin root" Bash 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/guard.sh" --self-test' 0
+fplug=""
+mkdir -p "$tmp/other/scripts"; cp "$G" "$tmp/other/scripts/guard.sh"
+fcheck "crash: self-test of another copy" Bash "bash \"$tmp/other/scripts/guard.sh\" --self-test" 2 "$FC"
+fcheck "crash: self-test then merge" Bash "bash \"$here/scripts/guard.sh\" --self-test; gh pr merge 5" 2 "$FC"
+fcheck "crash: self-test with an assignment" Bash "X=1 bash \"$here/scripts/guard.sh\" --self-test" 2 "$FC"
+fcheck "crash: self-test with a fourth word" Bash "bash \"$here/scripts/guard.sh\" --self-test x" 2 "$FC"
+fcheck "crash: self-test with a backslash" Bash "bash \"$here/scripts\\guard.sh\" --self-test" 2 "$FC"
+fcheck "crash: self-test of a drive path elsewhere" Bash 'bash "C:\nightmill-none\scripts\guard.sh" --self-test' 2 "$FC"
+if command -v cygpath > /dev/null 2>&1; then
+  hw=$(cygpath -w "$here"); hm=$(cygpath -m "$here")
+  fcheck "crash: self-test, C:\\ path" Bash "bash \"$hw\\scripts\\guard.sh\" --self-test" 0
+  fcheck "crash: self-test, C:/ path" Bash "bash \"$hm/scripts/guard.sh\" --self-test" 0
+  fcheck "crash: self-test, mixed path" Bash "bash \"$hw/scripts/guard.sh\" --self-test" 0
+  fplug="$hw"
+  fcheck "crash: self-test, plugin root as C:\\" Bash 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/guard.sh" --self-test' 0
+  fplug=""
+  fcheck "crash: self-test, ; in a Windows path" Bash "bash \"$hw\\scripts\\guard.sh;x\" --self-test" 2 "$FC"
+else
+  echo "SKIP: no cygpath (not Git Bash)"
+fi
+# input that is not valid JSON, with the real awk
+fbin="$tmp/realbin"; mkdir -p "$fbin"
+frun '{"tool_name":"Bash","tool_input":{"command":"gh pr merge 5"'
+[ "$code" = 2 ] || fail "cut-off event with gh: expected exit 2, got $code ($err)"
+case "$err" in *"$FR"*) ;; *) fail "cut-off event with gh: stderr lacks '$FR': $err";; esac
+frun '{"tool_name":"Bash","tool_input":{"command":"ls"'
+{ [ "$code" = 0 ] && [ -z "$err$out" ]; } || fail "cut-off event with ls: expected exit 0 and no output, got $code: $err$out"
+# F2: the rules do not run to the end
+realawk=$(command -v awk)
+fbin="$tmp/f2"; mkdir -p "$fbin"
+cat > "$fbin/awk" <<AWK
+#!/bin/sh
+case "\$*" in *judge_gh*) exit 139;; esac
+exec "$realawk" "\$@"
+AWK
+chmod +x "$fbin/awk"
+fcheck "rules crash: gh" Bash 'gh pr view 5' 2 "its rules did not run to the end"
+fcheck "rules crash: ls" Bash 'ls' 0
+# F3: an unplanned stop of the script
+mkdir -p "$tmp/f3/scripts"; cp -R "$here/scripts/lib" "$tmp/f3/scripts/lib"
+sed '/^trap .*EXIT/a\
+: "$no_such_variable"' "$G" > "$tmp/f3/scripts/guard.sh"
+fbin="$tmp/realbin"; fguard="$tmp/f3/scripts/guard.sh"
+fcheck "unplanned stop: gh" Bash 'gh pr view 5' 2 "the guard failed (it stopped with exit 1)"
+fcheck "unplanned stop: ls" Bash 'ls' 0
+fguard="$G"
+# decision 5: the event is read from a file, so mawk's crash on /dev/stdin does not matter
+if command -v mawk > /dev/null 2>&1; then
+  fbin="$tmp/mawkbin"; mkdir -p "$fbin"
+  printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v mawk)" > "$fbin/awk"; chmod +x "$fbin/awk"
+  fcheck "mawk: merge" Bash 'gh pr merge 5 --squash' 2 "$NOAUTO"
+  fcheck "mawk: force push" Bash 'git push --force origin x' 2 "a force push."
+  fcheck "mawk: gh pr view" Bash 'gh pr view 5' 0
+else
+  echo "SKIP: no mawk on this machine"
+fi
+
+echo "== iteration 85: --self-test"
+st=$(bash "$G" --self-test < /dev/null 2>&1); code=$?
+{ [ "$st" = "guard: works" ] && [ "$code" = 0 ]; } || fail "--self-test: expected 'guard: works' and exit 0, got $code: $st"
+st=$(PATH="$tmp/crash:$PATH" bash "$G" --self-test < /dev/null 2>&1); code=$?
+{ [ "$st" = "guard: fails closed: the event could not be read" ] && [ "$code" = 1 ]; } || fail "--self-test with a crashing awk: got $code: $st"
+mkdir -p "$tmp/st/scripts"; cp -R "$here/scripts/lib" "$tmp/st/scripts/lib"
+{ head -n 1 "$G"; echo 'if [ "${1:-}" != --self-test ]; then cat > /dev/null; exit 0; fi'; tail -n +2 "$G"; } > "$tmp/st/scripts/guard.sh"
+st=$(bash "$tmp/st/scripts/guard.sh" --self-test < /dev/null 2>&1); code=$?
+case "$st" in "guard: does not work: exit 0 for gh pr merge 1 --squash"*) ;; *) fail "--self-test with a guard that lets a merge through: got: $st";; esac
+[ "$code" = 1 ] || fail "--self-test with a guard that lets a merge through: expected exit 1, got $code"
+
 echo "== everything else"
 : > "$tmp/gh.log"
 B "no status edit" 'gh pr view 5' 0
