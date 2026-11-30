@@ -136,6 +136,15 @@ Read and run on `b98cef9` ("chore: raise the check budget to 360 s ..."), the ba
    - **`gh_call <gh arguments...>`** runs `GH_PROMPT_DISABLED=1 gh "$@" < /dev/null &` and keeps its pid as `gp`.
      It then starts the watchdog, a background subshell whose standard output and standard error go to `/dev/null`
      (so `$(gh_call ...)` does not wait for it), and keeps its pid as `wp`.
+   - **Its variables are local.** The first line of `gh_call`'s body is `local gp wp rc wrc`, before any of the four
+     is set. Why: bash looks a variable up in the calling functions too, so a bare `rc=0` in `gh_call` would set the
+     caller's `rc`. A caller's variables must survive a call. For example, `scripts/drive.sh`'s `run_step` declares
+     `local ... rc` (line 560), sets `rc` from claude's exit code (line 571) and then calls `read_board` (line 594),
+     which after part 2 calls `gh_call project item-list` in the same shell. Without `local`, a board read that
+     succeeds would set `rc` back to 0, the check of line 621 (`if [ "$rc" != 0 ]; then ended "claude exited $rc ..."`)
+     would never fire, and a failed headless step would go unreported. The watchdog's own variables `s`, `fired` and
+     `stop` are set only inside the background subshell, so they never reach `gh_call` or its caller and need no
+     `local`.
    - **The watchdog**, step by step. It inherits `set -euo pipefail` from the caller, so every command that can
      return non-zero is written so that it cannot stop the watchdog, and every variable the trap reads is set before
      the trap is installed:
@@ -163,7 +172,11 @@ Read and run on `b98cef9` ("chore: raise the check budget to 360 s ..."), the ba
      5. It exits with `$fired`.
      - **Every `sleep ... & s=$!` is followed at once by the flag check**, on the same line. These two are the only
         sleeps. So whenever a TERM reaches the watchdog, the running sleep is killed within one command, whether `s`
-        was set or not, and none outlives the watchdog. Each command is `set -e` safe: the flag check and every
+        was set or not, and none outlives the watchdog, with one exception. On bash older than 5.1 (macOS's bash 3.2),
+        a `kill "$s"` sent right after `s=$!` can reach the forked child before it has reset its signal handlers and
+        run `sleep`; the child then only runs the trap, and the kill is lost. That sleep runs on for up to
+        `GH_SECONDS`. It takes two races at once (the TERM in the window between `&` and `s=$!`, and the kill before
+        the child execs), and it is harmless: its output goes to `/dev/null` and nothing waits for it (Risks). Each command is `set -e` safe: the flag check and every
         `kill` are on the left of `||`, and `exit` ends the subshell on purpose.
    - **The parent, after starting both:**
      1. `rc=0; wait "$gp" 2>/dev/null || rc=$?` gives gh's exit code `rc`, so that `set -e` does not stop it. The
@@ -176,7 +189,7 @@ Read and run on `b98cef9` ("chore: raise the check budget to 360 s ..."), the ba
         there without the line. Then `wrc=0; wait "$wp" 2>/dev/null || wrc=$?` gives the watchdog's exit code `wrc`;
         `wait` still returns the code of a watchdog that has already exited. The TERM ends the watchdog's sleep,
         through the trap when `s` is set and through the flag check of step 2 or 4 when it is not, so no `sleep` is
-        left.
+        left (apart from the double race on bash older than 5.1, above).
      - No other command of the call returns non-zero: the two `&` starts, `gp=$!` and `wp=$!` cannot fail, and the
        line is written with `printf` to standard error. The only non-zero code `gh_call` gives is its own return.
      3. The call **timed out** exactly when `wrc` is 1 **and** `rc` is 143 or 137 (gh ended by TERM or KILL). Only
@@ -196,7 +209,8 @@ Read and run on `b98cef9` ("chore: raise the check budget to 360 s ..."), the ba
      `gh auth status`. The line goes to the same place as gh's own standard error, so every caller that already shows
      gh's error shows the line.
    - **Where it must work.** It works under `set -euo pipefail` and inside `$(...)`. No process of the call or of the
-     watchdog, its sleeps included, outlives `gh_call` by more than 1 s after it returns.
+     watchdog, its sleeps included, outlives `gh_call` by more than 1 s after it returns, except the one sleep that the
+     double race on bash older than 5.1 can leave (above).
    - **No `timeout` command.** `timeout` is not used, even where it exists. It is missing on macOS, and two code
      paths would behave differently. The watchdog needs only bash, `sleep` and `kill`, so there is no case of "no
      timeout tool".
@@ -377,17 +391,27 @@ Read and run on `b98cef9` ("chore: raise the check budget to 360 s ..."), the ba
      `gh project field-list`. It must exit 2 within 6 s, with the line in its refusal.
   9. **No sleep is left.** The test keeps `real_sleep=$(command -v sleep)` and puts a fake `sleep` first on the
      `PATH` that appends its pid (`$$`) to `$tmp/sleeps` and then runs `exec "$real_sleep" "$@"`, so the pid is the
-     sleeping process. With `GH_SECONDS=600`, it makes 30 calls of a fake gh that exits 0 at once, so the parent's
-     TERM reaches the watchdog at different points of its start, the window between `&` and `s=$!` among them. One
-     second after the last call returns, `kill -0` fails for every pid in `$tmp/sleeps`. It also runs case 1 once
-     more under the fake `sleep` and checks the same 1 s after it returns.
+     sleeping process. With `GH_SECONDS=600`, it makes 10 calls of a fake gh that exits 0 at once, so the parent's
+     TERM reaches the watchdog at different points of its start, the window between `&` and `s=$!` among them. Ten
+     calls keep the step short (each starts a bash fake gh and a bash fake `sleep`, which is slow in Git Bash), and
+     case 10 covers the window by reading the code. One second after the last call returns, `kill -0` fails for every
+     pid in `$tmp/sleeps`. It also runs case 1 once more under the fake `sleep` and checks the same 1 s after it
+     returns. (On bash older than 5.1 the double race of decision 3 could leave one sleep; it needs two races at once
+     in 10 calls, and CI runs bash 5.)
   10. **The flag check follows every sleep (code reading).** The window between `sleep ... &` and `s=$!` is a few
       instructions wide, and no test can make a TERM land in it on demand: case 9 only makes it likely. So the test
       also reads `scripts/lib/gh.sh`. Every line that contains `s=$!` must contain, right after it,
       `s=$!; [ "$stop" = 0 ] || { kill "$s" 2>/dev/null || true; exit "$fired"; }`, and there must be exactly two such
-      lines (the `sleep "$GH_SECONDS"` and the `sleep 2` of decision 3). The trap line must contain `stop=1` before
-      `[ -z "$s" ]`, and `stop=0` must be set on a line before the `trap` line. The test fails with the line number of
-      each line that breaks this.
+      lines (the `sleep "$GH_SECONDS"` and the `sleep 2` of decision 3). The TERM trap line (the one that ends in
+      `TERM`) must contain `stop=1` before `[ -z "$s" ]`. `stop=0` must be set before the TERM trap: on an earlier
+      line, or on the same line as long as `stop=0` comes before the TERM `trap` text (step 1 may be one line,
+      `fired=0; s=; stop=0; trap '' INT; trap '...' TERM`). The `trap '' INT` is not the line this rule means. The
+      test fails with the line number of each line that breaks this.
+  11. **The caller's variables survive.** A caller function sets its own `local rc=7 wrc=8 gp=9 wp=10`, calls
+      `gh_call pr list` (with `|| c=$?`, so `set -e` does not stop it) and then prints `$rc $wrc $gp $wp`. It does so
+      once with a fake gh that exits 0 at once, and once with a hanging fake and `GH_SECONDS=1` (code 124). Both times
+      the output is `7 8 9 10`: `gh_call` declares its variables `local` (decision 3), so it changes none of the
+      caller's.
 - **Criterion 3: `tests/test-gh-bounded.sh` (new),** the rule of decision 4.
   - **Its own cases.** The test writes the example lines of decision 4 into `$tmp/cases.sh`, one per line, each
     marked at its end as a comment (`# bad` or `# ok`, which the rule drops). The `ok` lines include a comment line, a
@@ -455,7 +479,8 @@ Pull request 1 (help):
 
 Pull request 2 (time limit):
 
-- `scripts/lib/gh.sh` (new): `gh_timeout_set` and `gh_call` (decision 3).
+- `scripts/lib/gh.sh` (new): `gh_timeout_set` and `gh_call` (decision 3), whose body starts with
+  `local gp wp rc wrc`.
 - `scripts/{status,history,gate,slot,template-board,guard,drive,release}.sh`:
   - source `lib/gh.sh`;
   - call `gh_timeout_set` after loading their config (decision 5; guard with cap 20, decision 7);
@@ -518,16 +543,26 @@ Pull request 3 (release dry run):
 - **Changed exit codes for help.** A caller that relied on `-h` failing (exit 1 or 2) now sees 0. No skill or test
   outside those listed does this. The grep for `-h` / `--help` in `tests/` and `skills/` found only the five smoke
   files.
-- **The check's time.** It goes up by three new steps of a few seconds each, in the CI part `@gitbash-7`. The hangs
-  use a 1-second limit.
+- **A sleep left behind on old bash.** On bash older than 5.1 (macOS's bash 3.2), a TERM that lands between
+  `sleep ... &` and `s=$!`, followed by a `kill "$s"` that reaches the forked child before it resets its handlers and
+  execs, loses the kill (decision 3). One `sleep` then runs on for up to `GH_SECONDS`. It needs both races at once,
+  its output goes to `/dev/null`, nothing waits for it, and gh itself has already ended, so it costs one idle process
+  and nothing else.
+- **The check's time.** It goes up by three new steps, in the CI part `@gitbash-7`, and the check is already over its
+  time budget. `tests/test-gh-timeout.sh` alone waits about 13 s on Linux: case 1 (1 s), case 2 (3 s), cases 5, 7
+  and 8 (about 1 s each), case 9's repeat of case 1 and its 1 s wait, and the timeout of case 11. In Git Bash it
+  takes several seconds more, because case 9's 10 calls each start a bash fake gh and a bash fake `sleep` (lowered
+  from 30 calls for this reason). `tests/test-script-help.sh` takes a second or two on Linux and longer in Git Bash
+  (42 bash starts), and `tests/test-gh-bounded.sh` about a second. So the three add about 16 s on Linux and more in
+  Git Bash. The hangs use a 1-second limit.
 
 ## Size estimate
 
-L: about 640 changed lines in all.
+L: about 650 changed lines in all.
 
 - Part 1 is about 190 lines: 19 scripts at 3 to 5 lines each, about 75 for the new test, 15 in the smoke files, 21
   in `tests/check.sh`, plus README and CHANGELOG.
-- Part 2 is about 340 lines: 60 for the helper, 70 for the call sites and their 124 handling, 120 for
+- Part 2 is about 350 lines: 60 for the helper, 70 for the call sites and their 124 handling, 130 for
   `tests/test-gh-timeout.sh`, 60 for `tests/test-gh-bounded.sh`, 12 for the lint lines, and the rest for the
   schema, example, README, CHANGELOG and test copies.
 - Part 3 is about 110 lines: 45 in `release.sh` and 60 of tests.
