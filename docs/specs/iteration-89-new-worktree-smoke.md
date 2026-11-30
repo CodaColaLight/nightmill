@@ -1,6 +1,6 @@
 # Iteration 89: new-worktree has a smoke test in bash
 
-Status: draft, awaiting approval (#144)
+Status: delivered in iteration 89 (PR #448)
 
 Story #144 of epic #107 (hardening from the code review of 0.2.0, finding HI-10). `scripts/new-worktree.sh` gets a
 smoke test of its own, `tests/smoke-new-worktree.sh`. It runs the script in a throwaway repository and checks the

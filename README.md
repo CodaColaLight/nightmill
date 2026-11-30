@@ -1150,6 +1150,7 @@ bash tests/check.sh --quick # the lint and the bash smoke tests only, while writ
 bash tests/check.sh --affected # the lint and the tests of the paths the branch changed
 bash tests/lint.sh          # generic words, JSON, skill frontmatter, shell syntax
 bash tests/smoke-slot.sh    # slot.sh against a throwaway repository
+bash tests/smoke-new-worktree.sh # new-worktree.sh against a throwaway repository: branch, path, --base, --skip-warmup
 bash tests/smoke-render.sh  # render-templates.sh
 bash tests/smoke-hook.sh    # the SessionStart hook
 bash tests/smoke-release.sh # the release script (git only)
