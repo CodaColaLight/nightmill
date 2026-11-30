@@ -384,8 +384,9 @@ project and stub `gh`:
   under `bash "/p/scripts/parts.sh" --scan --issue 5 --pr - --commits /w/slot-1 origin/main..HEAD <<'NIGHTMILL_PR_EOF'`
   0; `cat <<'EOF'` with 65 body lines `` `x` `` and `EOF`, 0 (body texts do not count toward decision 3); `cat <<-EOF`
   with a body line `$G pr merge 5` and the line `<TAB>EOF`, 0. Still refused: `cat <<'EOF'` with a body line
-  `gh pr merge 5` and `EOF`, 2 with the `--auto` line (today's reading); `$G pr create --body-file - <<'EOF'` with a
-  body line `x` and `EOF`, 2 with the line of decision 2 (the operator's line is not a body); `cat <<'EOF'`, a body line
+  `gh pr merge 5` and `EOF`, 2 with the `--auto` line (today's reading); `$G pr merge 5 --body-file - <<'EOF'` with a
+  body line `x` and `EOF`, 2 with the line of decision 2 (the operator's line is not a body, and it holds `merge`; a
+  `$G pr create ...` operator line holds no token of decision 2 and passes, as `$G pr view 5` does); `cat <<'EOF'`, a body line
   `x`, `EOF`, then the line `bash -c 'gh pr merge 5'`, 2 with the `--auto` line (after the delimiter the text is no
   body). A genuine one passes: `cat <<'EOF'` with the body line `` `echo gh` pr merge 5 and `x` are data. `` and `EOF`,
   0. **No operator (H1 to H6), so the next line is no body**, each two lines, the second a wrapped merge, each 2 with the
