@@ -1,6 +1,6 @@
 # Iteration 88: the forbidden-words check fails on main without its list, warns on a pull request, ignores blank lines and scans tracked files, file names and commit messages
 
-Status: draft, awaiting approval (#152)
+Status: delivered in iteration 88 (PR #445)
 
 Story #152, epic #107 (hardening from the code review; finding MD-T1 of the code review of 0.2.0). The section
 `== forbidden words` of `tests/lint.sh` skips itself whenever the word list is missing, so the lint job stays green on a

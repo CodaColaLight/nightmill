@@ -1014,6 +1014,14 @@ lint_break cienv .github/workflows/ci.yml $'/CHECK_SELECT:/s/\'--only\'/\'--quic
 lint_break cipaths .github/workflows/ci.yml $'/^  pull_request:$/a\\\n\\    paths-ignore: [\'docs/**\']' "FAIL: .github/workflows/ci.yml: the 'on:' block is not exactly push to main and pull_request"
 lint_break ciif .github/workflows/ci.yml $'/^    name: Lint (generic, JSON, skills, shell)$/a\\\n\\    if: github.event_name == \'push\'' "job lint has an 'if:'"
 lint_break cidepth .github/workflows/ci.yml '/^  smoke-bash:$/,/^  smoke-gitbash-part:$/{/fetch-depth: 0/d;}' 'job smoke-bash does not check out with fetch-depth: 0'
+# the lint job's three lines are pinned (iteration 88, decision 11)
+lint_break wordsmissinggone .github/workflows/ci.yml '/^ *FORBIDDEN_WORDS_MISSING:/d' "FAIL: .github/workflows/ci.yml: the job lint does not hold exactly once the line 'FORBIDDEN_WORDS_MISSING:"
+lint_break wordsmissingtypo .github/workflows/ci.yml $'/FORBIDDEN_WORDS_MISSING:/s/\'fail\'/\'fial\'/' "FAIL: .github/workflows/ci.yml: the job lint does not hold exactly once the line 'FORBIDDEN_WORDS_MISSING:"
+lint_break wordscommitsgone .github/workflows/ci.yml '/^ *FORBIDDEN_WORDS_COMMITS:/d' "FAIL: .github/workflows/ci.yml: the job lint does not hold exactly once the line 'FORBIDDEN_WORDS_COMMITS:"
+lint_break wordscommitstypo .github/workflows/ci.yml '/FORBIDDEN_WORDS_COMMITS:/s/base\.sha/base.ref/' "FAIL: .github/workflows/ci.yml: the job lint does not hold exactly once the line 'FORBIDDEN_WORDS_COMMITS:"
+lint_break lintdepthgone .github/workflows/ci.yml '/^  lint:$/,/^  smoke-bash:$/{/fetch-depth: 0/d;}' "FAIL: .github/workflows/ci.yml: the job lint does not hold exactly once the line 'fetch-depth: 0'"
+lint_break lintdepthtypo .github/workflows/ci.yml '/^  lint:$/,/^  smoke-bash:$/{s/fetch-depth: 0/fetch-depth: 1/;}' "FAIL: .github/workflows/ci.yml: the job lint does not hold exactly once the line 'fetch-depth: 0'"
+lint_break wordsoutside .github/workflows/ci.yml $'/^  smoke-bash:$/a\\\n\\          FORBIDDEN_WORDS_MISSING: warn' 'FAIL: .github/workflows/ci.yml: FORBIDDEN_WORDS_MISSING or FORBIDDEN_WORDS_COMMITS occurs outside its line in the job lint'
 # verification.platform is wired in the schema, the example, the README, the init skill and the check (iteration 56, decision 10)
 lint_break platformschema schema/nightmill.schema.json 's/"platform"/"platformx"/g' 'FAIL: schema: verification.platform is not a string'
 lint_break platformexample templates/nightmill.example.json 's/"platform": "all"/"platform": "unix"/' 'FAIL: templates/nightmill.example.json does not mention verification.platform all'

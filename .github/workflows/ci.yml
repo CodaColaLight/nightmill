@@ -23,9 +23,13 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - run: bash tests/lint.sh
         env:
           FORBIDDEN_WORDS: ${{ secrets.FORBIDDEN_WORDS }}
+          FORBIDDEN_WORDS_MISSING: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'fail' || 'warn' }}
+          FORBIDDEN_WORDS_COMMITS: ${{ github.event_name == 'pull_request' && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) || '' }}
 
   smoke-bash:
     # Required check: the ruleset on main requires this name; renaming it blocks every pull request.
