@@ -61,7 +61,7 @@ not a conversation.
 | `scripts/models.sh` | Read-only: the table behind `/nightmill:models`. |
 | `scripts/parts.sh` | Read-only: `--spec <file>` lists the pull requests of a story delivered in several (the spec's `## Pull requests`); `--scan --issue N` finds a closing keyword next to #N in a pull request's title, body and commit messages. No network, no file written. |
 | `scripts/validate-config.sh` | Checks a config against the schema: an error per wrong value, a warning per unknown key (an error with `--strict`); `--base` checks the one on the base branch. |
-| `scripts/guard.sh` | The PreToolUse hook: refuses a status edit to Ready or Approved, a merge without `--auto`, a force push, a push to the base branch and the other commands the workflow forbids. |
+| `scripts/guard.sh` | The PreToolUse hook: refuses a status edit to Ready or Approved, a merge without `--auto`, a force push, a push to the base branch and the other commands the workflow forbids, also wrapped in `sh -c`, `bash -c` or `eval`; fails closed for `gh`, `git` and shell commands; `--self-test` says whether it runs. |
 | `scripts/session-start.sh` | The SessionStart hook: where the project has no `.claude/nightmill.json`, one line that makes Claude offer `/nightmill:init`. |
 | `scripts/release.sh` | For nightmill's own releases: `--version X.Y.Z` opens the release pull request, `--publish` tags it and creates the GitHub Release. |
 | `scripts/new-worktree.sh` | An ad-hoc extra checkout outside the slot system. |
@@ -211,14 +211,36 @@ every Bash and PowerShell tool call and refuses, with a one-line reason:
   (`git branch -D`), in any `git` form;
 - a GraphQL mutation outside the six the skills need (`addSubIssue`, `createProjectV2View`,
   `enablePullRequestAutoMerge`, `updateProjectV2Field`, `updateProjectV2ItemFieldValue`, `updateProjectV2View`), and
-  one sent from a file.
+  one sent from a file;
+- the same commands wrapped in `sh -c`, `bash -c`, `zsh -c`, `dash -c` or `eval`, whose command string it reads as a
+  command of its own, nested up to 64 commands (a longer command is refused);
+- a command whose program is a variable or a substitution (`$G pr merge 5`, `$(echo gh) pr merge 5`), when the command
+  names `gh`, `git` or a word that makes a merge, a push, a delete or a status edit.
 
 It is off in a project without `.claude/nightmill.json`, so a plugin enabled at user scope does not judge other
 projects. `git.mergeFlags` must contain `--auto`: this narrows that key, and a project whose flags lack it has its
 merge step refused (`/init`'s report says so). A merge without `--auto` that the maintainer asks of the agent is
 refused too, so the release pull request of `docs/decisions/0002`, which is merged without auto-merge, is merged by the
 maintainer (the GitHub page or the maintainer's own terminal), not by the agent. The hook runs `bash`; on Windows it
-needs Git Bash. A PowerShell-only machine has the deny rules only; install Git for Windows to run the guard. A guard that cannot start lets the call through, as Claude Code treats any exit but 2.
+needs Git Bash. A PowerShell-only machine has the deny rules only; install Git for Windows to run the guard.
+
+**When the guard fails.** When the guard itself fails (its awk crashes or is missing, or the script stops), it
+refuses every command that runs `gh`, `git` or a shell, the plugin's scripts included, with the line
+`nightmill guard: refused: the guard failed (...)`, and lets other commands through.
+`bash "<plugin folder>/scripts/guard.sh" --self-test` says whether it works; `/init`'s report runs it.
+
+**Where the guard cannot help.** It judges the text of a Bash or PowerShell tool call, where its hook runs. It does
+not see a call of another tool (Edit, Write, an MCP server's tool such as a GitHub server's merge); a program named
+outside the command (an alias, a function, a variable set before the call); other wrappers and prefixes (`env`,
+`exec`, `command`, `xargs`, `sudo`, a subshell's parentheses, a shell reading commands from a pipe, a file or a
+here-document, PowerShell's command option or `Invoke-Expression`, another interpreter); or text built or decoded at run
+time. It does not run on a machine without bash (Windows without Git for Windows), and a guard killed at its
+30-second timeout lets the call through, as Claude Code blocks only on exit code 2. `/init`'s report says when the
+guard does not run on the machine. There these still hold: the deny rules, in every permission mode, for the usual
+spelling of a command (when the **Deny rules** line was applied); the base branch's ruleset (required checks, no
+force push, no deletion), where the project sets it; and the skills' text. Nothing then refuses a status edit to
+Ready or Approved, a merge without `--auto`, the slot form `git -C <path> push` of a force push or a remote branch
+delete, or a GraphQL mutation no skill sends.
 
 **Taking it back:** delete the rules from `permissions.deny`; the hook goes with the plugin.
 
@@ -358,7 +380,8 @@ The guard script's refusals are shown by its smoke test (`tests/smoke-guard.sh`)
 | A force push and a push to the base branch are refused | enforced by the deny rules (`git push ...`) and the guard (every `git` form); the ruleset, where the project sets it | [#110](https://github.com/CodaColaLight/nightmill/issues/110) |
 | Deleting a board item or field, a label or a release, a remote branch delete, a forced branch delete, and a GraphQL mutation no skill sends, are refused | enforced by `/init`'s deny rules (the `gh` deletes, when the line was applied) and the guard hook (the branch deletes and the mutations, where it runs) | [#253](https://github.com/CodaColaLight/nightmill/issues/253) |
 | Deleting a local file without asking (the Edit and Write tools, a shell rm) | not enforced yet | none filed |
-| A command the guard cannot see: another spelling (`sh -c`, `eval`, an alias), another tool than Bash or PowerShell, a machine without bash, a guard that does not start | not enforced yet | [#254](https://github.com/CodaColaLight/nightmill/issues/254) |
+| A forbidden command wrapped in `sh -c`, `bash -c`, `zsh -c`, `dash -c` or `eval`, or run through a variable or a substitution as its program, is refused; a guard that fails refuses every `gh`, `git` and shell command | enforced by the guard hook, where it runs | [#254](https://github.com/CodaColaLight/nightmill/issues/254) |
+| A command the guard cannot see: another tool than Bash or PowerShell, a machine without bash, a guard killed at its timeout, a program named outside the command (an alias, a function, a variable), other wrappers and prefixes | not enforced yet | none filed |
 | `git.mergeFlags` contains `--auto` and never `--admin` | enforced by the schema and `scripts/validate-config.*`, and at run time by the guard hook, where it runs | [#111](https://github.com/CodaColaLight/nightmill/issues/111), [#110](https://github.com/CodaColaLight/nightmill/issues/110) |
 | The skills, the slot script's warm-up and the pairing check use the config on the base branch, not the working tree | enforced by the skills' config injection, `scripts/slot.*` and `scripts/validate-config.*` `--base`; the working tree's file only without a remote branch or before the base has one | [#111](https://github.com/CodaColaLight/nightmill/issues/111) |
 | A change under `.claude/` or `.github/` is not auto-merged | enforced by `tests/lint.sh` for the skills' text only; no mechanism checks it at run time | [#111](https://github.com/CodaColaLight/nightmill/issues/111) |
