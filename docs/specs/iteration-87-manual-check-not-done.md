@@ -1,6 +1,6 @@
 # Iteration 87: a manual check the agent cannot perform is reported as not done, with the maintainer's merge command
 
-Status: draft, awaiting approval (#147)
+Status: delivered in iteration 87 (PR #442)
 
 Story #147, epic #107 (hardening from the code review; finding MD-S12 of the code review of 0.2.0). Today `/next`
 step 4 and `/fix` step 5 tell the session to do `verification.manualCheckText`, and `/next` step 7 and **CI and
