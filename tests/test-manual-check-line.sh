@@ -44,8 +44,10 @@ section() {
 }
 
 steps "$N" '## 2. Implement the approved story' '4 6 7'
+# shellcheck disable=SC2154 # s_<n> are set by steps() through printf -v
 n4=$s_4 n6=$s_6 n7=$s_7
 steps "$F" '' '5 6'
+# shellcheck disable=SC2154 # s_<n> are set by steps() through printf -v
 f5=$s_5 f6=$s_6
 dod=$(section "$W" '## Definition of done')
 ci=$(section "$W" '## CI and merging')
