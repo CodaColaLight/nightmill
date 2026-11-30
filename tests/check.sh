@@ -129,6 +129,7 @@ add bash smoke-hook.sh
 add bash smoke-json.sh jq
 add bash smoke-load.sh
 add bash smoke-models.sh
+add bash smoke-new-worktree.sh
 add bash smoke-panel.sh
 add bash smoke-parts.sh
 add bash smoke-release.sh alone
@@ -227,7 +228,7 @@ map scripts/lib/load.sh smoke-load.sh,smoke-room.sh,smoke-control.sh,test-lib-lo
 map scripts/lib/strays.awk smoke-strays.sh,smoke-room.sh,smoke-status.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh
 map scripts/load.* smoke-load.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh
 map scripts/models.* smoke-models.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh
-map scripts/new-worktree.* test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-slot-low-defects.sh
+map scripts/new-worktree.* test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-slot-low-defects.sh,smoke-new-worktree.sh
 map scripts/lib/parts.awk smoke-parts.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh
 map scripts/parts.* smoke-parts.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh
 map scripts/panel.* smoke-panel.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh
