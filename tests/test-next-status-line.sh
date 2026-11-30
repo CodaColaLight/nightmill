@@ -100,7 +100,9 @@ done
 
 echo "== auto-merge after the line"
 case "$s5" in *'gh pr merge'*) bad "auto-merge: gh pr merge is in step 5" ;; esac
-case "$s6" in *'gh pr merge'*) bad "auto-merge: gh pr merge is in step 6" ;; esac
+# Step 6 may name the maintainer's merge line of a manual check that is not done (#147); it enables nothing.
+s6_rest=${s6//'Merge after the manual check: gh pr merge <branch> <git.mergeFlags>'/}
+case "$s6_rest" in *'gh pr merge'*) bad "auto-merge: gh pr merge is in step 6" ;; esac
 case "$s7" in *'gh pr merge'*) ;; *) bad "auto-merge: gh pr merge is not in step 7" ;; esac
 before "auto-merge: row N1" "$n1" "$LINE" 'step 7 only when'
 

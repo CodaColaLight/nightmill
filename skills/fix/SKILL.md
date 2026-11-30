@@ -60,7 +60,9 @@ label `blocked`, `Stopped: limit: <reason>. Labelled blocked.`; no status is set
    otherwise: a different agent, the `codeReviewer`, reviews the fix and
    the fixer fixes what is blocking in the code and the tester what is blocking in its regression test (see "The code review" below). A change under any of
    `verification.manualCheckPaths` also gets `verification.manualCheckText`, done by the session (the fixer runs the
-   check, not this). Before it, check the room on the machine (**Parallel work** in the `workflow` skill).
+   check, not this). Before it, check the room on the machine (**Parallel work** in the `workflow` skill). When it
+   counts as done is in **Definition of done** of the `workflow` skill; one you cannot perform in full is not done:
+   report it so in step 6 and go on.
 6. **Push, then open a PR.** Rebase on `origin/<git.baseBranch>`: `git fetch origin` in the main checkout, then
    `git -C <slot path> rebase origin/<git.baseBranch>` (after a conflict, `git -C <slot path> add <the files>` and
    `git -C <slot path> rebase --continue`), and push with `git -C <slot path> push -u origin <branch>`. Without slots
@@ -89,6 +91,13 @@ label `blocked`, `Stopped: limit: <reason>. Labelled blocked.`; no status is set
    `- revised by the tester after a dispute in fix round <k>: <test name> (<file>): <what changed>`, from its `Answers`
    line. Each answer of the tester to a test finding follows as
    `- tester's answer to the code review in fix round <k>: <the Answers line, as the tester wrote it>`.
+   When the manual check applies and is not done, How verified ends, after the check's line(s), with
+   `Manual check: not done: <why it could not be performed, one sentence>`, directly followed by
+   `Merge after the manual check: gh pr merge <branch> <git.mergeFlags>` (the pull request's head branch and the value
+   of `git.mergeFlags` written out) only when the manual check is the only reason auto-merge is withheld: none of the
+   other reasons below applies (a story trigger, a partial fix, a blocking finding of the last review, an open dispute,
+   either merge-step check, a `git diff` that fails counting as one) and not the maintainer asked to review it, counted
+   from this run's prompt only (no issue comment and not the issue body). Otherwise the not-done line stands alone.
    Before the pull request is opened with a dispute still open (see "The tester's files"), set each disputed file
    that is not committed aside with
    `git -C <slot> stash push --include-untracked -m "Disputed test for #<issue>: <title>" -- <the paths>`, so the tree
@@ -133,6 +142,8 @@ label `blocked`, `Stopped: limit: <reason>. Labelled blocked.`; no status is set
    and no `## Disputed tests` section.
    Set the status to Review and read it back. For a complete fix enable auto-merge (`gh pr merge <pr> <git.mergeFlags>`); not for a partial fix, one
    that has blocking review findings left, or one that touches `escalation.storyTriggers` (that is a story), or one
+   whose required manual check is not done (then say
+   `Auto-merge is not enabled: the manual check is not done (see How verified).`), or one
    with a dispute over the tester's test still open; then say
    `Auto-merge is not enabled: a dispute over the tester's tests is still open (see Disputed tests).`
    Before it (one bug and `/fix all` alike), the two checks of the merge step in **CI and merging** of the `workflow`

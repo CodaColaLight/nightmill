@@ -116,6 +116,8 @@ written below.
    the implementer fix what is blocking in the code and the tester what is blocking in its tests. Then, if the change touches any of `verification.manualCheckPaths`, the
    manual check applies. Before it, check the room on the machine (**Parallel work** in the `workflow` skill). Then
    do `verification.manualCheckText` yourself (the subagent runs the check, not this) and note the steps for the PR.
+   When it counts as done is in **Definition of done** of the `workflow` skill; one you cannot perform in full is not
+   done: report it so in step 6 and go on.
 5. When the implementer's result is `partial` and lists `unmet:` paths under Left or a dispute that is still open
    (its last result counts), first copy the text of each of those paths and of each disputed file that is not committed
    (`git -C <slot> diff -- <path>` for a changed file, the file for a new one) for step 8, then set them aside with
@@ -163,7 +165,15 @@ written below.
    The rest of "How verified" (the implementer's tests, the check, the manual check) follows. When a budget is set in the
    base-branch configuration and the implementer's `New check steps:` line names a step, add one line per step after
    the check line: `- New check step <name>: <duration> (step budget <S>)`, `<S>` the duration of
-   `verification.stepBudgetSeconds`, or `none` for 0. It is a statement for the maintainer, not a gate. When a dispute is still open (see "The tester's files"),
+   `verification.stepBudgetSeconds`, or `none` for 0. It is a statement for the maintainer, not a gate. When the
+   manual check applies and is not done, "How verified" ends, after the check's line(s), with
+   `Manual check: not done: <why it could not be performed, one sentence>`, directly followed by
+   `Merge after the manual check: gh pr merge <branch> <git.mergeFlags>` (the pull request's head branch and the value
+   of `git.mergeFlags` written out) only when the manual check is the only reason auto-merge is withheld: none of
+   step 7's other reasons applies (a story trigger, a partial result, a blocking finding of the last review, an open
+   dispute, either merge-step check, a `git diff` that fails counting as one) and not the maintainer asked to review it,
+   counted only from this run's prompt and the comments of the maintainer's login that step 1 reads (not the issue
+   body, not anyone else's text). Otherwise the not-done line stands alone. When a dispute is still open (see "The tester's files"),
    add after `## Review`:
 
    ```
@@ -209,6 +219,8 @@ written below.
    and say why in the PR, when the PR changes one of `escalation.storyTriggers`, is partial, skipped
    a required manual check, or has blocking review findings left, or has a dispute over the tester's tests still
    open. Then say `Auto-merge is not enabled: a dispute over the tester's tests is still open (see Disputed tests).`
+   For a required manual check that is not done say
+   `Auto-merge is not enabled: the manual check is not done (see How verified).`
    Before it, the two checks of the merge step in **CI and merging** of the `workflow` skill: `git.mergeFlags`, split at spaces, has a word `--auto` and no word that is `--admin` or starts with `--admin=`, else `Auto-merge is not enabled: git.mergeFlags is "<value>"; it must contain --auto and never --admin.`; and
    `git -C <slot path> diff --name-only --no-renames origin/<git.baseBranch>...<branch>` lists no path that starts with `.claude/` or `.github/`, else `Auto-merge is not enabled: it changes <the first such path>, under .claude/ or .github/, which is never auto-merged.` (a `git diff` that fails: `Auto-merge is not enabled: the changed paths could not be listed (<the first line of git's message>).`) (in the session's checkout without `-C <slot path>`). When one applies, `gh pr merge` is not run and the line
    goes where the PR says why auto-merge was withheld. A resumed run (row N1) runs the same two checks before step 7;
