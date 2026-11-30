@@ -26,7 +26,21 @@ not configurable.
 
 ## 1. Detect (no questions)
 
-Read these, in this order, and never ask for a value that was found:
+**First, before any `gh`, `git` or script call**, run the guard's self-test once, alone (nothing before or after it
+in the call), with the shell tool you have (the Bash tool where Claude Code offers one):
+
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/guard.sh" --self-test`
+
+It only reads (a temporary folder is made and removed), so it needs no plan line and asks nothing. By its output:
+
+- `guard: works`: go on; step 6 prints the guard line of today.
+- `guard: fails closed: <reason>`: stop here, before any other call, and print only these two lines:
+  `Guard hook: fails closed on this machine (<reason>): it refuses every command that runs gh, git or a shell, the plugin's scripts included, until it works again. Check that awk runs (gawk is known to work), then run bash "${CLAUDE_PLUGIN_ROOT}/scripts/guard.sh" --self-test.`
+  `/init stopped before any change: the guard would refuse its gh, git and script calls. Run /nightmill:init again when the self-test says guard: works.`
+- anything else (`guard: does not work: <what happened>`, or `bash` not found or not started): go on, and keep what
+  happened for step 6: the text after `guard: does not work: `, or `bash did not start: <the first line of the error>`.
+
+Then read these, in this order, and never ask for a value that was found:
 
 | Value | Source |
 |---|---|
@@ -358,8 +372,12 @@ End with one table: line, result (**created**, **changed**, **already there**, *
 **by hand**). Below it, "Still to do by hand:" with exactly the declined, failed and by-hand lines, or
 "nothing". Do not print instructions for lines that were applied.
 
-Below that, always, with no plan line and nothing asked (the hook comes with the plugin), print
-`Guard hook: refuses a status edit to <ready> or <approved> and any merge without --auto (scripts/guard.sh)`, with
+Below that, always, with no plan line and nothing asked (the hook comes with the plugin), print the guard line by
+the self-test of step 1. When it said `guard: works`, print
+`Guard hook: refuses a status edit to <ready> or <approved> and any merge without --auto (scripts/guard.sh)`;
+otherwise print, in its place,
+`Guard hook: does not run on this machine (<what happened>). Still in force: the deny rules (when applied), the base branch's ruleset and the skills' text; nothing refuses a status edit to <ready> or <approved> or a merge without --auto. See the README, The deny rules and the guard.`
+and add `Guard hook: does not run (see above)` to "Still to do by hand:". Use
 `board.statuses.ready` and `board.statuses.approved` for the names. When `git.mergeFlags` does not contain the word
 `--auto`, add `git.mergeFlags is "<value>", without --auto: the guard refuses the skills' merge step; add --auto`.
 

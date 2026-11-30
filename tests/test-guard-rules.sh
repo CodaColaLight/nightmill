@@ -50,7 +50,11 @@ need "$s" \
   'nightmill guard: refused: the GraphQL mutation ' \
   'nightmill guard: refused: a GraphQL query the guard cannot read' \
   'addSubIssue' 'createProjectV2View' 'enablePullRequestAutoMerge' \
-  'updateProjectV2Field' 'updateProjectV2ItemFieldValue' 'updateProjectV2View'
+  'updateProjectV2Field' 'updateProjectV2ItemFieldValue' 'updateProjectV2View' \
+  'nightmill guard: refused: a command whose program is a variable or a substitution' \
+  'nightmill guard: refused: a command with more than 64 nested commands' \
+  'nightmill guard: refused: the guard failed (' \
+  '--self-test' 'guard: works'
 
 echo "== init: the Deny rules bullet"
 RULES=(
@@ -202,6 +206,10 @@ grun 'git branch -D x'
 [ "$gcode" = 2 ] || bad "tests/test-guard-rules.sh: the guard harness is wrong"
 grun 'git branch -d x'
 [ "$gcode" = 0 ] || bad "tests/test-guard-rules.sh: the guard harness is wrong"
+grun "bash -c 'git branch -D x'"
+[ "$gcode" = 2 ] || bad "tests/test-guard-rules.sh: the guard harness is wrong (a wrapped forced delete must be refused)"
+grun 'bash "x/scripts/slot.sh" --status'
+[ "$gcode" = 0 ] || bad "tests/test-guard-rules.sh: the guard harness is wrong (a script call must pass)"
 fences=$(cat skills/*/SKILL.md | grep -c '```graphql' || true)
 [ "${fences:-0}" -gt 0 ] || bad "skills/*/SKILL.md: no graphql fence found"
 while IFS=$'\t' read -r file span; do
@@ -211,6 +219,53 @@ while IFS=$'\t' read -r file span; do
   grun "$(printf '%s' "$span" | fill feat/47-x)"
   [ "$gcode" = 0 ] || bad "$file: $span is refused by the guard: $gerr"
 done <<< "$spans"
+# the spans whose first word is a shell or eval, or that start with $ or "$ (iteration 85)
+spans2=$(for f in skills/*/SKILL.md agents/*.md; do
+  grep -o '`[^`]*`' "$f" | sed -E 's/^`//; s/`$//' | grep -E '^(bash|sh|zsh|dash|eval) |^"?\$' | sed "s#^#$f	#"
+done)
+nbash=0
+while IFS=$'\t' read -r file span; do
+  [ -n "$span" ] || continue
+  case "$span" in bash\ *) nbash=$((nbash + 1)) ;; esac
+  grun "$(printf '%s' "$span" | fill feat/47-x)"
+  [ "$gcode" = 0 ] || bad "$file: $span is refused by the guard: $gerr"
+done <<< "$spans2"
+[ "$nbash" -gt 0 ] || bad "skills/*/SKILL.md: no bash span found"
+# the fenced command blocks: one command each, here-document bodies included
+BODY4='`scripts/guard.sh` reads the event from a file.'$'\n''$G pr merge 5 is refused now.'$'\n'"bash -c 'gh pr merge 5' is read now."$'\n'"eval 'git push --force' too."
+nfence=0
+for f in skills/*/SKILL.md agents/*.md; do
+  blocks=$(awk '
+    /^ *```/ && !on { on = 1; ind = match($0, /[^ ]/) - 1; ln = NR; blk = ""; first = 1; ok = 0
+      info = $0; sub(/^ *```/, "", info); sub(/ +$/, "", info); want = (info == "" || info == "sh" || info == "bash" || info == "shell"); next }
+    on && /^ *```/ { if (ok) print ln "\t" blk; on = 0; ok = 0; next }
+    on && want {
+      l = substr($0, ind + 1)
+      if (first) { t = l; sub(/^ +/, "", t); ok = (t ~ /^(bash|sh|git|gh|eval) /); first = 0; blk = l }
+      else blk = blk "\001" l
+    }
+  ' "$f")
+  [ -n "$blocks" ] || continue
+  while IFS=$'\t' read -r ln blk; do
+    [ -n "$blk" ] || continue
+    nfence=$((nfence + 1))
+    cmdtext=$(printf '%s' "$blk" | tr '\001' '\n' | fill feat/47-x)
+    grun "$cmdtext"
+    [ "$gcode" = 0 ] || bad "$f:$ln: the fenced command is refused by the guard: $gerr"
+    case "$blk" in *'<<'*)
+      c2=$(printf '%s' "$blk" | tr '\001' '\n')
+      c2=${c2//'<title>'/'Iteration 85, part 1 of 2: x (#5)'}
+      c2=${c2//'<body>'/$BODY4}
+      grun "$(printf '%s' "$c2" | fill feat/47-x)"
+      [ "$gcode" = 0 ] || bad "$f:$ln: the fenced command with a pull request body is refused by the guard: $gerr"
+    ;; esac
+  done <<< "$blocks"
+done
+[ "$nfence" -gt 0 ] || bad "skills/*/SKILL.md: no fenced command found"
+# the prose command of skills/next/SKILL.md that has no fence
+pr="gh pr create --title \"Iteration 85, part 1 of 2: x (#5)\" --body-file - <<'NIGHTMILL_PR_EOF'"$'\n'"Iteration 85, part 1 of 2: x (#5)"$'\n'"$BODY4"$'\n'"NIGHTMILL_PR_EOF"
+grun "$pr"
+[ "$gcode" = 0 ] || bad "skills/next/SKILL.md: the gh pr create command with a body is refused by the guard: $gerr"
 for f in skills/*/SKILL.md; do
   docs=$(awk '
     /^ *```graphql/ { on = 1; next }
@@ -226,6 +281,18 @@ for f in skills/*/SKILL.md; do
   done <<< "$docs"
 done
 
+echo "== init reports whether the guard runs"
+need "$I" 'scripts/guard.sh" --self-test' 'Guard hook: fails closed on this machine (' '/init stopped before any change' \
+  'Guard hook: does not run on this machine (' 'Guard hook: refuses a status edit to'
+if [ -f "$I" ]; then
+  st=$(grep -n 'scripts/guard.sh" --self-test' "$I" | head -n 1 | cut -d: -f1)
+  det=$(grep -n '^## 1\. Detect' "$I" | head -n 1 | cut -d: -f1)
+  nxt=$(awk -v d="${det:-0}" 'NR > d && /`gh / { print NR; exit }' "$I")
+  if [ -z "$st" ] || [ -z "$det" ] || [ "$st" -le "$det" ] || { [ -n "$nxt" ] && [ "$st" -ge "$nxt" ]; }; then
+    bad "skills/init/SKILL.md: the self-test is not the first call of ## 1. Detect"
+  fi
+fi
+
 echo "== no skill joins gh pr merge with --admin"
 for f in skills/*/SKILL.md; do
   case "$(flat "$f")" in *'gh pr merge --admin'*) bad "$f holds the joined text gh pr merge --admin" ;; esac
@@ -233,6 +300,7 @@ done
 
 echo "== the README"
 need README.md '### The deny rules and the guard' 'permissions.deny' 'scripts/guard.sh' '0002' 'issues/253)'
+need README.md '--self-test' 'Where the guard cannot help' 'issues/254)' 'Git for Windows'
 for r in "${RULES[@]}"; do
   case "$r" in *'<B>'*) continue ;; esac
   need README.md "$r"

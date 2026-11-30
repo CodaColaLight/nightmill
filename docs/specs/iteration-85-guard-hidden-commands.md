@@ -1,6 +1,6 @@
 # Iteration 85: the guard reads commands wrapped in a shell or eval, refuses an unreadable program near a forbidden action, and fails closed
 
-Status: draft, awaiting approval (#254)
+Status: delivered in iteration 85 (PR #440)
 
 Story #254, epic #107 (Hardening from the code review). It closes the gaps of iteration 47's Risks ("Other spellings",
 "Fails open") that the security model of iteration 39 lists under #254. After this iteration `scripts/guard.sh` reads
