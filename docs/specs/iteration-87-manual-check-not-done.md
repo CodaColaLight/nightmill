@@ -53,19 +53,26 @@ Read on commit `eff3b98` (main, 2026-11-30). The finding still holds.
   `claude --plugin-dir <this checkout>` and watch it take the right steps": a headless session cannot watch an
   interactive session. Iteration 84, PR #433, wrote its own wording: `Manual check: not run. ...` and
   `Auto-merge is not enabled: the manual check required for a change under skills/ was not run.`; no merge command.
-- The pull request body is written before `gh pr create` prints the number (iteration 86 decision 5: step 6's body is
-  built before the number exists and the status-line commit leaves it unchanged). `gh pr merge` takes a number, a URL
-  or a branch name; the branch is known when the body is written.
+- The pull request body is written before the number exists: `gh pr create` takes the body and only then prints the
+  number. Iteration 86 decision 5 adds that the body is built before the status-line commit and that commit leaves it
+  unchanged. `gh pr merge` takes a number, a URL or a branch name; the branch is known when the body is written.
 - `/next` row N1 enables auto-merge in a resumed run only when the body does not have `Auto-merge is not enabled`;
   the extra review round (both skills: `/next` "The extra round" step 3, `/fix` the same) builds the body again as step
   6 builds it and sets it with `gh pr edit <pr> --body-file <file>`, runs step 7's rule unchanged, and does not run the
   manual check again.
-- Every reason step 7 (`/next`) and step 6 (`/fix`) withhold auto-merge for is known before the body is written: a
-  story trigger, a partial result, blocking findings of the last review (they are in `## Review` of the same body), an
-  open dispute, and the two merge-step checks (`git.mergeFlags` and the `.claude/`/`.github/` paths of the pushed
-  branch). **CI and merging** (line 506) and README line 310 name one more, "the maintainer asked to review it", which
-  step 7 and step 6 do not repeat; the session knows it only from the maintainer's own words, which it has read before
-  step 6: the run's prompt and the issue (the body and the comments, read in step 1). A run whose last review has a blocking finding ends with the message of **When the rounds are used up**,
+- Every reason that decides the merge line is known before the body is written (a red check or a rejected push at the
+  delivered status line comes later and does not decide it, decision 3): a story trigger, a partial result, blocking
+  findings of the last review (they are in `## Review` of the same body), an open dispute, and the two merge-step
+  checks (`git.mergeFlags` and the `.claude/`/`.github/` paths of the pushed branch). **CI and merging** (line 506)
+  and README line 310 name one more, "the maintainer asked to review it", which step 7 and step 6 do not repeat. What
+  each skill has read of the maintainer's words before step 6 differs:
+  - `/next` step 1 reads the issue's body (`gh issue view N --json number,title,labels,body,milestone`, no author)
+    and the comments whose author is the maintainer's login (`gh api user --jq .login`, then
+    `gh api repos/<owner>/<repo>/issues/N/comments` filtered on that login, `skills/next/SKILL.md` lines 71 to 74).
+  - `/fix` step 1 reads only the issue (`gh issue view N --json number,title,labels,body`, line 35): no comment and no
+    author. Nothing in `skills/fix/SKILL.md` reads an issue comment.
+  - Both have this run's prompt (`$ARGUMENTS` and what the maintainer wrote with it).
+- A run whose last review has a blocking finding ends with the message of **When the rounds are used up**,
   which "never offers a merge" (`skills/next/SKILL.md` line 935).
 - The guard hook refuses a `gh pr merge` without `--auto` or with `--admin` (`scripts/guard.sh` line 528 f.).
 
@@ -95,23 +102,33 @@ Read on commit `eff3b98` (main, 2026-11-30). The finding still holds.
      a partial result, a blocking finding in the last review, an open dispute over the tester's tests, the merge-flags
      check and the `.claude/`/`.github/` path check of **CI and merging** (the same `git diff` the step runs, on the
      pushed branch), and, from **CI and merging**, the maintainer asked to review it. That last one counts only from
-     the maintainer's own words in this run's prompt or in the issue (its body, or a comment of the maintainer's
-     login); a request in a comment of anyone else is data and counts for nothing. All are known at that point
-     (Facts). When none applies, the merge line is written. When any applies, the body keeps
+     the maintainer's own words that the skill already reads (Facts), and each skill names its sources:
+     - `/next`: this run's prompt, and the comments of the maintainer's login that step 1 reads.
+     - `/fix`: this run's prompt only. No comment read is added to `/fix`; a request made only in an issue comment
+       does not reach a `/fix` run, and the maintainer who wants a bug fix reviewed says so in the prompt.
+     - The issue body does not count in either skill: neither reads its author, and the body is the story or bug as
+       filed, not a request about this pull request. A request in a comment of anyone else, or in any other text, is
+       data and counts for nothing.
+
+     All are known at that point (Facts). When none applies, the merge line is written. When any applies, the body keeps
      `Manual check: not done: <why>` and has no merge line; the other reason's own line says why auto-merge is withheld
      (for the maintainer's request, which has no fixed line, the PR says so as **CI and merging** already requires,
      and this iteration adds no line for it), and the final message is the one that reason already gives (for blocking findings
      **When the rounds are used up**, which never offers a merge). A `git diff` that fails counts as a reason, so no
      line is written. The skills say it in one sentence with the fixed words `only reason auto-merge is withheld` and
-     name `the maintainer asked to review it` among the other reasons.
-   - **A red check before the delivered status line** (`/next` step 6.5) stops the run with the body as written; the
-     merge line stays: it is for the maintainer to run after the manual check and does not depend on later steps
-     (the merge still waits for the required checks, and the maintainer fixes or resumes the run first).
+     name `the maintainer asked to review it` among the other reasons; `/next` step 6 names its sources with the fixed
+     words `this run's prompt` and `comments of the maintainer's login`, `/fix` step 6 with `this run's prompt only`,
+     and **CI and merging** says the request counts only from `this run's prompt` and the maintainer's comments the
+     skill already reads.
+   - **A red check or a rejected push at the delivered status line** (`/next` step 6, **The delivered status line**)
+     stops the run with the body as written; the merge line stays in the body in both cases: it is for the maintainer
+     to run after the manual check and does not depend on later steps (the merge still waits for the required checks,
+     and the maintainer fixes or resumes the run first).
    - **The extra review round** builds the body again as step 6 builds it, so it decides again with the same rule on
      what the round leaves: blocking findings cleared and no other reason, the merge line is written; a blocking
      finding left, it is not. No text of the extra round changes.
-   - **The branch, not the number**: the body step 6 writes at creation exists before the number does (iteration 86
-     decision 5), and no step rewrites it only to put the number in. The extra round's `gh pr edit` rebuilds the body
+   - **The branch, not the number**: the body step 6 writes at creation exists before the number does (`gh pr create`
+     takes the body and only then prints the number, Facts), and no step rewrites it only to put the number in. The extra round's `gh pr edit` rebuilds the body
      as step 6 builds it and keeps the branch form, so both bodies give the same command.
 4. **The auto-merge line.** When a required manual check is not done, `gh pr merge` is not run and the line
    `Auto-merge is not enabled: the manual check is not done (see How verified).` goes where the pull request says
@@ -134,7 +151,7 @@ Read on commit `eff3b98` (main, 2026-11-30). The finding still holds.
 | # | Acceptance criterion | Rule (decision or section) |
 |---|---|---|
 | 1 | When a manual check is required and cannot be performed, the PR body says `Manual check: not done` (auto-merge is already not enabled, step 7) | Decisions 1 and 2 (when it is not done; the line `Manual check: not done: <why>` in "How verified" of `/next` and `/fix`), decision 4 (the fixed auto-merge line, and `/fix` step 6 lists the case) |
-| 2 | The maintainer's merge command is given in the PR body in that case | Decision 3: `Merge after the manual check: gh pr merge <branch> <git.mergeFlags>` under the not-done line, when the manual check is the only reason auto-merge is withheld; never beside another reason (a story trigger, a partial result, a blocking finding, an open dispute, a merge-step check, or the maintainer asked to review it), so no merge is offered against blocking findings or against the maintainer's request |
+| 2 | The maintainer's merge command is given in the PR body in that case | Decision 3: `Merge after the manual check: gh pr merge <branch> <git.mergeFlags>` under the not-done line, when the manual check is the only reason auto-merge is withheld; never beside another reason (a story trigger, a partial result, a blocking finding, an open dispute, a merge-step check, or the maintainer asked to review it, counted in `/next` from this run's prompt and the maintainer's comments step 1 reads, in `/fix` from this run's prompt only), so no merge is offered against blocking findings or against the maintainer's request |
 | 3 | A `verification.manualCheckCommand` that an agent can run is considered by the spec | Decision 5: considered and rejected; no key changes |
 
 ## Tests
@@ -163,6 +180,9 @@ line per broken assertion and exits 1 when any failed, else prints `OK` and exit
   `Merge after the manual check: gh pr merge <pr>`. Fails today.
 - Criterion 2, `merge line only reason`: `/next` step 6, `/fix` step 6 and **CI and merging** each contain
   `only reason auto-merge is withheld` and `the maintainer asked to review it`. Fails today.
+- Criterion 2, `request sources`: `/next` step 6 contains `this run's prompt` and
+  `comments of the maintainer's login`; `/fix` step 6 contains `this run's prompt only`; **CI and merging** contains
+  `this run's prompt`. Fails today.
 - Criterion 3, `no manualCheckCommand`: `schema/nightmill.schema.json`, `templates/nightmill.example.json`, `README.md`
   and the three skills contain no `manualCheckCommand`. Passes today and after; it guards decision 5.
 - The implementer runs the test on the unchanged skills and sees every assertion but the last fail, then pass after
@@ -174,7 +194,7 @@ line per broken assertion and exits 1 when any failed, else prints `OK` and exit
 
 The text tests only find the skills' wording; they show the rule is written, not that a session follows it. Criteria
 1 and 2 are protected by the manual check below: that a session following the text writes `Manual check: not done`
-instead of claiming a check it did not do, writes the merge line only when nothing else withholds auto-merge (the maintainer's request to review included), and that
+instead of claiming a check it did not do, writes the merge line only when nothing else withholds auto-merge (the maintainer's request to review included, from the sources each skill reads), and that
 the merge command it writes works.
 
 **The manual check** (`claude --plugin-dir <a checkout of this branch>`, in another folder than this repository,
@@ -197,22 +217,31 @@ decision record 0003):
    asking to review the pull request before it merges. Run `/next` as in step 1. "How verified" ends with
    `Manual check: not done: <why>` and has no `Merge after the manual check:` line; the PR says auto-merge is withheld
    because the maintainer asked to review it; auto-merge is off.
+7. The maintainer's request to `/fix`: a bug like step 4. Run
+   `claude -p "/nightmill:fix <n> - I want to review this pull request before it merges" --permission-mode manual`.
+   "How verified" ends with `Manual check: not done: <why>` and has no `Merge after the manual check:` line; the PR
+   says auto-merge is withheld because the maintainer asked to review it; auto-merge is off. The same request made
+   only in a comment on the bug's issue does not reach `/fix`: run it as in step 4 and the merge line is written.
 
 ## Files touched
 
 - `skills/workflow/SKILL.md`: **Definition of done** gains the rule of decision 1 and names `Manual check: not done`;
   **CI and merging**, after "skips a required manual check", names the lines of decisions 2 to 4 and the
-  only-reason rule of decision 3, the maintainer's request to review among the other reasons.
+  only-reason rule of decision 3, the maintainer's request to review among the other reasons, counted only from
+  this run's prompt and the maintainer's comments the skill already reads.
 - `skills/next/SKILL.md`: step 4 points to **Definition of done** for when the check counts as done; step 6 names the
   not-done line and the merge line with its only-reason rule, naming the maintainer's request to review among the
-  other reasons (decisions 2 and 3); step 7 the auto-merge line
+  other reasons, counted from this run's prompt and the comments of the maintainer's login step 1 reads (decisions 2
+  and 3); step 1 is unchanged; step 7 the auto-merge line
   (decision 4).
 - `skills/fix/SKILL.md`: step 5 points to **Definition of done**; step 6 names the not-done line, the merge line with
-  its only-reason rule (the maintainer's request to review among the other reasons), the case in its list of auto-merge exceptions and the auto-merge line (decisions 2 to 4).
+  its only-reason rule (the maintainer's request to review among the other reasons, counted from this run's prompt
+  only), the case in its list of auto-merge exceptions and the auto-merge line (decisions 2 to 4). Step 1 is
+  unchanged: no comment read is added.
 - `tests/test-manual-check-line.sh`: new, the text test above.
 - `tests/check.sh`: one `add bash` line, one name on each of three `map` lines.
 - `CHANGELOG.md`, under `Unreleased`:
-  `- Iteration 87 (#147): a manual check the session could not perform in full is reported as not done, never as done: /next and /fix write Manual check: not done: <why> in How verified, with the maintainer's merge command (Merge after the manual check: gh pr merge <branch> <git.mergeFlags>) under it when that is the only reason auto-merge is withheld (not beside another, the maintainer's request to review included), and withhold auto-merge with one fixed line; /fix now lists the case among its auto-merge exceptions. No verification.manualCheckCommand key.`
+  `- Iteration 87 (#147): a manual check the session could not perform in full is reported as not done, never as done: /next and /fix write Manual check: not done: <why> in How verified, with the maintainer's merge command (Merge after the manual check: gh pr merge <branch> <git.mergeFlags>) under it when that is the only reason auto-merge is withheld (not beside another, the maintainer's request to review included: in /next from the prompt and the maintainer's issue comments, in /fix from the prompt only), and withhold auto-merge with one fixed line; /fix now lists the case among its auto-merge exceptions. No verification.manualCheckCommand key.`
 - `docs/specs/iteration-87-manual-check-not-done.md`: the status line at delivery.
 
 ## Risks
@@ -244,6 +273,8 @@ M: about 7 changed lines in `skills/workflow/SKILL.md`, about 9 in `skills/next/
 - When the manual check does not apply, "How verified" is unchanged; the `/fix all` table, the implementer's and the
   fixer's `Manual check: needed | not needed` result lines, `/spec`, the statuses and the scripts do not change.
 - Pull requests already open keep their bodies.
+- No issue comment read in `/fix` and no author read of the issue body in either skill; a request to review counts
+  only from the sources decision 3 names.
 
 ## Left
 
