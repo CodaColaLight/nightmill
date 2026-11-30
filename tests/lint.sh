@@ -3,7 +3,9 @@
 #   1. No word from the private word list (names of the project nightmill was extracted from,
 #      its maintainer, ...) appears anywhere in the repository. The list is not committed:
 #      it is tests/forbidden-words.local.txt (gitignored) or the FORBIDDEN_WORDS variable
-#      (one word per line; CI sets it from a secret). Without either the check is skipped.
+#      (one word per line; CI sets it from a secret). Without either the check is skipped, except in CI: a push to
+#      main fails and a pull request passes with a warning annotation (FORBIDDEN_WORDS_MISSING, set by ci.yml).
+#      Tracked files, file names and the pull request's commit messages (FORBIDDEN_WORDS_COMMITS) are checked.
 #   2. Every JSON file parses.
 #   3. Every skill has frontmatter with name and description; every skill that reads the config
 #      injects it with the !` ` preamble.
@@ -12,8 +14,9 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 fail=0
 # `bash tests/lint.sh --specs` runs only the section "specs follow the template" (bug #280: tests/test-spec-template.sh
-# runs it on many throwaway copies, the whole lint only once); with no argument every section runs.
-case "${1:-}" in ''|--specs) ;; *) echo "usage: bash tests/lint.sh [--specs]" >&2; exit 2 ;; esac
+# runs it on many throwaway copies, the whole lint only once); `--words` runs only the section "forbidden words"
+# (iteration 88: tests/test-lint-words.sh); with no argument every section runs.
+case "${1:-}" in ''|--specs|--words) ;; *) echo "usage: bash tests/lint.sh [--specs | --words]" >&2; exit 2 ;; esac
 lint_specs() {
 echo "== specs follow the template"
 # Specs are written from templates/spec.md (iteration 40): the title, a status line and seven required headings, once
@@ -105,18 +108,76 @@ if [ "${1:-}" = --specs ]; then
 fi
 
 
+lint_words() {
 echo "== forbidden words"
-words=tests/forbidden-words.local.txt
-if [ -n "${FORBIDDEN_WORDS:-}" ]; then
-  words=$(mktemp "${TMPDIR:-/tmp}/nightmill-lint.XXXXXX"); trap 'rm -f "$words"' EXIT
-  printf '%s
-' "$FORBIDDEN_WORDS" > "$words"
-fi
-if [ ! -s "$words" ]; then
+# Iteration 88 (#152). The list comes from FORBIDDEN_WORDS when it is not empty, else from
+# tests/forbidden-words.local.txt; a carriage return, leading and trailing blanks and blank lines are dropped (decision 4).
+# Without a word left, FORBIDDEN_WORDS_MISSING (set by ci.yml) decides: fail (a push to main), warn (a pull request: a
+# warning annotation) or empty (the old skip line). In a git checkout only tracked files are scanned (decision 6); file
+# names are checked too (decision 7), and the commit messages of the range FORBIDDEN_WORDS_COMMITS (decision 8).
+local mode=${FORBIDDEN_WORDS_MISSING:-} range=${FORBIDDEN_WORDS_COMMITS:-} src=tests/forbidden-words.local.txt
+local n m c p prefix top=no names
+case $mode in
+  ''|warn|fail) ;;
+  *) echo "FAIL: FORBIDDEN_WORDS_MISSING is '$mode'; it must be empty, warn or fail"; fail=1; mode= ;;
+esac
+words_tmp=$(mktemp -d "${TMPDIR:-/tmp}/nightmill-lint.XXXXXX"); trap 'rm -rf "$words_tmp"' EXIT
+local words="$words_tmp/words"
+{
+  if [ -n "${FORBIDDEN_WORDS:-}" ]; then printf '%s\n' "$FORBIDDEN_WORDS"
+  elif [ -f "$src" ]; then cat "$src"; fi
+} | tr -d '\r' | awk '{ sub(/^[ \t]+/, ""); sub(/[ \t]+$/, "") } $0 != ""' > "$words"
+n=$(awk 'END { print NR }' "$words")
+if [ "$n" = 0 ]; then
+  case $mode in
+    fail) echo "FAIL: no word list on a push to main (the secret FORBIDDEN_WORDS is missing or empty)"; fail=1; return 0 ;;
+    warn) echo "::warning title=Forbidden words not checked::No word list on this pull request (FORBIDDEN_WORDS is empty: a pull request from a fork, or from Dependabot without its own secret). Check the generic-words rule in review." ;;
+  esac
   echo "skipped: no word list (tests/forbidden-words.local.txt or FORBIDDEN_WORDS)"
-elif grep -rniF --exclude-dir=.git --exclude=forbidden-words.local.txt -f "$words" . ; then
-  echo "FAIL: project-specific words found (see above)"; fail=1
+  return 0
 fi
+echo "words: $n"
+if prefix=$(git rev-parse --show-prefix 2>/dev/null) && [ -z "$prefix" ]; then top=yes; fi
+m=0
+while IFS= read -r -d '' p; do
+  [ -f "$p" ] || continue
+  printf '%s\0' "$p"; m=$((m + 1))
+done < <(if [ "$top" = yes ]; then git ls-files -z; else find . -path ./.git -prune -o -type f ! -path "./$src" -print0; fi) > "$words_tmp/paths"
+if [ "$top" = yes ]; then echo "scanned: $m tracked files"; else echo "scanned: $m files (not a git checkout, every file)"; fi
+: > "$words_tmp/out"; : > "$words_tmp/err"
+# xargs exits 123 whenever one batch has no match, so its status is not used; the output files decide.
+[ "$m" = 0 ] || xargs -0 grep -HniF -f "$words" -- < "$words_tmp/paths" > "$words_tmp/out" 2> "$words_tmp/err" || true
+if [ -s "$words_tmp/out" ]; then cat "$words_tmp/out"; echo "FAIL: project-specific words found in files (see above)"; fail=1; fi
+if [ -s "$words_tmp/err" ]; then cat "$words_tmp/err"; echo "FAIL: the scan could not read every file (see above)"; fail=1; fi
+names=$(tr '\0' '\n' < "$words_tmp/paths" | grep -iF -f "$words" || true)
+if [ -n "$names" ]; then
+  printf '%s\n' "$names" | awk '{ print "file name: " $0 }'
+  echo "FAIL: project-specific words found in file names (see above)"; fail=1
+fi
+[ -n "$range" ] || return 0
+if [ "$top" != yes ]; then
+  echo "FAIL: FORBIDDEN_WORDS_COMMITS is set, but this is not a git checkout"; fail=1; return 0
+fi
+if ! git -c log.showSignature=false log --no-color --format='%x01%H%n%B' "$range" -- > "$words_tmp/log" 2>/dev/null; then
+  echo "FAIL: cannot read the commits of FORBIDDEN_WORDS_COMMITS=$range"; fail=1; return 0
+fi
+c=$(LC_ALL=C awk 'substr($0, 1, 1) == "\001" { c++ } END { print c + 0 }' "$words_tmp/log")
+echo "commits: $c in $range"
+grep -niF -f "$words" "$words_tmp/log" > "$words_tmp/hits" || true
+[ -s "$words_tmp/hits" ] || return 0
+# Each hit's line number goes to the SHA of the nearest 0x01 line above it; the 0x01 lines themselves are skipped.
+LC_ALL=C awk 'NR == FNR { n = $0; sub(/:.*/, "", n); hit[n] = 1; next }
+  substr($0, 1, 1) == "\001" { sha = substr($0, 2, 12); next }
+  (FNR in hit) { print "commit " sha ": " $0; found = 1 }
+  END { exit !found }' "$words_tmp/hits" "$words_tmp/log" || return 0
+echo "FAIL: project-specific words found in commit messages of $range (see above)"; fail=1
+}
+if [ "${1:-}" = --words ]; then
+  lint_words
+  [ "$fail" = 0 ] && echo "LINT OK" || { echo "LINT FAILED"; exit 1; }
+  exit 0
+fi
+lint_words
 
 echo "== json"
 # Every JSON file parses, checked with the same strict parser the scripts use (scripts/lib/json.awk).
@@ -1353,6 +1414,29 @@ done < <(LC_ALL=C awk -v want="$ci_sel_env" '
     if (nenv != 1 || ne != 1 || env[1] != want) print "env"
     if (non != 1 || no != 3 || on[1] != "  push:" || on[2] != "    branches: [main]" || on[3] != "  pull_request:") print "on"
     if (!depth["smoke-bash"]) print "depth smoke-bash"
+  }' "$chk_ci")
+# Iteration 88, decision 11: the job lint (from '  lint:' to the next job) holds each of its three lines exactly once, and
+# no other line names FORBIDDEN_WORDS_MISSING or FORBIDDEN_WORDS_COMMITS; losing one would bring back a silent skip.
+ci_words_want=(
+  "          FORBIDDEN_WORDS_MISSING: \${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'fail' || 'warn' }}"
+  "          FORBIDDEN_WORDS_COMMITS: \${{ github.event_name == 'pull_request' && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) || '' }}"
+  "          fetch-depth: 0"
+)
+while IFS= read -r l; do
+  case $l in
+    want\ *) echo "FAIL: $chk_ci: the job lint does not hold exactly once the line '${l#want }' (iteration 88)"; fail=1 ;;
+    outside) echo "FAIL: $chk_ci: FORBIDDEN_WORDS_MISSING or FORBIDDEN_WORDS_COMMITS occurs outside its line in the job lint"; fail=1 ;;
+  esac
+done < <(CI_WORDS_WANT=$(printf '%s\n' "${ci_words_want[@]}") LC_ALL=C awk '
+  BEGIN { nw = split(ENVIRON["CI_WORDS_WANT"], w, "\n") }
+  { sub(/\r$/, "") }
+  /^[^[:space:]#]/ { inlint = 0 }
+  /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { inlint = ($0 ~ /^  lint:[[:space:]]*$/) }
+  { hit = 0; if (inlint) for (i = 1; i <= nw; i++) if ($0 == w[i]) { cnt[i]++; hit = 1 } }
+  !hit && /FORBIDDEN_WORDS_(MISSING|COMMITS)/ { outside = 1 }
+  END {
+    for (i = 1; i <= nw; i++) if (cnt[i] != 1) { t = w[i]; sub(/^[ \t]+/, "", t); print "want " t }
+    if (outside) print "outside"
   }' "$chk_ci")
 
 echo "== the README lists every smoke file"

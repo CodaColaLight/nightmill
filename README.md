@@ -1204,7 +1204,8 @@ CI runs all of them. `tests/check.sh` runs `claude plugin test .` when `claude` 
 `plugin test` subcommand, and lists it as skipped otherwise; CI runs it in the `validate` job, which does not block a
 merge. The lint fails on any word from the private word list (`tests/forbidden-words.local.txt`): nightmill was
 extracted from one project and must not know that project's name, its maintainer's name or its
-domain.
+domain. In CI a push to `main` fails without the list, and a pull request without it passes with a warning annotation;
+tracked files, file names and the pull request's commit messages are checked.
 
 To run the plugin from a checkout instead of the installed copy: `claude --plugin-dir /path/to/nightmill`,
 started in a project or in another folder, not in the checkout itself (a folder loaded that way is a

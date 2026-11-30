@@ -59,8 +59,8 @@ The rules a change has to keep:
   `docs/decisions/`.
 - **Changelog.** Add a bullet under `Unreleased` in `CHANGELOG.md`.
 - **Generic.** nightmill must not know any project, person or local path. Keep them out of every file, issue
-  and comment. The check for this uses a private word list and does not run on pull requests from forks, so
-  the maintainer checks it in review.
+  and comment. The check for this uses a private word list and does not run on pull requests from forks (the
+  lint job shows a warning there), so the maintainer checks it in review.
 
 ## License
 

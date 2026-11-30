@@ -151,6 +151,7 @@ add bash test-json-speed.sh
 add bash test-lib-load.sh
 add bash test-lib-low-defects.sh
 add bash test-lint-pipefail.sh
+add bash test-lint-words.sh
 add bash test-lintcopy-output.sh slow nogitbash
 add bash test-manual-check-line.sh
 add bash test-mktemp-template.sh
@@ -266,7 +267,7 @@ map tests/fixtures/stages/* smoke-stages.sh
 map tests/fixtures/status-controls/* test-status-controls.sh
 map tests/fixtures/status/* smoke-status.sh,smoke-dashboard.sh,test-mktemp-template.sh
 map tests/fixtures/template-board/* smoke-template-board.sh
-map tests/lint.sh smoke-release.sh,smoke-validate.sh,smoke-status.sh,smoke-check.sh,test-lintcopy-output.sh,test-story-dedup.sh,test-spec-template.sh
+map tests/lint.sh smoke-release.sh,smoke-validate.sh,smoke-status.sh,smoke-check.sh,test-lintcopy-output.sh,test-story-dedup.sh,test-spec-template.sh,test-lint-words.sh
 map tests/smoke-check.sh test-lintcopy-output.sh
 map tests/smoke-history.sh test-restricted-path-git.sh
 map tests/test-ci-parts.sh smoke-check.sh,test-lintcopy-output.sh
