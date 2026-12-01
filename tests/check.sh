@@ -148,6 +148,7 @@ add bash test-ci-summary.sh
 add bash test-claim.sh
 add bash test-fix-pick.sh
 add bash test-gh-bounded.sh
+add bash test-gh-timeout-slow-teardown.sh
 add bash test-gh-timeout.sh
 add bash test-guard-rules.sh alone
 add bash test-json-bom.sh
