@@ -1222,7 +1222,8 @@ creates the branch `release/vX.Y.Z` with one commit that bumps
 `.claude-plugin/plugin.json`, moves the `Unreleased` entries of `CHANGELOG.md` under `## X.Y.Z (date)` and
 updates the `Version` line below, then opens the pull request. After you merge it, the same command with
 `--publish` tags the release commit and creates the GitHub Release from the changelog section.
-`--dry-run` shows the plan and changes nothing. The script refuses when the version is not
+`--dry-run` shows the plan and changes nothing,
+and whether the `gh` account may push to `origin`, or that it cannot tell. The script refuses when the version is not
 greater than the current one, when the tree is dirty, when you are not on an up-to-date `main`, when
 `Unreleased` is empty, or when the tag or branch exists. The lint fails if `plugin.json`, the newest
 changelog heading and the README's `Version` line disagree. Projects pin by the version in `plugin.json`.

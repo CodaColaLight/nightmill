@@ -16,19 +16,23 @@ echo "$*" >> "$GH_LOG"
 echo "prompt=${GH_PROMPT_DISABLED:-}" >> "$GH_ENV"
 case "$1 $2" in
   "auth status") [ ! -f "$GH_AUTH_FAIL" ] ;;
+  "api graphql")
+    if [ -f "$GH_GQL_FAIL" ]; then echo "gh: simulated graphql failure" >&2; echo "second line" >&2; exit 1; fi
+    if [ -n "${GH_NOPERM:-}" ]; then echo '{"data":{"viewer":{"login":"bot"},"repository":{}}}'; exit 0; fi
+    printf '{"data":{"viewer":{"login":"bot"},"repository":{"viewerPermission":"%s"}}}\n' "${GH_PERM:-WRITE}" ;;
   "pr create") if [ -f "$GH_FAIL" ]; then echo "gh: simulated failure" >&2; exit 1; fi ;;
   *) exit 0 ;;
 esac
 EOF2
 chmod +x "$tmp/bin/gh"
-export GH_LOG="$tmp/gh.log" GH_ENV="$tmp/gh.env" GH_FAIL="$tmp/gh.fail" GH_AUTH_FAIL="$tmp/gh.authfail"
+export GH_LOG="$tmp/gh.log" GH_ENV="$tmp/gh.env" GH_FAIL="$tmp/gh.fail" GH_AUTH_FAIL="$tmp/gh.authfail" GH_GQL_FAIL="$tmp/gh.gqlfail"
 unset GH_PROMPT_DISABLED CDPATH || true
 
 # main holds 0.2.0 with an entry under Unreleased: 0.3.0 can be prepared
 n=0; O=""; W=""
 setup() {
   n=$((n + 1)); O="$tmp/origin$n.git"; W="$tmp/work$n"
-  rm -rf "$O" "$W" "$tmp/tmpdir$n"; rm -f "$GH_LOG" "$GH_ENV" "$GH_FAIL" "$GH_AUTH_FAIL"
+  rm -rf "$O" "$W" "$tmp/tmpdir$n"; rm -f "$GH_LOG" "$GH_ENV" "$GH_FAIL" "$GH_AUTH_FAIL" "$GH_GQL_FAIL"
   git init -q --bare -b main "$O"
   git init -q -b main "$W"
   (
@@ -148,6 +152,110 @@ CDPATH="$tmp/decoy" rel --dry-run --no-pr
 case "$out" in *"release 0.2.0 -> 0.3.0"*) ;; *) fail "dry run with CDPATH did not plan the release: $out" ;; esac
 
 }
+# the state of the work repo and of origin, to show that a dry run changed and pushed nothing
+snapshot() { echo "$(git -C "$W" rev-parse HEAD) $(git -C "$W" branch --list | tr -d ' \n') $(git -C "$W" tag | tr '\n' ' ') $(git -C "$W" status --porcelain) $(git -C "$O" for-each-ref)"; }
+# the dry run's lines: the push line (if any) must come right before the last line
+push_lines() { printf '%s\n' "$out" | grep -c '^push: ' || true; }
+line_before() { printf '%s\n' "$out" | grep -B1 -- "$1" | head -n 1; }
+unchanged() {
+  [ "$(snapshot)" = "$before" ] || fail "$1: the repository changed"
+  ! grep -q '^push' "$GH_LOG" 2>/dev/null || fail "$1: gh was asked to push"
+}
+may_push="push: the gh account bot may push to acme/widgets (WRITE); not checked: the credentials git uses for origin, and the repository's rulesets"
+case9() {
+  echo "== dry run: an origin that is not GitHub gives a cannot-tell line"
+setup; before=$(snapshot)
+rel --dry-run
+[ "$rc" = 0 ] || fail "dry run exited $rc: $out"
+want="push: cannot tell whether this account may push to origin (origin is not a GitHub repository)"
+grep -qxF "$want" <<<"$out" || fail "no cannot-tell line for a local origin: $out"
+[ "$(line_before '(dry run: nothing was changed)')" = "$want" ] || fail "the push line is not right before the last line: $out"
+unchanged "not GitHub"
+
+}
+case10() {
+  echo "== dry run: a WRITE account may push"
+setup; git -C "$W" remote set-url --push origin https://github.com/acme/widgets.git; before=$(snapshot)
+GH_PERM=WRITE rel --dry-run
+[ "$rc" = 0 ] || fail "dry run exited $rc: $out"
+grep -qxF "$may_push" <<<"$out" || fail "no may-push line: $out"
+[ "$(push_lines)" = 1 ] || fail "expected exactly one push line: $out"
+[ "$(line_before '(dry run: nothing was changed)')" = "$may_push" ] || fail "the push line is not right before the last line: $out"
+unchanged "WRITE"
+for url in git@github.com:acme/widgets.git ssh://git@github.com/acme/widgets https://github.com/acme/widgets; do
+  git -C "$W" remote set-url --push origin "$url"
+  GH_PERM=WRITE rel --dry-run
+  grep -qxF "$may_push" <<<"$out" || fail "url $url: no may-push line: $out"
+done
+
+}
+case11() {
+  echo "== dry run: a READ account may not push, and the exit code stays 0"
+setup; git -C "$W" remote set-url --push origin https://github.com/acme/widgets.git; before=$(snapshot)
+GH_PERM=READ rel --dry-run
+[ "$rc" = 0 ] || fail "dry run exited $rc: $out"
+grep -qxF "push: the gh account bot may not push to acme/widgets (READ)" <<<"$out" || fail "no may-not-push line: $out"
+unchanged "READ"
+
+}
+case12() {
+  echo "== dry run: a failed query gives a cannot-tell line naming gh api graphql"
+setup; git -C "$W" remote set-url --push origin https://github.com/acme/widgets.git; before=$(snapshot)
+touch "$GH_GQL_FAIL"
+rel --dry-run
+[ "$rc" = 0 ] || fail "dry run exited $rc: $out"
+grep -qxF "push: cannot tell whether this account may push to origin (gh api graphql failed: gh: simulated graphql failure)" <<<"$out" \
+  || fail "no cannot-tell line for a failed query: $out"
+unchanged "gh fails"
+
+}
+case13() {
+  echo "== dry run --no-pr prints no push line"
+setup; git -C "$W" remote set-url --push origin https://github.com/acme/widgets.git; before=$(snapshot)
+GH_PERM=WRITE rel --dry-run --no-pr
+[ "$rc" = 0 ] || fail "dry run exited $rc: $out"
+[ "$(push_lines)" = 0 ] || fail "--no-pr printed a push line: $out"
+unchanged "--no-pr"
+
+}
+case14() {
+  echo "== publish dry run prints the push line right before would tag"
+setup; git -C "$W" remote set-url --push origin https://github.com/acme/widgets.git; before=$(snapshot)
+VER=0.2.0 GH_PERM=WRITE rel --publish --dry-run
+[ "$rc" = 0 ] || fail "publish dry run exited $rc: $out"
+[ "$(line_before '^would tag')" = "$may_push" ] || fail "the push line is not right before 'would tag': $out"
+unchanged "publish"
+
+}
+case15() {
+  echo "== a real prepare run prints no push line"
+setup
+rel
+[ "$rc" = 0 ] || fail "prepare exited $rc: $out"
+[ "$(push_lines)" = 0 ] || fail "a real run printed a push line: $out"
+
+}
+case16() {
+  echo "== dry run: ADMIN and MAINTAIN may push, TRIAGE may not, no permission is a cannot-tell line"
+setup; git -C "$W" remote set-url --push origin https://github.com/acme/widgets.git; before=$(snapshot)
+for perm in ADMIN MAINTAIN; do
+  GH_PERM=$perm rel --dry-run
+  [ "$rc" = 0 ] || fail "$perm: dry run exited $rc: $out"
+  grep -qxF "push: the gh account bot may push to acme/widgets ($perm); not checked: the credentials git uses for origin, and the repository's rulesets" <<<"$out" \
+    || fail "$perm: no may-push line: $out"
+  unchanged "$perm"
+done
+GH_PERM=TRIAGE rel --dry-run
+[ "$rc" = 0 ] || fail "TRIAGE: dry run exited $rc: $out"
+grep -qxF "push: the gh account bot may not push to acme/widgets (TRIAGE)" <<<"$out" || fail "TRIAGE: no may-not-push line: $out"
+unchanged "TRIAGE"
+GH_NOPERM=1 rel --dry-run
+[ "$rc" = 0 ] || fail "no permission: dry run exited $rc: $out"
+grep -qxF "push: cannot tell whether this account may push to origin (gh gave no permission)" <<<"$out" || fail "no cannot-tell line without a permission: $out"
+[ "$(push_lines)" = 1 ] || fail "expected exactly one push line: $out"
+unchanged "no permission"
+
+}
 bad=0
 ( set -e; case1 ) || bad=1
 ( set -e; case2 ) || bad=1
@@ -157,5 +265,13 @@ bad=0
 ( set -e; case6 ) || bad=1
 ( set -e; case7 ) || bad=1
 ( set -e; case8 ) || bad=1
+( set -e; case9 ) || bad=1
+( set -e; case10 ) || bad=1
+( set -e; case11 ) || bad=1
+( set -e; case12 ) || bad=1
+( set -e; case13 ) || bad=1
+( set -e; case14 ) || bad=1
+( set -e; case15 ) || bad=1
+( set -e; case16 ) || bad=1
 [ "$bad" = 0 ] || exit 1
 echo "RELEASE LOW DEFECTS OK"

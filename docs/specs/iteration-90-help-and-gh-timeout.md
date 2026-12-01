@@ -1,6 +1,6 @@
 # Iteration 90: every user-facing script answers -h and --help, the gh calls have a time limit, and release --dry-run says who may push
 
-Status: draft, awaiting approval (#324)
+Status: delivered in iteration 90 (PR #453)
 
 Story #324 of epic #107 (hardening from the code review of 0.2.0; split from #140). There are three parts:
 

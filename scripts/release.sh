@@ -10,7 +10,12 @@
 #                                                  each step that is already done is skipped, so a run that
 #                                                  failed half way is finished by running it again
 #   --dry-run     print what would happen, change and push nothing (no fetch: origin/main as last fetched;
-#                 gh must be logged in when the real run would need it)
+#                 gh must be logged in when the real run would need it). When the real run would push (prepare
+#                 without --no-pr, every publish), the line before the last says whether the gh account may push
+#                 to the GitHub repository of origin's push URL (its viewerPermission, read with one gh api graphql
+#                 query; iteration 90): 'push: the gh account <login> may push to <o>/<r> (<PERMISSION>); not
+#                 checked: ...', 'push: the gh account <login> may not push to <o>/<r> (<PERMISSION>)' or 'push:
+#                 cannot tell whether this account may push to origin (<reason>)'. The exit code stays 0.
 #   --no-pr       prepare without pushing or opening the pull request (the branch stays local)
 #   --no-release  publish without creating the GitHub Release (the tag is still pushed)
 #   -h | --help   print the usage lines on standard output and exit 0
@@ -165,6 +170,55 @@ remote_tag_commit() {
   [ -n "$rtag" ] || rtag=$(printf '%s\n' "$l" | awk -v r="refs/tags/$tag" '$2 == r { print $1 }')
 }
 
+# push_line: the dry run's line on whether the gh account may push to the repository origin pushes to (decision 8
+# of iteration 90). Information only: it never refuses, and it reads the JSON answer with grep and sed (no jq).
+push_line() {
+  local url repo o r err out prc first login perm
+  url=$(git remote get-url --push origin 2>/dev/null || true)
+  repo=""
+  case "$url" in
+    https://github.com/*) repo=${url#https://github.com/} ;;
+    git@github.com:*) repo=${url#git@github.com:} ;;
+    ssh://git@github.com/*) repo=${url#ssh://git@github.com/} ;;
+  esac
+  repo=${repo%.git}
+  if ! [[ $repo =~ ^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)$ ]]; then
+    echo "push: cannot tell whether this account may push to origin (origin is not a GitHub repository)"; return 0
+  fi
+  o=${BASH_REMATCH[1]}; r=${BASH_REMATCH[2]}
+  if ! command -v gh >/dev/null 2>&1; then
+    echo "push: cannot tell whether this account may push to origin (gh is not installed)"; return 0
+  fi
+  newtmp err; newtmp out
+  if [ "$ghneeded" = 0 ]; then
+    prc=0; gh_call auth status > /dev/null 2> "$err" || prc=$?
+    if [ "$prc" = 124 ]; then
+      echo "push: cannot tell whether this account may push to origin ($(tail -n 1 "$err" | tr -d '\r'))"; return 0
+    elif [ "$prc" != 0 ]; then
+      echo "push: cannot tell whether this account may push to origin (gh is not logged in)"; return 0
+    fi
+  fi
+  prc=0
+  # shellcheck disable=SC2016  # $o and $r are GraphQL variables, not shell ones
+  gh_call api graphql -f query='query($o: String!, $r: String!) { viewer { login } repository(owner: $o, name: $r) { viewerPermission } }' \
+    -f o="$o" -f r="$r" > "$out" 2> "$err" || prc=$?
+  if [ "$prc" = 124 ]; then
+    echo "push: cannot tell whether this account may push to origin ($(tail -n 1 "$err" | tr -d '\r'))"; return 0
+  elif [ "$prc" != 0 ]; then
+    first=$(head -n 1 "$err" | tr -d '\r')
+    echo "push: cannot tell whether this account may push to origin (gh api graphql failed: ${first:-exit code $prc})"; return 0
+  fi
+  login=$(tr -d '\r\n' < "$out" | grep -oE '"login"[[:space:]]*:[[:space:]]*"[^"]*"' | head -n 1 | sed -E 's/.*"([^"]*)"$/\1/' || true)
+  perm=$(tr -d '\r\n' < "$out" | grep -oE '"viewerPermission"[[:space:]]*:[[:space:]]*"[A-Z]+"' | head -n 1 | sed -E 's/.*"([A-Z]+)"$/\1/' || true)
+  case "$perm" in
+    ADMIN|MAINTAIN|WRITE)
+      echo "push: the gh account $login may push to $o/$r ($perm); not checked: the credentials git uses for origin, and the repository's rulesets" ;;
+    TRIAGE|READ)
+      echo "push: the gh account $login may not push to $o/$r ($perm)" ;;
+    *) echo "push: cannot tell whether this account may push to origin (gh gave no permission)" ;;
+  esac
+}
+
 # --- checks both modes make --------------------------------------------------------------------------------
 
 [ -z "$(git status --porcelain)" ] || refuse "working tree has uncommitted changes"
@@ -197,6 +251,7 @@ if [ "$publish" = 1 ]; then
   [ -z "$rtag" ] || [ "$rtag" = "$cand" ] || refuse "tag $tag already exists on origin at another commit (${rtag:0:7}, not $(git rev-parse --short "$cand"))"
 
   if [ "$dry" = 1 ]; then
+    push_line
     echo "would tag $(git log -1 --format='%h %s' "$cand") as $tag, push the tag and create the GitHub Release (steps already done are skipped)"
     exit 0
   fi
@@ -254,6 +309,7 @@ echo "  CHANGELOG.md: the Unreleased entries move under '## $version ($date)'"
 echo "  README.md: 'Version $cur.' -> 'Version $version.'"
 echo "  branch $rbranch, one commit 'Release $version', pull request 'Release $version'"
 if [ "$dry" = 1 ]; then
+  [ "$nopr" = 1 ] || push_line
   echo "(dry run: nothing was changed)"
   exit 0
 fi
