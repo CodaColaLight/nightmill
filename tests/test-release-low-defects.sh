@@ -18,6 +18,7 @@ case "$1 $2" in
   "auth status") [ ! -f "$GH_AUTH_FAIL" ] ;;
   "api graphql")
     if [ -f "$GH_GQL_FAIL" ]; then echo "gh: simulated graphql failure" >&2; echo "second line" >&2; exit 1; fi
+    if [ -n "${GH_NOPERM:-}" ]; then echo '{"data":{"viewer":{"login":"bot"},"repository":{}}}'; exit 0; fi
     printf '{"data":{"viewer":{"login":"bot"},"repository":{"viewerPermission":"%s"}}}\n' "${GH_PERM:-WRITE}" ;;
   "pr create") if [ -f "$GH_FAIL" ]; then echo "gh: simulated failure" >&2; exit 1; fi ;;
   *) exit 0 ;;
@@ -234,6 +235,27 @@ rel
 [ "$(push_lines)" = 0 ] || fail "a real run printed a push line: $out"
 
 }
+case16() {
+  echo "== dry run: ADMIN and MAINTAIN may push, TRIAGE may not, no permission is a cannot-tell line"
+setup; git -C "$W" remote set-url --push origin https://github.com/acme/widgets.git; before=$(snapshot)
+for perm in ADMIN MAINTAIN; do
+  GH_PERM=$perm rel --dry-run
+  [ "$rc" = 0 ] || fail "$perm: dry run exited $rc: $out"
+  grep -qxF "push: the gh account bot may push to acme/widgets ($perm); not checked: the credentials git uses for origin, and the repository's rulesets" <<<"$out" \
+    || fail "$perm: no may-push line: $out"
+  unchanged "$perm"
+done
+GH_PERM=TRIAGE rel --dry-run
+[ "$rc" = 0 ] || fail "TRIAGE: dry run exited $rc: $out"
+grep -qxF "push: the gh account bot may not push to acme/widgets (TRIAGE)" <<<"$out" || fail "TRIAGE: no may-not-push line: $out"
+unchanged "TRIAGE"
+GH_NOPERM=1 rel --dry-run
+[ "$rc" = 0 ] || fail "no permission: dry run exited $rc: $out"
+grep -qxF "push: cannot tell whether this account may push to origin (gh gave no permission)" <<<"$out" || fail "no cannot-tell line without a permission: $out"
+[ "$(push_lines)" = 1 ] || fail "expected exactly one push line: $out"
+unchanged "no permission"
+
+}
 bad=0
 ( set -e; case1 ) || bad=1
 ( set -e; case2 ) || bad=1
@@ -250,5 +272,6 @@ bad=0
 ( set -e; case13 ) || bad=1
 ( set -e; case14 ) || bad=1
 ( set -e; case15 ) || bad=1
+( set -e; case16 ) || bad=1
 [ "$bad" = 0 ] || exit 1
 echo "RELEASE LOW DEFECTS OK"
