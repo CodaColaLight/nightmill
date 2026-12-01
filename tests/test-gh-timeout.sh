@@ -199,5 +199,158 @@ fakegh "$hang"
 got=$(set -e; caller)
 [ "$got" = "7 8 9 10" ] || bad "11: after a timeout the caller's variables are [$got]"
 
+# ---- the other scripts: a timed-out call shows its time line (spec decision 4) ----
+# hanggh <hang spec>: a fake gh in $tmp/hbin that hangs on "$1 $2" = $GH_HANG, logs every call, answers the rest
+hbin="$tmp/hbin"; mkdir -p "$hbin"
+cat > "$hbin/gh" <<'EOF2'
+#!/usr/bin/env bash
+echo "$*" >> "${GH_LOG:-/dev/null}"
+if [ "${1:-} ${2:-}" = "${GH_HANG:-none}" ]; then exec sleep 30; fi
+case "${1:-} ${2:-}" in
+  "project view") echo '{}' ;;
+  "project field-list") echo '{"fields":[]}' ;;
+  "project item-list")
+    awk -F'\t' 'BEGIN { printf "{\"items\": ["; n = 0 }
+      { if (n++) printf ","
+        printf "{\"id\":\"PVTI_%s\",\"content\":{\"number\":%s,\"title\":\"%s\",\"type\":\"Issue\"},\"labels\":[\"%s\"],\"status\":\"%s\"", $1, $1, $5, $4, $2
+        if ($3 != "") printf ",\"priority\":\"%s\"", $3
+        printf ",\"title\":\"%s\"}", $5 }
+      END { print "], \"totalCount\": " n "}" }' "$BOARD" ;;
+  "api graphql")
+    case "$*" in
+      *repositoryOwner*) echo '{"data":{"repositoryOwner":{"projectV2":{"items":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[]}}}}}' ;;
+      *) echo '{"data":{"repository":{"issue":{"parent":null}}}}' ;;
+    esac ;;
+  "pr list") echo '[]' ;;
+  "api user") echo agent ;;
+  "issue view") echo '{"comments":[]}' ;;
+  "release view") [ -f "${GH_STATE:-/nonexistent}" ] ;;
+  "release create") touch "$GH_STATE" ;;
+  *) exit 0 ;;
+esac
+EOF2
+chmod +x "$hbin/gh"
+rm -f "$tmp/bin/gh"
+hline() { echo "no answer from gh $1 within ${2:-1} s (github.ghTimeoutSeconds)"; }
+export GH_LOG="$tmp/h.log"
+
+# 12. template-board.sh
+TR="$tmp/tbroot"
+mkdir -p "$TR/scripts" "$TR/schema" "$TR/templates"
+cp -R "$root/scripts/." "$TR/scripts/"
+cp "$root/schema/nightmill.schema.json" "$TR/schema/"
+echo '{ "owner": "acme", "number": 1 }' > "$TR/templates/board-template.json"
+echo '{ "github": { "ghTimeoutSeconds": 1 } }' > "$tmp/tb-config.json"
+tb() { # tb <hang spec>: sets rc, out, err
+  rm -f "$GH_LOG"
+  t0=$SECONDS
+  GH_HANG=$1 PATH="$hbin:$PATH" bash "$TR/scripts/template-board.sh" --config "$tmp/tb-config.json" > "$tmp/out" 2> "$tmp/err"
+  rc=$?
+  el=$((SECONDS - t0))
+}
+tb "auth status"
+[ "$rc" = 2 ] || bad "12: a timed-out gh auth status exited $rc, not 2"
+[ "$el" -le 6 ] || bad "12: template-board.sh took $el s on a hanging gh auth status"
+[ "$(cat "$tmp/err")" = "template-board.sh: $(hline 'auth status')" ] || bad "12: gh auth status: standard error is [$(cat "$tmp/err")]"
+case "$(cat "$tmp/err")" in *"not logged in"*) bad "12: a timed-out gh auth status is reported as not logged in" ;; esac
+for c in "project view" "project field-list"; do
+  tb "$c"
+  [ "$rc" = 0 ] || bad "12: a timed-out gh $c exited $rc, not 0"
+  [ "$(cat "$tmp/out")" = "template: not usable: not reachable ($(hline "$c"))" ] || bad "12: gh $c: the line is [$(cat "$tmp/out")]"
+done
+
+# 13. drive.sh
+DR="$tmp/drive"
+mkdir -p "$DR/bin"
+cat > "$DR/bin/claude" <<'EOF2'
+#!/usr/bin/env bash
+printf '{"type":"result","subtype":"error_max_turns","result":"stopped","duration_ms":10,"total_cost_usd":0.1,"num_turns":3}\n'
+exit 1
+EOF2
+chmod +x "$DR/bin/claude"
+dr_n=0
+dr() { # dr <hang spec>: a fresh repository and a run with the one gh call hanging; sets rc, out, err
+  dr_n=$((dr_n + 1)); local c="$DR/c$dr_n"
+  mkdir -p "$c"
+  git init -q --bare -b main "$c/origin.git"
+  git clone -q "$c/origin.git" "$c/main" 2>/dev/null
+  git -C "$c/main" config user.email t@example.com; git -C "$c/main" config user.name t
+  git -C "$c/main" checkout -q -b main 2>/dev/null || true
+  mkdir -p "$c/main/.claude"
+  printf '{\n  "github": { "owner": "acme", "repo": "widgets", "projectNumber": 1, "ghTimeoutSeconds": 1 },\n  "maintainer": { "name": "Alex" },\n  "verification": { "check": "true" },\n  "worktrees": { "root": "../wt", "slots": 2 },\n  "parallel": { "roomCheck": false },\n  "unattended": { "summaryIssue": 9, "maxMinutes": 60 }\n}\n' > "$c/main/.claude/nightmill.json"
+  git -C "$c/main" add -A; git -C "$c/main" commit -q -m init
+  git -C "$c/main" push -q origin main 2>/dev/null
+  git -C "$c/main" remote set-head origin main >/dev/null 2>&1
+  git -C "$c/main" fetch -q origin
+  cp "$root/tests/fixtures/drive/board-loop.tsv" "$c/board.tsv"
+  mkdir -p "$c/tmp"
+  t0=$SECONDS
+  ( cd "$c/main" && TMPDIR="$c/tmp" BOARD="$c/board.tsv" GH_LOG="$c/gh.log" GH_HANG=$1 PATH="$DR/bin:$hbin:$PATH" bash "$root/scripts/drive.sh" ) > "$c/out.txt" 2> "$c/err.txt"
+  rc=$?
+  el=$((SECONDS - t0))
+  dout="$c/out.txt"; derr="$c/err.txt"; dgh="$c/gh.log"
+}
+dr "auth status"
+[ "$rc" = 1 ] || bad "13: a timed-out gh auth status: drive.sh exited $rc, not 1"
+[ "$el" -le 8 ] || bad "13: drive.sh took $el s on a hanging gh auth status"
+grep -qF "drive: cannot start: $(hline 'auth status')" "$derr" || bad "13: gh auth status: the reason is not the time line: $(cat "$derr")"
+if grep -qF "gh is not signed in" "$derr" "$dout"; then bad "13: a timed-out gh auth status is reported as not signed in"; fi
+# the steps (a fake claude that ends every step on a limit) run, then the summary and the breach calls
+dr "pr list"
+[ "$rc" = 0 ] || bad "13: a timed-out gh pr list: drive.sh exited $rc, not 0: $(cat "$derr")"
+grep -qxF "drive: $(hline 'pr list')" "$derr" || bad "13: gh pr list: standard error has no 'drive: <time line>': $(cat "$derr")"
+grep -qF "issue comment 9" "$dgh" || bad "13: gh pr list: the summary was not posted after the timeout"
+dr "api user"
+[ "$rc" = 0 ] || bad "13: a timed-out gh api user: drive.sh exited $rc, not 0: $(cat "$derr")"
+grep -qxF "drive: $(hline 'api user')" "$derr" || bad "13: gh api user: standard error has no 'drive: <time line>': $(cat "$derr")"
+grep -qF "issue edit" "$dgh" || bad "13: gh api user: the label call was not made after the timeout"
+dr "issue view"
+[ "$rc" = 0 ] || bad "13: a timed-out gh issue view: drive.sh exited $rc, not 0: $(cat "$derr")"
+grep -qxF "drive: $(hline 'issue view')" "$derr" || bad "13: gh issue view: standard error has no 'drive: <time line>': $(cat "$derr")"
+grep -qF "issue edit" "$dgh" || bad "13: gh issue view: the label call was not made after the timeout"
+
+# 14. release.sh: it reads no config, its limit is 60 s; a fake sleep turns 60 into 1
+cat > "$hbin/sleep" <<EOF2
+#!/usr/bin/env bash
+[ "\${1:-}" = 60 ] && set -- 1
+exec "$real_sleep" "\$@"
+EOF2
+chmod +x "$hbin/sleep"
+RN=0
+rsetup() { # a merged release 0.2.0 on main with origin; sets W, O
+  RN=$((RN + 1)); O="$tmp/rorigin$RN.git"; W="$tmp/rwork$RN"
+  git init -q --bare -b main "$O"; git init -q -b main "$W"
+  (
+    cd "$W"
+    git config user.name t; git config user.email t@example.invalid; git config core.autocrlf false
+    mkdir -p .claude-plugin scripts/lib
+    printf '{\n  "name": "demo",\n  "version": "0.2.0",\n  "description": "A demo"\n}\n' > .claude-plugin/plugin.json
+    printf '# Changelog\n\n## Unreleased\n\n- A new thing.\n\n## 0.2.0 (2026-11-03)\n\n- A thing.\n' > CHANGELOG.md
+    printf '# Demo\n\nVersion 0.2.0. Apache License 2.0.\n' > README.md
+    cp "$root/scripts/release.sh" scripts/release.sh; cp "$root/scripts/lib/gh.sh" scripts/lib/gh.sh
+    git add -A; git commit -q -m "Release 0.2.0"
+    git remote add origin "$O"
+    git push -q origin HEAD:refs/heads/main
+  )
+}
+rel() { # rel <hang spec> <args>: sets rc, out, el
+  local h=$1; shift
+  rm -f "$GH_LOG" "$tmp/gh.state"
+  t0=$SECONDS
+  out=$(cd "$W" && GH_STATE="$tmp/gh.state" GH_HANG=$h PATH="$hbin:$PATH" bash scripts/release.sh --version "$VER" "$@" 2>&1)
+  rc=$?
+  el=$((SECONDS - t0))
+}
+rsetup; VER=0.3.0
+rel "auth status" --dry-run
+[ "$rc" = 1 ] || bad "14: a timed-out gh auth status (dry run) exited $rc, not 1: $out"
+[ "$el" -le 8 ] || bad "14: release.sh took $el s on a hanging gh auth status"
+[ "$out" = "refused: $(hline 'auth status' 60)" ] || bad "14: gh auth status: the output is [$out]"
+rsetup; VER=0.2.0
+rel "release view" --publish
+[ "$rc" = 1 ] || bad "14: a timed-out gh release view exited $rc, not 1: $out"
+case "$out" in *"refused: $(hline 'release view' 60)") ;; *) bad "14: gh release view: the output has no 'refused: <time line>': $out" ;; esac
+if grep -qF "release create" "$GH_LOG"; then bad "14: gh release create was called after a timed-out gh release view"; fi
+
 [ "$fail" = 0 ] || exit 1
 echo "OK: the gh time limit"
