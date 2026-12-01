@@ -517,14 +517,14 @@ for w in '.claude/settings.local.json' '.claude/settings.json' 'additionalDirect
          'Edit(//' '/slot-*/**' 'git rev-parse --path-format=absolute --git-common-dir' \
          'Bash(git fetch origin)' 'Bash(git switch *)' 'Bash(git add *)' 'Bash(git commit *)' \
          'Bash(git push -u origin <Sp>*)' 'Bash(git push -u origin <Fe>*)' 'Bash(git push -u origin <Fx>*)' \
-         'Bash(git pull --ff-only)' 'Bash(git rebase origin/<B>)' 'Bash(git rebase --continue)' \
+         'Bash(git pull --ff-only)' 'Bash(git rebase origin/<B>)' 'Bash(git rebase --continue)' 'Bash(git rebase --abort)' \
          'Bash(git stash push *)' 'Bash(git stash list)' 'Bash(git ls-tree *)' 'Bash(git rev-parse *)' 'Bash(<C> --quick)' \
          'Bash(git -C <S> status *)' 'Bash(git -C <S> diff *)' 'Bash(git -C <S> log *)' 'Bash(git -C <S> add *)' \
          'Bash(git -C <S> commit *)' 'Bash(git -C <S> stash push *)' 'Bash(git -C <S> stash list)' \
          'Bash(git -C <S> stash pop *)' 'Bash(git -C <S> hash-object *)' 'Bash(git -C <S> rev-parse *)' \
          'Bash(git -C <S> ls-tree *)' 'Bash(git -C <S> merge-base *)' 'Bash(git -C <S> reset --mixed -q *)' \
          'Bash(git -C <S> reset -q -- *)' 'Bash(git -C <S> update-index *)' 'Bash(git -C <S> checkout-index *)' \
-         'Bash(git -C <S> symbolic-ref *)' 'Bash(git -C <S> rebase origin/<B>)' 'Bash(git -C <S> rebase --continue)' \
+         'Bash(git -C <S> symbolic-ref *)' 'Bash(git -C <S> rebase origin/<B>)' 'Bash(git -C <S> rebase --continue)' 'Bash(git -C <S> rebase --abort)' \
          'Bash(git -C <S> push -u origin <Fe>*)' 'Bash(git -C <S> push -u origin <Fx>*)' \
          'Bash(bash "<P>/scripts/<name>.sh" *)'; do
   grep -qF -- "$w" "$ini" || { echo "FAIL: $ini does not mention the run permissions item: $w"; fail=1; }

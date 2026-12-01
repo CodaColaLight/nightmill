@@ -64,8 +64,10 @@ label `blocked`, `Stopped: limit: <reason>. Labelled blocked.`; no status is set
    counts as done is in **Definition of done** of the `workflow` skill; one you cannot perform in full is not done:
    report it so in step 6 and go on.
 6. **Push, then open a PR.** Rebase on `origin/<git.baseBranch>`: `git fetch origin` in the main checkout, then
-   `git -C <slot path> rebase origin/<git.baseBranch>` (after a conflict, `git -C <slot path> add <the files>` and
-   `git -C <slot path> rebase --continue`), and push with `git -C <slot path> push -u origin <branch>`. Without slots
+   `git -C <slot path> rebase origin/<git.baseBranch>` (on any conflict, listed by
+   `git -C <slot path> diff --name-only --diff-filter=U`: **A rebase conflict** in the `workflow` skill, with
+   `git -C <slot path> rebase --abort`, a draft pull request without auto-merge, the comment, the label `blocked` and
+   the stop; nothing is resolved or continued), and push with `git -C <slot path> push -u origin <branch>`. Without slots
    the same commands run in the checkout without `-C <slot path>` (`git rebase origin/<git.baseBranch>`,
    `git push -u origin <branch>`). Every commit message is passed with `-m "<message>"`, never through a command
    substitution or a heredoc. Open the PR titled `fix: <what> (#N)` with `Fixes #N`, directly under it the line
@@ -974,7 +976,7 @@ differences (step 7 does not run: `/fix all` watches no pull request):
   slot is **held**: change nothing, the slot keeps its marker and its files, and the final table names the check that
   failed. A bug that ends without a PR (skipped, or stopped in flight) never has its slot freed, whether its tree is
   dirty (uncommitted tester files, a round's work) or clean (local commits, not pushed), so `/status` keeps showing it
-  with the step `stopped` for the maintainer. Only a slot this run freed is reused by it, through the next take; a slot
+  with the step `stopped` for the maintainer. A bug stopped by a rebase conflict holds its slot. Only a slot this run freed is reused by it, through the next take; a slot
   held by this run is never reused in this run. Nothing more is reported to a freed slot: its number may already
   belong to the next bug.
 - **A bug that cannot be done is skipped, not stopped on.** Skip it when step 2 says it is a story (report
@@ -1020,12 +1022,14 @@ differences (step 7 does not run: `/fix all` watches no pull request):
   | #<n> <title> | skipped | - | <s> held: local commits, not pushed | <why it was skipped> | <...> |
   | #<n> <title> | skipped | - | - | needs a story | - |
   | #<n> <title> | stopped | - | <s> held | stopped at <step> | - |
+  | #<n> <title> | stopped | #<pr>, draft, auto-merge off: rebase conflict | <s> held | rebase conflict in <files> | <...> |
   | #<n> <title> | not started | - | - | run limit of <k> reached / the run stopped / no slot frees in this run: <...> | - |
 
   <a> with a pull request, <b> skipped, <c> stopped, <d> not started; local branches kept by freed slots: <branches | none>.
   ```
 
-  `<title>` is without a leading `[Bug] `. "The check of decision 2" is the check of "Freeing the slot once the PR is
+  `<title>` is without a leading `[Bug] `. A bug stopped by a rebase conflict has `-` in the PR column for every tail
+  but `draft`, and counts under `<c> stopped`. "The check of decision 2" is the check of "Freeing the slot once the PR is
   open" that failed. The rows are the started bugs in the order they started, then the skipped `needs a story` bugs
   and the not-started bugs in the order of waiting. Verified is `check <green | red>`, then `manual check done`,
   `manual check not done: <why>` or `manual check not needed`; with `review.fastLane` set, the cell of a bug that

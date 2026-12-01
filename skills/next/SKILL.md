@@ -125,7 +125,12 @@ written below.
    clean for the rebase and for the release of the slot. Rebase on `origin/<git.baseBranch>` (the tree is clean):
    `git fetch origin` in the main checkout, then `git -C <slot path> rebase origin/<git.baseBranch>`; on a CHANGELOG
    conflict (an entry an earlier run committed) keep both entries in iteration order,
-   `git -C <slot path> add <iterations.changelog>`, then `git -C <slot path> rebase --continue`. Then add the CHANGELOG
+   `git -C <slot path> add <iterations.changelog>`, then `git -C <slot path> rebase --continue`. At every stop of the
+   rebase, `git -C <slot path> diff --name-only --diff-filter=U` lists the conflicting files; on any other conflict, or
+   one in more files than `<iterations.changelog>`, at any stop of the rebase: **A rebase conflict** in the `workflow`
+   skill (`git -C <slot path> rebase --abort`, push the branch as it was, open the pull request as a draft that
+   withholds auto-merge, comment the files on the issue, label it `blocked`, stop with the slot taken); nothing is
+   resolved, and no CHANGELOG entry, check or commit follows. Then add the CHANGELOG
    entry for iteration N, only when `iterations.changelog` on the branch has no entry for iteration N. Step 5 does not
    read or write the spec: its status line is written in step 6, once the pull request has a number. Check the room on
    the machine (**Parallel work** in the `workflow` skill), then run the check:

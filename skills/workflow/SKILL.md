@@ -438,7 +438,8 @@ round never leads to a proposal.
   The `room: leftover processes not checked` line is said once per run, like the other `not checked` lines.
   The check never changes the agent limit, stops an agent or releases a slot; `parallel.roomCheck` false turns it off.
 - Not two tasks over the same files; `parallel.hotFiles` stay with one task. Never pair
-  `parallel.doNotPair`. Rebase on the base branch before the PR.
+  `parallel.doNotPair`. Rebase on the base branch before the PR. A conflict: **A rebase conflict** in **CI and
+  merging**.
 - Prefer a fresh agent with a short, specific prompt over a fork. Give a role's agent the model and the effort that
   **Agent roles and models** gives it.
 - Do not launch agents just to wait on a dependency; start them when it has merged.
@@ -508,8 +509,8 @@ CI runs on every push and PR to `git.baseBranch`; a PR merges only when its bloc
 After opening a PR run `gh pr merge <n> <git.mergeFlags>` (never a plain `gh pr merge`: an admin
 bypass would let a red PR through) when it is a story whose spec was approved, a spec PR, or a
 complete bug fix. Do not, and say why in the PR, when it changes one of `escalation.storyTriggers`,
-is partial, skips a required manual check, has a blocking review finding still open (a spec PR too), or the
-maintainer asked to review it. A required manual check that is not done (**Definition of done**) puts the line
+is partial, skips a required manual check, has a blocking review finding still open (a spec PR too), is a draft
+after a rebase conflict (**A rebase conflict**), or the maintainer asked to review it. A required manual check that is not done (**Definition of done**) puts the line
 `Manual check: not done: <why>` at the end of "How verified" and withholds auto-merge with
 `Auto-merge is not enabled: the manual check is not done (see How verified).`; directly under the not-done line comes
 `Merge after the manual check: gh pr merge <branch> <git.mergeFlags>` (the head branch and the flags written out) only
@@ -537,6 +538,58 @@ reuses an open pull request (`/spec` rows S1 and R1, `/next` row N1) runs the sa
 auto-merge; when one applies it does not enable it, prints the line and posts it once with
 `gh pr comment <pr> --body "<the line>"` (only when no comment of the maintainer's login on the pull request starts with
 `Auto-merge is not enabled:`), and the body is not rewritten. A red PR is fixed, never forced.
+
+**A rebase conflict.** A rebase on `origin/<git.baseBranch>` (`/next` step 5, `/fix` step 6) stops on a conflict
+when `git -C <slot path> diff --name-only --diff-filter=U` lists at least one path. `/next` resolves one case by its
+own rule: the list is exactly the one path `<iterations.changelog>`. Any other list, with or without that path, at any
+stop of the rebase, is a rebase conflict; in `/fix` every conflict is one. Nothing is resolved by any agent. Without
+slots, every command below runs in the session's checkout without `-C <slot path>`; point 5 of the gate runs before
+the push and before `gh pr create`. In this order:
+
+1. **The files.** `<files>` is the output of `git -C <slot path> diff --name-only --diff-filter=U`, taken before the
+   abort: each path in backticks, in git's order, joined with `, `; with more than 20 paths, the first 20 followed by
+   `and <k> more`.
+2. **The abort.** `git -C <slot path> rebase --abort`: the branch and the tree go back to the commit they were on
+   before the rebase. Nothing is resolved, added, committed or continued. A failing abort skips 3 to 5 and uses the
+   tail `abort failed`.
+3. **The push.** `git -C <slot path> push -u origin <branch>`, never forced: the branch as the producer committed it,
+   not rebased. A rejected push skips 4 and 5 and uses the tail `push rejected`.
+4. **The scan**, only for a part that is not the last: the scan of "A story in several pull requests" in `/next`, with
+   the draft's title and body. A hit, or exit 2, skips 5 and uses the tail `no pull request` with the scan's reason
+   (`<where> says "<text>"`, or its standard error on one line).
+5. **The draft pull request.** `gh pr create --draft`, with the title and the body the skill's next step would give
+   the pull request (`/next` step 6, `/fix` step 6), and this line added as the body's first line, above
+   `Closes #<issue>`, `Part of #<issue> (part <k> of <m>).` or `Fixes #<issue>`:
+   `Auto-merge is not enabled: rebasing <branch> on origin/<git.baseBranch> conflicts in <files>; the rebase was aborted, so this draft is not rebased and nothing was resolved.`
+   The body goes to `--body-file -` from a quoted here-document (`NIGHTMILL_PR_EOF`; a body with a line equal to that
+   word uses the tail `no pull request` with the reason `the body has a line NIGHTMILL_PR_EOF`). `<pr>` is the number
+   at the end of the URL `gh pr create` prints. A failing `gh pr create` uses the tail `no pull request` with the first
+   line of gh's message. No check runs before the draft: the abort returns the branch to the commit the producer's
+   last check passed on. `/next` writes no delivered status line and no CHANGELOG entry. No auto-merge step runs for
+   the draft: the maintainer resolves the conflict, marks the draft ready, removes the label blocked and merges it.
+   `/next` steps 7 to 9 and `/fix`'s auto-merge part and step 7 do not run. Once the draft is open: a draft that
+   carries `Closes #<issue>` or `Fixes #<issue>` closes the issue, so the run sets Review as the status table says,
+   reads it back and sets it again after a minute (docs/decisions/0005); a draft for a part that is not the last
+   leaves the story at In progress, read back and set again after a minute when it moved. The issue stays labelled
+   `blocked`. With any other tail no status is set: the item stays at In progress.
+6. **The comment**, posted once with `gh issue comment <issue> --body-file -` from a quoted here-document
+   (`NIGHTMILL_COMMENT_EOF`), only when no comment of the agent's login (`gh api user --jq .login`) on the issue starts
+   with `Stopped by a rebase conflict: rebasing <branch> `:
+   `Stopped by a rebase conflict: rebasing <branch> on origin/<git.baseBranch> conflicts in <files>. <tail> Labelled blocked; the slot is left as it is for the maintainer.`
+   A failing comment prints `The comment could not be posted: <the first line of gh's message>.` and the run goes on.
+7. **The label.** `gh issue edit <issue> --add-label blocked`; on failure print
+   `The label blocked could not be added: <the first line of gh's message>; /init creates it.` and go on. A `blocked`
+   label already there is not added again and not removed.
+8. **The stop.** Report `stopped` to the slot, print
+   `Stopped: rebasing <branch> on origin/<git.baseBranch> conflicts in <files>. <tail> Labelled blocked; the slot is taken.`
+   and end the run (in `/fix all`, end that bug only; its slot is held).
+
+The tails, each one sentence:
+
+- draft: `The rebase was aborted and nothing was resolved; draft PR #<pr> holds the branch as it was before the rebase, without auto-merge.`
+- push rejected: `The rebase was aborted and nothing was resolved; the push of <branch> was rejected (<first line of git's message>), so no pull request was opened.`
+- no pull request: `The rebase was aborted and nothing was resolved; <branch> is pushed, but no pull request was opened: <the reason>.`
+- abort failed: `The rebase could not be aborted (<first line of git's message>); the slot holds it as git left it, and nothing was pushed.`
 
 **Watching the checks.** After its auto-merge step `/next`, `/fix` (one bug) and `/spec` watch the checks of the
 pull request they opened or, in a resumed run (`/next` row N1, `/spec` rows S1 and R1), reused; the role-specific
