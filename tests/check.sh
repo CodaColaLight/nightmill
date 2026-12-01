@@ -169,6 +169,7 @@ add bash test-resume-stuck.sh
 add bash test-schema-described.sh
 add bash test-script-help.sh
 add bash test-script-modes.sh
+add bash test-sed-portable.sh
 add bash test-skill-config-fallback.sh
 add bash test-slot-issue-claim.sh
 add bash test-slot-low-defects.sh
