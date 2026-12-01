@@ -48,7 +48,8 @@ value_case() {
   local s=$1
   shift
   run_help "$s.sh $*" "$s" "$@"
-  local ref=ref_$(echo "$s" | tr - _)
+  local ref
+  ref=ref_$(echo "$s" | tr - _)
   [ "$out_text" = "${!ref}" ] || bad "$s.sh $*: text differs from $s.sh --help"
 }
 value_case slot --take --help
