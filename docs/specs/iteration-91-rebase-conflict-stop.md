@@ -1,6 +1,6 @@
 # Iteration 91: a rebase conflict outside the changelog aborts the rebase, opens a draft pull request and labels the issue blocked
 
-Status: draft, awaiting approval (#146)
+Status: delivered in iteration 91 (PR #455)
 
 Story #146 of epic #107 (hardening from the code review of 0.2.0, finding MD-S9). When `/next` (step 5) or `/fix`
 (step 6) rebases the branch on `origin/<git.baseBranch>` and the rebase stops on a conflict that is not the
