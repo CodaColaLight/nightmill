@@ -64,10 +64,15 @@ fi
 step validate
 ex=$(flat < "$EXAMPLE")
 withval() { # withval <json value text>: the example with iterations.maxSpecLines set to it
+  # The pattern and its replacement live in variables and the text is split around the pattern, because bash 3.2
+  # keeps quotes inside "${ex/'pattern'/"replacement"}" as literal text (#462).
+  local pat='"maxSpecLines": 0' rep
+  rep='"maxSpecLines": '"$1"
   case "$ex" in
-    *'"maxSpecLines": 0'*) printf '%s' "${ex/'"maxSpecLines": 0'/"\"maxSpecLines\": $1"}" ;;
-    *) printf '%s' "${ex/'"decisionsDir": "docs/decisions"'/"\"decisionsDir\": \"docs/decisions\", \"maxSpecLines\": $1"}" ;;
+    *"$pat"*) ;;
+    *) pat='"decisionsDir": "docs/decisions"'; rep="$pat, $rep" ;;
   esac
+  printf '%s' "${ex%%"$pat"*}$rep${ex#*"$pat"}"
 }
 vrun() { # vrun <name> <value text> <expected exit code>
   local f="$tmp/$1.json" out rc

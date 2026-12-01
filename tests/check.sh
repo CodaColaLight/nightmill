@@ -174,6 +174,7 @@ add bash test-skill-config-fallback.sh
 add bash test-slot-issue-claim.sh
 add bash test-slot-low-defects.sh
 add bash test-slot-number.sh
+add bash test-spec-size-bash32.sh
 add bash test-spec-template.sh first
 add bash test-status-controls.sh
 add bash test-story-dedup.sh
