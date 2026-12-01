@@ -6,9 +6,10 @@
   "type": "object",
   "required": ["github", "maintainer", "verification"],
   "properties": {
-    "$schema": { "type": "string" },
+    "$schema": { "type": "string", "description": "The address of this schema, for an editor that checks the file while it is written. No skill or script reads it. Default: none; without it an editor does not check the file." },
     "github": {
       "type": "object",
+      "description": "The repository and the project board the workflow runs on.",
       "required": ["owner", "repo", "projectNumber"],
       "properties": {
         "owner": { "type": "string", "description": "GitHub user or organisation that owns the repository and the project board." },
@@ -19,6 +20,7 @@
     },
     "maintainer": {
       "type": "object",
+      "description": "The person who sets Ready and Approved.",
       "required": ["name"],
       "properties": {
         "name": { "type": "string", "description": "How the skills address the person who sets Ready and Approved." }
@@ -28,20 +30,21 @@
       "type": "object",
       "description": "Field and option names on the board. The flow itself is fixed: backlog > ready > spec > specReview > approved > inProgress > review > done.",
       "properties": {
-        "statusField": { "type": "string", "default": "Status" },
-        "priorityField": { "type": "string", "default": "Priority" },
-        "areaField": { "type": "string", "default": "Area" },
+        "statusField": { "type": "string", "default": "Status", "description": "Name of the board's single select field that holds the status." },
+        "priorityField": { "type": "string", "default": "Priority", "description": "Name of the board's single select field that holds the priority; its options are board.priorities." },
+        "areaField": { "type": "string", "default": "Area", "description": "Name of the board's single select field that holds the area; its options are areas." },
         "statuses": {
           "type": "object",
+          "description": "The option name of each status in board.statusField. Only the names can be changed: the eight statuses, their order and who sets each are fixed.",
           "properties": {
-            "backlog": { "type": "string", "default": "Backlog" },
-            "ready": { "type": "string", "default": "Ready" },
-            "spec": { "type": "string", "default": "Spec" },
-            "specReview": { "type": "string", "default": "Spec review" },
-            "approved": { "type": "string", "default": "Approved" },
-            "inProgress": { "type": "string", "default": "In progress" },
-            "review": { "type": "string", "default": "Review" },
-            "done": { "type": "string", "default": "Done" }
+            "backlog": { "type": "string", "default": "Backlog", "description": "Option name of Backlog: filed, not reviewed." },
+            "ready": { "type": "string", "default": "Ready", "description": "Option name of Ready: the acceptance criteria are reviewed and an agent may start the spec, or for a bug the fix. Only the maintainer sets it." },
+            "spec": { "type": "string", "default": "Spec", "description": "Option name of Spec: an agent is writing the spec." },
+            "specReview": { "type": "string", "default": "Spec review", "description": "Option name of Spec review: the spec is written and waits for the maintainer." },
+            "approved": { "type": "string", "default": "Approved", "description": "Option name of Approved: the maintainer approved the spec and any worker may implement it. Only the maintainer sets it." },
+            "inProgress": { "type": "string", "default": "In progress", "description": "Option name of In progress: a story is being implemented or a bug fixed." },
+            "review": { "type": "string", "default": "Review", "description": "Option name of Review: the pull request that closes the issue is open." },
+            "done": { "type": "string", "default": "Done", "description": "Option name of Done: merged or closed." }
           }
         },
         "priorities": {
@@ -54,34 +57,37 @@
     },
     "labels": {
       "type": "object",
+      "description": "Names of the labels the skills put on issues. An empty string counts as not set.",
       "properties": {
-        "epic": { "type": "string", "default": "epic" },
-        "story": { "type": "string", "default": "story" },
-        "bug": { "type": "string", "default": "bug" },
-        "needsSpec": { "type": "string", "default": "needs-spec" },
-        "areaPrefix": { "type": "string", "default": "area:" },
-        "priorityPrefix": { "type": "string", "default": "prio:" }
+        "epic": { "type": "string", "default": "epic", "description": "Label of an epic." },
+        "story": { "type": "string", "default": "story", "description": "Label of a story." },
+        "bug": { "type": "string", "default": "bug", "description": "Label of a bug." },
+        "needsSpec": { "type": "string", "default": "needs-spec", "description": "Label of a story whose spec is not written yet: the story issue form (templates/ISSUE_TEMPLATE/story.yml) and /story set it, and /spec removes it." },
+        "areaPrefix": { "type": "string", "default": "area:", "description": "Prefix of the area labels: one label per entry of areas, the prefix followed by the area." },
+        "priorityPrefix": { "type": "string", "default": "prio:", "description": "Prefix of the priority labels: one label per entry of board.priorities, the prefix followed by the priority in lower case." }
       }
     },
     "areas": {
       "type": "array",
       "items": { "type": "string" },
       "minItems": 1,
-      "description": "Area options for the issue forms and the board's Area field."
+      "description": "Area options for the issue forms and the board's Area field. Default: none; scripts/render-templates.* stops when areas is absent or empty, and /nightmill:init always writes it."
     },
     "invariants": {
       "type": "array",
       "items": { "type": "string" },
-      "description": "Project rules every story and bug must respect. Rendered as a checkbox list into the issue forms."
+      "default": [],
+      "description": "Project rules every story and bug must respect. Rendered as a checkbox list into the issue forms. Empty or absent: the forms have no invariant list."
     },
     "iterations": {
       "type": "object",
+      "description": "Where the specs, the changelog and the decisions live, and how specs and milestones are named.",
       "properties": {
-        "specDir": { "type": "string", "default": "docs/specs" },
-        "specPattern": { "type": "string", "default": "iteration-<N>-<slug>.md" },
-        "changelog": { "type": "string", "default": "docs/CHANGELOG.md" },
-        "milestonePattern": { "type": "string", "default": "iteration-<N>" },
-        "decisionsDir": { "type": "string", "default": "docs/decisions" },
+        "specDir": { "type": "string", "default": "docs/specs", "description": "Directory of the iteration specs, relative to the repository root." },
+        "specPattern": { "type": "string", "default": "iteration-<N>-<slug>.md", "description": "File name of a spec: <N> is the iteration number, <slug> a short name." },
+        "changelog": { "type": "string", "default": "docs/CHANGELOG.md", "description": "The changelog file, relative to the repository root: one entry per iteration, newest first." },
+        "milestonePattern": { "type": "string", "default": "iteration-<N>", "description": "Title of an iteration's milestone: <N> is the iteration number. /spec takes an issue's iteration number from a milestone whose title matches it." },
+        "decisionsDir": { "type": "string", "default": "docs/decisions", "description": "Directory of the decision records, relative to the repository root." },
         "maxSpecLines": {
           "type": "integer",
           "minimum": 0,
@@ -92,12 +98,13 @@
     },
     "verification": {
       "type": "object",
+      "description": "How a change is verified: the check command, the manual check, the bench rule and the settings of the check.",
       "required": ["check"],
       "properties": {
         "check": { "type": "string", "description": "The local equivalent of CI: one command run from the repository root, non-zero exit on failure." },
-        "manualCheckPaths": { "type": "array", "items": { "type": "string" }, "description": "A change under one of these paths also needs the manual check." },
-        "manualCheckText": { "type": "string", "description": "What the manual check is, in one sentence." },
-        "benchRule": { "type": "string", "description": "Optional extra testing rule, for example which code needs a benchmark." },
+        "manualCheckPaths": { "type": "array", "items": { "type": "string" }, "default": [], "description": "A change under one of these paths also needs the manual check. Empty or absent: no change needs it." },
+        "manualCheckText": { "type": "string", "default": "Manual check as the story describes", "description": "What the manual check is, in one sentence. Empty counts as not set: the story form then shows the default." },
+        "benchRule": { "type": "string", "default": "", "description": "Optional extra testing rule, for example which code needs a benchmark. Empty or absent: none." },
         "checkJobs": { "type": "integer", "minimum": 1, "default": 4, "description": "How many independent steps the check command runs at the same time (1 to 16), for a check command that reads it; nightmill's own tests/check.sh does, and runs no more steps at once than the machine has processors. 1 runs them one after another." },
         "platform": { "type": "string", "enum": ["all", "windows", "unix"], "default": "all", "description": "The platform the project runs on, for a check command that reads it. windows is Windows (the bash tests run in Git Bash, from Git for Windows), unix is Linux or macOS, all is a project worked on from both. nightmill's own tests/check.sh does not read it (iteration 68): its tests are bash only and the same on every platform, and it lists what the machine cannot run. /nightmill:init proposes the detected platform." },
         "checkBudgetSeconds": { "type": "integer", "minimum": 0, "maximum": 86400, "default": 0, "description": "The most seconds one full or --affected run of the check may take (0 to 86400), for a check command that reads it; nightmill's own tests/check.sh does. A run over it prints one OVER BUDGET line and does not fail. While the last run is over a budget, /spec and /next ask before they take a story outside budgetEpic. 0: no budget." },
@@ -107,11 +114,13 @@
     },
     "escalation": {
       "type": "object",
+      "description": "When a bug becomes a story.",
       "properties": {
         "storyTriggers": {
           "type": "array",
           "items": { "type": "string" },
-          "description": "Kinds of change that turn a bug into a story and block auto-merge, for example a new rule, tuning numbers, a wire-format change."
+          "default": [],
+          "description": "Kinds of change that turn a bug into a story and block auto-merge, for example a new rule, tuning numbers, a wire-format change. Empty or absent: no kind of change does."
         }
       }
     },
@@ -169,11 +178,12 @@
     },
     "git": {
       "type": "object",
+      "description": "Branch names and the merge step.",
       "properties": {
-        "baseBranch": { "type": "string", "default": "main" },
-        "featurePrefix": { "type": "string", "default": "feat/" },
-        "fixPrefix": { "type": "string", "default": "fix/" },
-        "specPrefix": { "type": "string", "default": "spec/" },
+        "baseBranch": { "type": "string", "default": "main", "description": "The branch that pull requests target and new branches start from." },
+        "featurePrefix": { "type": "string", "default": "feat/", "description": "Prefix of the branch /next creates for a story, followed by the iteration number and a slug." },
+        "fixPrefix": { "type": "string", "default": "fix/", "description": "Prefix of the branch /fix creates for a bug, followed by the bug's number and a slug." },
+        "specPrefix": { "type": "string", "default": "spec/", "description": "Prefix of the branch /spec creates for a spec, followed by the iteration number and a slug." },
         "mergeFlags": {
           "type": "string",
           "default": "--auto --squash",
@@ -185,10 +195,11 @@
     },
     "parallel": {
       "type": "object",
+      "description": "How much work runs at the same time on this machine: the agent limit, the room check, the load controller and the tasks that must not run side by side.",
       "properties": {
         "maxAgents": { "type": "integer", "minimum": 1, "default": 2, "description": "Agents (subagents, slot builds) running at the same time on this machine. Rule of thumb: one per 8 GB of RAM." },
-        "hotFiles": { "type": "array", "items": { "type": "string" }, "description": "Files or directories only one task may touch at a time." },
-        "doNotPair": { "type": "string", "description": "Kinds of tasks that must not run side by side, for example two benchmark-heavy tasks." },
+        "hotFiles": { "type": "array", "items": { "type": "string" }, "default": [], "description": "Files or directories only one task may touch at a time. Empty or absent: none." },
+        "doNotPair": { "type": "string", "default": "", "description": "Kinds of tasks that must not run side by side, for example two benchmark-heavy tasks. Empty or absent: none." },
         "maxSuggestedAgents": { "type": "integer", "minimum": 1, "default": 4, "description": "The highest agent limit scripts/load.* suggests (it uses 1 to 99; the suggestion is never below 1). It bounds the suggestion only, not maxAgents or a value set with slot --capacity." },
         "memoryPerAgentGB": { "type": "integer", "minimum": 1, "default": 8, "description": "Memory one agent's work needs, in GB of 10^9 bytes (1 to 1024), for the memory part of the suggestion of scripts/load.*. The default is the rule of thumb /nightmill:init uses: one agent per 8 GB." },
         "loadWindowSeconds": { "type": "integer", "minimum": 2, "default": 10, "description": "How long scripts/load.* measures, in seconds (2 to 60): one CPU and memory sample a second." },
@@ -207,6 +218,7 @@
     },
     "worktrees": {
       "type": "object",
+      "description": "The permanent slots (worktrees) the agents work in: where they live, how many there are, their ports, their warm-up and their reports.",
       "properties": {
         "root": { "type": "string", "description": "Where slot worktrees live, relative to the main checkout. Default: ../<checkout-folder>-wt" },
         "slots": { "type": "integer", "minimum": 1, "default": 2, "description": "Number of permanent slots. WORKER_SLOTS in the environment overrides it." },
@@ -217,7 +229,8 @@
         "ports": {
           "type": "object",
           "additionalProperties": { "type": "integer" },
-          "description": "Port bases by name; slot N gets base + N. Example: {\"server\": 8100, \"client\": 5200}."
+          "default": {},
+          "description": "Port bases by name; slot N gets base + N. Example: {\"server\": 8100, \"client\": 5200}. Empty or absent: no port bases, and a {port.<name>} in runHints stays as written."
         },
         "warmup": {
           "type": "array",
@@ -227,16 +240,18 @@
             "properties": {
               "dir": { "type": "string", "description": "Directory inside the worktree to run in. Default: the worktree root." },
               "command": { "type": "string", "description": "One command line, run by bash: bash -c in slot.sh and new-worktree.sh (on Windows in Git Bash). Write it in bash syntax (&&, $VAR, quoting)." },
-              "lockfile": { "type": "string", "description": "Relative to the worktree. When set, the command runs only when this file's hash changed since the last run in that slot." }
+              "lockfile": { "type": "string", "default": "", "description": "Relative to the worktree. When set, the command runs only when this file's hash changed since the last run in that slot. Empty or absent: the command runs at every take." }
             }
           },
-          "description": "Commands that make a slot ready to build, for example npm ci."
+          "default": [],
+          "description": "Commands that make a slot ready to build, for example npm ci. Empty or absent: a slot runs no warm-up command."
         },
         "specWarmup": { "type": "boolean", "default": false, "description": "true runs the worktrees.warmup commands when /spec takes a slot too; by default /spec takes its slot with --skip-warmup, because a spec only writes a document." },
         "runHints": {
           "type": "array",
           "items": { "type": "string" },
-          "description": "Lines printed after a slot is taken. {slot} and {port.<name>} are replaced."
+          "default": [],
+          "description": "Lines printed after a slot is taken. {slot} and {port.<name>} are replaced. Empty or absent: no lines are printed."
         }
       }
     },
@@ -245,7 +260,7 @@
       "description": "The unattended driver (scripts/drive.*, iteration 52). Read by scripts/drive.* only.",
       "properties": {
         "maxMinutes": { "type": "integer", "minimum": 1, "default": 240, "description": "No step of a driver run starts once this many minutes have passed since the driver started (1 to 1440); the running step is not stopped. Read by scripts/drive.* only; another value stops the driver before anything else." },
-        "summaryIssue": { "type": "integer", "minimum": 1, "description": "The issue the driver's summary is posted on as a comment (a whole number of at least 1). No default: when absent the summary is printed only. Read by scripts/drive.* only." }
+        "summaryIssue": { "type": "integer", "minimum": 1, "description": "The issue the driver's summary is posted on as a comment (a whole number of at least 1). Default: none; when absent the summary is printed only. Read by scripts/drive.* only." }
       }
     },
     "limits": {
