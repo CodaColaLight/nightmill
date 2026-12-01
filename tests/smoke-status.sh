@@ -7,6 +7,9 @@ set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/nightmill-smoke-status.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
+# the path as the shell's cd sees it: on macOS $TMPDIR ends in a slash and BSD mktemp keeps the double slash,
+# which cd (and so status.sh, which names the record by the project's path) collapses (#464)
+tmp=$(cd -- "$tmp" && pwd)
 S="$here/scripts/status.sh"
 FIX="$here/tests/fixtures/status"
 NOW=1793880000
@@ -437,7 +440,7 @@ want='check time: no check recorded yet (budget 2m00s per check, 1m00s per step)
 printf '%s\tfull\tpassed\t127\ttwo\n' "$stamp" > "$rec"
 run_in "$tmp/work" a
 want="check time: the record $rec is not readable (budget 2m00s per check, 1m00s per step)"
-[ "$(tail -n 1 "$tmp/out.txt")" = "$want" ] || fail "check time, bad record: the last line: [$(tail -n 1 "$tmp/out.txt")]"
+[ "$(tail -n 1 "$tmp/out.txt")" = "$want" ] || fail "check time, bad record: want [$want] got [$(tail -n 1 "$tmp/out.txt")]"
 
 echo "== status.sh --budget"
 printf '%s\tfull\tpassed\t127\ttwo\t75\n' "$stamp" > "$rec"
