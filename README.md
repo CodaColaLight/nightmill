@@ -150,16 +150,16 @@ pull request. So `/init` has a second plan line, **Run permissions**, that adds 
 - **One edit rule for the slots**, `Edit(//<slot root>/slot-*/**)`. The slot root's own `.slots/` folder (markers,
   ledger, capacity) is not covered.
 - **The git commands in the main checkout**: `git fetch origin`, `git switch`, `git add`, `git commit`,
-  `git push -u origin` with the spec, feature or fix prefix, `git pull --ff-only`, `git rebase origin/<base>` and
-  `--continue`, `git stash push` and `list`, `git ls-tree`, `git rev-parse`.
+  `git push -u origin` with the spec, feature or fix prefix, `git pull --ff-only`, `git rebase origin/<base>`,
+  `--continue` and `--abort`, `git stash push` and `list`, `git ls-tree`, `git rev-parse`.
 - **The git commands in each slot**, written `git -C <slot> ...` for every slot from 1 to `worktrees.slots`: the
   subcommands `/next`, `/fix` and their agents run there (status, diff, log, add, commit, stash, the plumbing for
-  the tester's files, the two `reset` forms, the rebase and a push with the spec, feature or fix prefix).
+  the tester's files, the two `reset` forms, the rebase and its abort and a push with the spec, feature or fix prefix).
 - **Six scripts** at the plugin's folder, `slot`, `room`, `gate`, `validate-config`, `status` and `parts`, in the bash form, and the
   quick check (`<verification.check> --quick`). The full and the affected check in a slot are written through
   `slot.sh --run-check` and so fall under the slot script's rule.
 
-That makes `22 + 22 × worktrees.slots` rules (66 for 2 slots) and one directory. The skills write each of those
+That makes `23 + 23 × worktrees.slots` rules (69 for 2 slots) and one directory. The skills write each of those
 commands in exactly one form, because a rule matches only the text that is typed: in a slot always
 `git -C <absolute slot path> ...`, the quick check as `cd <absolute slot path> && <verification.check> --quick`, the
 full and the affected check as `bash "<plugin>/scripts/slot.sh" --run-check --slot <n> [--affected]`.
