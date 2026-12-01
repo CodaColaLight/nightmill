@@ -178,6 +178,7 @@ add bash test-spec-template.sh first
 add bash test-status-controls.sh
 add bash test-story-dedup.sh
 add bash test-watch-checks.sh
+add bash test-wc-padding.sh
 add bash test-worker-merge.sh
 # steps: end
   add claude "claude plugin validate"

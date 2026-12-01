@@ -87,9 +87,9 @@ long="[Story] $(printf 'Ä%.0s' $(seq 1 40))"
 printf '{"items":[%s]}\n' "$(item 3 "$long")" > "$tmp/fix/items.json"
 run_status scripts/status.sh
 # whole characters only: every lead byte 0xC3 of the title is followed by a continuation byte
-broken=$(tr '\303' 'L' < "$tmp/out.txt" | tr -d '\200-\277' | tr -d -c 'L' | wc -c)
-whole=$(tr -d -c '\303' < "$tmp/out.txt" | wc -c)
-cont=$(tr -d -c '\200-\277' < "$tmp/out.txt" | wc -c)
+broken=$(tr '\303' 'L' < "$tmp/out.txt" | tr -d '\200-\277' | tr -d -c 'L' | wc -c | tr -d ' ')
+whole=$(tr -d -c '\303' < "$tmp/out.txt" | wc -c | tr -d ' ')
+cont=$(tr -d -c '\200-\277' < "$tmp/out.txt" | wc -c | tr -d ' ')
 [ "$whole" = "$cont" ] || fail "a title is cut in the middle of a UTF-8 character ($whole lead bytes, $cont continuation bytes)"
 [ "$broken" = 33 ] || fail "the title is not cut after 33 characters ($broken)"
 echo "ok"
