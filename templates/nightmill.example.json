@@ -1,6 +1,6 @@
 {
   "$schema": "https://raw.githubusercontent.com/CodaColaLight/nightmill/main/schema/nightmill.schema.json",
-  "github": { "owner": "acme", "repo": "widgets", "projectNumber": 1 },
+  "github": { "owner": "acme", "repo": "widgets", "projectNumber": 1, "ghTimeoutSeconds": 60 },
   "maintainer": { "name": "Alex" },
   "board": {
     "statusField": "Status",

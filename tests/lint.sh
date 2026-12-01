@@ -1219,6 +1219,17 @@ for fw in 'README.md' 'skills/init/SKILL.md' 'tests/check.sh'; do
   grep -qF -- 'verification.platform' "$fw" || { echo "FAIL: $fw does not mention verification.platform"; fail=1; }
 done
 grep -E '^\| `verification` \|.*`platform`' README.md >/dev/null || { echo "FAIL: README.md: the verification row of the configuration table does not mention platform"; fail=1; }
+# Iteration 90 (#324): github.ghTimeoutSeconds is wired in the schema, the example and the README
+json_load schema/nightmill.schema.json
+gt=properties.github.properties.ghTimeoutSeconds
+[ "$(json_get "$gt.type")" = integer ] || { echo "FAIL: schema: github.ghTimeoutSeconds is not an integer"; fail=1; }
+[ "$(json_get "$gt.minimum")" = 1 ] || { echo "FAIL: schema: github.ghTimeoutSeconds minimum is not 1"; fail=1; }
+[ "$(json_get "$gt.maximum")" = 600 ] || { echo "FAIL: schema: github.ghTimeoutSeconds maximum is not 600"; fail=1; }
+[ "$(json_get "$gt.default")" = 60 ] || { echo "FAIL: schema: github.ghTimeoutSeconds default is not 60"; fail=1; }
+[ -n "$(json_get "$gt.description")" ] || { echo "FAIL: schema: github.ghTimeoutSeconds has no description"; fail=1; }
+json_load templates/nightmill.example.json
+[ "$(json_get github.ghTimeoutSeconds)" = 60 ] || { echo "FAIL: templates/nightmill.example.json does not mention github.ghTimeoutSeconds 60"; fail=1; }
+grep -E '^\| `github` \|.*`ghTimeoutSeconds`' README.md >/dev/null || { echo "FAIL: README.md: the github row of the configuration table does not mention ghTimeoutSeconds"; fail=1; }
 for fw in 'README.md|checkJobs' 'README.md|--quick' 'CONTRIBUTING.md|--quick' \
   'skills/workflow/SKILL.md|--quick' 'skills/workflow/SKILL.md|check: QUICK' 'skills/next/SKILL.md|--quick' \
   'skills/next/SKILL.md|check: QUICK' 'skills/fix/SKILL.md|--quick' 'skills/fix/SKILL.md|check: QUICK' \

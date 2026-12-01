@@ -45,6 +45,7 @@ EOF
 EOF
   printf '# Demo\n\nVersion 0.1.1. Apache License 2.0, see `LICENSE`.\n' > README.md
   cp "$here/scripts/release.sh" scripts/release.sh
+  mkdir -p scripts/lib; cp "$here/scripts/lib/gh.sh" scripts/lib/gh.sh
   git add -A; git commit -q -m init
   git remote add origin "$tpl_o"
   git push -q origin main

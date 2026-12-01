@@ -39,6 +39,7 @@ setup() {
     printf '# Changelog\n\n## Unreleased\n\n- A new thing.\n\n## 0.2.0 (2026-11-03)\n\n- A thing.\n' > CHANGELOG.md
     printf '# Demo\n\nVersion 0.2.0. Apache License 2.0.\n' > README.md
     cp "$here/scripts/release.sh" scripts/release.sh
+    mkdir -p scripts/lib; cp "$here/scripts/lib/gh.sh" scripts/lib/gh.sh
     git add -A; git commit -q -m "Release 0.2.0"
     git remote add origin "$O"
     git push -q origin HEAD:refs/heads/main

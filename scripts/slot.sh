@@ -57,6 +57,9 @@
 # Checks (bug 322): --release frees a slot only for a merged PR whose last commit is the tip of the local branch, as
 # the reap; --release and --abandon (of a finished take) refuse a slot whose worktree is on another branch;
 # --status creates nothing; a git older than 2.31 is named; gh runs with GH_PROMPT_DISABLED.
+# Time limit (iteration 90): every gh call goes through scripts/lib/gh.sh; one that has not answered within
+# github.ghTimeoutSeconds (default 60) is stopped with 'no answer from gh pr list within <N> s (github.ghTimeoutSeconds)'
+# and fails as any other failed gh call.
 # Run the check (--run-check; iteration 78): runs verification.check of the base branch's configuration (with
 # " --affected" appended when given) with bash -c in the foreground in <root>/slot-N; its output and exit code are the
 # check's, and nothing else is printed. While it runs, a refresher subshell rewrites the "reported" time of the slot's
@@ -134,6 +137,7 @@ fi
 . "$(dirname "${BASH_SOURCE[0]}")/lib/json.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/lib/ledger.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/lib/baseconfig.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/lib/gh.sh"
 
 if ! gitdir=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
   # --path-format came with git 2.31: an older git is named, not taken for a missing checkout (bug 322)
@@ -162,6 +166,7 @@ main=$(dirname "$gitdir")
   else
     json_load "$cfg" || exit 1
   fi
+  gh_timeout_set "$(json_get github.ghTimeoutSeconds)"
 }
 
 q() { json_get "$1"; }
@@ -390,7 +395,7 @@ reap_all() {
       echo "slot $n: not checked for a merged PR (gh is not on the PATH)" >&2; continue
     fi
     tmpf=$(mktemp "${TMPDIR:-/tmp}/nightmill-slot.XXXXXX"); errf=$(mktemp "${TMPDIR:-/tmp}/nightmill-slot.XXXXXX")
-    if ! gh pr list --state merged --head "$branch" --json number,headRefOid,createdAt,mergedAt,closingIssuesReferences > "$tmpf" 2> "$errf"; then
+    if ! gh_call pr list --state merged --head "$branch" --json number,headRefOid,createdAt,mergedAt,closingIssuesReferences > "$tmpf" 2> "$errf"; then
       echo "slot $n: not checked for a merged PR ($(head -n 1 "$errf"))" >&2
       rm -f "$tmpf" "$errf"; continue
     fi
@@ -971,7 +976,7 @@ if [ "$release" != 0 ]; then
   tip=$(git -C "$dir" rev-parse "refs/heads/$branch") || { echo "git rev-parse failed" >&2; exit 1; }
   # a failed git or gh call: its own text, then one line of ours, exit 1 (iteration 57, #329)
   git fetch origin "$base_branch" || { echo "git fetch failed" >&2; exit 1; }
-  prjson=$(gh pr list --state merged --head "$branch" --json number,headRefOid,createdAt,mergedAt,closingIssuesReferences) || { echo "gh pr list failed" >&2; exit 1; }
+  prjson=$(gh_call pr list --state merged --head "$branch" --json number,headRefOid,createdAt,mergedAt,closingIssuesReferences) || { echo "gh pr list failed" >&2; exit 1; }
   tmpf=$(mktemp "${TMPDIR:-/tmp}/nightmill-slot.XXXXXX"); printf '%s\n' "$prjson" > "$tmpf"
   flat=$(JSON_MODE=flat JSON_FILE="$tmpf" LC_ALL=C awk -f "$JSON_LIB_DIR/json.awk" 2>/dev/null) || flat=""
   rm -f "$tmpf"

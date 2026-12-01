@@ -416,7 +416,7 @@ The schema documents every key; the short version:
 
 | Key | What it holds |
 |---|---|
-| `github` | `owner`, `repo`, `projectNumber` of the board |
+| `github` | `owner`, `repo`, `projectNumber` of the board, and the longest a script waits for one `gh` call (`ghTimeoutSeconds`, default 60, 1 to 600; the guard waits at most 20) |
 | `maintainer.name` | Who sets Ready and Approved |
 | `board` | Field names, status names, priority order |
 | `labels`, `areas`, `invariants` | Label scheme, area options, the project's rules (rendered into the issue forms) |

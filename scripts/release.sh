@@ -18,12 +18,19 @@
 # Exit codes: 0 done, 1 refused (one line "refused: <reason>" on stderr), 2 usage error, a missing tool or an
 # unexpected error. Needs git, and gh unless --no-pr or --no-release say otherwise. No jq. The repository is
 # the one this script lives in.
+# Every gh call goes through scripts/lib/gh.sh (iteration 90) with a limit of 60 s (release.sh reads no config, so
+# github.ghTimeoutSeconds does not apply): a call that has not answered by then is stopped with 'no answer from gh
+# <command> within 60 s (github.ghTimeoutSeconds)'. A timed-out gh auth status or gh release view refuses with that
+# line; a timed-out gh release create or gh pr create fails as any failed step (exit 2, a prepare is rolled back).
 set -euo pipefail
 usage_text='usage: scripts/release.sh --version X.Y.Z [--dry-run] [--no-pr]
        scripts/release.sh --version X.Y.Z --publish [--dry-run] [--no-release]'
 for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
 unset CDPATH
 export GH_PROMPT_DISABLED=1
+# shellcheck source=scripts/lib/gh.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/gh.sh"
+gh_timeout_set ""
 
 usage() {
   echo "$usage_text" >&2
@@ -47,7 +54,7 @@ done
 # unexpected error: on_exit removes the temporary files, rolls back a prepare that has started and exits 2.
 expected=0; phase=""; tmpfiles=()
 # the names newtmp sets with printf -v, assigned here so shellcheck sees them (SC2154)
-tmpc=""; notes=""; tmpf=""; body=""
+tmpc=""; notes=""; tmpf=""; body=""; gherr=""
 refuse() { echo "refused: $*" >&2; expected=1; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || { echo "missing tool: $1" >&2; expected=1; exit 2; }; }
 rollback() {
@@ -77,7 +84,12 @@ ghneeded=1
 if [ "$publish" = 1 ]; then [ "$norel" = 0 ] || ghneeded=0; else [ "$nopr" = 0 ] || ghneeded=0; fi
 if [ "$ghneeded" = 1 ]; then
   need gh
-  [ "$dry" = 0 ] || gh auth status >/dev/null 2>&1 || refuse "gh is not logged in (gh auth login)"
+  if [ "$dry" = 1 ]; then
+    newtmp gherr; grc=0
+    gh_call auth status > /dev/null 2> "$gherr" || grc=$?
+    [ "$grc" != 124 ] || refuse "$(tail -n 1 "$gherr" | tr -d '\r')"
+    [ "$grc" = 0 ] || refuse "gh is not logged in (gh auth login)"
+  fi
 fi
 
 root=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -197,13 +209,19 @@ if [ "$publish" = 1 ]; then
   else
     echo "tag $tag is already on origin at $(git rev-parse --short "$cand")"
   fi
-  if [ "$norel" = 0 ] && gh release view "$tag" >/dev/null 2>&1; then
+  vrc=1
+  if [ "$norel" = 0 ]; then
+    newtmp gherr; vrc=0
+    gh_call release view "$tag" > /dev/null 2> "$gherr" || vrc=$?
+    [ "$vrc" != 124 ] || refuse "$(tail -n 1 "$gherr" | tr -d '\r')"
+  fi
+  if [ "$norel" = 0 ] && [ "$vrc" = 0 ]; then
     echo "the GitHub Release $tag already exists"
   elif [ "$norel" = 0 ]; then
     newtmp tmpc; newtmp notes
     gshow origin/main:CHANGELOG.md > "$tmpc"
     section "$version" "$tmpc" > "$notes"
-    gh release create "$tag" --title "nightmill $version" --notes-file "$notes" --verify-tag --latest
+    gh_call release create "$tag" --title "nightmill $version" --notes-file "$notes" --verify-tag --latest
   fi
   exit 0
 fi
@@ -286,6 +304,6 @@ newtmp body
 } > "$body"
 git push -q -u origin "$rbranch"
 phase=pushed
-gh pr create --base main --head "$rbranch" --title "Release $version" --body-file "$body"
+gh_call pr create --base main --head "$rbranch" --title "Release $version" --body-file "$body"
 phase=""
 git switch -q main

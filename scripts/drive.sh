@@ -19,6 +19,10 @@
 # --output-format json --max-turns <T> --max-budget-usd <B> in the main checkout. After every step it appends one
 # run line to <worktrees.root>/.slots/ledger.tsv (lib/ledger.sh). It sets no board status and adds none. The lock is <git common dir>/nightmill-drive.lock (one driver per repository), the kill
 # switch <git common dir>/nightmill-stop (only its existence counts; the driver never creates or removes it).
+# Every gh call goes through scripts/lib/gh.sh (iteration 90): one that has not answered within github.ghTimeoutSeconds
+# (default 60) is stopped with 'no answer from gh <command> within <N> s (github.ghTimeoutSeconds)'; a gh auth status
+# that times out gives that line where 'gh is not signed in' would stand, a timed-out gh pr list of the summary, gh api
+# user or gh issue view prints 'drive: <the line>' on standard error, and the run goes on as after any other failure.
 # Each step runs as its own process group; whatever is left of it after the step is sent TERM, after 5 seconds KILL.
 # The run's files (each step's .json and .err, summary.md) are kept in a mktemp folder named on the last line.
 # Exit code 0 the run ended for a reason of the loop (nothing to pick, a tie, the time limit, the kill switch after
@@ -38,6 +42,8 @@ here=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$here/lib/baseconfig.sh"
 # shellcheck source=scripts/lib/ledger.sh
 . "$here/lib/ledger.sh"
+# shellcheck source=scripts/lib/gh.sh
+. "$here/lib/gh.sh"
 
 stop2() { echo "drive: $*" >&2; exit 2; }
 one_line() { tr '\r\n' '  ' < "$1" | sed -e 's/  */ /g' -e 's/^ //' -e 's/ $//'; }
@@ -51,6 +57,7 @@ cfg=$base_cfg_file
 if [ ! -f "$cfg" ]; then stop2 "no $cfg (run /nightmill:init)"; fi
 if ! json_load "$cfg"; then [ -z "$base_cfg_tmp" ] || rm -f "$base_cfg_tmp"; exit 2; fi
 [ -z "$base_cfg_tmp" ] || rm -f "$base_cfg_tmp"
+gh_timeout_set "$(json_get github.ghTimeoutSeconds)"
 
 # raw_of <path>: the kind and the value of a node, tab separated ("" when absent)
 raw_of() {
@@ -124,6 +131,7 @@ step_pg=""
 steps=0
 gh_ok=""           # "", yes or no: gh auth status was run
 gh_why=""
+gh_late=""         # the time line of a gh auth status that timed out, else ""
 left_total=0
 not_ended=""
 cleaning=0
@@ -169,17 +177,23 @@ end_group() {
 
 gh_auth() {
   [ -z "$gh_ok" ] || return 0
-  if gh auth status > "$run/auth.out" 2> "$run/auth.err"; then gh_ok=yes; else
+  local arc=0
+  gh_call auth status > "$run/auth.out" 2> "$run/auth.err" || arc=$?
+  if [ "$arc" = 0 ]; then gh_ok=yes; else
     gh_ok=no
-    gh_why=$(one_line "$run/auth.err")
-    [ -n "$gh_why" ] || gh_why=$(one_line "$run/auth.out")
+    if [ "$arc" = 124 ]; then
+      gh_late=$(tail -n 1 "$run/auth.err" | tr -d '\r'); gh_why=$gh_late
+    else
+      gh_why=$(one_line "$run/auth.err")
+      [ -n "$gh_why" ] || gh_why=$(one_line "$run/auth.out")
+    fi
   fi
 }
 
 # read_board <file>: gh project item-list into <file>.tsv: number, type, status, priority, labels (,a,b,), title
 read_board() {
   local f=$1
-  if ! gh project item-list "$project" --owner "$owner" --limit 200 --format json > "$f.json" 2> "$f.err"; then
+  if ! gh_call project item-list "$project" --owner "$owner" --limit 200 --format json > "$f.json" 2> "$f.err"; then
     board_why=$(one_line "$f.err"); return 1
   fi
   if ! JSON_MODE=flat JSON_FILE="$f.json" LC_ALL=C awk -f "$JSON_LIB_DIR/json.awk" > "$f.flat" 2> "$f.err"; then
@@ -223,7 +237,7 @@ title_of() { # title_of <title>: without a leading [Bug] or [Story], at most 80 
 money() { LC_ALL=C awk -v x="$1" 'BEGIN { printf "%.2f", x }'; }
 
 build_summary() { # build_summary <start|end> <reason>
-  local kind=$1 reason=$2 end_s head over prs_ok=0 rows="" p=0 m=0 o=0 b=0 s=0 k sum="0" nocost=0 text n step kk before title after pr state outcome why line rest avail block cut more c rf len used
+  local kind=$1 reason=$2 end_s head over prs_ok=0 prc rows="" p=0 m=0 o=0 b=0 s=0 k sum="0" nocost=0 text n step kk before title after pr state outcome why line rest avail block cut more c rf len used
   ledger_clock; end_s=$ledger_s
   head="**nightmill driver run** $(ledger_stamp "$start_s") to $(ledger_stamp "$end_s") UTC ($(ledger_duration $((end_s - start_s))))."
   if [ "$kind" = start ]; then head="$head Did not start: $reason."; else head="$head Ended: $reason."; fi
@@ -232,7 +246,10 @@ build_summary() { # build_summary <start|end> <reason>
     : > "$run/after.tsv"; : > "$run/prs.tsv"
     if [ "$steps" -gt 0 ]; then
       if read_board "$run/board-after" >/dev/null 2>&1; then cp "$run/board-after.tsv" "$run/after.tsv"; fi
-      if gh pr list --repo "$owner/$repo" --state all --limit 100 --json number,state,closingIssuesReferences > "$run/prs.json" 2> "$run/prs.err" \
+      prc=0
+      gh_call pr list --repo "$owner/$repo" --state all --limit 100 --json number,state,closingIssuesReferences > "$run/prs.json" 2> "$run/prs.err" || prc=$?
+      if [ "$prc" = 124 ]; then echo "drive: $(tail -n 1 "$run/prs.err" | tr -d '\r')" >&2; fi
+      if [ "$prc" = 0 ] \
         && JSON_MODE=flat JSON_FILE="$run/prs.json" LC_ALL=C awk -f "$JSON_LIB_DIR/json.awk" > "$run/prs.flat" 2>/dev/null; then
         # issue TAB newest pr TAB its state
         LC_ALL=C awk -F '\t' '
@@ -364,9 +381,9 @@ finish() {
   else
     gh_auth
     if [ "$gh_ok" != yes ]; then
-      echo "drive: summary not posted: gh is not signed in"
+      echo "drive: summary not posted: ${gh_late:-gh is not signed in}"
       [ "$code" != 0 ] || code=1
-    elif gh issue comment "$summary_issue" --repo "$owner/$repo" --body-file "$run/summary.md" > "$run/comment.out" 2> "$run/comment.err"; then
+    elif gh_call issue comment "$summary_issue" --repo "$owner/$repo" --body-file "$run/summary.md" > "$run/comment.out" 2> "$run/comment.err"; then
       echo "drive: summary posted to #$summary_issue"
     else
       err=$(one_line "$run/comment.err")
@@ -420,7 +437,9 @@ own_lock=1
 
 if [ -e "$stopfile" ]; then cannot "the kill switch is set (.git/nightmill-stop)"; fi
 gh_auth
-if [ "$gh_ok" != yes ]; then cannot "gh is not signed in: $gh_why"; fi
+if [ "$gh_ok" != yes ]; then
+  if [ -n "$gh_late" ]; then cannot "$gh_late"; else cannot "gh is not signed in: $gh_why"; fi
+fi
 command -v claude >/dev/null 2>&1 || cannot "claude is not on the PATH"
 if ! git -C "$main" fetch origin > "$run/fetch.out" 2> "$run/fetch.err"; then cannot "git fetch origin failed: $(one_line "$run/fetch.err")"; fi
 
@@ -485,13 +504,22 @@ status_of() { LC_ALL=C awk -F '\t' -v n="$2" '$1 == n { print $3; exit }' "$1" 2
 
 # breach <n> <reason> <status> <work>: iteration 53 decision 9 by the driver: one comment, the label blocked, no status
 breach() {
-  local n=$1 reason=$2 status=$3 work=$4 key found=0 err
+  local n=$1 reason=$2 status=$3 work=$4 key found=0 err urc vrc
   key=$(printf '%s\n' "$reason" | grep -o 'limits\.[A-Za-z.]*[A-Za-z]' | tail -n 1 || true)
   if [ "$login_read" = 0 ]; then
     login_read=1
-    agent_login=$(gh api user -q .login 2> "$run/user.err" | tr -d '\r\n ') || agent_login=""
+    urc=0
+    agent_login=$(gh_call api user -q .login 2> "$run/user.err") || urc=$?
+    if [ "$urc" = 0 ]; then agent_login=$(printf '%s' "$agent_login" | tr -d '\r\n '); else agent_login=""; fi
+    if [ "$urc" = 124 ]; then echo "drive: $(tail -n 1 "$run/user.err" | tr -d '\r')" >&2; fi
   fi
-  if [ -n "$agent_login" ] && gh issue view "$n" --repo "$owner/$repo" --json comments > "$run/view-$n.json" 2> "$run/view-$n.err" \
+  vrc=1
+  if [ -n "$agent_login" ]; then
+    vrc=0
+    gh_call issue view "$n" --repo "$owner/$repo" --json comments > "$run/view-$n.json" 2> "$run/view-$n.err" || vrc=$?
+    if [ "$vrc" = 124 ]; then echo "drive: $(tail -n 1 "$run/view-$n.err" | tr -d '\r')" >&2; fi
+  fi
+  if [ "$vrc" = 0 ] \
     && JSON_MODE=flat JSON_FILE="$run/view-$n.json" LC_ALL=C awk -f "$JSON_LIB_DIR/json.awk" > "$run/view-$n.flat" 2>/dev/null; then
     if LC_ALL=C awk -F '\t' -v who="$agent_login" -v key="$key" '
       match($1, /^comments\[[0-9]+\]/) {
@@ -507,11 +535,11 @@ breach() {
   if [ "$found" = 0 ]; then
     printf 'Stopped by a limit: %s. Labelled blocked; the board status (%s) and the work (%s) are left as they are for the maintainer.\n' \
       "$reason" "$status" "$work" > "$run/breach-$n.md"
-    if ! gh issue comment "$n" --repo "$owner/$repo" --body-file "$run/breach-$n.md" > "$run/breach-$n.out" 2> "$run/breach-$n.err"; then
+    if ! gh_call issue comment "$n" --repo "$owner/$repo" --body-file "$run/breach-$n.md" > "$run/breach-$n.out" 2> "$run/breach-$n.err"; then
       echo "drive: the comment on #$n could not be posted: $(one_line "$run/breach-$n.err")" >&2
     fi
   fi
-  if ! (cd "$main" && gh issue edit "$n" --add-label blocked) > "$run/label-$n.out" 2> "$run/label-$n.err"; then
+  if ! (cd "$main" && gh_call issue edit "$n" --add-label blocked) > "$run/label-$n.out" 2> "$run/label-$n.err"; then
     err=$(head -n 1 "$run/label-$n.err")
     echo "The label blocked could not be added: $err; /init creates it."
   fi

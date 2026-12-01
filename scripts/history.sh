@@ -9,7 +9,9 @@
 # check fix rounds per issue, the cost per issue and the slot utilisation; the time issues stayed at each board status
 # comes from the board's status changes, read with one query, the only gh command it calls (a read):
 #   gh api graphql -f query='query($o: String!, $n: Int!, $after: String) { repositoryOwner(login: $o) { ... } }'
-# A board that cannot be read gives ? and a note, never 0. The text (default), one JSON line (--json) or one static
+# The call goes through scripts/lib/gh.sh: one that has not answered within github.ghTimeoutSeconds (default 60) is
+# stopped, and its line 'no answer from gh api graphql within <N> s (github.ghTimeoutSeconds)' is the board note
+# (iteration 90). A board that cannot be read gives ? and a note, never 0. The text (default), one JSON line (--json) or one static
 # page, <dir>/index.html, that needs no network (--html). It writes nothing else and sets nothing on GitHub. The
 # computation is in lib/history.awk. Exit 0 when it printed or wrote its output, 1 for a record that cannot be read
 # or a page that cannot be written, 2 for a usage error, outside a checkout or without the config.
@@ -22,6 +24,7 @@ usage() { echo "$usage_text" >&2; exit 2; }
 here=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$here/lib/json.sh"
 . "$here/lib/ledger.sh"
+. "$here/lib/gh.sh"
 
 # when <stamp> is a real UTC stamp, its seconds since 1970 in t_s (the stamp printed back from them is the same)
 stamp_ok() {
@@ -63,6 +66,7 @@ main=$(dirname "$gitdir")
 cfg="$main/.claude/nightmill.json"
 [ -f "$cfg" ] || { echo "no $cfg (run /nightmill:init)" >&2; exit 2; }
 json_load "$cfg" || exit 2
+gh_timeout_set "$(json_get github.ghTimeoutSeconds)"
 root_rel=$(json_get worktrees.root); root_rel=${root_rel:-"../$(basename "$main")-wt"}
 if [ -d "$main/$root_rel" ]; then root=$(cd "$main/$root_rel" && pwd); else root="$main/$root_rel"; fi
 record="$root/.slots/ledger.tsv"
@@ -94,8 +98,8 @@ else
   after=""; page=0
   while :; do
     page=$((page + 1))
-    if [ -z "$after" ]; then set -- gh api graphql -f query="$query" -f o="$owner" -F n="$number"
-    else set -- gh api graphql -f query="$query" -f o="$owner" -F n="$number" -f after="$after"; fi
+    if [ -z "$after" ]; then set -- gh_call api graphql -f query="$query" -f o="$owner" -F n="$number"
+    else set -- gh_call api graphql -f query="$query" -f o="$owner" -F n="$number" -f after="$after"; fi
     if ! "$@" > "$tmp/page.json" 2> "$tmp/err"; then
       board=0; board_note=$(one_line "$tmp/err"); board_note=${board_note:-gh api graphql failed}; break
     fi
