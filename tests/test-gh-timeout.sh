@@ -152,7 +152,13 @@ fakegh "$hang"
 GH_SECONDS=1
 timed gh_call pr list
 [ "$rc" = 124 ] || bad "9: the repeat of case 1 returned $rc"
-"$real_sleep" 1
+# a killed process can stay visible a while (macOS, Git Bash): wait up to 5 s for the recorded sleeps to end
+for _ in $(seq 1 25); do
+  left=0
+  while read -r p; do [ -n "$p" ] && kill -0 "$p" 2>/dev/null && left=1; done < "$tmp/sleeps"
+  [ "$left" = 0 ] && break
+  "$real_sleep" 0.2
+done
 while read -r p; do
   [ -n "$p" ] || continue
   if kill -0 "$p" 2>/dev/null; then bad "9: a sleep (pid $p) is still running"; kill "$p" 2>/dev/null; fi
