@@ -394,9 +394,10 @@ Read and run on `b98cef9` ("chore: raise the check budget to 360 s ..."), the ba
      sleeping process. With `GH_SECONDS=600`, it makes 10 calls of a fake gh that exits 0 at once, so the parent's
      TERM reaches the watchdog at different points of its start, the window between `&` and `s=$!` among them. Ten
      calls keep the step short (each starts a bash fake gh and a bash fake `sleep`, which is slow in Git Bash), and
-     case 10 covers the window by reading the code. One second after the last call returns, `kill -0` fails for every
-     pid in `$tmp/sleeps`. It also runs case 1 once more under the fake `sleep` and checks the same 1 s after it
-     returns. (On bash older than 5.1 the double race of decision 3 could leave one sleep; it needs two races at once
+     case 10 covers the window by reading the code. It also runs case 1 once more under the fake `sleep`. After that
+     call returns, the test polls every 0.2 s for up to 5 s until `kill -0` fails for every pid in `$tmp/sleeps`, and
+     fails for any pid that is still running then: a killed process can stay visible for a while on macOS and in Git
+     Bash, so a fixed 1 s wait failed there (#465). (On bash older than 5.1 the double race of decision 3 could leave one sleep; it needs two races at once
      in 10 calls, and CI runs bash 5.)
   10. **The flag check follows every sleep (code reading).** The window between `sleep ... &` and `s=$!` is a few
       instructions wide, and no test can make a TERM land in it on demand: case 9 only makes it likely. So the test

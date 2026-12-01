@@ -8,7 +8,6 @@ set -u
 root=$(cd "$(dirname "$0")/.." && pwd)
 src="$root/tests/test-gh-timeout.sh"
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/nm-gh-slow.XXXXXX") || exit 1
-trap 'rm -rf "$tmp"' EXIT
 fail=0
 bad() { echo "FAIL: $*"; fail=1; }
 
@@ -25,13 +24,19 @@ pre=$(grep -n '^# 1\. ' "$src" | head -1 | cut -d: -f1)
 } > "$tmp/case9.sh"
 
 real_sleep=$(command -v sleep)
+pids="$tmp/survivor-pids"
+: > "$pids"
+# the stand-in that ignores TERM must not outlive this test
+trap 'while read -r p; do [ -n "$p" ] && kill -9 "$p" 2>/dev/null; done < "$pids"; rm -rf "$tmp"' EXIT
+
 mkdir -p "$tmp/slow"
 cat > "$tmp/slow/sleep" <<EOS
 #!/usr/bin/env bash
 # a sleep that dies 1.6 s after TERM, as a slow runner would end it
-trap '"$real_sleep" 1.6; exit 143' TERM
 "$real_sleep" "\$@" &
-wait \$!
+c=\$!
+trap 'kill \$c 2>/dev/null; "$real_sleep" 1.6; exit 143' TERM
+wait \$c
 EOS
 chmod +x "$tmp/slow/sleep"
 
@@ -42,5 +47,29 @@ case "$out" in
   *) bad "the extracted case 9 did not run to its end: $out" ;;
 esac
 
+# a sleep that really survives the timeout: the timer sleep (1 s) of the hanging call leaves a 120 s sleep behind and
+# records its pid in the list that case 9 reads (the first PATH folder of case 9 is its fake sleep folder)
+mkdir -p "$tmp/stubborn"
+cat > "$tmp/stubborn/sleep" <<EOS
+#!/usr/bin/env bash
+if [ "\$1" = 1 ]; then
+  "$real_sleep" 120 > /dev/null 2>&1 < /dev/null &
+  echo \$! >> "$pids"
+  echo \$! >> "\${PATH%%:*}/../sleeps"
+fi
+exec "$real_sleep" "\$@"
+EOS
+chmod +x "$tmp/stubborn/sleep"
+
+t0=$SECONDS
+PATH="$tmp/stubborn:$PATH" bash "$tmp/case9.sh" > "$tmp/stubborn.out" 2>&1 < /dev/null
+out=$(cat "$tmp/stubborn.out")
+el=$((SECONDS - t0))
+case "$out" in
+  *"FAIL: 9: a sleep (pid "*") is still running"*) ;;
+  *) bad "case 9 does not fail when a recorded sleep survives the timeout: $out" ;;
+esac
+[ "$el" -le 25 ] || bad "case 9 took ${el}s with a surviving sleep; the wait is not bounded"
+
 [ "$fail" = 0 ] || exit 1
-echo "OK: case 9 tolerates a slow teardown"
+echo "OK: case 9 tolerates a slow teardown and still catches a surviving sleep"
