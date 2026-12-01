@@ -41,7 +41,8 @@ label `blocked`, `Stopped: limit: <reason>. Labelled blocked.`; no status is set
 2. **Decide whether it is a bug.** If the fix needs one of `escalation.storyTriggers` or a design choice,
    stop: say so and suggest the maintainer files it as a story (`/story`). Then, with `review.fastLane` set, print
    the lane line of "The fast lane", rule 2.
-3. **Set the status to In progress** and read it back (`gh project item-list`, `gh project field-list`,
+3. **The claim** (rule 5 of **Picking an issue** in the `workflow` skill, `<expected>` Ready) comes first, before
+   the status and before the room check. Then **Set the status to In progress** and read it back (`gh project item-list`, `gh project field-list`,
    `gh project item-edit`). Before it, check the room on the machine (**Parallel work** in the `workflow` skill).
    Work in a slot: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --take <git.fixPrefix><number>-<slug> --issue <number> --kind bug`
    (the bug's issue number twice: in the branch, and in the slot's marker so that the slot shows the bug); `--release N` after the
@@ -49,7 +50,9 @@ label `blocked`, `Stopped: limit: <reason>. Labelled blocked.`; no status is set
    `git fetch origin`, then `git switch -c <git.fixPrefix><number>-<slug> origin/<git.baseBranch>`. In a slot every git
    command, the session's own included, is `git -C <slot path> ...` with the absolute slot path, never
    `cd <slot> && git ...`. Right after the take
-   report the step `slot-taken` (see "Reporting the steps" below); from here on every step is reported there.
+   report the step `slot-taken` (see "Reporting the steps" below); from here on every step is reported there. Then
+   post **the claim comment** (step 5 of **The claim** in the `workflow` skill; without slots right after the
+   `git switch -c`, slot `none`). `/fix` keeps the assignment after the pull request opens and after it merges.
 4. **Have the bug reproduced first, then hand the fix to the fixer.** In the fast lane (`review.fastLane`) see "The
    fast lane"; otherwise: the session never writes the test or the code itself. A subagent in the role `tester` writes a regression test that fails for
    the reason in the issue (see "The tester" below); then a subagent in the role `fixer` fixes the cause with the
@@ -900,9 +903,12 @@ differences (step 7 does not run: `/fix all` watches no pull request):
   3. **A start**, for the first waiting bug that overlaps no bug in flight (see "Overlapping bugs wait"): read it
      (`gh issue view N --json number,title,labels,body`) and record its named files; step 2 (is it a bug?): a story is
      skipped as `needs a story`, with no status change and no slot, and the start goes on with the next waiting bug;
-     check the room for the take (the take's warm-up is a slot build), then take with the form of step 3,
+     then **The claim** (rule 5 of **Picking an issue** in the `workflow` skill, `<expected>` Ready): a bug assigned
+     to another login (its step 1), or one that fails its step 2, 3 or 4, is skipped, with no status, no slot and the
+     take-back of its step 4 when it applies; it does not count toward the run limit, and the start goes on with the
+     next waiting bug. Check the room for the take (the take's warm-up is a slot build), then take with the form of step 3,
      `--take <git.fixPrefix><number>-<slug> --issue <number> --kind bug` (see "One take at a time"). On
-     `Slot <n> is yours`: the claim, once the claim protocol exists, then set In progress and read it back, report
+     `Slot <n> is yours`: **the claim comment**, then set In progress and read it back, report
      `slot-taken`, and go on with "The tester" (count, room, launch). On `all <k> slots are busy`: the bug stays first
      in waiting, and no start is tried until an event that could free a slot. On any other failure of the take, the
      run stops (see "The whole run stops"). Then try the next start, from 2.
@@ -912,7 +918,9 @@ differences (step 7 does not run: `/fix all` watches no pull request):
   6. **The end.** The run ends when waiting is empty after the last board read and nothing is in flight. It also ends
      when nothing of this run is in flight but bugs are still waiting: then the last take failed, and no slot can free
      in this run. Those bugs are listed as not started, with
-     `no slot frees in this run: <each busy slot and what holds it, from slot --status>`. A busy slot therefore never
+     `no slot frees in this run: <each busy slot and what holds it, from slot --status>`. A bug listed as not started
+     whose assignment this run's claim added (its step 2) has it removed (`gh issue edit <n> --remove-assignee @me`),
+     so that a bug nobody works on shows no assignee. A busy slot therefore never
      ends the run while a bug of this run is still in flight; it ends the run only when nothing this run does can free
      one.
 
@@ -1007,7 +1015,7 @@ differences (step 7 does not run: `/fix all` watches no pull request):
 
   `<the Stopped: line of the cause> Not started: #<n>, #<n> | none. Stopped in flight: #<n> at <step>, #<n> at <step> | none.`
 - **Never** merge any other way than with `git.mergeFlags` on a complete fix, push to the base branch,
-  close an issue by hand (the PR's `Fixes #N` does), or edit an issue. Never set Ready or Approved.
+  close an issue by hand (the PR's `Fixes #N` does), or edit an issue's title or body. Never set Ready or Approved.
 - **End with a table:** after the `Stopped:` line when there is one, and after every agent of the run has returned,
   one table and one count line:
 
@@ -1021,6 +1029,8 @@ differences (step 7 does not run: `/fix all` watches no pull request):
   | #<n> <title> | skipped | - | <s> held: uncommitted files | not reproduced: <the reason> | - |
   | #<n> <title> | skipped | - | <s> held: local commits, not pushed | <why it was skipped> | <...> |
   | #<n> <title> | skipped | - | - | needs a story | - |
+  | #<n> <title> | skipped | - | - | assigned to <logins> | - |
+  | #<n> <title> | skipped | - | - | claim failed: <the stop line without "Stopped: "> | - |
   | #<n> <title> | stopped | - | <s> held | stopped at <step> | - |
   | #<n> <title> | stopped | #<pr>, draft, auto-merge off: rebase conflict | <s> held | rebase conflict in <files> | <...> |
   | #<n> <title> | not started | - | - | run limit of <k> reached / the run stopped / no slot frees in this run: <...> | - |
@@ -1030,7 +1040,8 @@ differences (step 7 does not run: `/fix all` watches no pull request):
 
   `<title>` is without a leading `[Bug] `. A bug stopped by a rebase conflict has `-` in the PR column for every tail
   but `draft`, and counts under `<c> stopped`. "The check of decision 2" is the check of "Freeing the slot once the PR is
-  open" that failed. The rows are the started bugs in the order they started, then the skipped `needs a story` bugs
+  open" that failed. The rows are the started bugs in the order they started, then the skipped `needs a story`,
+`assigned to` and `claim failed` bugs
   and the not-started bugs in the order of waiting. Verified is `check <green | red>`, then `manual check done`,
   `manual check not done: <why>` or `manual check not needed`; with `review.fastLane` set, the cell of a bug that
   stayed in the fast lane begins with `fast lane, no code review; `, and one that left it begins with

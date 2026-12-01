@@ -83,6 +83,10 @@ written below.
 - At In progress or Review (the edit check above runs as today), step 2.1 reads the status back and finds the spec;
   then find the story's own artefacts and where it resumes ("Resuming a story" below), print the resume line, and go
   on from there; a refusal there changes nothing.
+- **The claim** (rule 5 of **Picking an issue** in the `workflow` skill), after the check for a body edited after the
+  spec comment and the resume, before step 2.1. A resumed run claims with the status found as `<expected>` (In
+  progress, Review, or Done for an open issue of a story in several pull requests, row N2a). `/next` keeps the
+  assignment after the pull request opens and after it merges.
 
 ## 2. Implement the approved story
 
@@ -106,7 +110,9 @@ written below.
    story" says ("The slot" there). In a slot every git command, the session's own
    included, is `git -C <slot path> ...` with the absolute slot path, never `cd <slot> && git ...`.
    Respect the agent limit and `parallel.hotFiles`. Right after the take report the step `slot-taken` (see
-   "Reporting the steps" below); from here on every step is reported there.
+   "Reporting the steps" below); from here on every step is reported there. Then post **the claim comment** (step 5
+   of **The claim** in the `workflow` skill; without slots right after the `git switch -c`, slot `none`). Each part of
+   a story in several pull requests has a branch of its own and so a comment of its own.
 3. **Have the tests written first, then hand the coding to the implementer.**
    The session never writes the tests or the code itself. A subagent in the role `tester` writes the failing tests
    from the spec (see "The tester" below); then a subagent in the role `implementer` writes the code that makes them
@@ -251,7 +257,8 @@ written below.
      producer of its first round as "The slot" (N6) does: with slots `--take <branch> --issue <n> --kind story`, then the
      report `resumed` (role `session`), the slot held until the merge; a take that fails is the hand-over with the
      reason `the slot could not be taken: <the take's line>`; without slots `git switch <branch>` (the tree clean,
-     else the hand-over with the reason `the checkout is not clean`).
+     else the hand-over with the reason `the checkout is not clean`). Row N1 posts **the claim comment** once it has this checkout (the slot that holds
+     the branch, the take above or the `git switch`).
    - **The tester's files.** The round guards them as "The tester's files" does, with this run's `<tester files>`,
      `<tester blobs>` and `<tester originals>` as the review rounds and disputes left them, and records `<round base>`
      by rule 2 there before every launch of the implementer. A resumed run (row N1) builds them before the producer of
@@ -394,6 +401,7 @@ branch is taken with `--take <branch> --issue <n> --kind story`, `<n>` the story
 the existing local branch). Without
 slots, the session's checkout is switched to it (`git switch <branch>`, the tree clean). Right after, report the step
 `resumed` (role `session`) to the slot, so that it shows `running` again; from there every step is reported as today.
+Then post **the claim comment** (step 5 of **The claim** in the `workflow` skill).
 A take that fails because the branch is checked out elsewhere stops with the take's line, as every failed take does.
 
 **The tester's files in a resumed code review** (N9). The dead run's `<tester files>` are not known. Take as
