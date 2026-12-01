@@ -3,7 +3,7 @@
 # The rules and the texts are in docs/specs/iteration-53-run-limits.md (decision 3).
 #
 #   gate.sh [--issue <n>] [--slot <s>] [--role <role> --turns <t>]
-#   gate.sh -h | --help
+#   gate.sh -h | --help        # print the usage line on standard output and exit 0, in any position
 #
 # Run it from inside any checkout of the project. It reads the base branch's .claude/nightmill.json
 # (scripts/lib/baseconfig.sh; limits, github.owner, github.repo, worktrees.root), the record
@@ -20,14 +20,14 @@
 # Exit code 0 go, 1 the project is paused, 2 cannot check (also a usage error), 3 a limit is breached, 4 the issue's
 # epic is paused.
 set -uo pipefail
+usage_text="usage: gate.sh [--issue <n>] [--slot <s>] [--role <role> --turns <t>]"
+for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
 
-usage_line="usage: gate.sh [--issue <n>] [--slot <s>] [--role <role> --turns <t>]"
-usage() { echo "$usage_line" >&2; exit 2; }
+usage() { echo "$usage_text" >&2; exit 2; }
 
 issue=""; slot=""; role=""; turns=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    -h|--help) echo "$usage_line"; exit 0 ;;
     --issue|--slot|--turns)
       [ $# -ge 2 ] || usage
       [[ "$2" =~ ^[1-9][0-9]{0,9}$ ]] || usage

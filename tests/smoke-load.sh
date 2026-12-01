@@ -254,8 +254,8 @@ echo "== usage and project errors"
 run a --nope
 code_is "unknown option" 2
 has_err "unknown option" "usage: load.sh [--porcelain]"
-run a -h
-code_is "-h" 2
+run a -x
+code_is "-x" 2
 set +e
 (cd "$tmp/outside" && GIT_CEILING_DIRECTORIES="$tmp" NIGHTMILL_LOAD_FIXTURE="$tmp/fx/a" bash "$L") > "$tmp/out.txt" 2> "$tmp/err.txt"
 code=$?

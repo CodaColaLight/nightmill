@@ -304,7 +304,7 @@ cp "$tmp/with-slots.json" .claude/nightmill.json
 
 echo "== errors"
 errpages="$tmp/errpages"; mkdir -p "$errpages"
-for args in "--nope" "--help" "--once --once"; do
+for args in "--nope" "-x" "--once --once"; do
   # shellcheck disable=SC2086
   run_d "$tmp/work" "$FIX" "$errpages" $args
   [ "$code" = 2 ] || fail "$args: exit code $code"

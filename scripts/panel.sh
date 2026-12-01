@@ -2,6 +2,7 @@
 # scripts/panel.sh - the slot lines the slots pane beside the Claude chat draws (nightmill).
 #
 #   panel.sh                print the records once and exit
+#   panel.sh -h | --help    print the usage line on standard output and exit 0
 #
 # Read-only. It runs slot.sh --status --porcelain once (no gh, no network) and prints, one per line, tab separated:
 # time (HH:MM:SS of the read), every (worktrees.panelRefreshSeconds, default 15), then noslots (no worktrees
@@ -13,8 +14,10 @@
 # invalid config. It writes nothing but two temporary files, removed on every exit. Needs git, bash and awk, no jq.
 # NIGHTMILL_NOW (seconds since 1970, local time taken as UTC) fixes the clock here and in slot.sh; the smoke test uses it.
 set -euo pipefail
+usage_text="usage: panel.sh"
+for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
 
-usage() { echo "usage: panel.sh" >&2; exit 2; }
+usage() { echo "$usage_text" >&2; exit 2; }
 die() { echo "panel: $*" >&2; exit 2; }
 
 [ "$#" -eq 0 ] || usage

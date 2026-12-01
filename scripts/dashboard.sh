@@ -3,6 +3,7 @@
 #
 #   dashboard.sh            rewrite the page every worktrees.dashboardRefreshSeconds seconds until Ctrl-C
 #   dashboard.sh --once     render it once and exit
+#   dashboard.sh -h | --help  print the usage line on standard output and exit 0
 #
 # Read-only. Each render runs status.sh --porcelain once (the cells of /status, from the same code) and, when that
 # fails, slot.sh --status --porcelain (no network), and writes one self-contained HTML page, built by
@@ -14,8 +15,10 @@
 # no checkout, no or invalid config, no owner or repo. Needs git, bash and awk, no jq.
 # NIGHTMILL_NOW (seconds since 1970) fixes the clock of the page and of the child scripts; the smoke test uses it.
 set -uo pipefail
+usage_text="usage: dashboard.sh [--once]"
+for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
 
-usage() { echo "usage: dashboard.sh [--once]" >&2; exit 2; }
+usage() { echo "$usage_text" >&2; exit 2; }
 die() { echo "dashboard: $*" >&2; exit 2; }
 
 once=0

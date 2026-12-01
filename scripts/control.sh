@@ -3,6 +3,7 @@
 # in docs/specs/iteration-30-load-controller.md.
 #
 #   control.sh                 # no arguments: the mode comes from parallel.controlMode (off, report or apply)
+#   control.sh -h | --help     # print the usage line on standard output and exit 0
 #
 # Run it from inside the project: any checkout or worktree of it. When the mode is off it prints one line and ends.
 # Otherwise it reads the agent limit, the slot count and the busy slots from the slot script of the same plugin, the
@@ -17,8 +18,10 @@
 # changed), 2 a usage error, no checkout, no or invalid config, an unusable NIGHTMILL_LOAD_FIXTURE or a failed slot
 # script.
 set -euo pipefail
+usage_text="usage: control.sh"
+for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
 
-if [ $# -gt 0 ]; then echo "usage: control.sh" >&2; exit 2; fi
+if [ $# -gt 0 ]; then echo "$usage_text" >&2; exit 2; fi
 
 here=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=scripts/lib/json.sh

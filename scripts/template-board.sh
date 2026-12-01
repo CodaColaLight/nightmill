@@ -2,6 +2,7 @@
 # scripts/template-board.sh - can /init copy nightmill's template board for this config? (nightmill)
 #
 #   template-board.sh --config <file>
+#   template-board.sh -h | --help   print the usage line on standard output and exit 0
 #
 # <file> is the candidate config /init builds before it shows the plan. The script reads the template's
 # location from templates/board-template.json in the plugin, the board field names and the eight status
@@ -17,15 +18,16 @@
 # docs/specs/iteration-9-init-template-board.md.
 # Needs git, gh and bash (awk, no jq).
 set -euo pipefail
+usage_text="usage: template-board.sh --config <file>"
+for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
 
-usage() { echo "usage: template-board.sh --config <file>" >&2; exit 2; }
+usage() { echo "$usage_text" >&2; exit 2; }
 die() { echo "template-board.sh: $*" >&2; exit 2; }
 
 config=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --config) [ $# -ge 2 ] || usage; config=$2; shift 2 ;;
-    -h|--help) usage ;;
     *) echo "unknown option: $1" >&2; usage ;;
   esac
 done

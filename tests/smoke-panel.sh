@@ -205,7 +205,7 @@ same "no worktrees" "$tmp/want.txt"
 cp "$tmp/with-slots.json" .claude/nightmill.json
 
 echo "== errors"
-for a in --help x; do
+for a in -x x; do
   run_p "$tmp/work" "$a"
   [ "$code" = 2 ] || fail "argument $a: exit code $code, expected 2"
   grep -qF 'usage: panel.sh' "$tmp/err.txt" || fail "argument $a: no usage line: $(cat "$tmp/err.txt")"

@@ -240,7 +240,7 @@ usage_case() {
   no_out "$name"
 }
 usage_case "unknown option" --nope
-usage_case "-h" -h
+usage_case "-x" -x
 usage_case "--since x" --since x
 usage_case "--since 0" --since 0
 usage_case "--since 0123" --since 0123

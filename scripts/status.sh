@@ -2,6 +2,7 @@
 # scripts/status.sh - one table of what waits for the maintainer and what is stuck (nightmill).
 #
 #   status.sh [--all] [--porcelain | --json] | --budget
+#   status.sh -h | --help   print the usage line on standard output and exit 0
 #
 # --porcelain prints the same cells for a program, tab separated, one record per line ending with LF:
 # item (#, Status, Who, PR, Age, Flag, Title), note, slot (twelve cells, thirteen fields with the kind: the ten cells of
@@ -33,8 +34,10 @@
 # --json and --budget do not run it, and it never changes the exit code.
 # NIGHTMILL_NOW (seconds since 1970, with the local time zone taken as UTC) fixes the clock; the smoke test uses it.
 set -euo pipefail
+usage_text="usage: status.sh [--all] [--porcelain | --json] | --budget"
+for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
 
-usage() { echo "usage: status.sh [--all] [--porcelain | --json] | --budget" >&2; exit 2; }
+usage() { echo "$usage_text" >&2; exit 2; }
 die() { echo "status.sh: $*" >&2; exit 2; }
 
 all=0
@@ -48,7 +51,6 @@ while [ $# -gt 0 ]; do
     --porcelain) porcelain=1 ;;
     --json) json=1 ;;
     --budget) budget=1 ;;
-    -h|--help) usage ;;
     *) echo "unknown option: $1" >&2; usage ;;
   esac
   shift

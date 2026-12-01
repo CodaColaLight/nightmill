@@ -70,6 +70,8 @@ not a conversation.
 | `templates/workflows/nightmill-drive.yml` | A workflow for the project to copy: runs the driver on a schedule and on demand on a self-hosted runner. |
 | `schema/nightmill.schema.json` | Every configuration key, described. |
 
+Every script in the table except the two hooks (`guard.sh` and `session-start.sh`) answers `-h` and `--help` with its usage on standard output (exit 0).
+
 Bare `/spec`, `/next`, `/fix`, `/story`, `/check` also work unless another plugin or the project defines them.
 
 ## Install

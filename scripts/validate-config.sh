@@ -3,6 +3,7 @@
 #
 #   validate-config.sh [--schema path] [--strict] [config]
 #   validate-config.sh [--schema path] [--strict] --base
+#   validate-config.sh -h | --help   print the usage line on standard output and exit 0
 #
 # config    the file to check (default: .claude/nightmill.json in the repository this script lives in)
 # --base    check the configuration on the base branch of the current directory's repository instead of a file
@@ -27,8 +28,10 @@
 # that is not on that list. After the walk it also checks that a reviewer role is not ranked below the role it
 # reviews, by models.ranking (iteration 15; vpairs() in lib/validate.awk).
 set -euo pipefail
+usage_text="usage: validate-config.sh [--schema path] [--strict] [config | --base]"
+for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
 
-usage() { echo "usage: validate-config.sh [--schema path] [--strict] [config | --base]" >&2; exit 2; }
+usage() { echo "$usage_text" >&2; exit 2; }
 
 root=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 config=""; schema=""; strict=0; base=0
@@ -37,7 +40,6 @@ while [ $# -gt 0 ]; do
     --schema) [ $# -ge 2 ] || usage; schema=$2; shift 2 ;;
     --strict) strict=1; shift ;;
     --base) base=1; shift ;;
-    -h|--help) usage ;;
     -*) echo "unknown option: $1" >&2; usage ;;
     *) [ -z "$config" ] || usage; config=$1; shift ;;
   esac
