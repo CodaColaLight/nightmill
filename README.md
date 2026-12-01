@@ -390,7 +390,7 @@ The guard script's refusals are shown by its smoke test (`tests/smoke-guard.sh`)
 | The guard hook and the other scripts (status, room, control, models, the dashboard and the pane) read the config from the base branch | not enforced yet | none filed |
 | The `worker` agent cannot start subagents or use web or MCP tools | enforced by the `tools:` line of `agents/worker.md`, pinned by `tests/lint.sh`; it keeps Bash and PowerShell, so it can still run any shell command | [#142](https://github.com/CodaColaLight/nightmill/issues/142) |
 | `/next` checks who set Approved | not enforced yet | [#177](https://github.com/CodaColaLight/nightmill/issues/177) |
-| An agent claims an issue before it changes anything | not enforced yet | [#176](https://github.com/CodaColaLight/nightmill/issues/176) |
+| An agent claims an issue before it changes anything | not enforced yet: the skills' text assigns, reads back and refuses; no mechanism refuses a second run, and two runs under one login are told apart only by the status read back | [#176](https://github.com/CodaColaLight/nightmill/issues/176) |
 | The agent runs as its own identity, so a required review and code owners can gate its merges | not enforced yet | [#178](https://github.com/CodaColaLight/nightmill/issues/178), [#162](https://github.com/CodaColaLight/nightmill/issues/162) |
 | An unattended run is bounded by limits and a kill switch | enforced by scripts/gate.* (the pause flag and the limits, before every step of the skills that change anything and of the driver) and by Claude Code (--max-turns, --max-budget-usd on the driver's runs); a launch of a role is checked after it returns | [#165](https://github.com/CodaColaLight/nightmill/issues/165) |
 | The check, warm-ups and tests run in a sandbox without the token and with a network allowlist | not enforced yet | [#169](https://github.com/CodaColaLight/nightmill/issues/169) |
@@ -951,9 +951,7 @@ claude -p "/nightmill:fix all" --permission-mode manual --max-turns 2000 > "$HOM
 - The agent limit (`parallel.maxAgents`, default 2, or the live value) is counted by each session for the agents it
   started, so two sessions can run up to twice the limit. The room check before each start measures the whole machine
   and holds a start back when memory or CPU is short ([Room for one more agent](#room-for-one-more-agent)).
-- Two runs without a number can take the same item until the first has set In progress, because no claim exists yet
-  ([#176](https://github.com/CodaColaLight/nightmill/issues/176)). Give each `/next` its own issue number, run at most
-  one `/next` without a number at a time, and run no other `/fix` beside `/fix all`.
+- Every run claims its issue before its first change: it assigns the issue to the login it runs as, reads it back and goes on only as its sole assignee at the expected status, and it refuses an issue assigned to another login ([#176](https://github.com/CodaColaLight/nightmill/issues/176)). Two runs under the same login share that one assignment, so between them only the status read back and the slots tell them apart; give each /next its own issue number, run at most one /next without a number at a time, and run no other /fix beside /fix all.
 - Without `worktrees` (no slots) the runs share one checkout and its branch, so run only one at a time.
 
 ### Watching a run

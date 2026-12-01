@@ -137,12 +137,60 @@ options disables the workflows that pointed at a removed option.
    visible warning that items past it may be missing.
 3. **Before the first change** (board, branch, file, slot) print one line:
    `Picking #N "<title>": <status>, <priority>, <reason>`, where the reason is `named by number`,
-   `only <status> story` or `highest priority of K <status> stories`.
+   `only <status> story` or `highest priority of K <status> stories`. The first change is **The claim** (rule 5).
 4. **A resumed run** goes on from the first unfinished step: the first step that left no artefact (what a dead run
    held only in its memory, a result block or a review, counts as not done and runs again). Every step is
    idempotent: a status already set is not set again but read back, an existing branch is switched to, an open pull
    request is reused, and a comment, a CHANGELOG entry or a status line already written is not written twice. The
    tables of where each skill resumes are in "Resuming a story" of `/spec` and of `/next`.
+5. **The claim**. `/spec`, `/next`, `/fix` and each bug of `/fix all` claim their issue before the run's first change
+   to the board, a branch or a slot: after the gate's point 2 (`gate.sh --issue <n>`) and after every check that
+   changes nothing (the resume and its refusals, `/spec`'s free-slot check, `/next`'s check for a body edited after
+   the spec comment), and before the first status set, milestone, branch or take. A run that ends before its first
+   change makes no claim. `<n>` is the issue, `<login>` the login the run works as (`gh api user --jq .login`), and
+   `<expected>` the status the picking accepted (Ready or Approved for a fresh run, the status found for a resumed
+   one, Ready for every bug). Someone else is any assignee whose login is not `<login>`; an issue assigned to
+   `<login>` alone is the run's own, whoever assigned it. The steps, in this order:
+   1. **The check before.** `gh issue view <n> --json assignees --jq '[.assignees[].login] | join(",")'`. When it
+      lists a login other than `<login>`, the issue is refused, changing nothing:
+      `#<n> is assigned to <logins, comma-separated>, not to <login>; the maintainer removes that assignee first. Nothing was changed.`
+      In `/fix all` this is a skip, not a stop.
+   2. **The assignment**, only when `<login>` is not listed: `gh issue edit <n> --add-assignee @me`. When it fails:
+      `Stopped: #<n> could not be assigned to <login>: <the first line of gh's message>. Nothing was changed; the status of #<n> is <expected>.`
+      When `<login>` is listed already, no edit is made, so a resumed run of the same login passes its own earlier
+      claim.
+   3. **The re-read.** The same `gh issue view <n> --json assignees --jq '[.assignees[].login] | join(",")'`, then the
+      status with one command and no pipe, the key escaped as in the board listing:
+      `gh project item-list <project> --owner <owner> --limit 200 --format json --jq '.items[] | select(.content.number == <n>) | .["<board.statusField, lower case>"]'`.
+      When either command fails:
+      `Stopped: #<n> could not be read back after the assignment: <the first line of gh's message>. The assignment to <login> stays; the status of #<n> is <expected>.`
+   4. **The decision.** Go on only when the assignees are exactly `<login>` and the status is `<expected>`. Otherwise,
+      when another login is now assigned and this run's step 2 added `<login>`, take it back with
+      `gh issue edit <n> --remove-assignee @me`; a failing take-back prints
+      `The assignment of #<n> to <login> could not be taken back: <the first line of gh's message>.` first. Then stop
+      with `Stopped: #<n> was claimed meanwhile: assignees <logins | none>, status <status>; expected <login> alone at <expected>. <tail>`,
+      where the tail is `The assignment to <login> was taken back; nothing else was changed.` (taken back),
+      `The assignment to <login> stays; nothing else was changed.` (`<login>` still assigned: no other login, or step 2
+      did not add it) or `Nothing else was changed.` (`<login>` not assigned). With no other login assigned the
+      assignment is not taken back: a run of the same login that moved the status shares it.
+   5. **The claim comment**, once the run knows its slot and branch (each skill names the place):
+      `gh issue comment <n> --body "claimed by <session> in slot <s> on <branch>"`. It is skipped when a comment of
+      `<login>` whose body is exactly that line exists
+      (`gh api repos/<owner>/<repo>/issues/<n>/comments --paginate --jq '.[] | select(.user.login == "<login>") | .body'`),
+      so a rerun in the same session, slot and branch posts no second one; a resumed run in a new session posts its
+      own. A failing comment prints `The claim comment could not be posted: <the first line of gh's message>.` and the
+      run goes on: the assignment is the claim, the comment its record.
+      `<session>` is the session id `${CLAUDE_SESSION_ID}`, in full. When that id is empty, or is not one word of only hex digits and hyphens, `<session>` is `unknown`.
+      `<s>` is the slot number of `Slot <s> is yours` or of the busy slot that holds the branch; it is `none` without
+      slots, and in a resumed run in which no slot holds the branch and none is taken. `<branch>` is the run's branch,
+      or in a resumed run the branch found, else the head of the pull request found.
+
+   The claim adds no gate point; a pause, a breach or a room stop after it leaves the assignment as it leaves the
+   status and the slot. What is released: `/spec` removes its assignment in step 6, when the spec waits for approval
+   (`gh issue edit <issue> --remove-assignee @me`), so that any login may implement it; `/next` and `/fix` keep theirs
+   after the pull request opens and merges (the assignee records who delivered it); a stopped run keeps its
+   assignment, and a run of another login is refused until the maintainer removes it. A board pick without a number
+   that finds its issue assigned to someone else stops with the refusal line of step 1; `/fix all` skips it.
 
 With nothing at the skill's status the skill changes nothing and says so. `/next` then lists the Ready
 stories and points to `/spec N`; it never starts a spec itself.

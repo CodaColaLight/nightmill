@@ -145,6 +145,7 @@ add bash test-baseconfig-pathconv.sh
 add bash test-board-listing.sh
 add bash test-changelog-refs.sh
 add bash test-ci-summary.sh
+add bash test-claim.sh
 add bash test-fix-pick.sh
 add bash test-gh-bounded.sh
 add bash test-gh-timeout.sh
@@ -211,7 +212,7 @@ lintonly .claude/CLAUDE.md
 map .github/workflows/ci.yml smoke-check.sh
 map CHANGELOG.md smoke-release.sh,test-release-resume.sh,test-release-low-defects.sh,test-changelog-refs.sh
 map CONTRIBUTING.md smoke-check.sh
-map README.md smoke-release.sh,smoke-check.sh,test-release-resume.sh,test-release-low-defects.sh,test-resume-stuck.sh,test-story-dedup.sh,test-spec-template.sh,test-watch-checks.sh,test-guard-rules.sh,test-rebase-conflict.sh
+map README.md smoke-release.sh,smoke-check.sh,test-release-resume.sh,test-release-low-defects.sh,test-resume-stuck.sh,test-story-dedup.sh,test-spec-template.sh,test-watch-checks.sh,test-guard-rules.sh,test-rebase-conflict.sh,test-claim.sh
 map agents/* test-script-modes.sh,test-guard-rules.sh,claude plugin validate,claude plugin test
 map agents/spec-reviewer.md test-spec-template.sh
 map agents/worker.md test-worker-merge.sh
@@ -248,13 +249,13 @@ map scripts/template-board.* smoke-template-board.sh,test-lint-pipefail.sh,test-
 map scripts/validate-config.* smoke-validate.sh,smoke-models.sh,test-lint-pipefail.sh,test-json-bom.sh,test-script-modes.sh,test-mktemp-template.sh,test-board-listing.sh,test-script-help.sh,test-gh-bounded.sh
 map skills/* test-script-modes.sh,test-watch-checks.sh,test-guard-rules.sh,claude plugin validate,claude plugin test
 map skills/check/* smoke-check.sh
-map skills/fix/* test-fix-pick.sh,test-watch-checks.sh,test-manual-check-line.sh,test-rebase-conflict.sh
+map skills/fix/* test-fix-pick.sh,test-watch-checks.sh,test-manual-check-line.sh,test-rebase-conflict.sh,test-claim.sh
 map skills/init/* smoke-check.sh,test-skill-config-fallback.sh,test-guard-rules.sh,test-rebase-conflict.sh
-map skills/next/* test-resume-stuck.sh,test-watch-checks.sh,test-next-status-line.sh,test-manual-check-line.sh,test-rebase-conflict.sh
-map skills/spec/* test-resume-stuck.sh,test-spec-template.sh,test-watch-checks.sh,test-guard-rules.sh
+map skills/next/* test-resume-stuck.sh,test-watch-checks.sh,test-next-status-line.sh,test-manual-check-line.sh,test-rebase-conflict.sh,test-claim.sh
+map skills/spec/* test-resume-stuck.sh,test-spec-template.sh,test-watch-checks.sh,test-guard-rules.sh,test-claim.sh
 map skills/status/* test-resume-stuck.sh
 map skills/story/* test-story-dedup.sh
-map skills/workflow/* smoke-validate.sh,test-board-listing.sh,test-resume-stuck.sh,test-watch-checks.sh,test-guard-rules.sh,test-manual-check-line.sh,test-rebase-conflict.sh
+map skills/workflow/* smoke-validate.sh,test-board-listing.sh,test-resume-stuck.sh,test-watch-checks.sh,test-guard-rules.sh,test-manual-check-line.sh,test-rebase-conflict.sh,test-claim.sh
 map templates/ISSUE_TEMPLATE/* smoke-render.sh,test-render-quoting.sh
 map templates/board-template.json smoke-template-board.sh
 map templates/nightmill.example.json smoke-json.sh,smoke-validate.sh,smoke-models.sh,smoke-check.sh,test-json-bom.sh,test-board-listing.sh,test-watch-checks.sh

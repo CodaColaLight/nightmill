@@ -85,6 +85,7 @@ written below.
   (`<k>` is the number of busy lines whose field 5 is not `retiring`). `/spec` does not wait for a slot: the driver or
   the maintainer runs it again later. A resumed run whose branch a slot already holds skips this check. `/spec`
   never falls back to the main checkout when slots exist.
+- **The claim** (rule 5 of **Picking an issue** in the `workflow` skill), after "A free slot" and before step 2.1. A resumed run claims with the status found as `<expected>`, once its resume row is decided; when R1 or R2 finds nothing to do ("Resuming a story"), no claim is made, and only a leftover assignment of `<login>` is removed.
 
 ## 2. Write the spec, then stop
 
@@ -141,6 +142,10 @@ written below.
    `Auto-merge is not enabled: blocking review findings are still open (see Review).` in its body says
    `PR #<pr> has blocking review findings still open (see its Review section), so auto-merge is off; this run did not hold the review and proposes no extra round.`
    On the answer `extra round` to a proposal, run "The extra review round" below.
+   Before the final message, give the claim back: when `<login>` is an assignee of the issue,
+   `gh issue edit <issue> --remove-assignee @me` (**The claim** in the `workflow` skill), so that any login may
+   implement the approved spec; a failure prints
+   `The assignment of #<issue> to <login> could not be removed: <the first line of gh's message>.` and the run goes on.
    With slots, step 6 is the end of the run: report `done` and free the slot ("Freeing the slot" below) before the
    final message.
 
@@ -166,9 +171,11 @@ its own.
   is reused as it is, with no take. S4, S5 and S6 need the slot before the review or the writer: they reuse the slot
   that holds the branch, or else take one with
   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --take <branch> --skip-warmup` (the warm-up as in "The spec writer"
-  step 1), and right after report `resumed` (role `session`). S1 and R1 need one only for a check fix round, and take
-  it before the round's producer in the same way. A take that fails is the hand-over with the reason
-  `the slot could not be taken: <the take's line>`. S2 and R2 need no slot. A resumed run that needs a slot and holds
+  step 1), and right after report `resumed` (role `session`) and post **the claim comment**. S1 and R1 need one only
+  for a check fix round, and take it before the round's producer in the same way. A take that fails is the hand-over
+  with the reason `the slot could not be taken: <the take's line>`. S2 and R2 need no slot. A resumed run that takes
+  or reuses no slot before its first change posts **the claim comment** right after **The claim** (`<s>` the slot
+  that holds the branch, else `none`). A resumed run that needs a slot and holds
   none runs the free-slot check of step 1 ("A free slot") before its first change.
 - **The tree** (with slots only): the slot's tree must be clean, except in S5 when the spec file is the only
   uncommitted change. Any other uncommitted path stops the run with
@@ -211,7 +218,8 @@ comment of the maintainer's login on the pull request starts with `Auto-merge is
 rewritten.
 
 When R1 or R2 finds nothing to do, print `#<n>: every step of /spec is done; the spec waits for approval (PR #<pr>, <open | merged>).`
-and change nothing.
+and change nothing else: no **The claim** runs and no claim comment is posted. When `<login>` is still an assignee of #<n> (the leftover of an earlier /spec that did not reach step 6), remove it with `gh issue edit <n> --remove-assignee <login>`; a failure prints `The assignment of #<n> to <login> could not be removed: <the first line of gh's message>.` When `<login>` is not an assignee, nothing is changed. The run ends there without step 6.
+The assignees are read with the command of step 1 of **The claim**, `gh issue view <n> --json assignees --jq '[.assignees[].login] | join(",")'`; another login's assignment is never removed.
 
 A writer launched in the run writes the line `Written by the specWriter role on <model>.` as today. In S4 no writer is
 launched; the line is `Written by the specWriter role in an earlier run that did not finish; resumed by /spec at the spec review.`
@@ -228,14 +236,15 @@ rule. The spec file is the writer's.
    the `workflow` skill) runs before the take, because a take with the warm-up starts a build. A value that is not a
    boolean is not used: print `worktrees.specWarmup must be true or false; skipping the warm-up` once and go on with
    `--skip-warmup`. The same holds for every take of the run (a resumed take, the extra review round, a check fix
-   round). Right after `Slot <n> is yours` report `slot-taken` ("Reporting the steps" below) and from then on pass
-   `--slot <n>` to the gate. A take that fails stops the run with
+   round). Right after `Slot <n> is yours` report `slot-taken` ("Reporting the steps" below), post **the claim comment**
+   (step 5 of **The claim** in the `workflow` skill) and from then on pass `--slot <n>` to the gate. A take that fails stops the run with
    `Stopped: the slot could not be taken: <the take's line>. The status of #<n> is Spec.` (another run may have taken
    the last slot after the check of step 1); no branch exists then. The main checkout is never switched, and the
    rest of this step is the path without slots. A resumed run takes its slot as "Resuming a story" says.
    Without slots: the working tree must be clean; if it is not, say so and stop (the status is already Spec).
    `git fetch origin`, then create `<git.specPrefix><N>-<slug>` from `origin/<git.baseBranch>` and switch to it:
-   `git switch -c <git.specPrefix><N>-<slug> origin/<git.baseBranch>`. In a resumed run switch to the found branch
+   `git switch -c <git.specPrefix><N>-<slug> origin/<git.baseBranch>`, then post **the claim comment** (slot `none`).
+   In a resumed run switch to the found branch
    instead of creating one (`git switch <branch>`; one only on `origin` is created locally from it,
    `git switch -c <branch> origin/<branch>`); the tree must be clean, except in S5 when the checkout is already on it
    with the spec file as its only uncommitted change. Remember the branch you came from. You choose `<slug>`; the file path is known before the launch.

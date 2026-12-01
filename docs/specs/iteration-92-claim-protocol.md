@@ -1,6 +1,6 @@
 # Iteration 92: an agent claims its issue (assigns it to its login, re-reads it, comments the claim) before it changes anything
 
-Status: draft, awaiting approval (#176)
+Status: delivered in iteration 92 (PR #457)
 
 Story #176 of epic #107 (hardening from the code review of 0.2.0, feature FE-1). One new rule, **The claim** (rule 5 of
 **Picking an issue** in the `workflow` skill), runs in `/spec`, `/next`, `/fix` and each bug of `/fix all` before the
