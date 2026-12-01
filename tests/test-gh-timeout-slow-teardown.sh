@@ -27,7 +27,14 @@ real_sleep=$(command -v sleep)
 pids="$tmp/survivor-pids"
 : > "$pids"
 # the stand-in that ignores TERM must not outlive this test
-trap 'while read -r p; do [ -n "$p" ] && kill -9 "$p" 2>/dev/null; done < "$pids"; rm -rf "$tmp"' EXIT
+cleanup() {
+  local p
+  while read -r p; do
+    [ -z "$p" ] || kill -9 "$p" 2>/dev/null || true
+  done < "$pids"
+  rm -rf "$tmp"
+}
+trap cleanup EXIT
 
 mkdir -p "$tmp/slow"
 cat > "$tmp/slow/sleep" <<EOS
