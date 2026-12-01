@@ -76,6 +76,7 @@ done
 fakegh "$hang"
 t0=$SECONDS
 x=$(gh_call pr list 2>/dev/null) || c=$?
+[ -z "$x" ] || bad "5: gh_call inside \$(...) wrote on standard output: $x"
 [ "${c:-0}" = 124 ] || bad "5: gh_call inside \$(...) returned ${c:-0}, not 124"
 [ $((SECONDS - t0)) -le 4 ] || bad "5: gh_call inside \$(...) took $((SECONDS - t0)) s"
 
@@ -190,7 +191,7 @@ done < "$lib"
 [ "$trapline" -ge 1 ] || bad "10: scripts/lib/gh.sh has no TERM trap line"
 
 # 11. The caller's variables survive
-caller() { local rc=7 wrc=8 gp=9 wp=10 c=0; gh_call pr list 2> /dev/null || c=$?; echo "$rc $wrc $gp $wp"; }
+caller() { local rc=7 wrc=8 gp=9 wp=10; gh_call pr list 2> /dev/null || :; echo "$rc $wrc $gp $wp"; }
 fakegh 'exit 0'
 GH_SECONDS=1
 got=$(set -e; caller)
