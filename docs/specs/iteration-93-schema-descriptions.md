@@ -1,6 +1,6 @@
 # Iteration 93: every schema key has a description and every optional key a default, and the lint enforces it
 
-Status: draft, awaiting approval (#158)
+Status: delivered in iteration 93 (PR #459)
 
 Story #158 of epic #107 (hardening from the code review of 0.2.0, finding MD-T7). The schema says it describes every
 key, but 37 of its properties have no `description` and 14 optional leaf properties have neither a `default` nor a

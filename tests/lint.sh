@@ -15,8 +15,9 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 fail=0
 # `bash tests/lint.sh --specs` runs only the section "specs follow the template" (bug #280: tests/test-spec-template.sh
 # runs it on many throwaway copies, the whole lint only once); `--words` runs only the section "forbidden words"
-# (iteration 88: tests/test-lint-words.sh); with no argument every section runs.
-case "${1:-}" in ''|--specs|--words) ;; *) echo "usage: bash tests/lint.sh [--specs | --words]" >&2; exit 2 ;; esac
+# (iteration 88: tests/test-lint-words.sh); `--schema` runs only the section "every schema key is described" (iteration 93:
+# tests/test-schema-described.sh); with no argument every section runs.
+case "${1:-}" in ''|--specs|--words|--schema) ;; *) echo "usage: bash tests/lint.sh [--specs | --words | --schema]" >&2; exit 2 ;; esac
 lint_specs() {
 echo "== specs follow the template"
 # Specs are written from templates/spec.md (iteration 40): the title, a status line and seven required headings, once
@@ -172,8 +173,96 @@ LC_ALL=C awk 'NR == FNR { n = $0; sub(/:.*/, "", n); hit[n] = 1; next }
   END { exit !found }' "$words_tmp/hits" "$words_tmp/log" || return 0
 echo "FAIL: project-specific words found in commit messages of $range (see above)"; fail=1
 }
+lint_schema() {
+echo "== every schema key is described"
+# Iteration 93 (#158). Every property of schema/nightmill.schema.json has a description, every optional leaf a default
+# or a "Default: " sentence in its description, and the README configuration table names every top-level key
+# (except $schema) and only keys of the schema. One awk pass over the records of scripts/lib/json.sh (decisions 1 to 4, 7).
+# shellcheck source=scripts/lib/json.sh
+. scripts/lib/json.sh
+local sch=schema/nightmill.schema.json sch_out sch_fails sch_desc sch_def sch_bad=0
+if ! json_load "$sch" >/dev/null 2>&1; then
+  echo "FAIL: $sch does not parse"; fail=1; return 0
+fi
+sch_out=$(printf '%s\n' "$JSON_FLAT" | LC_ALL=C awk -F '\t' -v S="$sch" '
+  { kind[$1] = $2; val[$1] = $3; order[++n] = $1 }
+  END {
+    if (kind["properties"] != "object") { print "FAIL: " S ": no property found"; exit }
+    q[1] = ""; qd[1] = ""; qh = 1; qt = 1
+    while (qh <= qt) {
+      node = q[qh]; disp = qd[qh]; qh++
+      pfx = (node == "") ? "" : node "."
+      delete req
+      for (i = 0; (pfx "required[" i "]") in kind; i++) req[val[pfx "required[" i "]"]] = 1
+      nk = 0; pp0 = pfx "properties."
+      delete kk
+      for (i = 1; i <= n; i++)
+        if (index(order[i], pp0) == 1) {
+          r = substr(order[i], length(pp0) + 1)
+          if (r != "" && r !~ /[.[]/) kk[++nk] = r
+        }
+      for (j = 1; j <= nk; j++) {
+        key = kk[j]; pp = pp0 key; d = (disp == "") ? key : disp "." key
+        np++; print "PATH\t" d; if (node == "") print "TOP\t" key
+        desc = ((pp ".description") in kind && kind[pp ".description"] == "string") ? val[pp ".description"] : ""
+        if (desc == "") print "FAIL: " S ": " d " has no description"
+        if (kind[pp ".properties"] == "object") { q[++qt] = pp; qd[qt] = d }
+        else if (!(key in req)) {
+          if ((pp ".default") in kind) nd++
+          else if (index(desc, "Default: ") == 0)
+            print "FAIL: " S ": " d " is optional and has no default (add \"default\", or state it in the description as \"Default: ...\")"
+        }
+        if (kind[pp ".items.properties"] == "object") { q[++qt] = pp ".items"; qd[qt] = d "[]" }
+      }
+    }
+    if (np == 0) print "FAIL: " S ": no property found"
+    else print "COUNT\t" np "\t" nd + 0
+  }')
+sch_fails=$(printf '%s\n' "$sch_out" | grep '^FAIL' || true)
+if [ -n "$sch_fails" ]; then printf '%s\n' "$sch_fails"; fail=1; sch_bad=1; fi
+case "$sch_fails" in *"no property found"*) return 0 ;; esac
+sch_desc=$(printf '%s\n' "$sch_out" | LC_ALL=C awk -F '\t' '$1 == "COUNT" { print $2 }')
+sch_def=$(printf '%s\n' "$sch_out" | LC_ALL=C awk -F '\t' '$1 == "COUNT" { print $3 }')
+# README table: Rule A (every top-level key but $schema has a row) and rule B (every name in a first cell is a key path).
+if ! SCH_OUT=$sch_out LC_ALL=C awk -F '\t' -v R=README.md '
+  BEGIN {
+    m = split(ENVIRON["SCH_OUT"], ol, "\n")
+    for (i = 1; i <= m; i++) {
+      split(ol[i], f, "\t")
+      if (f[1] == "PATH") path[f[2]] = 1
+      else if (f[1] == "TOP" && f[2] != "$schema") top[++nt] = f[2]
+    }
+    intab = 0; found = 0; bad = 0
+    while ((getline line < R) > 0) {
+      if (!intab) { if (line == "| Key | What it holds |") { intab = 1; found = 1 } continue }
+      if (substr(line, 1, 1) != "|") { intab = 0; continue }
+      if (line ~ /^\|[ :-]*\|/) continue
+      cell = line; sub(/^\|/, "", cell); sub(/\|.*/, "", cell)
+      while (match(cell, /`[^`]+`/)) {
+        nm = substr(cell, RSTART + 1, RLENGTH - 2); cell = substr(cell, RSTART + RLENGTH)
+        names[nm] = 1
+        if (!(nm in path)) { print "FAIL: README.md: the configuration table names " nm ", which is not a key of the schema"; bad = 1 }
+      }
+    }
+    if (!found) { print "FAIL: README.md has no configuration table (the line | Key | What it holds |)"; exit 1 }
+    for (i = 1; i <= nt; i++) {
+      ok = 0
+      for (nm in names) if (nm == top[i] || index(nm, top[i] ".") == 1) ok = 1
+      if (!ok) { print "FAIL: README.md: the configuration table has no row for the key " top[i] " of the schema"; bad = 1 }
+    }
+    exit bad
+  }' </dev/null; then
+  fail=1; sch_bad=1
+fi
+[ "$sch_bad" = 1 ] || echo "schema: $sch_desc properties described, $sch_def optional leaves with a default"
+}
 if [ "${1:-}" = --words ]; then
   lint_words
+  [ "$fail" = 0 ] && echo "LINT OK" || { echo "LINT FAILED"; exit 1; }
+  exit 0
+fi
+if [ "${1:-}" = --schema ]; then
+  lint_schema
   [ "$fail" = 0 ] && echo "LINT OK" || { echo "LINT FAILED"; exit 1; }
   exit 0
 fi
@@ -332,6 +421,8 @@ while IFS="$(printf '\t')" read -r sk_path sk_kind sk_val; do
 done <<SKEOF
 $schema_flat
 SKEOF
+
+lint_schema
 
 echo "== roles and models are described"
 # The agent roles, the model ranking and the fix rounds (iteration 10): all optional, each with a type, a default
