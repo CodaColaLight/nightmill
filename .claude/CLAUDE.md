@@ -31,7 +31,7 @@ twice (installed and `--plugin-dir`) in one session; they shadow each other.
   lint fails on one that is not on the list of `tests/test-no-powershell.sh`, which holds only `tests/check.ps1`
   (a wrapper that runs `bash tests/check.sh`) and `tools/make-icon.ps1` and `tools/make-social-preview.ps1` (run by
   hand). `tests/check.sh` runs what the machine can run and lists what it skipped; CI runs all of it (bash on
-  Ubuntu, and in Git Bash on Windows).
+  Ubuntu and on macOS, and in Git Bash on Windows).
 - **Config keys are a contract.** A new key goes into `schema/nightmill.schema.json` with a description
   and a default, into `templates/nightmill.example.json`, and into the README's configuration table.
   Renaming or removing one is a story, never a bug fix.
