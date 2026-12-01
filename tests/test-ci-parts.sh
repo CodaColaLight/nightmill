@@ -374,8 +374,8 @@ changed gbgone .github/workflows/ci.yml
 expect_gb gbgone 'the Git Bash parts are malformed'
 gb_case gbubuntu 's/^    runs-on: windows-latest$/    runs-on: ubuntu-latest/' 'the Git Bash parts are malformed'
 gb_case gbdepth '/fetch-depth: 0/d' 'the Git Bash parts are malformed'
-gb_case gbif "/^    runs-on: /a\
-    if: github.event_name == 'push'" 'the Git Bash parts are malformed'
+gb_case gbif '/^    runs-on: /a\
+    if: github.event_name == '"'push'" 'the Git Bash parts are malformed'
 gb_case gbcoe '/^      - shell: bash$/a\
         continue-on-error: true' 'the Git Bash parts are malformed (a continue-on-error: line)'
 gb_case gbjobcoe '/^    runs-on: windows-latest$/a\
