@@ -29,10 +29,14 @@
 #   CLAUDE_PROJECT_DIR   the project root (set by Claude Code); the current directory when unset
 #   CLAUDE_PLUGIN_ROOT   the plugin folder (set by Claude Code); read only to recognise /init's self-test call
 # Needs bash and awk, no jq (lib/json.sh reads the event and the config); gh only for a status edit.
+# The gh call goes through scripts/lib/gh.sh with the limit github.ghTimeoutSeconds, capped at 20 s so the guard ends
+# well within the hook's 30-second timeout (iteration 90); a call that times out refuses the status edit with the line
+# 'no answer from gh project field-list within <N> s (github.ghTimeoutSeconds)' as the reason. A bad value gives no note.
 set -uo pipefail
 
 here=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$here/lib/json.sh"
+. "$here/lib/gh.sh"
 
 planned=0; ev=""; ev_read=0; evf=""; cmd=""; cmd_ok=0; tool=""; btool=""; bcmd=""; jd=""
 F1="the event could not be read"
@@ -140,7 +144,7 @@ fail_closed() {
 
 on_exit() {
   local rc=$?
-  [ -z "$evf" ] || rm -f "$evf"
+  [ -z "$evf" ] || rm -f "$evf" "$evf.gh"
   [ "$planned" = 1 ] && return
   fail_closed "it stopped with exit $rc"
 }
@@ -199,6 +203,7 @@ cmd_ok=1
 # json_get (lib/json.sh) reads JSON_FLAT; json_load empties it on failure, so a config that is not valid JSON
 # gives the defaults below, not the event.
 json_load "$cfg" 2>/dev/null || :
+gh_timeout_set "$(json_get github.ghTimeoutSeconds)" 20 2> /dev/null
 owner=$(json_get github.owner)
 number=$(json_get github.projectNumber)
 field=$(json_get board.statusField Status)
@@ -502,7 +507,11 @@ lookup() {
   if [ -z "$owner" ] || [ -z "$number" ]; then why="github.owner or github.projectNumber is missing"; return 1; fi
   expr='.fields[] | select(.name == '$(json_quote "$field")') | .options[]? | select(.name == '$(json_quote "$ready")' or .name == '$(json_quote "$approved")') | "\(.name)\t\(.id)"'
   # -q is the short form of gh's jq flag
-  if ! out=$(gh project field-list "$number" --owner "$owner" --format json -q "$expr" 2>/dev/null); then
+  local grc=0
+  out=$(gh_call project field-list "$number" --owner "$owner" --format json -q "$expr" 2> "$evf.gh") || grc=$?
+  if [ "$grc" = 124 ]; then
+    why=$(tail -n 1 "$evf.gh" 2> /dev/null | tr -d '\r'); return 1
+  elif [ "$grc" != 0 ]; then
     why="gh project field-list failed"; return 1
   fi
   while IFS=$'\t' read -r name id; do

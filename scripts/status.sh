@@ -21,6 +21,8 @@
 # texts are in docs/specs/iteration-8-status.md.
 # Needs git, gh, bash and awk, no jq. Exit code 0 when the table was printed (flags do not change it), 2 for a
 # usage error, a missing or unreadable config, a missing gh or a failed gh call.
+# Every gh call goes through scripts/lib/gh.sh: one that has not answered within github.ghTimeoutSeconds (default 60)
+# is stopped and fails with 'no answer from gh <command> within <N> s (github.ghTimeoutSeconds)' (iteration 90).
 # A busy slot whose since is not YYYY-MM-DDTHH:MM:SS shows the Since cell ? and, unless its PR is merged or closed,
 # the flag "stale: busy, since unreadable" (iteration 57, #329).
 # The check time (iteration 74): with verification.checkBudgetSeconds or verification.stepBudgetSeconds set (1 to
@@ -61,6 +63,7 @@ if [ "$budget" = 1 ] && [ "$nargs" != 1 ]; then usage; fi
 here=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$here/lib/json.sh"
 . "$here/lib/ledger.sh"
+. "$here/lib/gh.sh"
 
 [ "$budget" = 1 ] || command -v gh >/dev/null 2>&1 || die "gh is not installed or not on the PATH"
 gitdir=$(git rev-parse --git-common-dir 2>/dev/null) || die "run status.sh from inside a git checkout of the project"
@@ -72,6 +75,7 @@ main=$(dirname "$gitdir")
 cfg="$main/.claude/nightmill.json"
 [ -f "$cfg" ] || die "no $cfg (run /nightmill:init)"
 json_load "$cfg" || exit 2
+gh_timeout_set "$(json_get github.ghTimeoutSeconds)"
 
 # The budgets (iteration 74): b_check and b_step in seconds, 0 for none
 b_check=0; b_step=0
@@ -129,15 +133,15 @@ run() { # run <what> <output file> <command...>: a failed call ends the script w
   "$@" > "$out" 2> "$tmp/err" || die "$what failed: $(tr '\n' ' ' < "$tmp/err")"
 }
 
-run "gh project item-list" "$tmp/items.json" gh project item-list "$number" --owner "$owner" --limit 200 --format json
+run "gh project item-list" "$tmp/items.json" gh_call project item-list "$number" --owner "$owner" --limit 200 --format json
 flat "$tmp/items.json" > "$tmp/items.flat" || die "gh project item-list gave no valid JSON"
 
-run "gh pr list" "$tmp/prs.json" gh pr list --repo "$owner/$repo" --state all --limit 100 \
+run "gh pr list" "$tmp/prs.json" gh_call pr list --repo "$owner/$repo" --state all --limit 100 \
   --json number,title,headRefName,state,isDraft,updatedAt,statusCheckRollup,closingIssuesReferences
 flat "$tmp/prs.json" > "$tmp/prs.flat" || die "gh pr list gave no valid JSON"
 
 # the time of each item's last status change: GraphQL, a page of 100 items at a time
-run "gh project view" "$tmp/view.json" gh project view "$number" --owner "$owner" --format json
+run "gh project view" "$tmp/view.json" gh_call project view "$number" --owner "$owner" --format json
 flat "$tmp/view.json" > "$tmp/view.flat" || die "gh project view gave no valid JSON"
 project_id=$(awk -F '\t' '$1 == "id" { print $3 }' "$tmp/view.flat")
 [ -n "$project_id" ] || die "gh project view did not give the project id"
@@ -146,9 +150,9 @@ agefiles=""; after=""; page=0
 while :; do
   page=$((page + 1))
   if [ -z "$after" ]; then
-    run "gh api graphql" "$tmp/age$page.json" gh api graphql -f query="$query" -f id="$project_id"
+    run "gh api graphql" "$tmp/age$page.json" gh_call api graphql -f query="$query" -f id="$project_id"
   else
-    run "gh api graphql" "$tmp/age$page.json" gh api graphql -f query="$query" -f id="$project_id" -f after="$after"
+    run "gh api graphql" "$tmp/age$page.json" gh_call api graphql -f query="$query" -f id="$project_id" -f after="$after"
   fi
   flat "$tmp/age$page.json" > "$tmp/age$page.flat" || die "gh api graphql gave no valid JSON"
   agefiles="$agefiles $tmp/age$page.flat"

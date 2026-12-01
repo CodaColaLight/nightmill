@@ -17,6 +17,10 @@
 # missing or not logged in; the message goes to standard error. The rules and the texts are in
 # docs/specs/iteration-9-init-template-board.md.
 # Needs git, gh and bash (awk, no jq).
+# Every gh call goes through scripts/lib/gh.sh with the limit github.ghTimeoutSeconds of <file> (default 60;
+# iteration 90): a gh auth status that times out exits 2 with the line 'no answer from gh auth status within <N> s
+# (github.ghTimeoutSeconds)'; a project view or field-list that times out prints 'template: not usable: not reachable
+# (<that line>)', exit 0.
 set -euo pipefail
 usage_text="usage: template-board.sh --config <file>"
 for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
@@ -37,6 +41,8 @@ here=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=$(dirname "$here")
 # shellcheck source=lib/json.sh
 . "$here/lib/json.sh"
+# shellcheck source=lib/gh.sh
+. "$here/lib/gh.sh"
 
 tpl="$root/templates/board-template.json"
 schema="$root/schema/nightmill.schema.json"
@@ -54,6 +60,7 @@ for k in $statuses; do
   printf -v "d_$k" '%s' "$(json_get "properties.board.properties.statuses.properties.$k.default")"
 done
 json_load "$config" || exit 2
+gh_timeout_set "$(json_get github.ghTimeoutSeconds)"
 cfg() { local def="d_${1##*.}"; json_text "board.$1" "${!def}"; } # cfg statusField | cfg statuses.review
 f_status=$(cfg statusField)
 f_priority=$(cfg priorityField)
@@ -87,13 +94,25 @@ if [ -z "$t_number" ]; then
   exit 0
 fi
 
-gh auth status >/dev/null 2>&1 || die "gh is not logged in (run gh auth login)"
-
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/nightmill-template-board.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
-if ! gh project view "$t_number" --owner "$t_owner" --format json > "$tmp/view.json" 2> "$tmp/err" \
-  || ! gh project field-list "$t_number" --owner "$t_owner" --limit 50 --format json > "$tmp/fields.json" 2> "$tmp/err" \
-  || ! json_load "$tmp/fields.json"; then
+# last_line <file>: the last line of a call's standard error (the time line of a call that timed out)
+last_line() { tail -n 1 "$1" | tr -d '\r'; }
+grc=0
+gh_call auth status > /dev/null 2> "$tmp/err" || grc=$?
+if [ "$grc" = 124 ]; then die "$(last_line "$tmp/err")"; fi
+[ "$grc" = 0 ] || die "gh is not logged in (run gh auth login)"
+
+grc=0
+gh_call project view "$t_number" --owner "$t_owner" --format json > "$tmp/view.json" 2> "$tmp/err" || grc=$?
+if [ "$grc" = 0 ]; then
+  gh_call project field-list "$t_number" --owner "$t_owner" --limit 50 --format json > "$tmp/fields.json" 2> "$tmp/err" || grc=$?
+fi
+if [ "$grc" = 124 ]; then
+  echo "template: not usable: not reachable ($(last_line "$tmp/err"))"
+  exit 0
+fi
+if [ "$grc" != 0 ] || ! json_load "$tmp/fields.json"; then
   echo "template: not usable: not reachable"
   exit 0
 fi

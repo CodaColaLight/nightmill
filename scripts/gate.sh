@@ -10,7 +10,9 @@
 # <worktrees.root>/.slots/ledger.tsv, the clock (lib/ledger.sh; NIGHTMILL_CLOCK_FILE moves it in the tests), the
 # environment variables NIGHTMILL_RUN_STARTED (seconds since 1970: the start of the driver's step) and
 # NIGHTMILL_ISSUES_LEFT (the issues the driver run may still start), and with --issue one gh api graphql query (the
-# issue's epic and its labels). It writes nothing, fetches nothing and changes nothing on GitHub.
+# issue's epic and its labels; through scripts/lib/gh.sh: a query that has not answered within github.ghTimeoutSeconds,
+# default 60, is stopped and the epic cannot be read: 'no answer from gh api graphql within <N> s
+# (github.ghTimeoutSeconds)', exit 2; iteration 90). It writes nothing, fetches nothing and changes nothing on GitHub.
 # The checks, in this order; the first that holds prints its line and exits:
 #   the config and its limits values (exit 2), limits.paused (exit 1), with --issue the label paused on the epic
 #   (exit 4), the cost of the issue over the run lines of the ledger, its working minutes in this run (decision 2 of
@@ -57,6 +59,8 @@ here=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$here/lib/baseconfig.sh"
 # shellcheck source=scripts/lib/ledger.sh
 . "$here/lib/ledger.sh"
+# shellcheck source=scripts/lib/gh.sh
+. "$here/lib/gh.sh"
 
 tmpfiles=()
 cleanup() { [ ${#tmpfiles[@]} -eq 0 ] || rm -f "${tmpfiles[@]}"; }
@@ -72,6 +76,7 @@ base_config "$main" || cannot "$base_cfg_stop"
 [ -f "$base_cfg_file" ] || cannot "no $base_cfg_file (run /nightmill:init)"
 if ! err=$(json_load "$base_cfg_file" 2>&1); then cannot "$err"; fi
 json_load "$base_cfg_file"
+gh_timeout_set "$(json_get github.ghTimeoutSeconds)"
 
 # raw_of <path>: the kind and the value of a node, tab separated ("" when absent)
 raw_of() {
@@ -144,7 +149,7 @@ if [ -n "$issue" ]; then
   out=$(mktemp "${TMPDIR:-/tmp}/nightmill-gate.XXXXXX") || cannot "cannot make a temporary file"
   tmpfiles+=("$out")
   q="query { repository(owner: \"$owner\", name: \"$repo\") { issue(number: $issue) { parent { number labels(first: 100) { nodes { name } } } } } }"
-  if ! gh api graphql -f query="$q" > "$out" 2> "$out.err"; then
+  if ! gh_call api graphql -f query="$q" > "$out" 2> "$out.err"; then
     tmpfiles+=("$out.err")
     why=$(tr '\r\n' '  ' < "$out.err" | sed -e 's/  */ /g' -e 's/^ //' -e 's/ $//')
     cannot "the epic of #$issue could not be read: ${why:-gh api graphql failed}"

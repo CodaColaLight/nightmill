@@ -13,7 +13,8 @@
       "properties": {
         "owner": { "type": "string", "description": "GitHub user or organisation that owns the repository and the project board." },
         "repo": { "type": "string", "description": "Repository name without the owner." },
-        "projectNumber": { "type": "integer", "minimum": 1, "description": "Number of the GitHub Projects (v2) board, as in `gh project view N`." }
+        "projectNumber": { "type": "integer", "minimum": 1, "description": "Number of the GitHub Projects (v2) board, as in `gh project view N`." },
+        "ghTimeoutSeconds": { "type": "integer", "minimum": 1, "maximum": 600, "default": 60, "description": "The longest a script waits for one gh call, in seconds (1 to 600). A call that has not answered by then is stopped, and the script prints 'no answer from gh <command> within <N> s (github.ghTimeoutSeconds)' and fails that call as it fails any other. The guard hook waits at most 20 s whatever the value. Not read by scripts/release.*, which always waits 60 s." }
       }
     },
     "maintainer": {
