@@ -177,6 +177,7 @@ add bash test-slot-number.sh
 add bash test-spec-size-bash32.sh
 add bash test-spec-template.sh first
 add bash test-status-controls.sh
+add bash test-status-tmp-slash.sh
 add bash test-story-dedup.sh
 add bash test-watch-checks.sh
 add bash test-wc-padding.sh
@@ -247,7 +248,7 @@ map scripts/room.* smoke-room.sh,test-lint-pipefail.sh,test-script-modes.sh,test
 map scripts/session-start.* smoke-hook.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-gh-bounded.sh
 map scripts/slot.* smoke-slot.sh,smoke-control.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-skill-config-fallback.sh,test-slot-number.sh,smoke-drive.sh,test-slot-low-defects.sh,test-slot-issue-claim.sh,test-script-help.sh,test-gh-bounded.sh
 map scripts/stages.* smoke-slot.sh,smoke-stages.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
-map scripts/status.* smoke-status.sh,smoke-dashboard.sh,test-lint-pipefail.sh,test-status-controls.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-timeout.sh,test-gh-bounded.sh
+map scripts/status.* smoke-status.sh,smoke-dashboard.sh,test-lint-pipefail.sh,test-status-controls.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-timeout.sh,test-gh-bounded.sh,test-status-tmp-slash.sh
 map scripts/strays.* smoke-strays.sh,smoke-room.sh,smoke-status.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
 map scripts/template-board.* smoke-template-board.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
 map scripts/validate-config.* smoke-validate.sh,smoke-models.sh,test-lint-pipefail.sh,test-json-bom.sh,test-script-modes.sh,test-mktemp-template.sh,test-board-listing.sh,test-script-help.sh,test-gh-bounded.sh

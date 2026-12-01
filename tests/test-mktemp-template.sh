@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/test-mktemp-template.sh - bug 115: on sandboxed macOS a bare mktemp ignores $TMPDIR and is denied.
-# (a) no bash file in scripts/, scripts/lib/ or tests/ calls mktemp without a template;
+# (a) no bash file in scripts/, scripts/lib/ or tests/ calls mktemp without a template (`command -v mktemp` is no call);
 # (b) status.sh, load.sh, control.sh and slot.sh --status succeed with a mktemp shim first on PATH that refuses a
 # call without a template (the sandbox's message, exit 1) and hands a templated call to the real mktemp.
 # Needs bash and awk, no network.
@@ -19,6 +19,7 @@ for f in "$here"/scripts/*.sh "$here"/scripts/lib/*.sh "$here"/tests/*.sh; do
     /^[ \t]*#/ { next }
     {
       line = $0
+      gsub(/command -v mktemp/, "", line)   # looking mktemp up is no call
       while ((pos = match(line, /(^|[^A-Za-z0-9_.-])mktemp([ \t]|$|[)`;|&"])/)) > 0) {
         rest = substr(line, pos + RLENGTH - 1)
         sub(/^[ \t]*(-d[ \t]*)?/, "", rest)
