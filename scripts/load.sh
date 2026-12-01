@@ -4,6 +4,7 @@
 # docs/specs/iteration-24-machine-load.md.
 #
 #   load.sh [--porcelain]      # --porcelain: one tab separated line per value, by name, for scripts
+#   load.sh -h | --help        # print the usage line on standard output and exit 0
 #
 # Run it from inside the project: any checkout or worktree of it. It measures for parallel.loadWindowSeconds seconds
 # (default 10), one sample a second (scripts/lib/load.sh), reads the agent limit and the slots from slot.sh --capacity
@@ -12,8 +13,10 @@
 # Exit code 0 with a suggestion, 1 when the CPU load or the free memory is unavailable (no suggestion), 2 for a usage
 # error, no checkout, no or invalid config, a failed slot script or an unusable NIGHTMILL_LOAD_FIXTURE.
 set -euo pipefail
+usage_text="usage: load.sh [--porcelain]"
+for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
 
-usage() { echo "usage: load.sh [--porcelain]" >&2; exit 2; }
+usage() { echo "$usage_text" >&2; exit 2; }
 
 porcelain=0
 while [ $# -gt 0 ]; do

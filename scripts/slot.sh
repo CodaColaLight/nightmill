@@ -9,6 +9,7 @@
 #   slot.sh --capacity --clear          # back to the configuration's numbers
 #   slot.sh --report <step> --slot N --skill <skill> --role <role>   # record what the slot's agent is doing
 #   slot.sh --run-check --slot N [--affected]   # run verification.check in slot N, its report time kept fresh
+#   slot.sh -h | --help                 # print the usage line on standard output and exit 0, in any position
 # Needs git and (for --release and --reap) gh. Run it from inside the project: any checkout or worktree of
 # it. Configuration comes from .claude/nightmill.json on the base branch (origin/HEAD, then git.baseBranch; lib/baseconfig.sh,
 # iteration 48), the working tree's file of the main checkout only without a remote branch, keys under "worktrees"
@@ -69,9 +70,11 @@
 # --status --porcelain prints them as fields 11 and 12 of a busy line, both empty without a usable pair (a take by
 # hand, a release, a marker of an older version, a value of another kind or form).
 set -euo pipefail
+usage_text="usage: slot.sh --status | --take <branch> [--slot N] [--base <ref>] [--skip-warmup] [--issue N --kind story|bug] | --release N | --abandon N | --reap | --capacity [--slot-count N] [--agent-limit M] [--clear] [--porcelain] | --report <step> --slot N --skill <s> --role <r> | --run-check --slot N [--affected]"
+for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
 
 usage() {
-  echo "usage: slot.sh --status | --take <branch> [--slot N] [--base <ref>] [--skip-warmup] [--issue N --kind story|bug] | --release N | --abandon N | --reap | --capacity [--slot-count N] [--agent-limit M] [--clear] [--porcelain] | --report <step> --slot N --skill <s> --role <r> | --run-check --slot N [--affected]" >&2
+  echo "$usage_text" >&2
   exit 1
 }
 

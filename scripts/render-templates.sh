@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
 # scripts/render-templates.sh - write the project's GitHub issue forms from the nightmill templates.
 #   render-templates.sh [--project <dir>] [--force]
+#   render-templates.sh -h | --help   print the usage line on standard output and exit 0
 # Reads areas, invariants, labels and verification from .claude/nightmill.json and fills the {{...}}
 # placeholders in templates/ISSUE_TEMPLATE/*.yml. Without --force an existing form that differs is
 # left alone and listed. Needs bash and awk, no jq.
 set -euo pipefail
+usage_text="usage: render-templates.sh [--project <dir>] [--force]"
+for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
 
 project=$(pwd); force=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --project) project=${2:?}; shift ;;
     --force) force=1 ;;
-    *) echo "usage: render-templates.sh [--project <dir>] [--force]" >&2; exit 1 ;;
+    *) echo "$usage_text" >&2; exit 1 ;;
   esac
   shift
 done

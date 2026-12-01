@@ -5,7 +5,7 @@
 # docs/specs/iteration-52-unattended-driver.md, and for the pause flag, the limits and the run ledger
 # docs/specs/iteration-53-run-limits.md (decisions 7 to 9).
 #
-#   drive.sh            # no arguments; -h or --help prints the usage line
+#   drive.sh            # no arguments; -h | --help prints the usage line on standard output and exits 0
 #
 # Run it from inside any checkout of the project. It reads the base branch's .claude/nightmill.json
 # (scripts/lib/baseconfig.sh; github, board, labels, git.baseBranch, worktrees, unattended.maxMinutes,
@@ -26,12 +26,10 @@
 # failed or the summary could not be posted, 2 a usage error or an unusable configuration, 130 / 143 after SIGINT /
 # SIGTERM.
 set -uo pipefail
+usage_text="usage: drive.sh"
+for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
 
-usage_line="usage: drive.sh"
-case "${1:-}" in
-  -h|--help) echo "$usage_line"; exit 0 ;;
-esac
-if [ $# -gt 0 ]; then echo "$usage_line" >&2; exit 2; fi
+if [ $# -gt 0 ]; then echo "$usage_text" >&2; exit 2; fi
 
 here=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=scripts/lib/json.sh

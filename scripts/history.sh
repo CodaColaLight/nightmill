@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # scripts/history.sh - how the work went in a window (iteration 54).
 #   history.sh [--from <t>] [--to <t>] | [--run <stamp>]   [--json | --html <dir>]
+#   history.sh -h | --help   prints the usage line on standard output and exits 0
 # <t> is YYYY-MM-DD (00:00:00Z of that day) or YYYY-MM-DDTHH:MM:SSZ; <stamp> the second form. The window is [from, to],
 # both ends included: to defaults to now, from to the earliest line of the record (or a week before to); --run <stamp>
 # is the window of one driver run, and only that run's run lines count.
@@ -14,8 +15,8 @@
 # or a page that cannot be written, 2 for a usage error, outside a checkout or without the config.
 # NIGHTMILL_CLOCK_FILE (tests only, see lib/ledger.sh) fixes "now". docs/specs/iteration-54-history-metrics.md.
 set -euo pipefail
-
 usage_text="usage: history.sh [--from <t>] [--to <t>] | [--run <stamp>]   [--json | --html <dir>]"
+for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
 usage() { echo "$usage_text" >&2; exit 2; }
 
 here=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -38,7 +39,6 @@ from=""; to=""; run=""; mode=text; dir=""
 has_from=0; has_to=0; has_run=0; has_json=0; has_html=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    -h|--help) echo "$usage_text"; exit 0 ;;
     --from) [ $# -ge 2 ] && [ "$has_from" = 0 ] || usage; time_ok "$2" || usage; from=$t_s; has_from=1; shift ;;
     --to) [ $# -ge 2 ] && [ "$has_to" = 0 ] || usage; time_ok "$2" || usage; to=$t_s; has_to=1; shift ;;
     --run) [ $# -ge 2 ] && [ "$has_run" = 0 ] || usage; stamp_ok "$2" || usage; run=$2; has_run=1; shift ;;

@@ -3,6 +3,7 @@
 # docs/specs/iteration-81-stray-processes.md (iteration 81, #328).
 #
 #   strays.sh [--porcelain]
+#   strays.sh -h | --help      print the usage line on standard output and exit 0
 #
 # A candidate is a process whose working directory is a slot worktree <worktrees.root>/slot-<n> (or below it), or the
 # main checkout (or below it) when a session started it: a Claude Code process among its ancestors, or orphaned (its
@@ -24,8 +25,10 @@
 # Exit code 0 listed (some or none), 1 unavailable, 2 a usage error, no checkout, no or invalid config, a failed slot
 # script or an unusable fixture.
 set -euo pipefail
+usage_text="usage: strays.sh [--porcelain]"
+for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
 
-usage() { echo "usage: strays.sh [--porcelain]" >&2; exit 2; }
+usage() { echo "$usage_text" >&2; exit 2; }
 porcelain=0
 case $# in
   0) ;;

@@ -7,13 +7,17 @@
 #     looks for a closing keyword next to #<n> in a pull request's title (the first line of <file>, or of standard
 #     input with -) and body (the later lines), and in the whole message of every commit of <range>: one line per hit
 #     on standard output and exit 1, or "parts: no closing keyword next to #<n>" and exit 0.
+#   parts.sh -h | --help
+#     prints the usage line on standard output and exits 0.
 # Exit 2 for a usage error, an unreadable file or a failing git call. Read-only: no network, no file written, no
 # temporary file. The rules are decisions 1, 2 and 4 of docs/specs/iteration-82-split-story-prs.md; the computation
 # is in lib/parts.awk.
 set -euo pipefail
+usage_text="usage: parts.sh --spec <file> [--criteria <c>] | --scan --issue <n> [--pr <file>] [--commits <checkout> <range>]"
+for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
 
 usage() {
-  echo "usage: parts.sh --spec <file> [--criteria <c>] | --scan --issue <n> [--pr <file>] [--commits <checkout> <range>]" >&2
+  echo "$usage_text" >&2
   exit 2
 }
 

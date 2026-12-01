@@ -5,6 +5,7 @@
 #
 #   room.sh                    # the first check
 #   room.sh --since <seconds>  # a check while waiting: the value of the "room: call again with" line
+#   room.sh -h | --help        # print the usage line on standard output and exit 0
 #
 # Run it from inside the project: any checkout or worktree of it. It measures with scripts/lib/load.sh and only reads:
 # it writes nothing, calls no slot script itself and never changes the agent limit. It runs scripts/strays.sh, which
@@ -17,8 +18,10 @@
 # with --since), 2 for a usage error, no checkout, no or invalid config or an unusable NIGHTMILL_LOAD_FIXTURE, 3 the
 # longest wait ran out (start nothing).
 set -euo pipefail
+usage_text="usage: room.sh [--since <seconds>]"
+for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
 
-usage() { echo "usage: room.sh [--since <seconds>]" >&2; exit 2; }
+usage() { echo "$usage_text" >&2; exit 2; }
 
 since_arg=""
 while [ $# -gt 0 ]; do

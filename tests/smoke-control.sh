@@ -439,9 +439,9 @@ snap
 run - roomy --apply
 code_is "--apply" 2
 has_err "--apply" "usage: control.sh"
-run - roomy -h
-code_is "-h" 2
-has_err "-h" "usage: control.sh"
+run - roomy -x
+code_is "-x" 2
+has_err "-x" "usage: control.sh"
 set +e
 (cd "$tmp/outside" && GIT_CEILING_DIRECTORIES="$tmp" NIGHTMILL_LOAD_FIXTURE="$tmp/fx/roomy" bash "$C") > "$tmp/out.txt" 2> "$tmp/err.txt"
 code=$?

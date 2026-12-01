@@ -13,19 +13,20 @@
 #                 gh must be logged in when the real run would need it)
 #   --no-pr       prepare without pushing or opening the pull request (the branch stays local)
 #   --no-release  publish without creating the GitHub Release (the tag is still pushed)
+#   -h | --help   print the usage lines on standard output and exit 0
 #
 # Exit codes: 0 done, 1 refused (one line "refused: <reason>" on stderr), 2 usage error, a missing tool or an
 # unexpected error. Needs git, and gh unless --no-pr or --no-release say otherwise. No jq. The repository is
 # the one this script lives in.
 set -euo pipefail
+usage_text='usage: scripts/release.sh --version X.Y.Z [--dry-run] [--no-pr]
+       scripts/release.sh --version X.Y.Z --publish [--dry-run] [--no-release]'
+for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
 unset CDPATH
 export GH_PROMPT_DISABLED=1
 
 usage() {
-  cat >&2 <<'EOF'
-usage: scripts/release.sh --version X.Y.Z [--dry-run] [--no-pr]
-       scripts/release.sh --version X.Y.Z --publish [--dry-run] [--no-release]
-EOF
+  echo "$usage_text" >&2
   exit 2
 }
 
@@ -37,7 +38,6 @@ while [ $# -gt 0 ]; do
     --dry-run) dry=1; shift ;;
     --no-pr) nopr=1; shift ;;
     --no-release) norel=1; shift ;;
-    -h|--help) usage ;;
     *) echo "unknown option: $1" >&2; usage ;;
   esac
 done

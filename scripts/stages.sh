@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
 # scripts/stages.sh - where a story's time went (iteration 41).
 #   stages.sh [--issue N | --last N]      # one issue, or the last N takes (default: --last 5)
+#   stages.sh -h | --help                 # print the usage line on standard output and exit 0
 # Reads the record <worktrees.root>/.slots/ledger.tsv that slot.sh appends to (a take, every report, every
 # freeing) and prints per take the time of each stage and its share of the total: take, not-reported, the reported
 # step names as the slots reported them, and ci-and-merge (from the pull request's open to its merge). A time that
 # cannot be known is unknown, never 0s. Read-only: it calls no gh, needs no network and writes no file. The
 # computation is in lib/stages.awk. NIGHTMILL_CLOCK_FILE (tests only, see lib/ledger.sh) fixes "now".
 set -euo pipefail
+usage_text="usage: stages.sh [--issue N | --last N]"
+for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
 
-usage() { echo "usage: stages.sh [--issue N | --last N]" >&2; exit 1; }
+usage() { echo "$usage_text" >&2; exit 1; }
 
 mode=last; n=5; has_issue=0; has_last=0
 while [ $# -gt 0 ]; do

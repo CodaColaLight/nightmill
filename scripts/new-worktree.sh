@@ -2,12 +2,15 @@
 # scripts/new-worktree.sh - an ad-hoc extra checkout, outside the slot system (nightmill).
 #   new-worktree.sh fix/123-short-name
 #   new-worktree.sh feat/foo --base main --skip-warmup
+#   new-worktree.sh -h | --help   print the usage line on standard output and exit 0
 # Creates <worktrees.root>/<branch with / as -> as a new branch from the base branch (or the branch
 # itself if it already exists) and runs the configured warm-up commands. For day-to-day tasks use
 # slot.sh instead. Remove this one when done:  git worktree remove <dir>  (then git branch -d <branch>)
 set -euo pipefail
+usage_text="usage: new-worktree.sh <branch> [--base <ref>] [--skip-warmup]"
+for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
 
-[ $# -ge 1 ] || { echo "usage: new-worktree.sh <branch> [--base <ref>] [--skip-warmup]" >&2; exit 1; }
+[ $# -ge 1 ] || { echo "$usage_text" >&2; exit 1; }
 branch=$1; shift
 base=""; skip=0
 while [ $# -gt 0 ]; do

@@ -2,6 +2,7 @@
 # scripts/models.sh - one table of the model of every agent role (nightmill).
 #
 #   models.sh [--config path] [--schema path]
+#   models.sh -h | --help      print the usage line on standard output and exit 0
 #
 # Prints one row per role: what it does, the model it runs on, whether that model comes from the config or from the
 # default of the schema, its effort (roles.<role>.effort of the config, or not set; never compared), its rank in models.ranking and whether its pairing holds (a reviewer must rank at least as
@@ -15,8 +16,10 @@
 # usage error, an unknown option, a missing or unreadable config or schema, a config that is not a JSON object, or a
 # call outside a git checkout without --config.
 set -euo pipefail
+usage_text="usage: models.sh [--config path] [--schema path]"
+for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
 
-usage() { echo "usage: models.sh [--config path] [--schema path]" >&2; exit 2; }
+usage() { echo "$usage_text" >&2; exit 2; }
 die() { echo "models.sh: $*" >&2; exit 2; }
 
 here=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -25,7 +28,6 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --config) [ $# -ge 2 ] || usage; config=$2; shift 2 ;;
     --schema) [ $# -ge 2 ] || usage; schema=$2; shift 2 ;;
-    -h|--help) usage ;;
     *) echo "unknown option: $1" >&2; usage ;;
   esac
 done
