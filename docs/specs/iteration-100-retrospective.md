@@ -451,9 +451,12 @@ ledger and `NIGHTMILL_CLOCK_FILE`.
   line, creates nothing and records nothing; with `nightmill-stop` present it does the same. In
   `tests/smoke-gate.sh`, `--started` 181 minutes ago with the default limit exits 3 with the exact line, 179 minutes
   ago exits 0, and `--started` with `--issue`, `--started 0`, `--started 12x` and two `--started` exit 2 with the new
-  usage line. In `tests/smoke-retro.sh` (part 3), `--file` with `--started 2000-01-01T00:00:00Z` prints the gate's
+  usage line. In `tests/smoke-retro.sh` (part 3), with the fake clock at 1800000000 (2027-01-15T08:00:00Z; the gate
+  reads now through `ledger_clock`), `--file` with `--started 2000-01-01T00:00:00Z` (946684800: (1800000000 -
+  946684800) / 60 = 14221920 minutes, at least 180) prints the gate's
   `gate: limit: the run has been working for` line and `retro: stopped by the gate; 0 of <m> issues filed; not
-  recorded`, and with a stamp of now (`date -u +%Y-%m-%dT%H:%M:%SZ`) it files (so the stamp reaches the gate converted).
+  recorded`, and with a stamp of the clock's now (`ledger_stamp 1800000000`, never `date -u`) it files (so the stamp
+  reaches the gate converted).
 - **Criterion 9** (part 3): in `tests/smoke-gate.sh`, `--role retrospective --turns 301` exits 3 with
   `limits.turnsPerRole.retrospective`, and 300 goes. In `tests/lint.sh`, `agents/retrospective.md` has
   `name: retrospective`, exactly `tools: Read, Grep, Glob` and a `model:` equal to the schema default;
