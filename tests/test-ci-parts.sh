@@ -16,7 +16,11 @@
 # with the system bash 3.2 and BSD tools first on the PATH, and blocks (the required check macOS bash scripts smoke tests):
 # its name, runs-on, a full-history checkout, no if:, needs: or matrix, no continue-on-error line anywhere in the job,
 # exactly three run steps, a tools step before the lint and the check, and the lint step and the check step as their one
-# run line each. Prints one FAIL line per broken rule,
+# run line each. Rule 13 (iteration 98, part 3, decisions 9 and 12): the job evals runs `claude plugin eval .` weekly and on demand
+# only (the if: line is exactly schedule and workflow_dispatch), never blocks (a job-level continue-on-error: true), is named
+# claude plugin eval (not blocking) on ubuntu-latest, has exactly one eval line with --trust-plugin and --no-publish and none of
+# --allow-tools, --scaffold, --allow-real-servers and --mocks off, gets ANTHROPIC_API_KEY from the secret, and names no GitHub
+# token. Prints one FAIL line per broken rule,
 # then runs its own cases on
 # scratch copies, each broken once. tests/lint.sh starts it once. With NIGHTMILL_CI_PARTS_RULES_ONLY=1 it checks the
 # rules only and skips its cases: tests/smoke-check.sh sets it on its lint copies, so one check runs the cases once
@@ -269,6 +273,50 @@ rules() {
   elif [ "$mchk" = 0 ]; then mbad="the check step is not a $MCHK"
   fi
   [ -z "$mbad" ] || fl "the macOS job is malformed ($mbad)"
+
+  # rule 13 (iteration 98, part 3, decisions 9 and 12): the eval job. It runs only on schedule and on demand, never blocks
+  # (job-level continue-on-error), runs `claude plugin eval .` once with --trust-plugin and --no-publish and none of the
+  # flags that widen what a case may do, gets the key from the secret, and names no GitHub token anywhere
+  local eblock ebad="" ename=0 ero=0 ecoe=0 eif=0 eenv=0 ekey=0 enrun=0 eflags="" ebif="" fw
+  local EIF="    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'"
+  eblock=$(block evals)
+  while IFS= read -r l; do
+    t="${l#"${l%%[![:space:]]*}"}"
+    case "$l" in
+      "    name: claude plugin eval (not blocking)") ename=1 ;;
+      "    runs-on: ubuntu-latest") ero=1 ;;
+      "    continue-on-error: true") ecoe=1 ;;
+      "$EIF") eif=1 ;;
+      "    if:"*) ebif="an if: line that is not exactly schedule and workflow_dispatch" ;;
+    esac
+    case "$t" in
+      "ANTHROPIC_API_KEY: \${{ secrets.ANTHROPIC_API_KEY }}") ekey=1 ;;
+      "env:") eenv=1 ;;
+      *GH_TOKEN* | *GITHUB_TOKEN* | *github.token*) [ -n "$ebif" ] || ebif="a line that names a GitHub token" ;;
+    esac
+    case "$t" in
+      "#"*) ;;
+      *"claude plugin eval ."*)
+        enrun=$((enrun + 1))
+        case " $t " in *" --trust-plugin "*) ;; *) eflags="no --trust-plugin" ;; esac
+        case " $t " in *" --no-publish "*) ;; *) eflags="no --no-publish" ;; esac
+        for fw in --allow-tools --scaffold --allow-real-servers; do
+          case " $t " in *" $fw "*) eflags="$fw" ;; esac
+        done
+        case "$t" in *"--mocks off"*) eflags="--mocks off" ;; esac ;;
+    esac
+  done <<<"$eblock"
+  if [ -z "$eblock" ]; then ebad="the job evals is missing"
+  elif [ "$ename" = 0 ]; then ebad="missing: name: claude plugin eval (not blocking)"
+  elif [ "$ero" = 0 ]; then ebad="missing: runs-on: ubuntu-latest"
+  elif [ "$ecoe" = 0 ]; then ebad="no job-level continue-on-error: true"
+  elif [ -n "$ebif" ]; then ebad=$ebif
+  elif [ "$eif" = 0 ]; then ebad="no if: line that limits the job to schedule and workflow_dispatch"
+  elif [ "$enrun" != 1 ]; then ebad="$enrun lines with claude plugin eval ., not exactly one"
+  elif [ -n "$eflags" ]; then ebad="the eval line has $eflags"
+  elif [ "$eenv" = 0 ] || [ "$ekey" = 0 ]; then ebad="no env: with ANTHROPIC_API_KEY: \${{ secrets.ANTHROPIC_API_KEY }}"
+  fi
+  [ -z "$ebad" ] || fl "the evals job is malformed ($ebad)"
 
   # rule 11a: the marks of the step list are the steps that earlier specs chose
   csvsort() { printf '%s' "$1" | tr ',' '\n' | LC_ALL=C sort | tr '\n' ','; }
@@ -529,6 +577,45 @@ mac_coe_on maclintcoe lint true
 expect_gb maclintcoe 'the macOS job is malformed (a continue-on-error: line)'
 mac_move maclintorder lint
 expect_gb maclintorder "the macOS job is malformed ($MAC_ORDER_TXT"
+
+# the eval job (iteration 98, part 3, rule 13): each case changes the job evals once
+ev_case() { # ev_case <name> <sed commands for the lines of the job evals> <expected text>
+  mkcase "$1" > /dev/null
+  ci_sed "$1" "/^  evals:\$/,/^  [A-Za-z]/{
+$2
+}"
+  changed "$1" .github/workflows/ci.yml
+  expect_gb "$1" "the evals job is malformed ($3"
+}
+mkcase evgone > /dev/null
+ci_awk evgone '/^  [A-Za-z]/ { skip = ($0 == "  evals:") } !skip'
+changed evgone .github/workflows/ci.yml
+expect_gb evgone 'the evals job is malformed (the job evals is missing'
+ev_case evname 's/^    name: claude plugin eval (not blocking)$/    name: claude plugin eval/' 'missing: name: claude plugin eval (not blocking))'
+ev_case evro 's/^    runs-on: ubuntu-latest$/    runs-on: macos-latest/' 'missing: runs-on: ubuntu-latest)'
+ev_case evcoe '/^    continue-on-error: true$/d' 'no job-level continue-on-error: true)'
+ev_case evcoestep '/^    continue-on-error: true$/d;/^    steps:$/,${s/^        - name: Run the eval suite$/        - continue-on-error: true\
+          name: Run the eval suite/}' 'no job-level continue-on-error: true)'
+ev_case evnoif '/^    if: /d' 'no if: line that limits the job to schedule and workflow_dispatch)'
+ev_case evpr "s/^    if: .*\$/    if: github.event_name == 'pull_request' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'/" 'an if: line that is not exactly schedule and workflow_dispatch)'
+ev_case evpush "s/^    if: .*\$/    if: github.event_name != 'x'/" 'an if: line that is not exactly schedule and workflow_dispatch)'
+ev_case evtwo '/claude plugin eval \./a\
+          claude plugin eval . --no-publish --trust-plugin' '2 lines with claude plugin eval ., not exactly one'
+ev_case evnoeval 's/claude plugin eval \./claude plugin evaluate/' '0 lines with claude plugin eval ., not exactly one'
+ev_case evtrust 's/ --trust-plugin//' 'the eval line has no --trust-plugin)'
+ev_case evpublish 's/ --no-publish//' 'the eval line has no --no-publish)'
+ev_case evtools 's/claude plugin eval \./claude plugin eval . --allow-tools Bash/' 'the eval line has --allow-tools)'
+ev_case evscaffold 's/claude plugin eval \./claude plugin eval . --scaffold/' 'the eval line has --scaffold)'
+ev_case evservers 's/claude plugin eval \./claude plugin eval . --allow-real-servers/' 'the eval line has --allow-real-servers)'
+ev_case evmocks 's/claude plugin eval \./claude plugin eval . --mocks off/' 'the eval line has --mocks off)'
+ev_case evkey '/ANTHROPIC_API_KEY: \${{ secrets.ANTHROPIC_API_KEY }}/d' 'no env: with ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }})'
+ev_case evghtoken '/^    timeout-minutes:/a\
+    env:\
+      GH_TOKEN: x' 'a line that names a GitHub token)'
+ev_case evgithubtoken '/ANTHROPIC_API_KEY: /a\
+            GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}' 'a line that names a GitHub token)'
+ev_case evgithubdot '/ANTHROPIC_API_KEY: /a\
+            X: ${{ github.token }}' 'a line that names a GitHub token)'
 
 [ "$fail" = 0 ] || exit 1
 echo "OK: the CI parts"

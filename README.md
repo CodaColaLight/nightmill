@@ -1277,6 +1277,7 @@ bash tests/smoke-history.sh # history.sh: metrics from a fixture ledger and a fa
 bash tests/smoke-flow.sh   # one pass through the eight statuses: the skills' gh commands, the guard, gate, slot and status against a fake board
 claude plugin validate . --strict
 claude plugin test .        # the pane's module (hooks/panel.test.tsx)
+claude plugin eval . --no-publish --ablation none --output-dir "$(mktemp -d)"   # the eval suite of /status, /story and /spec (costs tokens)
 ```
 
 `tests/check.sh` runs up to `verification.checkJobs` steps at once (default 4, never more than the machine's
@@ -1310,7 +1311,7 @@ to `main` run it, and a release pull request runs every step (it changes `.claud
 
 CI runs all of them. `tests/check.sh` runs `claude plugin test .` when `claude` is on the PATH and has the
 `plugin test` subcommand, and lists it as skipped otherwise; CI runs it in the `validate` job, which does not block a
-merge. The lint fails on any word from the private word list (`tests/forbidden-words.local.txt`): nightmill was
+merge. CI runs the eval suite under evals/ weekly and on demand in the job claude plugin eval (not blocking), which needs the secret ANTHROPIC_API_KEY; it stays non-blocking until four runs in a row on main have passed every case. The lint fails on any word from the private word list (`tests/forbidden-words.local.txt`): nightmill was
 extracted from one project and must not know that project's name, its maintainer's name or its
 domain. In CI a push to `main` fails without the list, and a pull request without it passes with a warning annotation;
 tracked files, file names and the pull request's commit messages are checked.

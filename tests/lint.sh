@@ -1513,10 +1513,11 @@ done < <(LC_ALL=C awk -v want="$ci_sel_env" '
   job != "" && /^      +(- )?if:/ && (job == "lint" || job == "smoke-bash") && !bad[job]++ { print "if " job }
   job != "" && /^[[:space:]]+fetch-depth: 0[[:space:]]*$/ { depth[job] = 1 }
   BEGIN {
-    # the job-level if: lines (the cost cut: Windows and macOS weekly, on demand and on a release pull request; the rest run Linux only)
+    # the job-level if: lines (the cost cut: Windows and macOS weekly, on demand and on a release pull request; the eval job (iteration 98) weekly and on demand only; the rest run Linux only)
     okif["lint"] = okif["smoke-bash"] = okif["validate"] = "    if: github.event_name == '"'"'pull_request'"'"' || github.event_name == '"'"'push'"'"'"
     okif["smoke-gitbash-part"] = okif["smoke-macos"] = "    if: github.event_name == '"'"'schedule'"'"' || github.event_name == '"'"'workflow_dispatch'"'"' || startsWith(github.head_ref, '"'"'release/'"'"')"
     okif["smoke-gitbash"] = "    if: always() && (github.event_name == '"'"'schedule'"'"' || github.event_name == '"'"'workflow_dispatch'"'"' || startsWith(github.head_ref, '"'"'release/'"'"'))"
+    okif["evals"] = "    if: github.event_name == '"'"'schedule'"'"' || github.event_name == '"'"'workflow_dispatch'"'"'"
   }
   END {
     if (nenv != 1 || ne != 1 || env[1] != want) print "env"

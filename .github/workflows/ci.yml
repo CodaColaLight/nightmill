@@ -2,8 +2,9 @@ name: CI
 
 # Cost: a pull request and a push to main run the Linux jobs only; the Windows parts and the macOS job run weekly
 # (Monday 04:00 UTC), on demand (workflow_dispatch) and on a release pull request (head branch release/*, which also
-# runs the full steps, not only the affected ones). The two gates are required checks in the ruleset, so a release
-# cannot merge without them; a job skipped by its if: counts as passed on every other pull request.
+# runs the full steps, not only the affected ones); the eval job runs weekly and on demand only, and never blocks. The
+# two gates are required checks in the ruleset, so a release cannot merge without them; a job skipped by its if: counts
+# as passed on every other pull request.
 on:
   push:
     branches: [main]
@@ -148,3 +149,25 @@ jobs:
       - run: npm install -g @anthropic-ai/claude-code
       - run: claude plugin validate . --strict
       - run: claude plugin test .
+
+  evals:
+    # The eval suite of /status, /story and /spec (iteration 98): weekly and on demand, never blocking. It stays
+    # non-blocking until it is stable (docs/specs/iteration-98-behaviour-tests.md, decision 10).
+    name: claude plugin eval (not blocking)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - run: npm install -g @anthropic-ai/claude-code
+      - name: Run the eval suite
+        shell: bash
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then echo "::warning::no ANTHROPIC_API_KEY secret: the eval suite did not run"; exit 1; fi
+          claude plugin eval . --trust-plugin --no-publish --ablation none --runs 3 --threshold 1 --max-cost-usd 5 --output-dir "$RUNNER_TEMP/evals" | tee -a "$GITHUB_STEP_SUMMARY"
