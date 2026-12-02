@@ -64,6 +64,7 @@ sall=$(join "$(cat "$S")")
 iall=$(join "$(cat "$I")")
 rall=$(join "$(cat "$R")")
 npick=$(join "$(region "$N" '## 1. Pick the issue' '## 2. Implement the approved story')")
+napproval=$(join "$(region "$N" '- **The approval**' '- ')")
 srow=$(join "$(region "$W" '| Approved' '|-----')")
 sstep6=$(join "$(region "$S" '6. **' '7. **')")
 HARD='Never add the label `approved` and never submit an approving review.'
@@ -103,6 +104,9 @@ has "next label name" "$npick" '.label.name == "approved"'
 has "next reviews" "$npick" '/pulls/<pr>/reviews --paginate'
 has "next permission" "$npick" '/collaborators/<login>/permission --jq .permission'
 has "next login pattern" "$npick" '^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$'
+has "only admin counts" "$napproval" '`admin`: the approval is found,'
+has "removed label counts" "$napproval" '.event == "unlabeled"'
+has "last line counts" "$napproval" 'the last line counts'
 before "edit check first" "$npick" 'lastEditedAt' '**The approval**'
 before "approval before claim" "$npick" '**The approval**' '**The claim**'
 
