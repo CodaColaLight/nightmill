@@ -1,6 +1,6 @@
 # Iteration 101: /next reads who set Approved from the board's status-change event, and falls back to the label and review of #177
 
-Status: draft, awaiting approval (#490)
+Status: delivered in iteration 101 (PR #493)
 
 Story #490 of epic #107 (hardening from the code review). A new read-only script, `scripts/approval.sh`, reads the
 last board status change of the issue's item on the configured project from the GraphQL timeline
