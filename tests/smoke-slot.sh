@@ -6,7 +6,8 @@
 # (--report) and the claim of a take (iteration 34: a take claims its slot with a marker in the state "taking"
 # before it fetches, switches or warms up; two takes get different slots; a failed take puts its slot back; a
 # dead claim is freed only by --abandon), and the interruption of a take (iteration 36: INT or TERM after the claim
-# puts the slot back and says so; a killed take leaves a dead claim).
+# puts the slot back and says so; a killed take leaves a dead claim), and the Behind line of a take that reuses a
+# local branch more than 20 commits behind its base ref (iteration 95).
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/nightmill-smoke-slot.XXXXXX")
@@ -2662,5 +2663,99 @@ case "$out" in *"Slot 1 is free (was spec/9-x; the local branch is kept"*) ;; *)
 in_repo sp1 --status --porcelain
 [ "$(printf '%s\n' "$out" | sed -n 1p)" = "$(printf '1\tfree')" ] || fail "spec take: slot 1 is not free after the abandon: $out"
 git -C "$tmp/sp1/work" rev-parse --verify -q refs/heads/spec/9-x >/dev/null || fail "spec take: the branch spec/9-x was not kept"
+
+echo "== behind the base (iteration 95, #325)"
+mkbase bh main true
+# ahead <n>: n empty commits on main of the main checkout, pushed to origin main
+ahead() {
+  local i
+  for i in $(seq 1 "$1"); do
+    git -C "$tmp/bh/work" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m "base $i"
+  done
+  git -C "$tmp/bh/work" push -q origin main
+}
+bh_last() { printf '%s\n' "$out" | tail -n 1; }
+bh_count() { printf '%s\n' "$out" | grep -c '^Behind:' || true; }
+bhm() { echo "$tmp/bh/wt/.slots/slot-1.json"; }
+
+git -C "$tmp/bh/work" branch feat/old origin/main
+old_sha=$(git -C "$tmp/bh/work" rev-parse feat/old)
+ahead 21
+in_repo bh --take feat/old --skip-warmup
+[ "$rc" = 0 ] || fail "behind 21: the take exited $rc: $out / $err"
+[ "$(bh_last)" = "Behind: feat/old is 21 commits behind origin/main (more than 20); it was reused as it is, not rebased." ] || fail "behind 21: last line: $(bh_last)"
+[ "$(bh_count)" = 1 ] || fail "behind 21: not exactly one Behind line: $out"
+[ "$(git -C "$tmp/bh/wt/slot-1" rev-parse HEAD)" = "$old_sha" ] || fail "behind 21: the branch was moved"
+[ "$(git -C "$tmp/bh/wt/slot-1" branch --show-current)" = feat/old ] || fail "behind 21: wrong branch"
+yours=$(printf '%s\n' "$out" | grep -n '^Slot 1 is yours' | head -1 | cut -d: -f1)
+behl=$(printf '%s\n' "$out" | grep -n '^Behind:' | head -1 | cut -d: -f1)
+[ -n "$yours" ] && [ -n "$behl" ] && [ "$behl" -gt "$yours" ] || fail "behind 21: Behind is not after 'Slot 1 is yours': $out"
+[ "$(grep -o '"[a-z]*":' "$(bhm)" | tr -d '\n')" = '"slot":"branch":"since":' ] || fail "behind 21: marker keys: $(cat "$(bhm)")"
+in_repo bh --status --porcelain
+[ "$(printf '%s\n' "$out" | sed -n 1p | awk -F'\t' '{print NF}')" = 12 ] || fail "behind 21: porcelain is not 12 fields: $out"
+in_repo bh --abandon 1
+[ "$rc" = 0 ] || fail "behind 21: the abandon exited $rc: $out / $err"
+
+git -C "$tmp/bh/work" branch feat/issue origin/main~21
+in_repo bh --take feat/issue --issue 7 --kind story --skip-warmup
+[ "$rc" = 0 ] || fail "behind issue: the take exited $rc: $out / $err"
+[ "$(grep -o '"[A-Za-z]*":' "$(bhm)" | tr -d '\n')" = '"slot":"branch":"since":"issue":"issueKind":' ] || fail "behind issue: marker keys: $(cat "$(bhm)")"
+[ "$(bh_count)" = 1 ] || fail "behind issue: not exactly one Behind line: $out"
+in_repo bh --abandon 1
+
+git -C "$tmp/bh/work" switch -q -c feat/both origin/main
+git -C "$tmp/bh/work" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m own1
+git -C "$tmp/bh/work" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m own2
+git -C "$tmp/bh/work" switch -q main
+ahead 25
+in_repo bh --take feat/both --skip-warmup
+[ "$rc" = 0 ] || fail "behind and ahead: the take exited $rc: $out / $err"
+case "$(bh_last)" in "Behind: feat/both is 25 commits behind "*) ;; *) fail "behind and ahead: last line: $(bh_last)" ;; esac
+in_repo bh --abandon 1
+
+git -C "$tmp/bh/work" branch feat/b origin/main~25
+in_repo bh --take feat/b --base origin/main~25 --skip-warmup
+[ "$rc" = 0 ] || fail "behind --base: the take exited $rc: $out / $err"
+[ "$(bh_count)" = 0 ] || fail "behind --base: counted against the wrong ref: $out"
+in_repo bh --abandon 1
+
+# count fails: a git wrapper that fails rev-list only
+real_git=$(command -v git)
+mkdir -p "$tmp/bh-bin"
+cat > "$tmp/bh-bin/git" <<EOF
+#!/usr/bin/env bash
+for a in "\$@"; do
+  if [ "\$a" = rev-list ]; then echo "fatal: simulated rev-list failure" >&2; exit 128; fi
+done
+exec "$real_git" "\$@"
+EOF
+chmod +x "$tmp/bh-bin/git"
+git -C "$tmp/bh/work" branch feat/old2 origin/main~21
+save_path=$PATH
+PATH="$tmp/bh-bin:$PATH"
+in_repo bh --take feat/old2 --skip-warmup
+PATH=$save_path
+[ "$rc" = 0 ] || fail "count fails: the take exited $rc: $out / $err"
+case "$out" in *"Slot 1 is yours"*) ;; *) fail "count fails: no 'Slot 1 is yours': $out" ;; esac
+[ "$(bh_count)" = 0 ] || fail "count fails: a Behind line: $out"
+case "$err" in *"slot: could not count the commits feat/old2 is behind origin/main ("*) ;; *) fail "count fails: stderr: $err" ;; esac
+in_repo bh --abandon 1
+
+git -C "$tmp/bh/work" branch feat/twenty origin/main~20
+in_repo bh --take feat/twenty --skip-warmup
+[ "$rc" = 0 ] || fail "at the threshold: the take exited $rc: $out / $err"
+[ "$(bh_count)" = 0 ] || fail "at the threshold: a Behind line at 20: $out"
+in_repo bh --abandon 1
+
+git -C "$tmp/bh/work" branch feat/zero origin/main
+in_repo bh --take feat/zero --skip-warmup
+[ "$rc" = 0 ] || fail "at the base: the take exited $rc: $out / $err"
+[ "$(bh_count)" = 0 ] || fail "at the base: a Behind line: $out"
+in_repo bh --abandon 1
+
+in_repo bh --take feat/new --skip-warmup
+[ "$rc" = 0 ] || fail "new branch: the take exited $rc: $out / $err"
+[ "$(bh_count)" = 0 ] || fail "new branch: a Behind line: $out"
+in_repo bh --abandon 1
 
 echo "SMOKE OK"
