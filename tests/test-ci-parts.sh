@@ -127,7 +127,7 @@ rules() {
 
   # rule 10a: the Git Bash parts (iterations 64, 66 and 70). A step starts at a line of six spaces, a dash and a space; a
   # compact `- key: value` counts as the key, and every run line counts (bug #296). The matrix is one line, part: [1, 2, ..., <n>]
-  local gpblock gfblock gbad="" gname="" gro=0 gff=0 gfd=0 gif=0 gneeds=0 gruns=0 grunok=0 grl="" gsh=0 gcoe=0 gm gw gmat gmok=0 glist
+  local gpblock gfblock gbad="" gname="" gro=0 gff=0 gfd=0 gif=0 gifok=0 gneeds=0 gneedsok=0 gruns=0 grunok=0 grl="" gsh=0 gcoe=0 gm gw gmat gmok=0 glist
   local gks=()
   local GBRUN='run: bash tests/check.sh --summary "$GITHUB_STEP_SUMMARY" $CHECK_SELECT @gitbash-${{ matrix.part }}'
   gstep_end() { # the step just read: is it the one run step, with its keys?
@@ -142,12 +142,14 @@ rules() {
     case "$l" in
       '    name: Git Bash smoke part ${{ matrix.part }} of '*) gname=${l##* of } ;;
       "    runs-on: windows-latest") gro=1 ;;
+      "    if: github.event_name == 'pull_request'") gifok=1 ;;
+      "    needs: [lint, smoke-bash]") gneedsok=1 ;;
     esac
     case "$t" in
       "fail-fast: false") gff=1 ;;
       "fetch-depth: 0") gfd=1 ;;
-      "if:"*) gif=1 ;;
-      "needs:"*) gneeds=1 ;;
+      "if:"*) [ "$l" = "    if: github.event_name == 'pull_request'" ] || gif=1 ;;
+      "needs:"*) [ "$l" = "    needs: [lint, smoke-bash]" ] || gneeds=1 ;;
       "shell: bash") gsh=1 ;;
       "continue-on-error:"*) gcoe=1 ;;
       "run:"*) gruns=$((gruns + 1)); grl=$t ;;
@@ -171,8 +173,10 @@ rules() {
   [ -n "$gbad" ] || [ "$gro" = 1 ] || gbad="not runs-on: windows-latest"
   [ -n "$gbad" ] || [ "$gff" = 1 ] || gbad="no fail-fast: false"
   [ -n "$gbad" ] || [ "$gfd" = 1 ] || gbad="no fetch-depth: 0"
-  [ -n "$gbad" ] || [ "$gif" = 0 ] || gbad="an if: line"
-  [ -n "$gbad" ] || [ "$gneeds" = 0 ] || gbad="a needs: line"
+  [ -n "$gbad" ] || [ "$gif" = 0 ] || gbad="an if: line other than 'if: github.event_name == 'pull_request''"
+  [ -n "$gbad" ] || [ "$gifok" = 1 ] || gbad="no 'if: github.event_name == 'pull_request'' line (the parts run on a pull request only)"
+  [ -n "$gbad" ] || [ "$gneeds" = 0 ] || gbad="a needs: line other than 'needs: [lint, smoke-bash]'"
+  [ -n "$gbad" ] || [ "$gneedsok" = 1 ] || gbad="no 'needs: [lint, smoke-bash]' line (the parts wait for the Linux jobs)"
   [ -n "$gbad" ] || [ "$gcoe" = 0 ] || gbad="a continue-on-error: line"
   if [ -z "$gbad" ]; then
     if [ "$gmok" = 0 ]; then gbad="the matrix is not one line 'part: [1, 2, ..., $nparts]'"
@@ -196,7 +200,7 @@ rules() {
   if [ -z "$gfblock" ]; then
     gbad="the job smoke-gitbash is missing"
   else
-    for gw in '    name: Git Bash scripts smoke tests' '    needs: smoke-gitbash-part' '    if: always()' '    runs-on: ubuntu-latest'; do
+    for gw in '    name: Git Bash scripts smoke tests' '    needs: smoke-gitbash-part' "    if: always() && github.event_name == 'pull_request'" '    runs-on: ubuntu-latest'; do
       grep -qxF -- "$gw" <<<"$gfblock" || { gbad="missing: ${gw#    }"; break; }
     done
     if [ -n "$gbad" ]; then
@@ -386,6 +390,8 @@ gb_case gbshell '/shell: bash/d' 'in a step with shell: bash)'
 gb_case gbtwo '/run: bash tests\/check\.sh/a\
       - run: echo x' 'the Git Bash parts are malformed'
 gb_case gbname '/^    name: /s/ of [0-9][0-9]*$/ of X/' 'the Git Bash parts are malformed'
+gb_case gbnoif "/^    if: github.event_name == 'pull_request'\$/d" 'the Git Bash parts are malformed'
+gb_case gbnoneeds '/^    needs: \[lint, smoke-bash\]$/d' 'the Git Bash parts are malformed'
 gb_case gbneeds '/^    runs-on: /a\
     needs: smoke-bash' 'the Git Bash parts are malformed'
 gb_case gbfailfast '/fail-fast: false/d' 'the Git Bash parts are malformed'
@@ -408,7 +414,7 @@ changed gbfgone .github/workflows/ci.yml
 expect_gb gbfgone 'the Git Bash job is malformed'
 gbf_case gbfname 's/^    name: Git Bash scripts smoke tests$/    name: Git Bash smoke tests (Windows, not blocking)/' 'the Git Bash job is malformed (missing: name: Git Bash scripts smoke tests)'
 gbf_case gbfrename 's/^    name: Git Bash scripts smoke tests$/    name: Git Bash smoke tests/' 'the Git Bash job is malformed (missing: name: Git Bash scripts smoke tests)'
-gbf_case gbfalways '/^    if: always()$/d' 'the Git Bash job is malformed'
+gbf_case gbfalways '/^    if: always() && /d' 'the Git Bash job is malformed'
 gbf_case gbfneeds '/^    needs: smoke-gitbash-part$/d' 'the Git Bash job is malformed'
 gbf_case gbfsuccess '/\[ "\$PARTS" = success \]/d' 'the Git Bash job is malformed'
 # a step that runs the check in the final job is no part: the job is malformed, the parts are not

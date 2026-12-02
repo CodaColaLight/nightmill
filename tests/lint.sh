@@ -1488,8 +1488,8 @@ echo "== the final CI job writes the job times"
 echo "== CI selects the steps a pull request affects"
 # Iteration 60, decision 8: on a pull request every smoke job runs tests/check.sh --affected --within <its list>, on
 # every other event --only <its list>, through one workflow variable (1); every job starts on every event, so the
-# three required names always report: no path filter on 'on:' (2), no 'if:' on a required job or its steps but the
-# if: always() of smoke-gitbash (1); the smoke jobs fetch the history, so origin/main exists
+# three required names always report on a pull request: no path filter on 'on:' (2), no 'if:' on a job but the
+# ones of the cost cut (the cost cut, the okif table below) and none on a step of lint or smoke-bash (1); the smoke jobs fetch the history, so origin/main exists
 # (4). One awk pass (bug #270: no process per line); it assumes the block style ci.yml uses (jobs at 2 spaces, job
 # keys at 4).
 ci_sel_env="  CHECK_SELECT: \${{ github.event_name == 'pull_request' && '--affected --within' || '--only' }}"
@@ -1509,9 +1509,15 @@ done < <(LC_ALL=C awk -v want="$ci_sel_env" '
   # the jobs
   blk == "jobs:" && /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { job = $1; sub(/:$/, "", job); next }
   blk != "jobs:" { job = "" }
-  job != "" && /^    if:/ { if (!(job == "smoke-gitbash" && $0 == "    if: always()") && !bad[job]++) print "if " job }
+  job != "" && /^    if:/ { if (!($0 == okif[job]) && !bad[job]++) print "if " job }
   job != "" && /^      +(- )?if:/ && (job == "lint" || job == "smoke-bash") && !bad[job]++ { print "if " job }
   job != "" && /^[[:space:]]+fetch-depth: 0[[:space:]]*$/ { depth[job] = 1 }
+  BEGIN {
+    # the job-level if: lines (the cost cut: Windows on a pull request only, the push to main runs Linux only)
+    okif["lint"] = okif["smoke-bash"] = okif["validate"] = "    if: github.event_name == '"'"'pull_request'"'"' || github.event_name == '"'"'push'"'"'"
+    okif["smoke-gitbash-part"] = "    if: github.event_name == '"'"'pull_request'"'"'"
+    okif["smoke-gitbash"] = "    if: always() && github.event_name == '"'"'pull_request'"'"'"
+  }
   END {
     if (nenv != 1 || ne != 1 || env[1] != want) print "env"
     if (non != 1 || no != 3 || on[1] != "  push:" || on[2] != "    branches: [main]" || on[3] != "  pull_request:") print "on"
