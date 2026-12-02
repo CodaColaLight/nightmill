@@ -49,6 +49,8 @@ cat > "$tmp/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 . "$FAKE_GH_LIB"; fake_gh_log "$@"
 if [ -n "${GH_FAIL:-}" ]; then echo "HTTP 401: bad credentials" >&2; exit 1; fi
+# iteration 100 (#387): GH_FAIL_MERGED fails only the merged listing of retro.sh
+case "$*" in *"--state merged"*) if [ -n "${GH_FAIL_MERGED:-}" ]; then echo "HTTP 401: bad credentials" >&2; exit 1; fi ;; esac
 case "$1 $2" in
   "project item-list") cat "$GH_FIX/items.json" ;;
   "project view") echo '{"id": "PVT_test", "number": 1}' ;;
@@ -102,6 +104,10 @@ run_in() { # run_in <dir> <scenario> [args]: the status output, the exit code in
   (cd "$dir" && PATH="$tmp/bin:$PATH" GH_FIX="$FIX/$scn" GH_LOG="$tmp/gh.log" NIGHTMILL_NOW=$NOW bash "$S" "$@") > "$tmp/out.txt" 2> "$tmp/err.txt"
   code=$?
   set -e
+  # iteration 100 (#387): the text form ends with a retro: line (before the check time line); out-full.txt keeps it,
+  # out.txt does not, so the cases of the older iterations compare the table as they always did
+  cp "$tmp/out.txt" "$tmp/out-full.txt"
+  grep -v '^retro: ' "$tmp/out-full.txt" > "$tmp/out.txt" || true
 }
 
 expect() { # expect <name> <expected file>: the last output equals the file
@@ -117,7 +123,7 @@ markers a
 run_in "$tmp/work" a
 [ "$code" = 0 ] || fail "exit code $code: $(cat "$tmp/err.txt")"
 expect "table" "$FIX/a/expected.txt"
-fake_gh_expect "table of a" "$FIX/a/expected-gh.txt" || exit 1
+fake_gh_expect "table of a" "$FIX/a/expected-gh-text.txt" || exit 1
 # the rules, one line each, so that a wrong table is named and not only different
 out=$(cat "$tmp/out.txt")
 first=$(printf '%s\n' "$out" | sed -n 2p)
@@ -652,6 +658,94 @@ export NIGHTMILL_PROCS_FIXTURE="$tmp/procs-empty"
 unset NIGHTMILL_CLOCK_FILE
 run_in "$tmp/work" a
 [ "$(cat "$tmp/out.txt")" = "$(cat "$FIX/a/expected.txt")" ] || fail "an empty process list changed the table"
+
+echo "== the retro line (iteration 100, #387)"
+# The text form runs retro.sh after the leftover lines and before the check time line; --porcelain, --json and
+# --budget do not run it. Scenario retro: a board and a spec pull request only, so that the ledger decides.
+# rt_cfg <retro members> [verification members]: the configuration with slots, a retro object and maybe a verification
+rt_cfg() {
+  local v=""
+  [ -z "${2:-}" ] || v="\"verification\": { $2 },\\n  "
+  sed "s/\"worktrees\": {/${v}\"retro\": { $1 },\n  \"worktrees\": {/" "$tmp/with-slots.json" > "$tmp/work/.claude/nightmill.json"
+}
+retro_line_of() { grep '^retro: ' "$tmp/out-full.txt" || true; }
+START='the start (no retrospective recorded)'
+rm -f "$rec"
+markers retro
+rt_cfg '"afterStories": 10, "ciMinutes": 15'
+run_in "$tmp/work" retro
+[ "$code" = 0 ] || fail "retro line: exit code $code: $(cat "$tmp/err.txt")"
+want="retro: not due: 0 of 10 stories merged since $START; median CI time not measured: 0 of 10 code pull requests with a CI time since $START"
+[ "$(retro_line_of)" = "$want" ] || fail "retro line: want [$want] got [$(retro_line_of)]"
+[ "$(tail -n 1 "$tmp/out-full.txt")" = "$want" ] || fail "retro line: without a check budget it is the last line: $(tail -n 2 "$tmp/out-full.txt")"
+[ "$(tail -n 2 "$tmp/out-full.txt" | head -n 1)" = "capacity: slots 4 (config), agents 2 (default)" ] || fail "retro line: it does not follow the capacity line"
+grep -q -- '--state merged --base main --limit 100 --json number,headRefName,mergedAt,closingIssuesReferences,statusCheckRollup' "$tmp/gh.log" || fail "retro line: no merged listing in the gh calls: $(cat "$tmp/gh.log")"
+if grep -E 'item-edit|item-add|issue edit|issue comment|mutation' "$tmp/gh.log"; then fail "retro line: a gh call that changes something"; fi
+# directly before the check time line
+rt_cfg '"afterStories": 10, "ciMinutes": 15' '"checkBudgetSeconds": 120'
+run_in "$tmp/work" retro
+case "$(tail -n 1 "$tmp/out-full.txt")" in "check time:"*) ;; *) fail "retro line: the check time line is not last: $(tail -n 2 "$tmp/out-full.txt")" ;; esac
+[ "$(tail -n 2 "$tmp/out-full.txt" | head -n 1)" = "$want" ] || fail "retro line: it is not directly before the check time line: $(tail -n 3 "$tmp/out-full.txt")"
+# after the leftover lines
+echo "$NOW" > "$tmp/clock"
+mkdir -p "$tmp/wt/slot-3"
+export NIGHTMILL_CLOCK_FILE="$tmp/clock"
+export NIGHTMILL_PROCS_FIXTURE="$tmp/procs-one"
+run_in "$tmp/work" retro
+export NIGHTMILL_PROCS_FIXTURE="$tmp/procs-empty"
+unset NIGHTMILL_CLOCK_FILE
+[ "$(tail -n 3 "$tmp/out-full.txt" | head -n 1)" = "$leftover_line" ] || fail "retro line: it is not after the leftover line: $(tail -n 4 "$tmp/out-full.txt")"
+[ "$(tail -n 2 "$tmp/out-full.txt" | head -n 1)" = "$want" ] || fail "retro line: it is not between the leftover line and the check time line"
+# due: one story in the slots' record, afterStories 1, the CI trigger off
+markers retro
+printf 'free\t2026-11-05T11:00:00Z\t1\tfeat/9-story\treleased\t\t\t77\t2026-11-05T10:00:00Z\t2026-11-05T10:30:00Z\t9\n' > "$tmp/wt/.slots/ledger.tsv"
+rt_cfg '"afterStories": 1, "ciMinutes": 0'
+run_in "$tmp/work" retro
+[ "$code" = 0 ] || fail "retro due: exit code $code (a due retrospective does not change the exit code): $(cat "$tmp/err.txt")"
+want="retro: due: 1 stories merged since $START (retro.afterStories is 1)"
+[ "$(retro_line_of)" = "$want" ] || fail "retro due: want [$want] got [$(retro_line_of)]"
+# a record newer than the merge covers it
+printf 'retro\t2026-11-05T12:00:00Z\t2026-11-05T11:00:00Z\tcode\t\t0\t\t\t\t\t\n' >> "$tmp/wt/.slots/ledger.tsv"
+run_in "$tmp/work" retro
+want="retro: not due: 0 of 1 stories merged since 2026-11-05T11:00:00Z; CI time off (retro.ciMinutes is 0)"
+[ "$(retro_line_of)" = "$want" ] || fail "retro covered: want [$want] got [$(retro_line_of)]"
+# both triggers off: the off line and no merged listing
+rt_cfg '"afterStories": 0, "ciMinutes": 0'
+run_in "$tmp/work" retro
+[ "$(retro_line_of)" = "retro: off (retro.afterStories and retro.ciMinutes are 0)" ] || fail "retro off: got [$(retro_line_of)]"
+if grep -q -- '--state merged' "$tmp/gh.log"; then fail "retro off: gh was asked for the merged listing"; fi
+# --json, --porcelain and --budget show no retro line and make no merged listing
+rt_cfg '"afterStories": 10, "ciMinutes": 15' '"checkBudgetSeconds": 120'
+for form in --json --porcelain; do
+  run_in "$tmp/work" retro $form
+  [ -z "$(retro_line_of)" ] || fail "retro: $form has a retro line"
+  if grep -q 'retro' "$tmp/out-full.txt"; then fail "retro: $form mentions retro: $(cat "$tmp/out-full.txt")"; fi
+  if grep -q -- '--state merged' "$tmp/gh.log"; then fail "retro: $form asked for the merged listing"; fi
+done
+run_in "$tmp/work" retro --budget
+[ -z "$(retro_line_of)" ] && [ ! -s "$tmp/gh.log" ] || fail "retro: --budget ran retro.sh"
+# a retro.sh that cannot check: not checked, with its reason once, and the exit code stays 0
+markers retro
+rt_cfg '"afterStories": 10, "ciMinutes": 15' '"checkBudgetSeconds": 120'
+run_in "$tmp/work" retro
+cp "$tmp/out.txt" "$tmp/retro-ok.txt"
+export GH_FAIL_MERGED=1
+run_in "$tmp/work" retro
+unset GH_FAIL_MERGED
+[ "$code" = 0 ] || fail "retro not checked: the exit code is $code, 0 expected: $(cat "$tmp/err.txt")"
+line=$(retro_line_of)
+case "$line" in "retro: not checked: "?*) ;; *) fail "retro not checked: [$line]" ;; esac
+case "$line" in *"cannot check"*) fail "retro not checked: the reason repeats retro: cannot check: [$line]" ;; esac
+[ "$(grep -c '^retro: ' "$tmp/out-full.txt")" = 1 ] || fail "retro not checked: more than one retro line"
+[ "$(tail -n 2 "$tmp/out-full.txt" | head -n 1)" = "$line" ] || fail "retro not checked: the line is not before the check time line"
+[ "$(cat "$tmp/out.txt")" = "$(cat "$tmp/retro-ok.txt")" ] || fail "retro not checked: the table changed"
+# a bad retro value: the reason without the cannot-check prefix
+rt_cfg '"afterStories": -1, "ciMinutes": 15'
+run_in "$tmp/work" retro
+[ "$code" = 0 ] || fail "retro bad value: exit code $code"
+[ "$(retro_line_of)" = "retro: not checked: retro.afterStories must be a whole number from 0 to 1000, got -1" ] || fail "retro bad value: [$(retro_line_of)]"
+cp "$tmp/with-slots.json" "$tmp/work/.claude/nightmill.json"
+rm -rf "$tmp/wt/slot-3"
 
 echo "== the lint notices a status script that changes the board"
 cp_dir="$tmp/repocopy"; mkdir -p "$cp_dir"

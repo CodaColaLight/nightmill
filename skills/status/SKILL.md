@@ -19,7 +19,8 @@ none of the three lines below.
 Show the table as the script printed it, then add at most three lines:
 
 1. What waits for the maintainer: the issue numbers at **Spec review** (spec to read and approve) and
-   **Approved** (waiting for a worker; `/next` takes it).
+   **Approved** (waiting for a worker; `/next` takes it). A `retro: due` line means a retrospective is due, for the
+   reasons it names, and the maintainer runs `/nightmill:retro`.
 2. What is flagged (`stale: ...`) and who fixes it: Review with a merged PR is board automation or the
    maintainer; a busy slot with a merged PR is `slot --release N`, a dropped one `slot --abandon N`;
    `stale: closed after part <k> of <m> (gh issue reopen <n>)` is an issue at Done whose story was delivered in

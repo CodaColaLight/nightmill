@@ -34,6 +34,10 @@
 # scripts/strays.sh and prints, after the capacity line and before the check time line, at most five 'leftover: process'
 # lines and 'leftover: and <j> more ...', or 'leftover: not checked: ...'; nothing for an empty list. --porcelain,
 # --json and --budget do not run it, and it never changes the exit code.
+# The retrospective (iteration 100, docs/specs/iteration-100-retrospective.md decision 6): the text form runs
+# scripts/retro.sh and prints its one line ('retro: off', 'retro: due: ...', 'retro: not due: ...') or
+# 'retro: not checked: <reason>' after the leftover lines and before the check time line; that adds one
+# gh pr list --state merged. --porcelain, --json and --budget do not run it, and it never changes the exit code.
 # NIGHTMILL_NOW (seconds since 1970, with the local time zone taken as UTC) fixes the clock; the smoke test uses it.
 set -euo pipefail
 usage_text="usage: status.sh [--all] [--porcelain | --json] | --budget"
@@ -196,6 +200,18 @@ if [ "$porcelain" = 0 ] && [ "$json" = 0 ]; then
        echo "leftover: not checked: $st_why" ;;
     *) st_why=$(tr '\n' ' ' < "$tmp/strays.err" | sed 's/ *$//')
        echo "leftover: not checked: ${st_why:-strays.sh ended with exit code $st_rc}" ;;
+  esac
+fi
+# the retrospective (iteration 100, docs/specs/iteration-100-retrospective.md decision 6), text form only: the line of
+# retro.sh for exit 0 (not due, off) and 3 (due), else 'retro: not checked: <reason>'; never changes the exit code
+if [ "$porcelain" = 0 ] && [ "$json" = 0 ]; then
+  rt_rc=0
+  bash "$here/retro.sh" > "$tmp/retro.txt" 2> "$tmp/retro.err" || rt_rc=$?
+  case "$rt_rc" in
+    0|3) sed -n 1p "$tmp/retro.txt" ;;
+    *) rt_why=$(sed -n 's/^retro: cannot check: //p' "$tmp/retro.err" | head -n 1 | tr -d '\r')
+       [ -n "$rt_why" ] || rt_why=$(sed -n 1p "$tmp/retro.err" | tr -d '\r')
+       echo "retro: not checked: ${rt_why:-retro.sh exited with $rt_rc}" ;;
   esac
 fi
 if [ "$porcelain" = 0 ] && [ "$json" = 0 ] && { [ "$b_check" -gt 0 ] || [ "$b_step" -gt 0 ]; }; then check_time_line; fi

@@ -14,7 +14,9 @@
 # comments of an issue whose limit is breached), gh issue edit <n> --add-label blocked (a breached limit), git rev-parse /
 # fetch origin / symbolic-ref / status, slot.sh --reap, slot.sh --status --porcelain, room.sh, gate.sh (the pause
 # flag and the limits, before every step; its gh api graphql query), history.sh --run <its start> (for the summary,
-# docs/specs/iteration-54-history-metrics.md decision 9; its gh api graphql query) and
+# docs/specs/iteration-54-history-metrics.md decision 9; its gh api graphql query), retro.sh (the Retrospective line of
+# the summary, docs/specs/iteration-100-retrospective.md decision 7; its gh pr list --state merged; the driver never
+# starts a retrospective) and
 # NIGHTMILL_RUN_STARTED=<s> NIGHTMILL_ISSUES_LEFT=<k> claude -p "<prompt>" --permission-mode manual
 # --output-format json --max-turns <T> --max-budget-usd <B> in the main checkout. After every step it appends one
 # run line to <worktrees.root>/.slots/ledger.tsv (lib/ledger.sh). It sets no board status and adds none. The lock is <git common dir>/nightmill-drive.lock (one driver per repository), the kill
@@ -315,6 +317,7 @@ build_summary() { # build_summary <start|end> <reason>
       '$2 == "Issue" && $3 == r && index($5, bug) == 0 && index($5, epic) == 0 { printf "%s#%s", (c++ ? ", " : ""), $1 }' "$run/last.tsv" 2>/dev/null)
     if [ -n "$rest" ]; then text="$text"$'\n'"Not run by the driver: Ready stories wait for /spec: $rest."$'\n'
     else text="$text"$'\n'"Not run by the driver: none."$'\n'; fi
+    text="$text$(retro_line)"$'\n'
     if [ "$board_full" = 1 ]; then text="${text}The board listing returned 200 items, its limit; items past it may be missing."$'\n'; fi
   fi
   text="$text"$'\n'"$(processes_line)"$'\n'
@@ -358,6 +361,21 @@ history_item() {
     index($0, "note: the board was not read: ") == 1 { print "note: the board was not read (the reason is in history.txt in the run files)"; next }
     { print }' "$run/history.txt"
   printf '```\n'
+}
+
+# retro_line: the Retrospective line of an end summary (iteration 100, docs/specs/iteration-100-retrospective.md
+# decision 7): the line of retro.sh, run from the main checkout. The driver never runs a retrospective.
+retro_line() {
+  local rc=0 l why
+  (cd "$main" && bash "$here/retro.sh") > "$run/retro.txt" 2> "$run/retro.err" || rc=$?
+  l=$(sed -n 1p "$run/retro.txt" | tr -d '\r')
+  case "$rc" in
+    3) printf 'Retrospective: %s. The driver does not run it; /nightmill:retro runs it in a session with the maintainer.\n' "${l#retro: }" ;;
+    0) printf 'Retrospective: %s.\n' "${l#retro: }" ;;
+    *) why=$(sed -n 's/^retro: cannot check: //p' "$run/retro.err" | head -n 1 | tr -d '\r')
+       [ -n "$why" ] || why=$(sed -n 1p "$run/retro.err" | tr -d '\r')
+       printf 'Retrospective: not checked: %s.\n' "${why:-retro.sh exited with $rc}" ;;
+  esac
 }
 
 processes_line() {

@@ -1,0 +1,1 @@
+pr list --repo acme/widgets --state merged --base main --limit 100 --json number,headRefName,mergedAt,closingIssuesReferences,statusCheckRollup

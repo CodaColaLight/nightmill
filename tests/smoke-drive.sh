@@ -597,4 +597,65 @@ has "$COMMENT" "Processes: none left running." "history fails"
 has "$c/out.txt" "drive: summary posted to #9" "history fails"
 audit "history fails"
 
+# ---------- iteration 100 (#387): a due retrospective is in the summary, the driver never runs it ----------
+
+# How a retrospective becomes due here (the spec leaves it open): the fake gh answers `pr list` from $PRS with heads
+# b<n> and no mergedAt or statusCheckRollup, so it carries no story and no CI time. The scenarios therefore lower
+# retro.afterStories and put one `free` line of a merged feature branch (field 10 mergedAt, field 11 the issue) into
+# the ledger the case already has ($LEDGER); the fake gh is not extended.
+retro_case() { # retro_case <retro members> <ledger: story|none>: the loop case with a retro configuration
+  new_case "\"unattended\": { \"summaryIssue\": 9, \"maxMinutes\": 60 }, \"retro\": { $1 }"
+  board board-loop.tsv; loop_script
+  if [ "$2" = story ]; then
+    mkdir -p "$c/wt/.slots"
+    printf 'free\t2026-11-12T00:00:00Z\t1\tfeat/301-story\treleased\t\t\t91\t2026-11-11T00:00:00Z\t2026-11-12T00:00:00Z\t301\n' > "$LEDGER"
+  fi
+  drive
+}
+START='the start (no retrospective recorded)'
+
+# retro due
+retro_case '"afterStories": 1, "ciMinutes": 0' story
+want_code 0 "retro due"
+has "$COMMENT" "Retrospective: due: 1 stories merged since $START (retro.afterStories is 1). The driver does not run it; /nightmill:retro runs it in a session with the maintainer." "retro due"
+in_order "$COMMENT" "retro due" '^Not run by the driver' '^Retrospective: ' '<details>'
+# the driver's picking and its exit code are those of the loop: no prompt names retro, only /fix all and /next <n>
+[ "$(calls)" = 3 ] || fail "retro due: $(calls) claude calls, 3 expected"
+hasnt "$CLAUDE_LOG" retro "retro due"
+while IFS= read -r l; do
+  case "$l" in "-p /nightmill:fix all "*|"-p /nightmill:next "[0-9]*) ;; *) fail "retro due: a prompt the driver may not start: $l" ;; esac
+done < "$CLAUDE_LOG"
+has "$c/out.txt" "drive: summary posted to #9" "retro due"
+audit "retro due"
+
+# retro not due
+retro_case '"afterStories": 5, "ciMinutes": 15' story
+want_code 0 "retro not due"
+has "$COMMENT" "Retrospective: not due: 1 of 5 stories merged since $START; median CI time not measured: 0 of 10 code pull requests with a CI time since $START." "retro not due"
+hasnt "$COMMENT" "The driver does not run it" "retro not due"
+hasnt "$CLAUDE_LOG" retro "retro not due"
+audit "retro not due"
+
+# retro off
+retro_case '"afterStories": 0, "ciMinutes": 0' none
+want_code 0 "retro off"
+has "$COMMENT" "Retrospective: off (retro.afterStories and retro.ciMinutes are 0)." "retro off"
+audit "retro off"
+
+# retro not checked: the reason once, the run's exit code unchanged
+retro_case '"afterStories": -1, "ciMinutes": 15' none
+want_code 0 "retro not checked"
+has "$COMMENT" "Retrospective: not checked: retro.afterStories must be a whole number from 0 to 1000, got -1." "retro not checked"
+hasnt "$COMMENT" "cannot check" "retro not checked"
+[ "$(calls)" = 3 ] || fail "retro not checked: the loop did not run: $(calls) claude calls"
+audit "retro not checked"
+
+# a start summary (the driver did not start) has no retrospective line
+new_case; board board-nothing.tsv
+export GH_AUTH_FAIL=1
+drive
+unset GH_AUTH_FAIL
+has "$c/out.txt" "Did not start" "start summary"
+hasnt "$c/out.txt" "Retrospective:" "start summary has no retrospective line"
+
 echo "smoke-drive.sh: ok"
