@@ -13,6 +13,13 @@ tmp=$(cd -- "$tmp" && pwd)
 S="$here/scripts/status.sh"
 FIX="$here/tests/fixtures/status"
 NOW=1793880000
+# iteration 98 (#153): the fake gh logs every argument of each call through tests/fake-gh.sh, and the runs of scenario a
+# compare that log with $FIX/a/expected-gh.txt (UPDATE_GH_CALLS_FIXTURES=1 rewrites it; read the diff before committing)
+export FAKE_GH_LIB="$here/tests/fake-gh.sh"
+export GH_LOG="$tmp/gh.log"
+export FAKE_GH_TMP="$tmp"
+# shellcheck source=fake-gh.sh
+. "$FAKE_GH_LIB"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
@@ -40,7 +47,7 @@ mkdir "$tmp/plain" && git init -q -b main "$tmp/plain"
 mkdir "$tmp/bin"
 cat > "$tmp/bin/gh" <<'EOF'
 #!/usr/bin/env bash
-echo "$*" >> "$GH_LOG"
+. "$FAKE_GH_LIB"; fake_gh_log "$@"
 if [ -n "${GH_FAIL:-}" ]; then echo "HTTP 401: bad credentials" >&2; exit 1; fi
 case "$1 $2" in
   "project item-list") cat "$GH_FIX/items.json" ;;
@@ -110,6 +117,7 @@ markers a
 run_in "$tmp/work" a
 [ "$code" = 0 ] || fail "exit code $code: $(cat "$tmp/err.txt")"
 expect "table" "$FIX/a/expected.txt"
+fake_gh_expect "table of a" "$FIX/a/expected-gh.txt" || exit 1
 # the rules, one line each, so that a wrong table is named and not only different
 out=$(cat "$tmp/out.txt")
 first=$(printf '%s\n' "$out" | sed -n 2p)
@@ -216,6 +224,7 @@ for scn in a b c; do
   run_in "$tmp/work" "$scn" --porcelain
   [ "$code" = 0 ] || fail "porcelain $scn: exit code $code: $(cat "$tmp/err.txt")"
   expect "porcelain $scn" "$FIX/$scn/expected-porcelain.txt"
+  if [ "$scn" = a ]; then fake_gh_expect "porcelain of a" "$FIX/a/expected-gh.txt" || exit 1; fi
   no_cr_one_lf "porcelain $scn"
   fields_ok "porcelain $scn"
 done
@@ -309,6 +318,7 @@ for scn in a b c d; do
   run_in "$tmp/work" "$scn" --json
   [ "$code" = 0 ] || fail "json $scn: exit code $code: $(cat "$tmp/err.txt")"
   expect "json $scn" "$FIX/$scn/expected.json"
+  if [ "$scn" = a ]; then fake_gh_expect "json of a" "$FIX/a/expected-gh.txt" || exit 1; fi
   no_cr_one_lf "json $scn"
   [ "$(wc -l < "$tmp/out.txt" | tr -d ' ')" = 1 ] || fail "json $scn: the output is not one line"
   json_check "$tmp/out.txt" || fail "json $scn: the output is not valid JSON"

@@ -1,0 +1,3 @@
+auth status
+project view 7 --owner acme --format json
+project field-list 7 --owner acme --limit 50 --format json

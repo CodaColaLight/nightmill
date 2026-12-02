@@ -148,6 +148,7 @@ add bash test-changelog-refs.sh
 add bash test-checkpoints.sh
 add bash test-ci-summary.sh
 add bash test-claim.sh
+add bash test-fake-gh.sh
 add bash test-fix-pick.sh
 add bash test-gh-bounded.sh
 add bash test-gh-timeout-slow-teardown.sh
@@ -271,6 +272,7 @@ map templates/nightmill.example.json smoke-json.sh,smoke-validate.sh,smoke-model
 map templates/spec.md test-spec-template.sh
 map tests/*.sh test-lint-pipefail.sh,test-mktemp-template.sh,test-restricted-path-git.sh
 map tests/ci-jobs-summary.sh test-ci-summary.sh
+map tests/fake-gh.sh smoke-status.sh,smoke-template-board.sh,test-fake-gh.sh
 map tests/fixtures/ci-summary/* test-ci-summary.sh
 map tests/fixtures/dashboard/* smoke-dashboard.sh
 map tests/fixtures/drive/* smoke-drive.sh
@@ -560,7 +562,7 @@ if [ -f .claude/nightmill.json ] && json_load .claude/nightmill.json >/dev/null 
     fi
   done
 fi
-for u in UPDATE_STATUS_FIXTURES UPDATE_DASHBOARD_FIXTURES UPDATE_PANEL_FIXTURES; do
+for u in UPDATE_STATUS_FIXTURES UPDATE_DASHBOARD_FIXTURES UPDATE_PANEL_FIXTURES UPDATE_GH_CALLS_FIXTURES; do
   if [ "${!u:-}" = 1 ]; then L=1; why="$u is set"; break; fi
 done
 
