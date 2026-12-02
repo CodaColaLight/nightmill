@@ -65,7 +65,7 @@ iall=$(join "$(cat "$I")")
 rall=$(join "$(cat "$R")")
 npick=$(join "$(region "$N" '## 1. Pick the issue' '## 2. Implement the approved story')")
 napproval=$(join "$(region "$N" '- **The approval**' '- ')")
-srow=$(join "$(region "$W" '| Approved' '|-----')")
+srow=$(join "$(region "$W" '| Approved |' '| In progress')")
 sstep6=$(join "$(region "$S" '6. **' '7. **')")
 HARD='Never add the label `approved` and never submit an approving review.'
 
@@ -74,7 +74,7 @@ has "workflow" "$wall" '**The approval.**'
 has "workflow" "$wall" '`approved`'
 has "workflow" "$wall" '/collaborators/<login>/permission'
 has "workflow" "$wall" 'docs/decisions/0006'
-has "workflow row" "$wall" '**only the maintainer**'
+has "workflow row" "$srow" '**only the maintainer**'
 has "workflow hard rule" "$wall" "$HARD"
 has "workflow hard rule kept" "$wall" 'Never set Ready or Approved.'
 has "next hard rule" "$nall" "$HARD"
