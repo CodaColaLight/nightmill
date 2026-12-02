@@ -1,6 +1,6 @@
 # Iteration 95: a take that reuses a local branch far behind the base says so
 
-Status: draft, awaiting approval (#325)
+Status: delivered in iteration 95 (PR #477)
 
 Story #325 of epic #107 (hardening from the code review), split from #140. `slot.sh --take <branch>` switches a slot
 to a local branch of that name when one exists, as it is; when that branch is more than 20 commits behind the base
