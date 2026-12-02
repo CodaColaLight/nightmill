@@ -1,0 +1,5 @@
+project item-list 1 --owner acme --limit 200 --format json
+pr list --repo acme/widgets --state all --limit 100 --json number,title,headRefName,state,isDraft,updatedAt,statusCheckRollup,closingIssuesReferences
+project view 1 --owner acme --format json
+api graphql -f "query=query($id: ID!, $after: String) { node(id: $id) { ... on ProjectV2 { items(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { createdAt content { ... on Issue { number timelineItems(last: 1, itemTypes: [PROJECT_V2_ITEM_STATUS_CHANGED_EVENT]) { nodes { ... on ProjectV2ItemStatusChangedEvent { createdAt } } } } } } } } } }" -f id=PVT_test
+pr list --repo acme/widgets --state merged --base main --limit 100 --json number,headRefName,mergedAt,closingIssuesReferences,statusCheckRollup

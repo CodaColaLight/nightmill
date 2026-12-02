@@ -93,6 +93,7 @@
     ]
   },
   "unattended": { "maxMinutes": 240 },
+  "retro": { "afterStories": 10, "ciMinutes": 15 },
   "limits": {
     "paused": false,
     "minutesPerIssue": 180,

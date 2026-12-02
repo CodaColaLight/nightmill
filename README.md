@@ -534,6 +534,7 @@ The schema documents every key; the short version:
 | `parallel` | Agent cap, hot files, task pairs to avoid, and for `scripts/load.*` the ceiling of its suggestion (`maxSuggestedAgents`, default 4), the memory one agent needs (`memoryPerAgentGB`, default 8) and the measurement window (`loadWindowSeconds`, default 10); and for the room check before each start (`scripts/room.*`) whether it runs (`roomCheck`, default true), the free memory it needs (`roomMinFreeMB`, default 2000), the highest CPU load (`roomMaxCpuPercent`, default 90), the pause between checks (`roomPauseSeconds`, default 60) and the longest wait (`roomMaxWaitMinutes`, default 30); and for the load controller (`scripts/control.*`, `/nightmill:control`) its mode (`controlMode`: `off` by default, `report`, `apply`), its bounds (`controlMinAgents`, default 1; `controlMaxAgents`, default 4), its cooldown (`controlCooldownMinutes`, default 15) and how often it runs (`controlIntervalMinutes`, default 5); and for `/fix all` the most bugs one run starts (`fixAllMaxBugs`, default 0: no limit) |
 | `worktrees` | Slot root, count, port bases, warm-up commands (bash syntax: both `slot.*` and `new-worktree.*` run each in bash), run hints, and `stalledAfterMinutes` (default 30): the minutes without a report after which a busy slot's agent counts as stalled, and `reportRefreshMinutes` (default 5): the minutes between the refreshes of a busy slot's report time while `slot.sh --run-check` runs the check in it, and `dashboardRefreshSeconds` (default 60): how often `scripts/dashboard.*` rewrites the page in the browser, and `panelRefreshSeconds` (default 15): how often the slots pane beside the chat reads the slots again, and specWarmup (default false): run the warm-up when /spec takes a slot, which it otherwise skips |
 | `unattended` | For `scripts/drive.*`: the most minutes one driver run starts steps for (`maxMinutes`, default 240) and the issue its summary is posted on (`summaryIssue`, no default: printed only) |
+| `retro` | When a retrospective is due (`scripts/retro.*`): after this many stories have merged since the last one (`afterStories`, default 10, 0 to 1000; 0: never by count), and when the median CI time of the last 10 merged code pull requests is above this many minutes (`ciMinutes`, default 15, 0 to 1440; 0: never by CI time). Read from the base branch only |
 | `limits` | The pause flag (`paused`, default false) and the limits of every run: minutes per issue (`minutesPerIssue`, default 180, 1 to 10080: working minutes; the time after the slot reports `stopped`, `handed-over` or `done` until its next ledger line does not count), turns per launch of each role and of a headless session per issue (`turnsPerRole.<role>`, default `session` 200, `specWriter` 150, `specReviewer` 80, `tester` 150, `implementer` 300, `codeReviewer` 80, `fixer` 200, `worker` 40), issues per run (`issuesPerRun`, default 10), cost per issue (`costPerIssueUsd`, default 25). Read from the base branch only ([Limits and the kill switch](#limits-and-the-kill-switch)) |
 
 Keys are matched by their exact spelling (`Slots` is not `slots`; `validate-config` warns about it),
@@ -711,7 +712,10 @@ the take), every report a `step` line (the step name and when it was reported), 
 (`released`, `reaped` or `abandoned`, with the merged pull request's number, open and merge time and closing issues).
 One line per event, eleven tab-separated fields, times in UTC; readers skip a line kind they do not know. The driver
 also appends a `run` line after each headless run ([Limits and the kill switch](#limits-and-the-kill-switch)), which
-`stages.*` skips.
+`stages.*` skips. `scripts/retro.sh --record` appends a `retro` line for each retrospective (its start, its scope `code`, `ci` or
+`both`, the epic and the number of stories it filed), from which `scripts/retro.sh` counts the stories merged and the CI
+time since the last one; `stages.*` and `history.*` skip it. `/nightmill:status` shows that line (`retro: due: ...`
+with the reasons, `retro: not due: ...` or `retro: off ...`) in its text form, before the check time line.
 
 `scripts/stages.sh --issue N` prints the takes that ended in a merged pull request closing
 issue N; `--last N` (default 5) the last N takes. Read-only, no network. Per take, a header
@@ -1210,6 +1214,8 @@ login it is what the same use would cost through the API, not a bill.
 After the cost lines the summary carries the history of the run, the text of `scripts/history.sh --run <its start>`
 ([How the work went](#how-the-work-went)), so the night report and the command show the same numbers; the two notes
 that would name a local path or another program's message are shortened, and `history.txt` in the run files keeps them.
+After the line of the Ready stories not run, one `Retrospective:` line gives the line of `scripts/retro.sh` (due and
+why, not due, off, or not checked and why); the driver never runs a retrospective, and nothing prompts.
 
 ### The workflow template
 
@@ -1274,6 +1280,7 @@ bash tests/smoke-guard.sh   # guard.sh: what the PreToolUse guard refuses
 bash tests/smoke-drive.sh   # drive.sh against a fake claude, a fake gh and throwaway slots
 bash tests/smoke-gate.sh    # gate.sh: the pause flag and the limits against a throwaway repository
 bash tests/smoke-history.sh # history.sh: metrics from a fixture ledger and a fake gh
+bash tests/smoke-retro.sh  # retro.sh against fixtures, a fixture ledger and a fake gh
 bash tests/smoke-flow.sh   # one pass through the eight statuses: the skills' gh commands, the guard, gate, slot and status against a fake board
 claude plugin validate . --strict
 claude plugin test .        # the pane's module (hooks/panel.test.tsx)
