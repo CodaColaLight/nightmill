@@ -58,15 +58,21 @@ Backlog > Ready > Spec > Spec review > Approved > In progress > Review > Done
 | Ready | Acceptance criteria reviewed; an agent may start the spec (or, for a bug, the fix) | **only the maintainer** |
 | Spec | An agent is writing the spec | the agent, the moment it picks the story up |
 | Spec review | The spec is written and merged; waiting for the maintainer | the agent, when the spec PR is open |
-| Approved | The maintainer approved the spec and recorded it (**The approval** below); **any** worker may implement it | **only the maintainer** |
+| Approved | The maintainer approved the spec by setting Approved as an admin (**The approval** below); **any** worker may implement it | **only the maintainer** |
 | In progress | Being implemented (stories) or fixed (bugs); a story in several pull requests stays here until its last one opens | the agent, when it starts, and again when board automation moved a story in several pull requests on while an earlier part is open or merged |
 | Review | The PR that closes the issue is open (for a story in several pull requests, its last one) | the agent, when that PR opens |
 | Done | Merged or closed | the PR's `Closes #N`, or the maintainer |
 
 Bugs skip the spec: Ready > In progress > Review > Done.
 
-**The approval.** The maintainer approves a spec by setting Approved on the board and records it where GitHub keeps
-its author: the label `approved` on the issue, or an approving review of the spec pull request. It counts when the last
+**The approval.** The maintainer approves a spec by setting Approved on the board as an admin of the repository.
+`/next` reads that change first (`scripts/approval.sh`): the last status change of the issue's item on the configured
+project must be to Approved and made by an admin; anyone else's change (a bot, a board automation, an unknown actor,
+any other login) stops `/next`, even when the label below is there. Only when that change cannot be used (the status
+field is not named `Status`, no status change of the project is on the issue's timeline, the last one is to another
+status, the changes cannot be read, or the script did not run) does `/next` say so and read the fallback record of 0006,
+where GitHub keeps its author: the label `approved` on the issue, or an approving review of the spec pull request.
+Why the board route comes first: `docs/decisions/0007-approved-is-read-from-the-board-status-change.md`. It counts when the last
 `labeled` or `unlabeled` event of the label `approved` in the issue timeline is `labeled`, or when a login's last
 review of the spec pull request that is `APPROVED`, `CHANGES_REQUESTED` or `DISMISSED` is `APPROVED`; and that actor
 is an admin of the repository (`gh api repos/<owner>/<repo>/collaborators/<login>/permission --jq .permission` prints

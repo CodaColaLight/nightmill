@@ -16,7 +16,7 @@ done
 export PATH="$tmp/bin:$PATH"
 export GIT_CEILING_DIRECTORIES="$tmp"
 
-scripts="control dashboard drive gate history load models new-worktree panel parts release render-templates retro room slot stages status strays template-board validate-config"
+scripts="approval control dashboard drive gate history load models new-worktree panel parts release render-templates retro room slot stages status strays template-board validate-config"
 
 # run_help <label> <script> <args...>: sets code, out_text, err_text
 run_help() {

@@ -132,8 +132,9 @@ written below.
    (`gh issue edit <issue> --remove-label <labels.needsSpec>`): the spec is written.
    Then watch the checks (**Watching the checks** in the `workflow` skill; "The checks of the spec pull request" below).
 6. **Stop.** Show the spec to the maintainer with the `Decisions` and `Left` lines of the result block. Only the
-   maintainer sets Approved and records the approval (the label `approved`, or an approving review of the spec pull
-   request from another login than its author; **The approval** in the `workflow` skill); then `/next` implements it. If the maintainer asks for changes, revise the spec in
+   maintainer sets Approved. Setting Approved on the board is enough when the maintainer is an admin; the label
+   `approved` or an approving review of the spec pull request from another login than its author is the fallback
+   (**The approval** in the `workflow` skill); then `/next` implements it. If the maintainer asks for changes, revise the spec in
    a follow-up PR and keep the status at Spec review (`/spec N` at Spec review only finishes unfinished steps; it
    does not start a revision). When a blocking review finding of this run's last review is still open, the final
    message is the one of **When the rounds are used up** in **Findings and fix rounds** of the `workflow` skill (the
