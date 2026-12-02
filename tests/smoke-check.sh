@@ -1011,7 +1011,7 @@ lint_break cirename .github/workflows/ci.yml 's/name: bash scripts smoke tests/n
 lint_break cibegins .github/workflows/ci.yml 's/name: claude plugin validate (not blocking)/name: bash scripts smoke tests (1)/' "FAIL: .github/workflows/ci.yml: the job name 'bash scripts smoke tests (1)' begins with the required name 'bash scripts smoke tests'"
 # CI selects the steps a pull request affects, and every required job runs on every event (iteration 60, decision 8)
 lint_break cienv .github/workflows/ci.yml $'/CHECK_SELECT:/s/\'--only\'/\'--quick\'/' 'FAIL: .github/workflows/ci.yml: the env block is not exactly the line'
-lint_break cipaths .github/workflows/ci.yml $'/^  pull_request:$/a\\\n\\    paths-ignore: [\'docs/**\']' "FAIL: .github/workflows/ci.yml: the 'on:' block is not exactly push to main, pull_request, the weekly schedule and workflow_dispatch"
+lint_break cipaths .github/workflows/ci.yml $'/^  pull_request:$/a\\\n\\    paths-ignore: [\'docs/**\']' "FAIL: .github/workflows/ci.yml: the 'on:' block is not exactly push to main and pull_request"
 lint_break ciif .github/workflows/ci.yml $'/^    name: Lint (generic, JSON, skills, shell)$/a\\\n\\    if: github.event_name == \'push\'' "job lint has an 'if:'"
 lint_break cidepth .github/workflows/ci.yml '/^  smoke-bash:$/,/^  smoke-gitbash-part:$/{/fetch-depth: 0/d;}' 'job smoke-bash does not check out with fetch-depth: 0'
 # the lint job's three lines are pinned (iteration 88, decision 11)

@@ -1,6 +1,6 @@
 # Iteration 94: CI runs the lint and the bash steps on macOS, with bash 3.2 and the BSD tools
 
-Status: draft, awaiting approval (#156)
+Status: delivered in iteration 94 (PR #472)
 
 Story #156 of epic #107 (quality from the code review of 0.2.0, finding MD-T5). A new CI job, `smoke-macos`, runs the
 lint and every bash step of `tests/check.sh` on `macos-latest`. Before the check runs, the job puts `/bin/bash`

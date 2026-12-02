@@ -1,14 +1,11 @@
 name: CI
 
 # Cost: the Windows parts run on a pull request only, after the Linux jobs passed; a push to main runs the Linux jobs
-# only (the pull request tested that tree); the macOS job runs weekly (Monday 04:00 UTC) and on demand.
+# and the macOS job (the pull request tested that tree on Windows already).
 on:
   push:
     branches: [main]
   pull_request:
-  schedule:
-    - cron: '0 4 * * 1'
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -109,9 +106,9 @@ jobs:
 
   smoke-macos:
     # The lint and the bash steps on a macOS runner, with the system's bash 3.2 and BSD tools first on the PATH
-    # (iteration 94). Not a required check, and its steps do not fail the job, until part 2 of iteration 94.
-    name: macOS bash scripts smoke tests (not blocking)
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    # (iteration 94).
+    # Required check: the ruleset on main requires this name; renaming it blocks every pull request.
+    name: macOS bash scripts smoke tests
     runs-on: macos-latest
     timeout-minutes: 51
     steps:
@@ -130,10 +127,8 @@ jobs:
           echo "bash $v; awk: $("$d/awk" --version 2>&1 | head -n 1)"
           [ "$v" = 3.2 ] || { echo "FAIL: /bin/bash is bash $v, not 3.2"; exit 1; }
           echo "$d" >> "$GITHUB_PATH"
-      - continue-on-error: true
-        run: bash tests/lint.sh
-      - continue-on-error: true
-        run: bash tests/check.sh --summary "$GITHUB_STEP_SUMMARY" $CHECK_SELECT @with-jq,@without-jq
+      - run: bash tests/lint.sh
+      - run: bash tests/check.sh --summary "$GITHUB_STEP_SUMMARY" $CHECK_SELECT @with-jq,@without-jq
 
   validate:
     name: claude plugin validate (not blocking)

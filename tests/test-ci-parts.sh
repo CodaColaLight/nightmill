@@ -12,10 +12,11 @@
 # pinned to the steps that earlier specs chose (11a: jq, nogitbash and alone, each to its list gitbash_jq, gitbash_out
 # and gitbash_alone), and the matrix has as many parts as the step list makes (11b: the steps marked alone, plus one
 # packed part when another step is not marked nogitbash). The parts' steps are derived by tests/check.sh and tested in
-# tests/smoke-check.sh. Rule 12 (iteration 94, part 1): the job smoke-macos runs the lint and the bash steps on macos-latest
-# with the system bash 3.2 and BSD tools first on the PATH, not blocking: its name, runs-on, a full-history checkout, no
-# if:, needs: or matrix, no job-level continue-on-error, exactly three run steps, a tools step before the lint and the check,
-# and the lint step and the check step each with continue-on-error: true. Prints one FAIL line per broken rule,
+# tests/smoke-check.sh. Rule 12 (iteration 94, part 2): the job smoke-macos runs the lint and the bash steps on macos-latest
+# with the system bash 3.2 and BSD tools first on the PATH, and blocks (the required check macOS bash scripts smoke tests):
+# its name, runs-on, a full-history checkout, no if:, needs: or matrix, no continue-on-error line anywhere in the job,
+# exactly three run steps, a tools step before the lint and the check, and the lint step and the check step as their one
+# run line each. Prints one FAIL line per broken rule,
 # then runs its own cases on
 # scratch copies, each broken once. tests/lint.sh starts it once. With NIGHTMILL_CI_PARTS_RULES_ONLY=1 it checks the
 # rules only and skips its cases: tests/smoke-check.sh sets it on its lint copies, so one check runs the cases once
@@ -214,36 +215,32 @@ rules() {
   fi
   [ -z "$gbad" ] || fl "the Git Bash job is malformed ($gbad)"
 
-  # rule 12 (iteration 94, part 1): the macOS job. Each line is read with its indent and a leading `- ` stripped; the first
+  # rule 12 (iteration 94, part 2): the macOS job. Each line is read with its indent and a leading `- ` stripped; the first
   # check that fails gives the text
-  local mblock mbad="" mif=0 mi=-1 mfirst=999 mtools=-1 mlint=0 mchk=0 mnrun=0 mjobcoe=0 mname=0 mro=0 mfd=0 mbif="" mkw
-  local sp=0 sv=0 sf=0 scoe=0 slint=0 schk=0
+  local mblock mbad="" mi=-1 mfirst=999 mtools=-1 mlint=0 mchk=0 mnrun=0 mjobcoe=0 mname=0 mro=0 mfd=0 mbif="" mkw
+  local sp=0 sv=0 sf=0
   local MCHK='run: bash tests/check.sh --summary "$GITHUB_STEP_SUMMARY" $CHECK_SELECT @with-jq,@without-jq'
   mstep_commit() {
     if [ "$mi" -ge 0 ]; then
       if [ "$sp$sv$sf" = 111 ] && [ "$mtools" -lt 0 ]; then mtools=$mi; fi
-      if [ "$scoe$slint" = 11 ]; then mlint=1; fi
-      if [ "$scoe$schk" = 11 ]; then mchk=1; fi
     fi
-    sp=0; sv=0; sf=0; scoe=0; slint=0; schk=0
+    sp=0; sv=0; sf=0
   }
   mblock=$(block smoke-macos)
   while IFS= read -r l; do
     t="${l#"${l%%[![:space:]]*}"}"
     case "$l" in "      - "*) mstep_commit; mi=$((mi + 1)) ;; esac
     case "$l" in
-      "    name: macOS bash scripts smoke tests (not blocking)") mname=1 ;;
+      "    name: macOS bash scripts smoke tests") mname=1 ;;
       "    runs-on: macos-latest") mro=1 ;;
-      "    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'") mif=1 ;;
-      "    continue-on-error:"*) mjobcoe=1 ;;
     esac
     t=${t#- }
     case "$t" in
       "fetch-depth: 0") mfd=1 ;;
-      "if:"*) [ "$l" = "    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'" ] || [ -n "$mbif" ] || mbif="an if: line" ;;
+      "if:"*) [ -n "$mbif" ] || mbif="an if: line" ;;
       "needs:"*) [ -n "$mbif" ] || mbif="a needs: line" ;;
       "strategy:"*|"matrix:"*) [ -n "$mbif" ] || mbif="a matrix" ;;
-      "continue-on-error: true") scoe=1 ;;
+      "continue-on-error:"*) mjobcoe=1 ;;
       *'>> "$GITHUB_PATH"') sp=1 ;;
       *'[ "$v" = 3.2 ]'*) sv=1 ;;
       "for t in "*)
@@ -256,21 +253,20 @@ rules() {
     case "$t" in
       "run: bash tests/"*) if [ "$mfirst" = 999 ]; then mfirst=$mi; fi ;;
     esac
-    [ "$t" = "run: bash tests/lint.sh" ] && slint=1
-    [ "$t" = "$MCHK" ] && schk=1
+    [ "$t" = "run: bash tests/lint.sh" ] && mlint=1
+    [ "$t" = "$MCHK" ] && mchk=1
   done <<<"$mblock"
   mstep_commit
   if [ -z "$mblock" ]; then mbad="the job smoke-macos is missing"
-  elif [ "$mname" = 0 ]; then mbad="missing: name: macOS bash scripts smoke tests (not blocking)"
+  elif [ "$mname" = 0 ]; then mbad="missing: name: macOS bash scripts smoke tests"
   elif [ "$mro" = 0 ]; then mbad="missing: runs-on: macos-latest"
   elif [ "$mfd" = 0 ]; then mbad="no fetch-depth: 0"
   elif [ -n "$mbif" ]; then mbad=$mbif
-  elif [ "$mif" = 0 ]; then mbad="no if: line that limits the job to schedule and workflow_dispatch"
-  elif [ "$mjobcoe" = 1 ]; then mbad="a job-level continue-on-error: line"
+  elif [ "$mjobcoe" = 1 ]; then mbad="a continue-on-error: line"
   elif [ "$mnrun" != 3 ]; then mbad="$mnrun run steps, not exactly three"
   elif [ "$mtools" -lt 0 ] || [ "$mtools" -ge "$mfirst" ]; then mbad="no step before the check that puts bash 3.2 and the BSD tools first on the PATH"
-  elif [ "$mlint" = 0 ]; then mbad="the lint step is not a run: bash tests/lint.sh in a step with continue-on-error: true"
-  elif [ "$mchk" = 0 ]; then mbad="the check step is not a $MCHK in a step with continue-on-error: true"
+  elif [ "$mlint" = 0 ]; then mbad="the lint step is not a run: bash tests/lint.sh"
+  elif [ "$mchk" = 0 ]; then mbad="the check step is not a $MCHK"
   fi
   [ -z "$mbad" ] || fl "the macOS job is malformed ($mbad)"
 
@@ -470,7 +466,7 @@ mkcase gbalonenope > /dev/null
 o=$(gitbash_alone="$gitbash_alone"$'\n'smoke-nope.sh; rules "$tmp/case-gbalonenope")
 expect_gb gbalonenope 'the steps marked alone are not exactly' "$o"
 
-# the macOS job (iteration 94, part 1, rule 12): each case changes the job smoke-macos once
+# the macOS job (iteration 94, part 2, rule 12): each case changes the job smoke-macos once
 mac_case() { # mac_case <name> <sed commands for the lines of the job smoke-macos> <expected text>
   mkcase "$1" > /dev/null
   ci_sed "$1" "/^  smoke-macos:\$/,/^  [A-Za-z]/{
@@ -480,21 +476,19 @@ $2
   expect_gb "$1" "the macOS job is malformed ($3"
 }
 MAC_TOOLS='      - name: Put the system bash 3.2 and BSD tools first on the PATH'
-MAC_CHK_TXT='the check step is not a run: bash tests/check.sh --summary "$GITHUB_STEP_SUMMARY" $CHECK_SELECT @with-jq,@without-jq in a step with continue-on-error: true)'
-MAC_LINT_TXT='the lint step is not a run: bash tests/lint.sh in a step with continue-on-error: true)'
+MAC_CHK_TXT='the check step is not a run: bash tests/check.sh --summary "$GITHUB_STEP_SUMMARY" $CHECK_SELECT @with-jq,@without-jq)'
+MAC_LINT_TXT='the lint step is not a run: bash tests/lint.sh)'
 MAC_ORDER_TXT='no step before the check that puts bash 3.2 and the BSD tools first on the PATH)'
-mac_coe_off() { # mac_coe_off <name> <check|lint>: the step's `- continue-on-error: true` line goes, its run line becomes the step's first line
+mac_coe_on() { # mac_coe_on <name> <check|lint> <true|false>: a `continue-on-error: <value>` line joins the step, its run line moves to the next line
   mkcase "$1" > /dev/null
-  ci_awk "$1" '$0 == "      - continue-on-error: true" { h = $0; next }
-    h != "" { if ($0 ~ /^        run: bash tests\/'"$2"'\./) { sub(/^        run:/, "      - run:"); print; h = ""; next } print h; h = "" }
-    { print }'
+  ci_awk "$1" '/^      - run: bash tests\/'"$2"'\./ { print "      - continue-on-error: '"$3"'"; sub(/^      - run:/, "        run:") } { print }'
   changed "$1" .github/workflows/ci.yml
 }
-mac_move() { # mac_move <name> <check|lint>: the two lines of the step are printed again directly above the tools step
+mac_move() { # mac_move <name> <check|lint>: the one line of the step is printed again directly above the tools step
   mkcase "$1" > /dev/null
-  ci_awk2 "$1" 'NR == FNR { tx[NR] = $0; if (prev == "      - continue-on-error: true" && $0 ~ /^        run: bash tests\/'"$2"'\./) { l1 = NR - 1; l2 = NR } prev = $0; next }
-    l1 != "" && (FNR == l1 || FNR == l2) { next }
-    $0 == "'"$MAC_TOOLS"'" && l1 != "" { print tx[l1]; print tx[l2] }
+  ci_awk2 "$1" 'NR == FNR { tx[NR] = $0; if ($0 ~ /^      - run: bash tests\/'"$2"'\./) l = NR; next }
+    l != "" && FNR == l { next }
+    $0 == "'"$MAC_TOOLS"'" && l != "" { print tx[l] }
     { print }'
   changed "$1" .github/workflows/ci.yml
 }
@@ -503,10 +497,9 @@ mkcase macgone > /dev/null
 ci_awk macgone '/^  [A-Za-z]/ { skip = ($0 == "  smoke-macos:") } !skip'
 changed macgone .github/workflows/ci.yml
 expect_gb macgone 'the macOS job is malformed (the job smoke-macos is missing'
-mac_case macname 's/ (not blocking)$//' 'missing: name: macOS bash scripts smoke tests (not blocking)'
+mac_case macname 's/^    name: macOS bash scripts smoke tests$/    name: macOS bash scripts smoke tests (not blocking)/' 'missing: name: macOS bash scripts smoke tests)'
 mac_case macubuntu 's/^    runs-on: macos-latest$/    runs-on: ubuntu-latest/' 'missing: runs-on: macos-latest'
 mac_case macdepth '/fetch-depth: 0/d' 'no fetch-depth: 0'
-mac_case macnoif "/^    if: github.event_name == 'schedule'/d" 'no if: line that limits the job to schedule and workflow_dispatch'
 mac_case macif "/^    runs-on: /a\\
     if: github.event_name == 'push'" 'an if: line'
 mac_case macneeds '/^    runs-on: /a\
@@ -516,7 +509,7 @@ mac_case macmatrix '/^    runs-on: /a\
       matrix:\
         os: [macos-latest]' 'a matrix'
 mac_case macjobcoe '/^    runs-on: /a\
-    continue-on-error: true' 'a job-level continue-on-error: line'
+    continue-on-error: true' 'a continue-on-error: line)'
 mac_case macfour '/run: bash tests\/check\.sh/a\
       - run: echo x' '4 run steps, not exactly three'
 mac_case macpath '/>> "\$GITHUB_PATH"/d' "$MAC_ORDER_TXT"
@@ -524,14 +517,16 @@ mac_case macbash '/= 3\.2 \]/d' "$MAC_ORDER_TXT"
 mac_case macawk 's/^\( *for t in bash\) awk /\1 /' "$MAC_ORDER_TXT"
 mac_move macorder check
 expect_gb macorder "the macOS job is malformed ($MAC_ORDER_TXT"
-mac_coe_off maccoe check
-expect_gb maccoe "the macOS job is malformed ($MAC_CHK_TXT"
+mac_coe_on maccoe check true
+expect_gb maccoe 'the macOS job is malformed (a continue-on-error: line)'
+mac_coe_on maccoefalse check false
+expect_gb maccoefalse 'the macOS job is malformed (a continue-on-error: line)'
 mac_case macsel 's/\$CHECK_SELECT @with-jq,/$CHECK_SELECT lint,@with-jq,/' "$MAC_CHK_TXT"
 mac_case macnowithout 's/,@without-jq$//' "$MAC_CHK_TXT"
 
 mac_case maclintgone 's/run: bash tests\/lint\.sh$/run: bash tests\/smoke-json.sh/' "$MAC_LINT_TXT"
-mac_coe_off maclintcoe lint
-expect_gb maclintcoe "the macOS job is malformed ($MAC_LINT_TXT"
+mac_coe_on maclintcoe lint true
+expect_gb maclintcoe 'the macOS job is malformed (a continue-on-error: line)'
 mac_move maclintorder lint
 expect_gb maclintorder "the macOS job is malformed ($MAC_ORDER_TXT"
 
