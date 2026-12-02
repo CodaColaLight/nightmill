@@ -1,6 +1,6 @@
 # Iteration 96: the README says how to run the agent as its own login, and /init reports which login it runs as
 
-Status: draft, awaiting approval (#178)
+Status: delivered in iteration 96 (PR #480)
 
 Story #178, epic #107 (Hardening from the code review), feature FE-8. The agent runs as whatever login `gh` is signed
 in as, today the maintainer's, so the maintainer is the author of its pull requests and cannot give the approving
