@@ -459,6 +459,13 @@ round never leads to a proposal.
   `/fix` and `/spec`), and `/status` shows the slot `running` while the last report is at most `worktrees.stalledAfterMinutes`
   old, `stalled` after that (also a slot that waits for its merge after its last step, `done`), `unknown` without a
   report.
+- **A take behind the base** (iteration 95). When a take's output has a line that starts with `Behind: ` after
+  `Slot <n> is yours` (a reused local branch more than 20 commits behind the take's base ref), the session prints that
+  line unchanged in its own output right after the take, and puts it, as a line of its own directly after the paragraph
+  that names the slot path, into the prompt of every role it launches in that slot for the rest of the run (tester,
+  implementer, fixer, spec writer, the reviewers, a check fix round's producer). A later take of the run replaces it
+  with that take's line, or with none. The session does not rebase, reset or otherwise act on it; the rebase before the
+  pull request is unchanged. A slot reused without a take prints no line and passes none.
 - In a slot every git command is `git -C <absolute slot path> ...`; `/init`'s **Run permissions** covers exactly the
   forms the skills write.
 - At most the agent limit agents (subagents, slot builds, your own builds) at the same time. The limit is the live

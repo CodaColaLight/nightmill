@@ -109,7 +109,8 @@ written below.
    `git switch -c <git.featurePrefix><N>-<slug> origin/<git.baseBranch>`. A resumed run takes the slot as "Resuming a
    story" says ("The slot" there). In a slot every git command, the session's own
    included, is `git -C <slot path> ...` with the absolute slot path, never `cd <slot> && git ...`.
-   Respect the agent limit and `parallel.hotFiles`. Right after the take report the step `slot-taken` (see
+   Respect the agent limit and `parallel.hotFiles`. A `Behind: ` line of the take is repeated and passed on to every
+   role as **A take behind the base** in **Parallel work** says. Right after the take report the step `slot-taken` (see
    "Reporting the steps" below); from here on every step is reported there. Then post **the claim comment** (step 5
    of **The claim** in the `workflow` skill; without slots right after the `git switch -c`, slot `none`). Each part of
    a story in several pull requests has a branch of its own and so a comment of its own.
@@ -398,7 +399,8 @@ The table is read top to bottom; the first row that matches decides.
 
 **The slot** (N6). A slot that holds the branch (stalled, unknown or `done`) is reused as it is: no take. Otherwise the
 branch is taken with `--take <branch> --issue <n> --kind story`, `<n>` the story's issue number (the take switches to
-the existing local branch). Without
+the existing local branch); a `Behind: ` line of that take is passed on as **A take behind the base** in **Parallel
+work** (`workflow` skill) says. Without
 slots, the session's checkout is switched to it (`git switch <branch>`, the tree clean). Right after, report the step
 `resumed` (role `session`) to the slot, so that it shows `running` again; from there every step is reported as today.
 Then post **the claim comment** (step 5 of **The claim** in the `workflow` skill).
