@@ -45,6 +45,8 @@ Then read these, in this order, and never ask for a value that was found:
 | Value | Source |
 |---|---|
 | `github.owner`, `github.repo` | `gh repo view --json owner,name` |
+| the agent's login | `gh api user --jq .login` |
+| its admin role | `gh api repos/<owner>/<repo> --jq .permissions.admin` (`true` or `false`) |
 | existing board | `gh project list --owner <owner> --format json`; prefer a board linked to this repository (GraphQL: `projectV2(number: <n>) { repositories(first: 10) { nodes { nameWithOwner } } }` on the owner; `gh project view` does not list them), else one whose title equals the repo name, else none |
 | existing config | `.claude/nightmill.json`; it is kept and only gaps are filled |
 | `maintainer.name` | `gh api user --jq .name`, else the login |
@@ -54,6 +56,11 @@ Then read these, in this order, and never ask for a value that was found:
 | `worktrees.slots`, `parallel.maxAgents` | physical memory, one per 8 GB, at least 1 and at most 4 (`/proc/meminfo`, also in Git Bash, or `sysctl hw.memsize`) |
 | `worktrees.ports` | one name per dev server found (`PORT` or `--port` in `package.json` scripts or in config files); none when none |
 | `verification.platform` | the platform Claude Code runs on: Windows (`win32`, also in Git Bash, MSYS or Cygwin) is `windows`; Linux and macOS (`linux`, `darwin`) are `unix`. When the platform is not known: `uname -s` in bash (`MINGW*`, `MSYS*`, `CYGWIN*` give `windows`, anything else `unix`) |
+
+The agent's login and its admin role are not config keys and are never asked; they only feed the `Agent login:` line
+of step 6. Classify the login, first match wins, comparing logins without regard to case: **owner** when it equals
+`github.owner`; **maintainer** when it equals `maintainer.name` of the existing config (a name detected in this run
+from the same login is not compared); **admin** when the role read is `true`; **separate** otherwise.
 
 ## 2. Ask
 
@@ -381,6 +388,35 @@ otherwise print, in its place,
 and add `Guard hook: does not run (see above)` to "Still to do by hand:". Use
 `board.statuses.ready` and `board.statuses.approved` for the names. When `git.mergeFlags` does not contain the word
 `--auto`, add `git.mergeFlags is "<value>", without --auto: the guard refuses the skills' merge step; add --auto`.
+
+Last of these lines, always (after the guard line, and after the `git.mergeFlags` line when there is one), with no
+plan line and nothing asked, print the login line by the classification of step 1. It is a recommendation, not a
+setup step, so it is not added to "Still to do by hand:". `<o>/<r>` is `github.owner`/`github.repo`, and `<tail>` is
+`Ask me to explain the agent login to see how to run it as a machine user (README: Running as a separate login).`
+
+- owner: `Agent login: <login>, the owner of <o>/<r>: its pull requests are yours, so a required review cannot gate them. <tail>`
+- maintainer: `Agent login: <login>, the maintainer (maintainer.name): its pull requests are yours, so a required review cannot gate them. <tail>`
+- admin: `Agent login: <login>, an admin of <o>/<r>: it can change the rulesets and use an admin bypass. A machine user needs only Write. <tail>`
+- separate: `Agent login: <login>, not the owner, the maintainer or an admin of <o>/<r>: a required review from code owners can gate its pull requests.`
+- role not read (the second call failed, and the login is not owner or maintainer):
+  `Agent login: <login>; its role on <o>/<r> could not be read (<the first line of gh's message>). <tail>`
+- login not read: `Agent login: could not be read (<the first line of gh's message>). The skills read it the same way (gh api user --jq .login); an App's installation token cannot. <tail>`
+
+**When the user asks to explain the agent login** (only then, after the report), print at most 12 lines, run no
+command and change nothing: `/init` never creates a user, a token, a collaborator, a ruleset or a `CODEOWNERS` file,
+and never signs `gh` in or switches its account. The lines, in this order:
+
+1. Create a machine user (GitHub allows one free machine account per person) with two-factor authentication.
+2. Invite it to the repository with the Write role, not Admin, and put neither it nor its role on the ruleset's bypass list.
+3. Give it Write access to the board (the project's Manage access).
+4. Create its classic token with `repo`, `read:org`, `gist` and `project`, without `workflow` (an organization's
+   repository and board may use a fine-grained token instead; the README lists its permissions).
+5. Sign `gh` in with that token and make pushes use the machine user's credentials; the commands are in the README.
+6. Add a `CODEOWNERS` file and turn on the ruleset's required review from code owners.
+7. Run `/nightmill:init` again and read the `Agent login:` line.
+8. Then only the machine user's comments are read: the maintainer steers through the issue body and the run's
+   prompt, and `/next`'s edit stop is cleared only by a spec comment of the machine user.
+9. Details: `README.md#running-as-a-separate-login`.
 
 **A board copied from the template** (the Board row says **created (copy of the template)**): when the read
 back of step 5 matches (the views with grouping and sorting present, the ten workflows enabled), do not print

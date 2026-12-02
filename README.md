@@ -83,7 +83,8 @@ Bare `/spec`, `/next`, `/fix`, `/story`, `/check` also work unless another plugi
 ## Install
 
 You need Claude Code, `git`, and `gh` signed in with `gh auth login` and the `project` scope
-(`gh auth refresh -s project`). The scripts are bash and need nothing beyond bash
+(`gh auth refresh -s project`), as the login the agent runs as (your own, or a machine user: see
+[Running as a separate login](#running-as-a-separate-login)). The scripts are bash and need nothing beyond bash
 and the tools a POSIX shell has (awk, sed, grep); on Windows that is Git Bash, from Git for Windows.
 
 Read "Security model" below before you run /nightmill:init: it says what the agents can do, who can steer them and what
@@ -330,7 +331,8 @@ maintainer asked to review it. A red check is fixed within `review.maxFixRounds`
   characters from what it prints.
 - **The maintainer's login.** The agent runs as the login `gh` is signed in as and treats that login as the
   maintainer. So its pull requests, comments and board edits are the maintainer's, and nothing on GitHub tells them
-  apart ([#178](https://github.com/CodaColaLight/nightmill/issues/178)).
+  apart ([#178](https://github.com/CodaColaLight/nightmill/issues/178)). The agent can run as a separate login
+  instead; see [Running as a separate login](#running-as-a-separate-login).
 - **Anyone with write access to the board**: it can still set a status, but `/next` starts only on an approval
   recorded by an admin of the repository, as the label `approved` or an approving review of the spec pull request
   ([#177](https://github.com/CodaColaLight/nightmill/issues/177)).
@@ -362,12 +364,16 @@ maintainer asked to review it. A red check is fixed within `review.maxFixRounds`
   only, so the ruleset is the backstop. A login that is an admin can change the ruleset through `gh api`, which no
   rule refuses. Check with `gh api repos/<owner>/<repo>/rulesets` and
   `gh api repos/<owner>/<repo>/rules/branches/<base>`.
+- **A separate login for the agent.** Run the agent as a machine user with the Write role, not as the maintainer, so
+  that the maintainer can give the approving review a ruleset requires. How, and what changes, is in
+  [Running as a separate login](#running-as-a-separate-login).
 - **Code owners for sensitive paths.** Add a `CODEOWNERS` file (in the root, `.github/` or `docs/`) that names owners
   for `.github/`, `.claude/`, `scripts/` and the files the check runs, and turn on the pull request rule's required
   review from code owners. It gates nothing while the agent runs as the maintainer: a pull request's author cannot
   approve their own pull request, so the maintainer cannot review the agent's pull requests, and a bypass that lets
   the maintainer through lets the agent through too ([#178](https://github.com/CodaColaLight/nightmill/issues/178),
-  [#162](https://github.com/CodaColaLight/nightmill/issues/162)). Check with
+  [#162](https://github.com/CodaColaLight/nightmill/issues/162)); see
+  [Running as a separate login](#running-as-a-separate-login). Check with
   `gh api repos/<owner>/<repo>/codeowners/errors` and the ruleset.
 
 ### What is enforced
@@ -398,7 +404,7 @@ The guard script's refusals are shown by its smoke test (`tests/smoke-guard.sh`)
 | The `worker` agent cannot start subagents or use web or MCP tools | enforced by the `tools:` line of `agents/worker.md`, pinned by `tests/lint.sh`; it keeps Bash and PowerShell, so it can still run any shell command | [#142](https://github.com/CodaColaLight/nightmill/issues/142) |
 | `/next` checks who set Approved | enforced by /next's text only: it reads who added the label approved (the issue timeline) or approved the spec pull request (its reviews) and refuses anyone but an admin of the repository; while the agent runs as the maintainer's login it cannot tell the two apart | [#177](https://github.com/CodaColaLight/nightmill/issues/177) |
 | An agent claims an issue before it changes anything | not enforced yet: the skills' text assigns, reads back and refuses; no mechanism refuses a second run, and two runs under one login are told apart only by the status read back | [#176](https://github.com/CodaColaLight/nightmill/issues/176) |
-| The agent runs as its own identity, so a required review and code owners can gate its merges | not enforced yet | [#178](https://github.com/CodaColaLight/nightmill/issues/178), [#162](https://github.com/CodaColaLight/nightmill/issues/162) |
+| The agent runs as its own identity, so a required review and code owners can gate its merges | enforced by the base branch's ruleset (a required review from code owners) where the agent runs as a separate login that is not an admin and the project sets the rule; /init reports the login | [#178](https://github.com/CodaColaLight/nightmill/issues/178), [#162](https://github.com/CodaColaLight/nightmill/issues/162) |
 | An unattended run is bounded by limits and a kill switch | enforced by scripts/gate.* (the pause flag and the limits, before every step of the skills that change anything and of the driver) and by Claude Code (--max-turns, --max-budget-usd on the driver's runs); a launch of a role is checked after it returns | [#165](https://github.com/CodaColaLight/nightmill/issues/165) |
 | The check, warm-ups and tests run in a sandbox without the token and with a network allowlist | not enforced yet | [#169](https://github.com/CodaColaLight/nightmill/issues/169) |
 | The plugin's own CI runs with least privilege | enforced by `.github/workflows/ci.yml`, pinned by `tests/lint.sh` | [#154](https://github.com/CodaColaLight/nightmill/issues/154) |
@@ -408,6 +414,93 @@ driver and the workflow template that start runs are in [Running on a schedule](
 ([#164](https://github.com/CodaColaLight/nightmill/issues/164)), and an upgrade that
 changes the script rules of the run permissions needs `/init` again until
 [#213](https://github.com/CodaColaLight/nightmill/issues/213).
+
+## Running as a separate login
+
+The agent runs as the login `gh` is signed in as. While that is the maintainer's own login, the maintainer is the
+author of every pull request the agent opens, and a pull request's author cannot approve it: a required review or a
+required review from code owners gates nothing. With a login of its own, the agent's pull requests are reviewed by the
+maintainer, and auto-merge waits for that review. The skills still enable auto-merge (`gh pr merge --auto`) and a run
+still ends green with auto-merge on, as before; the merge happens when the maintainer approves.
+
+The steps:
+
+1. **Create a machine user**: a second GitHub account used only for automated tasks. GitHub allows one free machine
+   account per person, next to the personal account. Turn on two-factor authentication for it.
+2. **Invite it to the repository with the Write role**, not Admin, and put neither it nor its role on the bypass list
+   of the base branch's ruleset. Write covers everything the skills do (pushes, issues, assignees, labels, milestones,
+   pull requests, auto-merge). An admin can change the ruleset through `gh api`, which no rule refuses, and an admin
+   bypass would let the agent past the review it is meant to wait for.
+3. **Give it Write access to the board**: the project's settings, Manage access (for an organization's board, the
+   same, as a member of the organization).
+4. **Create its token**, logged in as the machine user (the classic token or the fine-grained permissions below).
+5. **Sign `gh` in with it**: `gh auth login --with-token < token.txt`, then `gh auth switch --user <login>` to choose
+   between the accounts `gh` keeps; or sign it in under a separate OS user on the machine, for example the
+   self-hosted runner's user of [Running on a schedule](#running-on-a-schedule).
+6. **Make pushes use it too.** With "require approval of the most recent reviewable push" on, the last pusher cannot
+   approve, so a push with the maintainer's SSH key makes the maintainer that pusher. Use an HTTPS remote and run
+   `gh auth setup-git` while the machine user is the active `gh` account, or give the machine user its own SSH key.
+7. **Add `CODEOWNERS` and the code-owner review rule**, as the bullet "Code owners for sensitive paths" of
+   [Security model](#security-model) says (What to restrict).
+8. **Run `/nightmill:init` again** and read its `Agent login:` line: it names the login and whether a required review
+   can gate its pull requests.
+
+**Who runs `/init`.** A first setup creates the board, the labels and the board's repository link, which need the
+board owner's rights. So the maintainer runs the first `/nightmill:init` as their own login and switches to the
+machine user afterwards; the `Agent login:` line of that first run says so.
+
+**The classic token** is required when the repository or the board is owned by a user account (a fine-grained token
+cannot reach a repository where the machine user is an outside collaborator, nor a board owned by a user account):
+`repo` (contents, issues, pull requests, milestones, Actions job logs, the comments API), `read:org` and `gist` (the
+minimum `gh auth login --with-token` accepts; nightmill uses neither) and `project` (board reads, `item-edit`,
+`item-add`, `link`, the `ProjectV2` mutations). Not `workflow`, as the Token scopes bullet of
+[Security model](#security-model) says, and no other scope.
+
+**A fine-grained token** may be used instead when the repository and the board belong to an organization the machine
+user is a member of. Its permissions, each with the calls that need it:
+
+| Permission | Access | Needed for |
+|---|---|---|
+| Repository: Contents | read and write | `git push`, the head branch of `gh pr create` |
+| Repository: Issues | read and write | `gh issue view`, `edit`, `comment`, `reopen`, `create`, assignees, labels, milestones, `addSubIssue` |
+| Repository: Pull requests | read and write | `gh pr create`, `edit`, `comment`, `view`, `list`, `enablePullRequestAutoMerge` |
+| Repository: Actions | read | job logs |
+| Repository: Commit statuses | read | `gh pr checks` |
+| Repository: Metadata | read | always required |
+| Organization: Projects | read and write | `gh project`, the `ProjectV2` queries and mutations |
+
+Not Workflows, Administration or Members.
+
+**A GitHub App does not work with this version.** The same permissions would apply, plus Checks read for
+`gh pr checks`. But an App's installation token cannot call `GET /user`, so every skill stops at
+`gh api user --jq .login`; it cannot reach a board owned by a user account; and it expires after one hour, inside one
+run. An App acting for a user (a user-to-server token) is that user, so it is not a separate login.
+
+**What changes for the maintainer.** Nothing in the skills changes; they act on the login they run as.
+
+- *Only the machine user's comments are read.* `/spec` and `/next` read an issue's comments only of the login they run
+  as, so a comment the maintainer writes as their own login no longer steers a run, and "the maintainer asked to
+  review it" counts only from the run's prompt. The maintainer steers through the issue body (before Ready or
+  Approved) and the run's prompt.
+- *`/next`'s edit stop.* `/next` stops when the story body was edited after the last spec comment
+  (`Spec: ... Waiting for approval.`) of the machine user, and only a spec comment of the machine user clears it. So
+  edit a story body only before `/spec` posts its spec comment. After that, at any status, check the edit and clear the
+  stop by posting the spec comment as the machine user: `gh auth switch --user <machine user>`, then
+  `gh issue comment <n> --body "Spec: <path> (PR #<pr>). Waiting for approval."`, then switch back (or post it from
+  the machine user's OS account). A `/spec <n>` rerun does not clear it: it posts the spec comment only when the
+  machine user has none, and it refuses a story at Approved.
+- *Comments from before the switch.* Spec comments and every other comment made by the maintainer's login before the
+  switch are no longer read. For a story at Spec or Spec review, `/spec <n>` run as the machine user posts the spec
+  comment again; for a story at Approved, post it as the machine user as above before the next `/next`, since the
+  skill text does not say what `/next` does when the machine user has no spec comment. A comment the skills post only
+  once (the claim comment, `Auto-merge is not enabled:`, `Split proposed for`, `Checks of PR`, the stop comments) can
+  appear a second time, under the machine user, on an issue or pull request the old login already commented.
+- *One login for every run.* A claim refuses an issue assigned to another login, so all runs of a project use the same
+  machine user. An issue assigned to the old login is refused to the machine user until the maintainer removes that
+  assignee.
+
+**How to check.** `gh api user --jq .login` prints the login the agent runs as; `gh auth status` lists the token's
+scopes; `gh api repos/<owner>/<repo> --jq .permissions.admin` prints `false` for the machine user.
 
 ## Configuration
 
