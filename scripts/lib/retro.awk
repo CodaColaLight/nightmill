@@ -154,6 +154,9 @@ function form(    st, i, k, v, hdr, want, nf, state, p, rest, spans, reason, c, 
     reason = ""
     c = chars(title[i])
     if (c < 1 || c > 100) reason = "the title is empty or longer than 100 characters"
+    # whatever areas says, the area goes into the --label list, which gh splits on commas
+    else if (farea[i] == "") reason = "area is empty"
+    else if (farea[i] ~ /[,\001-\037\177]/) reason = "area " farea[i] " holds a comma or a control character"
     else if (nareas && !(farea[i] in area_ok)) reason = "area " farea[i] " is not one of areas"
     else if (fctx[i] == "") reason = "no context"
     else if (fgoal[i] == "") reason = "no goal"

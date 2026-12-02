@@ -837,6 +837,58 @@ need_line "a failing search" "retro: the search for existing issues failed: HTTP
 no_filing_calls "a failing search"
 no_record "a failing search"
 
+echo "== duplicate: the shared-words rule and the same-title rule of /story"
+# fixture issues: #61 Alpha bravo xylophone, #62 Foxtrot golf mango, #63 Kilo lima mike papa, #64 Quasar, #65 Nebula survey drift
+cp "$FIX/issues-similar-rule.json" "$GH_ISSUES"
+reset_ledger; fhead 5
+# (a) 2 shared words of 5 key words (half rounded up is 3): not similar, filed
+fnd "Alpha bravo charlie delta echo" scripts "why" "A goal." scripts/slot.sh:1 "$GOOD_C"
+# (b) 2 shared words of 4 (half is 2): similar; 3 shared of 5 (half rounded up is 3): similar
+fnd "Foxtrot golf hotel india" scripts "why" "A goal." scripts/slot.sh:1 "$GOOD_C"
+fnd "Kilo lima mike november oscar" scripts "why" "A goal." scripts/slot.sh:1 "$GOOD_C"
+# (c) one key word, the same title as #64: similar
+fnd "Quasar" scripts "why" "A goal." scripts/slot.sh:1 "$GOOD_C"
+# (d) one key word shared with #65, a different title: not similar, filed
+fnd "Nebula" scripts "why" "A goal." scripts/slot.sh:1 "$GOOD_C"
+run_file "$c/f.txt" code "$STARTED"
+[ "$code" = 0 ] || fail "similar rule: exit $code: $(cat "$c/both.txt")"
+need_line "similar rule, half of the key words" 'retro: not filed: "Foxtrot golf hotel india": similar to #62 [Story] Foxtrot golf mango'
+need_line "similar rule, half rounded up" 'retro: not filed: "Kilo lima mike november oscar": similar to #63 [Story] Kilo lima mike papa'
+need_line "similar rule, same title of one key word" 'retro: not filed: "Quasar": similar to #64 [Story] Quasar'
+if grep -q '^retro: not filed: "Alpha bravo charlie delta echo"' "$c/both.txt"; then fail "similar rule: 2 shared words of 5 key words were taken as similar: $(cat "$c/both.txt")"; fi
+if grep -q '^retro: not filed: "Nebula"' "$c/both.txt"; then fail "similar rule: one shared word of one key word was taken as similar: $(cat "$c/both.txt")"; fi
+[ "$(grep -c '' "$CAP/created.tsv")" = 3 ] || fail "similar rule: an epic and 2 stories expected: $(cat "$CAP/created.tsv")"
+grep -q '^501	\[Story\] Alpha bravo charlie delta echo	' "$CAP/created.tsv" || fail "similar rule: (a) was not filed: $(cat "$CAP/created.tsv")"
+grep -q '^502	\[Story\] Nebula	' "$CAP/created.tsv" || fail "similar rule: (d) was not filed: $(cat "$CAP/created.tsv")"
+want_record "similar rule" code "$STARTED" 500 2
+cp "$FIX/issues-similar.json" "$GH_ISSUES"
+
+echo "== not concrete: an area that is empty or holds a comma, with areas unset"
+# gh issue create --label splits on commas: an area must never reach the label list, whatever areas says
+# (areas is absent from the config; the schema allows that)
+noareas=$(grep -v '^  "areas":' "$main/.claude/nightmill.json")
+printf '%s\n' "$noareas" > "$main/.claude/nightmill.json.new" && mv "$main/.claude/nightmill.json.new" "$main/.claude/nightmill.json"
+git -C "$main" add -A
+git -C "$main" commit -q --allow-empty -m "config without areas"
+git -C "$main" push -q origin main 2>/dev/null
+git -C "$main" fetch -q origin
+if grep -q '"areas"' "$main/.claude/nightmill.json"; then fail "the area cases: areas is still in the config"; fi
+for spec in "Comma in the area|scripts,approved" "Empty area|"; do
+  t=${spec%%|*}; ar=${spec#*|}
+  reset_ledger; fhead 1; fnd "$t" "$ar" "why" "A goal." scripts/slot.sh:1 "$GOOD_C"
+  run_file "$c/f.txt" code "$STARTED"
+  [ "$code" = 0 ] || fail "$t: exit $code: $(cat "$c/both.txt")"
+  nl=$(grep -F "retro: not filed: \"$t\": " "$c/both.txt")
+  [ -n "$nl" ] || fail "$t: no 'retro: not filed: \"$t\": <reason>' line: $(cat "$c/both.txt")"
+  case "$nl" in *[Aa]rea*) ;; *) fail "$t: the reason does not name the area: $nl" ;; esac
+  need_line "$t" "retro: no new finding; nothing filed"
+  no_filing_calls "$t"
+  if [ -s "$CAP/created.tsv" ]; then fail "$t: an issue was created: $(cat "$CAP/created.tsv")"; fi
+  if grep -qi 'approved' "$GH_LOG"; then fail "$t: the log names approved: $(cat "$GH_LOG")"; fi
+  want_record "$t" code "$STARTED" "" 0
+done
+file_cfg
+
 echo "== nothing new"
 # every finding is similar to a fixture issue: searches, no create, no item-add, no addSubIssue, filed 0 and no epic
 reset_ledger; fhead 2
