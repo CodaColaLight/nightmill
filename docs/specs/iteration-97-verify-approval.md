@@ -1,6 +1,6 @@
 # Iteration 97: /next starts only on an approval recorded by an admin of the repository, as a label or an approving review
 
-Status: draft, awaiting approval (#177)
+Status: delivered in iteration 97 (PR #481)
 
 Story #177 of epic #107 (hardening from the code review of 0.2.0, feature FE-3). The maintainer approves a spec as
 before, by setting Approved on the board, and now also records the approval where GitHub keeps its author: the label
