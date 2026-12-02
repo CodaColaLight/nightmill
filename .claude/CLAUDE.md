@@ -81,4 +81,5 @@ templates        nightmill.example.json, ISSUE_TEMPLATE/*.yml with {{placeholder
 tests            lint.sh, smoke-*.sh, test-*.sh, check.sh and check.ps1 (its wrapper for a PowerShell prompt), fixtures/ (canned inputs for the tests)
 tools            make-icon.ps1, make-social-preview.ps1, fonts/ (Creepster, SIL OFL, licence beside it)
 docs             specs/ (iteration specs), decisions/
+evals            the claude plugin eval suite of /status, /story and /spec: one folder per case, prompt.md and graders/
 ```

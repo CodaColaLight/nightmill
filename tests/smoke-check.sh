@@ -1013,6 +1013,7 @@ lint_break cibegins .github/workflows/ci.yml 's/name: claude plugin validate (no
 lint_break cienv .github/workflows/ci.yml $'/CHECK_SELECT:/s/\'--only\'/\'--quick\'/' 'FAIL: .github/workflows/ci.yml: the env block is not exactly the line'
 lint_break cipaths .github/workflows/ci.yml $'/^  pull_request:$/a\\\n\\    paths-ignore: [\'docs/**\']' "FAIL: .github/workflows/ci.yml: the 'on:' block is not exactly push to main, pull_request, the weekly schedule and workflow_dispatch"
 lint_break ciif .github/workflows/ci.yml $'/^    name: Lint (generic, JSON, skills, shell)$/a\\\n\\    if: github.event_name == \'push\'' "job lint has an 'if:'"
+lint_break cievalsif .github/workflows/ci.yml $'/^  evals:$/,/^  [A-Za-z]/{s/^    if: .*$/    if: github.event_name == \'pull_request\'/;}' "job evals has an 'if:'"
 lint_break cidepth .github/workflows/ci.yml '/^  smoke-bash:$/,/^  smoke-gitbash-part:$/{/fetch-depth: 0/d;}' 'job smoke-bash does not check out with fetch-depth: 0'
 # the lint job's three lines are pinned (iteration 88, decision 11)
 lint_break wordsmissinggone .github/workflows/ci.yml '/^ *FORBIDDEN_WORDS_MISSING:/d' "FAIL: .github/workflows/ci.yml: the job lint does not hold exactly once the line 'FORBIDDEN_WORDS_MISSING:"

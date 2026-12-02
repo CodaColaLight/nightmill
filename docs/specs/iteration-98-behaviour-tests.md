@@ -1,6 +1,6 @@
 # Iteration 98: the fake gh logs its calls and scenarios compare them, one scripted pass goes through the eight statuses, and an eval suite runs in CI without blocking
 
-Status: draft, awaiting approval (#153)
+Status: delivered in iteration 98 (PR #488)
 
 Story #153 of epic #107 (hardening from the code review of 0.2.0, finding MD-T2). This iteration has three parts, one
 pull request each (`## Pull requests`). **Part 1:** a shared logger, `tests/fake-gh.sh`, writes every argument of a fake
