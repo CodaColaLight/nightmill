@@ -1274,6 +1274,7 @@ bash tests/smoke-guard.sh   # guard.sh: what the PreToolUse guard refuses
 bash tests/smoke-drive.sh   # drive.sh against a fake claude, a fake gh and throwaway slots
 bash tests/smoke-gate.sh    # gate.sh: the pause flag and the limits against a throwaway repository
 bash tests/smoke-history.sh # history.sh: metrics from a fixture ledger and a fake gh
+bash tests/smoke-flow.sh   # one pass through the eight statuses: the skills' gh commands, the guard, gate, slot and status against a fake board
 claude plugin validate . --strict
 claude plugin test .        # the pane's module (hooks/panel.test.tsx)
 ```
