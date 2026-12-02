@@ -1,0 +1,5 @@
+[
+  {"number":41,"title":"[Story] Stale lock files remain after a crash","state":"OPEN","stateReason":"","labels":[{"name":"story"},{"name":"area:scripts"}],"url":"https://github.com/acme/widgets/issues/41"},
+  {"number":42,"title":"[Bug] Unrelated parser error","state":"CLOSED","stateReason":"COMPLETED","labels":[{"name":"bug"}],"url":"https://github.com/acme/widgets/issues/42"},
+  {"number":43,"title":"[Story] Cleanup of old branches","state":"OPEN","stateReason":"","labels":[{"name":"story"}],"url":"https://github.com/acme/widgets/issues/43"}
+]

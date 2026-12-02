@@ -1,0 +1,19 @@
+I read the whole checkout. These are the findings.
+
+Retro: findings
+Findings: 2
+Finding: Cleanup script skips hidden directories
+Area: scripts
+Context: the cleanup pass ignores dot folders, so stale files stay
+Goal: The cleanup pass removes stale files from hidden directories too.
+Criterion: `bash scripts/cleanup.sh` removes a file under a hidden directory
+Criterion: `README.md` names the hidden directories the cleanup covers
+Evidence: scripts/slot.sh:10
+Evidence: #123
+
+Finding: Docs index lists a removed page
+Area: docs
+Context: the index names a page that no longer exists
+Goal: The index lists only pages that exist.
+Criterion: every link in `README.md` resolves to a file
+Evidence: README.md:1
