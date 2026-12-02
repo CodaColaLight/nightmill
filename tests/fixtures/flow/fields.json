@@ -1,0 +1,20 @@
+{
+  "fields": [
+    {
+      "id": "PVTSSF_status",
+      "name": "Status",
+      "type": "ProjectV2SingleSelectField",
+      "options": [
+        { "id": "OPT_BACKLOG", "name": "Backlog" },
+        { "id": "OPT_READY", "name": "Ready" },
+        { "id": "OPT_SPEC", "name": "Spec" },
+        { "id": "OPT_SPEC_REVIEW", "name": "Spec review" },
+        { "id": "OPT_APPROVED", "name": "Approved" },
+        { "id": "OPT_IN_PROGRESS", "name": "In progress" },
+        { "id": "OPT_REVIEW", "name": "Review" },
+        { "id": "OPT_DONE", "name": "Done" }
+      ]
+    }
+  ],
+  "totalCount": 1
+}

@@ -1,0 +1,84 @@
+issue create --title "[Story] Flow" --label story,needs-spec --body-file <tmp>/story.md
+project item-add 1 --owner acme --url https://github.com/acme/widgets/issues/7
+project item-list 1 --owner acme --limit 200 --format json
+project field-list 1 --owner acme --format json
+project field-list 1 --owner acme --format json -q ".fields[] | select(.name == \"Status\") | .options[]? | select(.name == \"Ready\" or .name == \"Approved\") | \"\\(.name)\\t\\(.id)\""
+project item-edit --id PVTI_7 --project-id PVT_flow --field-id PVTSSF_status --single-select-option-id OPT_BACKLOG
+project item-list 1 --owner acme --limit 200 --format json --jq ".items[] | select(.content.number == 7) | .[\"status\"]"
+project item-list 1 --owner acme --limit 200 --format json
+pr list --repo acme/widgets --state all --limit 100 --json number,title,headRefName,state,isDraft,updatedAt,statusCheckRollup,closingIssuesReferences
+project view 1 --owner acme --format json
+api graphql -f "query=query($id: ID!, $after: String) { node(id: $id) { ... on ProjectV2 { items(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { createdAt content { ... on Issue { number timelineItems(last: 1, itemTypes: [PROJECT_V2_ITEM_STATUS_CHANGED_EVENT]) { nodes { ... on ProjectV2ItemStatusChangedEvent { createdAt } } } } } } } } } }" -f id=PVT_flow
+project field-list 1 --owner acme --format json -q ".fields[] | select(.name == \"Status\") | .options[]? | select(.name == \"Ready\" or .name == \"Approved\") | \"\\(.name)\\t\\(.id)\""
+project item-edit --id PVTI_7 --project-id PVT_flow --field-id PVTSSF_status --single-select-option-id OPT_READY
+project item-list 1 --owner acme --limit 200 --format json --jq ".items[] | select(.content.number == 7) | .[\"status\"]"
+api graphql -f "query=query { repository(owner: \"acme\", name: \"widgets\") { issue(number: 7) { parent { number labels(first: 100) { nodes { name } } } } } }"
+issue view 7 --json assignees --jq "[.assignees[].login] | join(\",\")"
+issue edit 7 --add-assignee @me
+issue view 7 --json assignees --jq "[.assignees[].login] | join(\",\")"
+project item-list 1 --owner acme --limit 200 --format json --jq ".items[] | select(.content.number == 7) | .[\"status\"]"
+project item-list 1 --owner acme --limit 200 --format json
+project field-list 1 --owner acme --format json
+project field-list 1 --owner acme --format json -q ".fields[] | select(.name == \"Status\") | .options[]? | select(.name == \"Ready\" or .name == \"Approved\") | \"\\(.name)\\t\\(.id)\""
+project item-edit --id PVTI_7 --project-id PVT_flow --field-id PVTSSF_status --single-select-option-id OPT_SPEC
+project item-list 1 --owner acme --limit 200 --format json --jq ".items[] | select(.content.number == 7) | .[\"status\"]"
+project item-list 1 --owner acme --limit 200 --format json
+pr list --repo acme/widgets --state all --limit 100 --json number,title,headRefName,state,isDraft,updatedAt,statusCheckRollup,closingIssuesReferences
+project view 1 --owner acme --format json
+api graphql -f "query=query($id: ID!, $after: String) { node(id: $id) { ... on ProjectV2 { items(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { createdAt content { ... on Issue { number timelineItems(last: 1, itemTypes: [PROJECT_V2_ITEM_STATUS_CHANGED_EVENT]) { nodes { ... on ProjectV2ItemStatusChangedEvent { createdAt } } } } } } } } } }" -f id=PVT_flow
+api repos/acme/widgets/issues/7/comments --paginate --jq ".[] | select(.user.login == \"agent\") | .body"
+issue comment 7 --body "claimed by 0f0f0f0f-0000-4000-8000-000000000098 in slot 1 on spec/1-flow"
+pr create --title "docs: iteration 1 spec (#7)" --body "Spec for #7." --head spec/1-flow --base main
+pr merge 20 --auto --squash
+project item-list 1 --owner acme --limit 200 --format json
+project field-list 1 --owner acme --format json
+project field-list 1 --owner acme --format json -q ".fields[] | select(.name == \"Status\") | .options[]? | select(.name == \"Ready\" or .name == \"Approved\") | \"\\(.name)\\t\\(.id)\""
+project item-edit --id PVTI_7 --project-id PVT_flow --field-id PVTSSF_status --single-select-option-id OPT_SPEC_REVIEW
+project item-list 1 --owner acme --limit 200 --format json --jq ".items[] | select(.content.number == 7) | .[\"status\"]"
+issue comment 7 --body "Spec: docs/specs/iteration-1-flow.md (PR #20). Waiting for approval."
+issue edit 7 --remove-label needs-spec
+issue edit 7 --remove-assignee @me
+project item-list 1 --owner acme --limit 200 --format json
+pr list --repo acme/widgets --state all --limit 100 --json number,title,headRefName,state,isDraft,updatedAt,statusCheckRollup,closingIssuesReferences
+project view 1 --owner acme --format json
+api graphql -f "query=query($id: ID!, $after: String) { node(id: $id) { ... on ProjectV2 { items(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { createdAt content { ... on Issue { number timelineItems(last: 1, itemTypes: [PROJECT_V2_ITEM_STATUS_CHANGED_EVENT]) { nodes { ... on ProjectV2ItemStatusChangedEvent { createdAt } } } } } } } } } }" -f id=PVT_flow
+project field-list 1 --owner acme --format json -q ".fields[] | select(.name == \"Status\") | .options[]? | select(.name == \"Ready\" or .name == \"Approved\") | \"\\(.name)\\t\\(.id)\""
+project item-edit --id PVTI_7 --project-id PVT_flow --field-id PVTSSF_status --single-select-option-id OPT_APPROVED
+project item-list 1 --owner acme --limit 200 --format json --jq ".items[] | select(.content.number == 7) | .[\"status\"]"
+api graphql -f "query=query { repository(owner: \"acme\", name: \"widgets\") { issue(number: 7) { parent { number labels(first: 100) { nodes { name } } } } } }"
+issue view 7 --json assignees --jq "[.assignees[].login] | join(\",\")"
+issue edit 7 --add-assignee @me
+issue view 7 --json assignees --jq "[.assignees[].login] | join(\",\")"
+project item-list 1 --owner acme --limit 200 --format json --jq ".items[] | select(.content.number == 7) | .[\"status\"]"
+project item-list 1 --owner acme --limit 200 --format json
+project field-list 1 --owner acme --format json
+project field-list 1 --owner acme --format json -q ".fields[] | select(.name == \"Status\") | .options[]? | select(.name == \"Ready\" or .name == \"Approved\") | \"\\(.name)\\t\\(.id)\""
+project item-edit --id PVTI_7 --project-id PVT_flow --field-id PVTSSF_status --single-select-option-id OPT_IN_PROGRESS
+project item-list 1 --owner acme --limit 200 --format json --jq ".items[] | select(.content.number == 7) | .[\"status\"]"
+project item-list 1 --owner acme --limit 200 --format json
+pr list --repo acme/widgets --state all --limit 100 --json number,title,headRefName,state,isDraft,updatedAt,statusCheckRollup,closingIssuesReferences
+project view 1 --owner acme --format json
+api graphql -f "query=query($id: ID!, $after: String) { node(id: $id) { ... on ProjectV2 { items(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { createdAt content { ... on Issue { number timelineItems(last: 1, itemTypes: [PROJECT_V2_ITEM_STATUS_CHANGED_EVENT]) { nodes { ... on ProjectV2ItemStatusChangedEvent { createdAt } } } } } } } } } }" -f id=PVT_flow
+api repos/acme/widgets/issues/7/comments --paginate --jq ".[] | select(.user.login == \"agent\") | .body"
+issue comment 7 --body "claimed by 0f0f0f0f-0000-4000-8000-000000000098 in slot 1 on feat/1-flow"
+pr create --title "Iteration 1: flow (#7)" --body "Closes #7" --head feat/1-flow --base main
+project item-list 1 --owner acme --limit 200 --format json
+project field-list 1 --owner acme --format json
+project field-list 1 --owner acme --format json -q ".fields[] | select(.name == \"Status\") | .options[]? | select(.name == \"Ready\" or .name == \"Approved\") | \"\\(.name)\\t\\(.id)\""
+project item-edit --id PVTI_7 --project-id PVT_flow --field-id PVTSSF_status --single-select-option-id OPT_REVIEW
+project item-list 1 --owner acme --limit 200 --format json --jq ".items[] | select(.content.number == 7) | .[\"status\"]"
+pr merge 21 --auto --squash
+project item-list 1 --owner acme --limit 200 --format json
+pr list --repo acme/widgets --state all --limit 100 --json number,title,headRefName,state,isDraft,updatedAt,statusCheckRollup,closingIssuesReferences
+project view 1 --owner acme --format json
+api graphql -f "query=query($id: ID!, $after: String) { node(id: $id) { ... on ProjectV2 { items(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { createdAt content { ... on Issue { number timelineItems(last: 1, itemTypes: [PROJECT_V2_ITEM_STATUS_CHANGED_EVENT]) { nodes { ... on ProjectV2ItemStatusChangedEvent { createdAt } } } } } } } } } }" -f id=PVT_flow
+project item-list 1 --owner acme --limit 200 --format json --jq ".items[] | select(.content.number == 7) | .[\"status\"]"
+pr list --state merged --head feat/1-flow --json number,headRefOid,createdAt,mergedAt,closingIssuesReferences
+project item-list 1 --owner acme --limit 200 --format json
+pr list --repo acme/widgets --state all --limit 100 --json number,title,headRefName,state,isDraft,updatedAt,statusCheckRollup,closingIssuesReferences
+project view 1 --owner acme --format json
+api graphql -f "query=query($id: ID!, $after: String) { node(id: $id) { ... on ProjectV2 { items(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { createdAt content { ... on Issue { number timelineItems(last: 1, itemTypes: [PROJECT_V2_ITEM_STATUS_CHANGED_EVENT]) { nodes { ... on ProjectV2ItemStatusChangedEvent { createdAt } } } } } } } } } }" -f id=PVT_flow
+project item-list 1 --owner acme --limit 200 --format json
+pr list --repo acme/widgets --state all --limit 100 --json number,title,headRefName,state,isDraft,updatedAt,statusCheckRollup,closingIssuesReferences
+project view 1 --owner acme --format json
+api graphql -f "query=query($id: ID!, $after: String) { node(id: $id) { ... on ProjectV2 { items(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { createdAt content { ... on Issue { number timelineItems(last: 1, itemTypes: [PROJECT_V2_ITEM_STATUS_CHANGED_EVENT]) { nodes { ... on ProjectV2ItemStatusChangedEvent { createdAt } } } } } } } } } }" -f id=PVT_flow
