@@ -72,6 +72,12 @@
 # after since; --report and the refresh of --run-check keep a usable pair as it is and write neither key otherwise.
 # --status --porcelain prints them as fields 11 and 12 of a busy line, both empty without a usable pair (a take by
 # hand, a release, a marker of an older version, a value of another kind or form).
+# Behind (iteration 95): a take that reuses a local branch counts the commits of its base ref (--base, default
+# origin/<git.baseBranch>) that the branch lacks (git rev-list --count HEAD..<base>, after the switch; commits ahead are
+# not counted; a new branch is never counted). More than behind_limit (20, fixed) prints, as the last line of a take
+# that exits 0: "Behind: <branch> is <k> commits behind <base> (more than 20); it was reused as it is, not rebased."
+# A count that fails prints "slot: could not count the commits <branch> is behind <base> (<git's first line>)" on
+# standard error and changes nothing else. Nothing is stored: the marker, the claim and the ledger are as before.
 set -euo pipefail
 usage_text="usage: slot.sh --status | --take <branch> [--slot N] [--base <ref>] [--skip-warmup] [--issue N --kind story|bug] | --release N | --abandon N | --reap | --capacity [--slot-count N] [--agent-limit M] [--clear] [--porcelain] | --report <step> --slot N --skill <s> --role <r> | --run-check --slot N [--affected]"
 for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
@@ -771,6 +777,8 @@ claim_slot() {
 }
 # the take's own marker changes are tried this often, this many seconds apart (see Retries in the header)
 marker_tries=21
+# a reused branch more than this many commits behind the base ref gets the Behind line (see Behind in the header)
+behind_limit=20
 marker_pause=0.25
 # retry_marker <command> <args...>: runs the command until it succeeds, at most marker_tries times, marker_pause
 # apart, printing nothing for a failed try; returns the last try's status and, on failure, writes its text to
@@ -877,6 +885,9 @@ finish_take() {
   ledger_clock
   ledger_append "$ledger" take "$(ledger_stamp "$ledger_s")" "$n" "$take" take "" "" "" "$(ledger_stamp "$claim_at")" "$(ledger_stamp "$ledger_s")" ""
   hints "$n" "$dir" "$take"
+  if [ -n "$behind_k" ] && [ "$behind_k" -gt "$behind_limit" ]; then
+    echo "Behind: $take is $behind_k commits behind $base (more than $behind_limit); it was reused as it is, not rebased."
+  fi
 }
 
 if [ -n "$take" ]; then
@@ -886,7 +897,7 @@ if [ -n "$take" ]; then
   claim_since=""
   n=$slot
   mk=""; dir=""
-  created=0; recorded=0; old_head=""; old_branch=""; had_branch=1; base_commit=""
+  created=0; recorded=0; old_head=""; old_branch=""; had_branch=1; base_commit=""; behind_k=""
   # the interruption handler (iteration 36): armed from the first claim attempt to the finished marker
   claim_n=0; claim_mk=""; claim_tmp=""; claim_text=""; had_dir=""; take_step=claim
   trap 'on_signal INT' INT
@@ -953,6 +964,15 @@ if [ -n "$take" ]; then
     git -C "$dir" switch -c "$take" --no-track "$base" || c=$?
   fi
   [ "$c" = 0 ] || restore_take "git switch" "$c"
+  # how far a reused branch is behind the base ref (see Behind in the header); a failed count is only a note
+  if [ "$had_branch" = 1 ]; then
+    c=0; behind_out=$(git -C "$dir" rev-list --count "HEAD..$base" 2>&1) || c=$?
+    if [ "$c" = 0 ] && [[ "$behind_out" =~ ^[0-9]+$ ]]; then
+      behind_k=$behind_out
+    else
+      echo "slot: could not count the commits $take is behind $base (${behind_out%%$'\n'*})" >&2
+    fi
+  fi
 
   # 6 warm-up
   warmup "$n" "$dir" || restore_take "warm-up $warm_idx" "$warm_code"

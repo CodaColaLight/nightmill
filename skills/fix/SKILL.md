@@ -49,7 +49,8 @@ label `blocked`, `Stopped: limit: <reason>. Labelled blocked.`; no status is set
    merge (in "Batch mode" the slot is freed once its pull request is open). In a single checkout without slots,
    `git fetch origin`, then `git switch -c <git.fixPrefix><number>-<slug> origin/<git.baseBranch>`. In a slot every git
    command, the session's own included, is `git -C <slot path> ...` with the absolute slot path, never
-   `cd <slot> && git ...`. Right after the take
+   `cd <slot> && git ...`. A `Behind: ` line of the take is repeated and passed on to every role as **A take behind
+   the base** in **Parallel work** (`workflow` skill) says. Right after the take
    report the step `slot-taken` (see "Reporting the steps" below); from here on every step is reported there. Then
    post **the claim comment** (step 5 of **The claim** in the `workflow` skill; without slots right after the
    `git switch -c`, slot `none`). `/fix` keeps the assignment after the pull request opens and after it merges.
@@ -908,7 +909,8 @@ differences (step 7 does not run: `/fix all` watches no pull request):
      take-back of its step 4 when it applies; it does not count toward the run limit, and the start goes on with the
      next waiting bug. Check the room for the take (the take's warm-up is a slot build), then take with the form of step 3,
      `--take <git.fixPrefix><number>-<slug> --issue <number> --kind bug` (see "One take at a time"). On
-     `Slot <n> is yours`: **the claim comment**, then set In progress and read it back, report
+     `Slot <n> is yours` (its `Behind: ` line, if any, passed on to that bug's roles as **A take behind the base** in
+     **Parallel work** says): **the claim comment**, then set In progress and read it back, report
      `slot-taken`, and go on with "The tester" (count, room, launch). On `all <k> slots are busy`: the bug stays first
      in waiting, and no start is tried until an event that could free a slot. On any other failure of the take, the
      run stops (see "The whole run stops"). Then try the next start, from 2.
