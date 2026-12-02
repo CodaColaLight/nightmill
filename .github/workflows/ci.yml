@@ -1,17 +1,22 @@
 name: CI
 
-# Cost: the Windows parts run on a pull request only, after the Linux jobs passed; a push to main runs the Linux jobs
-# and the macOS job (the pull request tested that tree on Windows already).
+# Cost: a pull request and a push to main run the Linux jobs only; the Windows parts and the macOS job run weekly
+# (Monday 04:00 UTC), on demand (workflow_dispatch) and on a release pull request (head branch release/*, which also
+# runs the full steps, not only the affected ones). The two gates are required checks in the ruleset, so a release
+# cannot merge without them; a job skipped by its if: counts as passed on every other pull request.
 on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: '0 4 * * 1'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 env:
-  CHECK_SELECT: ${{ github.event_name == 'pull_request' && '--affected --within' || '--only' }}
+  CHECK_SELECT: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') && '--affected --within' || '--only' }}
 
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
@@ -55,10 +60,8 @@ jobs:
     # The bash steps in Git Bash on Windows runners, in parts (iterations 64, 66 and 69; decision record 0004); the
     # job smoke-gitbash below carries the required name and fails unless every part succeeded.
     name: Git Bash smoke part ${{ matrix.part }} of 7
-    # Only on a pull request, and only once the Linux jobs passed: a red lint or bash run no longer spends the Windows
-    # minutes, and the push to main (the tree the pull request already tested) runs the Linux jobs only.
-    needs: [lint, smoke-bash]
-    if: github.event_name == 'pull_request'
+    # Weekly, on demand and on a release pull request (see the comment on 'on:').
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/')
     runs-on: windows-latest
     timeout-minutes: 51
     strategy:
@@ -77,7 +80,7 @@ jobs:
     # Required check: the ruleset on main requires this name; renaming it blocks every pull request.
     name: Git Bash scripts smoke tests
     needs: smoke-gitbash-part
-    if: always() && github.event_name == 'pull_request'
+    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # The one job-level permissions block (iteration 55 decision 11): the job times need actions: read.
@@ -106,9 +109,10 @@ jobs:
 
   smoke-macos:
     # The lint and the bash steps on a macOS runner, with the system's bash 3.2 and BSD tools first on the PATH
-    # (iteration 94).
+    # (iteration 94). Weekly, on demand and on a release pull request.
     # Required check: the ruleset on main requires this name; renaming it blocks every pull request.
     name: macOS bash scripts smoke tests
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/')
     runs-on: macos-latest
     timeout-minutes: 51
     steps:
