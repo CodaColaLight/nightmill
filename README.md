@@ -724,6 +724,11 @@ also appends a `run` line after each headless run ([Limits and the kill switch](
 `both`, the epic and the number of stories it filed), from which `scripts/retro.sh` counts the stories merged and the CI
 time since the last one; `stages.*` and `history.*` skip it. `/nightmill:status` shows that line (`retro: due: ...`
 with the reasons, `retro: not due: ...` or `retro: off ...`) in its text form, before the check time line.
+`scripts/retro.sh --file <findings> --scope <code|ci|both> --started <stamp>` reads a retrospective's findings block,
+leaves out each finding without a concrete, testable acceptance criterion and each one similar to an existing issue (the
+search of `/story`), files one epic and one story per new finding from the issue forms as sub-issues on the board, sets
+no status (Backlog comes from the board's workflow "Item added"), and records the run as a `retro` line; a run with
+nothing new files nothing and still records it.
 
 `scripts/stages.sh --issue N` prints the takes that ended in a merged pull request closing
 issue N; `--last N` (default 5) the last N takes. Read-only, no network. Per take, a header

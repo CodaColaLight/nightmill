@@ -10,6 +10,20 @@
 #   stories TAB <stories merged since the count's since>
 #   ci TAB <code pull requests with a CI time since the CI since> TAB <the median of the latest 10, empty below 10>
 # ci prints the lines of retro.sh --ci.
+#
+# Part 2 (retro.sh --file, decisions 8 to 10):
+#   RT_MODE=form     input: the findings file. RT_AREAS: the entries of areas, one per line (empty: not set). Prints
+#                    "error TAB <why>" for a form error, "none" for no findings, else per finding the lines
+#                    F TAB <n>, R TAB <reason or empty>, T TAB <title>, A TAB <area>, X TAB <context>, G TAB <goal>,
+#                    then C TAB <criterion> and E TAB <evidence> each (decision 9 without the evidence and the limit,
+#                    which retro.sh checks)
+#   RT_MODE=keys     RT_TITLE: prints the search words of /story (the first 8 key words, each as written and in its
+#                    other form, joined with " OR "); empty when the title has no key word
+#   RT_MODE=similar  input: the flattened gh issue list; RT_TITLE and RT_KEPT (the titles kept earlier in the run, one
+#                    per line). Prints "count TAB <issues>", then "issue TAB <n> TAB <title>" for the first similar
+#                    issue in /story's order, else "finding TAB <title>" for a similar earlier finding, else nothing
+# RT_MODE=board      input: the flattened gh project item-list; RT_KEY: board.statusField lower-cased. Prints
+#                    "<number> TAB <status>" per issue item (an empty status: no status)
 
 function isstamp(x) { return x ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z$/ }
 function cistamp(x) { return isstamp(x) && x != "0001-01-01T00:00:00Z" }
@@ -39,9 +53,169 @@ function median(v, n,    i, j, x) {
 }
 function story(n) { if (n ~ /^[1-9][0-9]*$/) seen[n + 0] = 1 }
 
+# --- part 2: the key words and the Similar rule of /story step 1 (skills/story/SKILL.md) ---
+# the 53 stop words, in the skill's order (the case "stop words agree" of tests/smoke-retro.sh compares them)
+function stopinit(    n, w, i) {
+  n = split("a an the and or but of to in on at by for from with without into onto is are was were be been it its this that these those as not no when then than if so do does can has have one all every any before after story bug epic idea", w, " ")
+  for (i = 1; i <= n; i++) stop[w[i]] = 1
+}
+# unprefix: a leading "[...] " removed
+function unprefix(t,    p) {
+  if (substr(t, 1, 1) == "[" && (p = index(t, "] ")) > 0) t = substr(t, p + 2)
+  return t
+}
+# plain: the text reduced up to the split (the Same title rule): prefix removed, lower-cased, non-letters and
+# non-digits as spaces, spaces collapsed
+function plain(t) {
+  t = tolower(unprefix(t)); gsub(/[^a-z0-9]/, " ", t); gsub(/  +/, " ", t); sub(/^ /, "", t); sub(/ $/, "", t)
+  return t
+}
+# keywords: the key words of t as written, in order, into kw[1..n]; returns n
+function keywords(t, kw,    w, c, i, n, dup) {
+  c = split(plain(t), w, " "); n = 0
+  for (i = 1; i <= c; i++) {
+    if (length(w[i]) < 2 || (w[i] in stop) || (w[i] in dup)) continue
+    dup[w[i]] = 1; kw[++n] = w[i]
+  }
+  return n
+}
+# srule: the s rule (a word longer than 3 characters that ends in s but not ss loses the s)
+function srule(w) { return (length(w) > 3 && w ~ /s$/ && w !~ /ss$/) ? substr(w, 1, length(w) - 1) : w }
+# normset: the key words of t after the s rule, as set[word]; returns how many distinct
+function normset(t, set,    kw, n, i, k, s) {
+  n = keywords(t, kw); k = 0
+  for (i = 1; i <= n; i++) { s = srule(kw[i]); if (!(s in set)) { set[s] = 1; k++ } }
+  return k
+}
+# shared: the number of key words of t in the set
+function shared(t, set,    o, n, x, k) {
+  n = normset(t, o); k = 0
+  for (x in o) if (x in set) k++
+  return k
+}
+# decode a string value of lib/json.awk's flat records (\\ \n \t \r); newlines and tabs become spaces
+function undo(s,    out, i, c, d) {
+  if (index(s, "\\") == 0) return s
+  out = ""
+  for (i = 1; i <= length(s); i++) {
+    c = substr(s, i, 1)
+    if (c == "\\" && i < length(s)) {
+      d = substr(s, ++i, 1)
+      out = out (d == "\\" ? "\\" : " ")
+    } else out = out c
+  }
+  return out
+}
+function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
+# chars: the length in characters of a UTF-8 text (continuation bytes not counted)
+function chars(s) { gsub(/[\200-\277]/, "", s); return length(s) }
+function formerr(why) { print "error\t" why; formfail = 1; exit 0 }
+function out1(k, v) { gsub(/\t/, " ", v); print k "\t" v }
+
+# form: the findings block of decision 8 and the checks of decision 9 that need no file system
+function form(    st, i, k, v, hdr, want, nf, state, p, rest, spans, reason, c, cnt) {
+  st = 0
+  for (i = nl; i >= 1; i--) if (substr(fl[i], 1, 7) == "Retro: ") { st = i; break }
+  if (!st) formerr("no line starts with \"Retro: \"")
+  hdr = trim(fl[st])
+  if (hdr != "Retro: findings" && hdr != "Retro: no findings") formerr("line " st " is \"" hdr "\", not \"Retro: findings\" or \"Retro: no findings\"")
+  want = -1; nf = 0; state = ""
+  for (i = st + 1; i <= nl; i++) {
+    if (fl[i] ~ /^[ \t]*$/) continue
+    p = index(fl[i], ":")
+    k = p ? substr(fl[i], 1, p - 1) : ""
+    v = p ? trim(substr(fl[i], p + 1)) : ""
+    if (want < 0) {
+      if (k != "Findings" || v !~ /^(0|[1-9][0-9]*)$/) formerr("line " i " is not \"Findings: <n>\"")
+      want = v + 0
+      continue
+    }
+    if (hdr == "Retro: no findings") formerr("line " i ": nothing may follow \"Retro: no findings\"")
+    if (k == "Finding" && (state == "" || state == "Evidence")) { nf++; title[nf] = v; ncr[nf] = 0; nev[nf] = 0 }
+    else if (k == "Area" && state == "Finding") farea[nf] = v
+    else if (k == "Context" && state == "Area") fctx[nf] = v
+    else if (k == "Goal" && state == "Context") fgoal[nf] = v
+    else if (k == "Criterion" && (state == "Goal" || state == "Criterion")) { if (v != "") crit[nf, ++ncr[nf]] = v }
+    else if (k == "Evidence" && (state == "Criterion" || state == "Evidence")) ev[nf, ++nev[nf]] = v
+    else if (k ~ /^(Finding|Area|Context|Goal|Criterion|Evidence)$/) formerr("line " i ": " k ": out of order" (state == "" ? "" : " after " state ":"))
+    else formerr("line " i " is not a line of the form: " fl[i])
+    state = k
+  }
+  if (want < 0) formerr("no \"Findings: <n>\" line")
+  if (hdr == "Retro: no findings") {
+    if (want != 0) formerr("\"Retro: no findings\" with \"Findings: " want "\"")
+    print "none"
+    return
+  }
+  if (nf == 0) formerr("\"Retro: findings\" without a finding")
+  if (state != "Evidence") formerr("finding " nf " ends without an Evidence: line")
+  if (nf != want) formerr("\"Findings: " want "\" but " nf " findings")
+  for (i = 1; i <= nf; i++) {
+    reason = ""
+    c = chars(title[i])
+    if (c < 1 || c > 100) reason = "the title is empty or longer than 100 characters"
+    else if (nareas && !(farea[i] in area_ok)) reason = "area " farea[i] " is not one of areas"
+    else if (fctx[i] == "") reason = "no context"
+    else if (fgoal[i] == "") reason = "no goal"
+    else if (ncr[i] == 0) reason = "no acceptance criterion"
+    else {
+      for (k = 1; k <= ncr[i] && reason == ""; k++) {
+        rest = crit[i, k]; spans = 0
+        while (match(rest, /`[^`]+`/)) { spans++; rest = substr(rest, 1, RSTART - 1) " " substr(rest, RSTART + RLENGTH) }
+        if (!spans) reason = "a criterion names nothing testable: " crit[i, k]
+        else if (rest ~ /[0-9]/) reason = "a number in a criterion: " crit[i, k]
+      }
+    }
+    out1("F", i); out1("R", reason); out1("T", title[i]); out1("A", farea[i]); out1("X", fctx[i]); out1("G", fgoal[i])
+    for (k = 1; k <= ncr[i]; k++) out1("C", crit[i, k])
+    for (k = 1; k <= nev[i]; k++) out1("E", ev[i, k])
+  }
+}
+
+# similar: the first similar issue of the search in /story's order, else a similar finding kept earlier in the run
+function similar(    t, idea, n, need, i, best, bs, bsame, same, s, nk, kept, k, ks) {
+  t = ENVIRON["RT_TITLE"]
+  print "count\t" cnt + 0
+  n = normset(t, idea)
+  need = int((n + 1) / 2); if (need < 2) need = 2
+  best = -1
+  for (i = 0; i < ni; i++) {
+    same = (plain(ititle[i]) == plain(t))
+    s = shared(ititle[i], idea)
+    if (!same && s < need) continue
+    if (best < 0 || same > bsame || (same == bsame && (s > bs || (s == bs && \
+      ((istate[i] == "OPEN") > (istate[best] == "OPEN") || \
+       ((istate[i] == "OPEN") == (istate[best] == "OPEN") && inum[i] > inum[best])))))) {
+      best = i; bs = s; bsame = same
+    }
+  }
+  if (best >= 0) { t = ititle[best]; gsub(/\t/, " ", t); print "issue\t" inum[best] "\t" t; return }
+  nk = split(ENVIRON["RT_KEPT"], kept, "\n")
+  for (k = 1; k <= nk; k++) {
+    if (kept[k] == "") continue
+    if (plain(kept[k]) == plain(t) || shared(kept[k], idea) >= need) { out1("finding", kept[k]); return }
+  }
+}
+
 BEGIN {
   FS = "\t"
   mode = ENVIRON["RT_MODE"]; feat = ENVIRON["RT_FEAT"]; fix = ENVIRON["RT_FIX"]; led = ENVIRON["RT_LEDGER"]
+  if (mode == "keys") {
+    stopinit()
+    n = keywords(ENVIRON["RT_TITLE"], kw); q = ""
+    for (i = 1; i <= n && i <= 8; i++) {
+      s = srule(kw[i]); o = (s != kw[i]) ? s : kw[i] "s"
+      q = q (i > 1 ? " OR " : "") kw[i] " OR " o
+    }
+    print q
+    exit 0
+  }
+  if (mode == "form") {
+    na = split(ENVIRON["RT_AREAS"], al, "\n")
+    for (i = 1; i <= na; i++) if (al[i] != "") { area_ok[al[i]] = 1; nareas++ }
+    nl = 0
+  }
+  if (mode == "similar") stopinit()
   bad = 0; cs = ""; cis = ""; np = 0
   # the retro lines of the ledger: the latest started per scope
   if (mode == "due" && led != "") {
@@ -55,6 +229,30 @@ BEGIN {
     }
     close(led)
   }
+}
+
+# --- part 2 inputs ---
+mode == "form" { l = $0; sub(/\r$/, "", l); fl[++nl] = l; next }
+mode == "similar" {
+  if ($1 == "" && $2 == "array") cnt = $3 + 0
+  else if (match($1, /^\[[0-9]+\]\./)) {
+    i = substr($1, 2, RLENGTH - 3) + 0; f = substr($1, RLENGTH + 1)
+    if (i + 1 > ni) ni = i + 1
+    if (f == "number") inum[i] = $3 + 0
+    else if (f == "title") ititle[i] = undo($3)
+    else if (f == "state") istate[i] = $3
+  }
+  next
+}
+mode == "board" {
+  if (match($1, /^items\[[0-9]+\]\./)) {
+    i = substr($1, 7, RLENGTH - 8) + 0; f = substr($1, RLENGTH + 1)
+    if (i + 1 > ni) ni = i + 1
+    if (f == "content.number") bnum[i] = $3
+    else if (f == "content.type") btype[i] = $3
+    else if (f == ENVIRON["RT_KEY"] && $2 == "string") bst[i] = undo($3)
+  }
+  next
 }
 
 # the merged listing: [i].<field>
@@ -76,6 +274,13 @@ match($1, /^\[[0-9]+\]/) {
 }
 
 END {
+  if (mode == "keys" || formfail) exit 0
+  if (mode == "form") { form(); exit 0 }
+  if (mode == "similar") { similar(); exit 0 }
+  if (mode == "board") {
+    for (i = 0; i < ni; i++) if (bnum[i] ~ /^[1-9][0-9]*$/ && (btype[i] == "" || btype[i] == "Issue")) print bnum[i] "\t" bst[i]
+    exit 0
+  }
   # the CI time of each code pull request
   nc = 0
   for (i = 0; i < np; i++) {
