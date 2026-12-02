@@ -111,6 +111,9 @@ has "found line" "$npick" 'Approval of #<n>: '
 has "someone else line" "$npick" 'Stopped: the approval of #<n> was not made by an admin of '
 has "missing line" "$npick" 'Stopped: #<n> is at Approved, but no approval is recorded: '
 has "unreadable line" "$npick" 'Stopped: the approval of #<n> could not be read: '
-count_at_least "unchanged" "$npick" 'Nothing was changed; the status stays Approved.' 3
+S='Nothing was changed; the status stays Approved.'
+has "someone else line unchanged" "$npick" "<found>. $S"
+has "missing line unchanged" "$npick" "the spec comment names none)>. $S"
+has "unreadable line unchanged" "$npick" "<the first line of gh's message>. $S"
 
 if [ "$fail" = 0 ]; then echo OK; else exit 1; fi

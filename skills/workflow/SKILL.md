@@ -72,7 +72,7 @@ review of the spec pull request that is `APPROVED`, `CHANGES_REQUESTED` or `DISM
 is an admin of the repository (`gh api repos/<owner>/<repo>/collaborators/<login>/permission --jq .permission` prints
 `admin`; `maintainer.name` is a display name and is not used). The board status still picks the story; `/next`
 verifies the record before its claim (**The approval** in step 1 of `/next`) and stops, changing nothing, when no
-admin made it. A story found at In progress or Review is not checked again. Why: `docs/decisions/0006-an-approval-is-recorded-by-an-admin.md`.
+admin made it. A story found at In progress, Review or Done is not checked again. Why: `docs/decisions/0006-an-approval-is-recorded-by-an-admin.md`.
 
 The board must show the real state at every moment. Set a status the moment the state changes, then
 **read it back** (`gh project item-list`) before telling anyone a status. Never set Ready or Approved.
