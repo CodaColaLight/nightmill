@@ -182,6 +182,7 @@ B "next last edited query" "gh api graphql -f query='query { repository(owner: \
 B "next approval timeline read" "gh api repos/o/r/issues/5/timeline --paginate --jq '.[] | select((.event == \"labeled\" or .event == \"unlabeled\") and .label.name == \"approved\") | [.event, .actor.login, .created_at] | @tsv'" 0
 B "next approval reviews read" "gh api repos/o/r/pulls/6/reviews --paginate --jq '.[] | select(.state == \"APPROVED\" or .state == \"CHANGES_REQUESTED\" or .state == \"DISMISSED\") | [.user.login, .state, .submitted_at] | @tsv'" 0
 B "next approval permission read" "gh api repos/o/r/collaborators/someone/permission --jq .permission" 0
+B "next approval board script" 'bash "/p/scripts/approval.sh" --issue 5' 0
 GQ "mutation word inside a string" 'query { search(query: "mutation { deleteIssue }", type: ISSUE, first: 1) { issueCount } }' 0
 [ ! -s "$tmp/gh.log" ] || fail "the skills' own mutations: the guard called gh: $(cat "$tmp/gh.log")"
 

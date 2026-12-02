@@ -120,4 +120,71 @@ has "someone else line unchanged" "$npick" "<found>. $S"
 has "missing line unchanged" "$npick" "the spec comment names none)>. $S"
 has "unreadable line unchanged" "$npick" "<the first line of gh's message>. $S"
 
+echo "== iteration 101: the board route"
+# Iteration 101 (#490). This section reads /spec through sall, never through $S (line 118 above reassigns S to a
+# line ending). The pins of /next's bullet use lowercase 'exit 0' (and 'An exit 0 never counts without'): spec rule 2
+# words it so after its last fix, although the spec's Tests section wrote 'Exit 0'; the pin and the rule agree.
+# Rule 2 also says "the five lines of rule 3" where rule 3 defines four (found, refused, fallback, role unreadable):
+# the four are pinned.
+D7=docs/decisions/0007-approved-is-read-from-the-board-status-change.md
+AP=scripts/approval.sh
+B1='scripts/approval.sh" --issue <n>'
+has "next board step" "$napproval" "$B1"
+before "board read before the label read" "$napproval" "$B1" '/issues/<n>/timeline --paginate'
+for t in 'exit 0' 'Exit 1 or 4' 'Exit 3' \
+  'Approval of #<n>: set to ' 'Stopped: #<n> was set to ' "The board's status change of #<n> to " \
+  'checking the label and the review instead.' 'approval.sh did not run: ' 'the role of <login> on ' 'docs/decisions/0007' \
+  'exactly one line' 'refusal text' 'An exit 0 never counts without' 'approval.sh printed no result' \
+  'Stopped: approval.sh failed: '; do
+  has "next approval bullet" "$napproval" "$t"
+done
+lacks "next approval bullet" "$napproval" 'no exit code at all'
+has "next found line (177)" "$npick" 'Approval of #<n>: '
+has "next someone else line (177)" "$npick" 'Stopped: the approval of #<n> was not made by an admin of '
+has "next missing line (177)" "$npick" 'Stopped: #<n> is at Approved, but no approval is recorded: '
+has "next unreadable line (177)" "$npick" 'Stopped: the approval of #<n> could not be read: '
+
+if [ -f "$AP" ]; then
+  at=$(join "$(cat "$AP")")
+  for t in 'PROJECT_V2_ITEM_STATUS_CHANGED_EVENT' 'timelineItems(last: 100' 'wasAutomated' 'gh_call api graphql' \
+    '/collaborators/' '^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$' \
+    'Approval of #' ': set to ' 'Stopped: #' ' was set to ' "The board's status change of #" \
+    'Stopped: the approval of #' 'the role of '; do
+    has "approval.sh" "$at" "$t"
+  done
+else
+  bad "$AP does not exist"
+fi
+
+has "workflow board route" "$wall" 'scripts/approval.sh'
+has "workflow 0007" "$wall" 'docs/decisions/0007'
+has "workflow keeps 0006" "$wall" 'docs/decisions/0006'
+has "workflow row" "$srow" '**only the maintainer**'
+
+has "readme script" "$rall" 'scripts/approval.sh'
+has "readme 0007" "$rall" 'docs/decisions/0007'
+has "readme issue" "$rall" 'issues/490'
+has "readme re-running" "$rall" 'prompts in an interactive session'
+row=$(grep -F '`/next` checks who set Approved' "$R" || true)
+[ -n "$row" ] || bad "readme: row '/next checks who set Approved' missing"
+has "readme row" "$row" 'status-change event'
+has "readme row" "$row" 'issues/177'
+
+has "spec step" "$sall" 'Setting Approved on the board is enough'
+has "init label row" "$iall" '| `approved` | `1A7F37` | Fallback approval record'
+lacks "spec text" "$sall" '/next checks that an admin added it'
+lacks "init text" "$iall" '/next checks that an admin added it'
+
+if [ -f "$D7" ]; then
+  d7=$(join "$(cat "$D7")")
+  for t in 'Status: accepted' 'Supersedes:' '0006' 'one login'; do has "decision 0007" "$d7" "$t"; done
+else
+  bad "decision record $D7 does not exist"
+fi
+if [ -f "$D" ]; then
+  d6=$(join "$(cat "$D")")
+  has "decision 0006" "$d6" 'superseded by 0007'
+  has "decision 0006" "$d6" 'Status: accepted'
+fi
+
 if [ "$fail" = 0 ]; then echo OK; else exit 1; fi

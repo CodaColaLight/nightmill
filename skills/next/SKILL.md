@@ -84,6 +84,34 @@ written below.
   or picked from the board, and only after the edit check passed; a story found at In progress, Review or Done is not
   checked again. `<pr>` is the number in the spec comment the edit check found (`Spec: <path> (PR #<pr>)`), absent
   when it names none. Read in this order, each one command with no pipe:
+  0. The board (`docs/decisions/0007-approved-is-read-from-the-board-status-change.md`):
+     `bash "${CLAUDE_PLUGIN_ROOT}/scripts/approval.sh" --issue <n>`; print its line. `<A>` is
+     `board.statuses.approved`. The tool shows an exit code only when a command fails, so this step never reads the
+     mere absence of an exit code:
+     - *Found*: the command ended with exit 0 (no failure shown) **and** its output is exactly one line that starts
+       with `Approval of #<n>: set to ` (the script's found line); nothing more is read: the approval is found and
+       steps 1 to 3 do not run. An exit 0 never counts without that line.
+     - Exit 1 or 4: stop with the script's line; when the answer holds no line of the script (a crash under `set -u`
+       exits 1), print `Stopped: approval.sh failed: <the first line of the tool's answer>. Nothing was changed; the status stays Approved.`
+       Do not fall back.
+     - Exit 3, or any other failure shown: print the script's line, or for another failure
+       `The board's status change of #<n> to <A> cannot be used (approval.sh ended with <code>: <its first line on standard error>); checking the label and the review instead.`
+     - A denied or not-run call, recognised by the tool's refusal text (the permission denial it reports), or a
+       success with no found line: not an approval; print
+       `The board's status change of #<n> to <A> cannot be used (approval.sh did not run: <the first line of the tool's answer>); checking the label and the review instead.`,
+       or, when the output is empty, the same line with the reason `approval.sh printed no result`.
+     The script's lines: found `Approval of #<n>: set to <A> on the board by <login> at <createdAt>, an admin of <o>/<r>.`
+     (exit 0); refused, when the last status change of the issue's item on the configured project is to `<A>` and was
+     made by anyone but an admin (a bot, a board automation, an unknown actor, or a login whose role is not `admin`),
+     `Stopped: #<n> was set to <A> on the board by <who> at <createdAt>, not an admin of <o>/<r>. Nothing was changed; the status stays <A>. An admin of <o>/<r> sets <A> again.`
+     (exit 1); fall back
+     `The board's status change of #<n> to <A> cannot be used (<reason>); checking the label and the review instead.`
+     (exit 3; the reason: the status field is not named `Status`, no status change on the project is on the issue's
+     timeline, the last one is to another status, or the status changes could not be read); and role unreadable
+     `Stopped: the approval of #<n> could not be read: the role of <login> on <o>/<r>: <the first line of gh's message>. Nothing was changed; the status stays <A>.`
+     (exit 4). A refusal is final even when an admin added the label `approved`: the board's status change is the
+     stronger record. Steps 1 to 3 run only after exit 3, another failure, a denied or not-run call, or a success
+     without the found line; a stop there prints the fallback line first and then its own line.
   1. The label: `gh api repos/<owner>/<repo>/issues/<n>/timeline --paginate --jq '.[] | select((.event == "labeled" or .event == "unlabeled") and .label.name == "approved") | [.event, .actor.login, .created_at] | @tsv'`;
      the last line counts.
   2. When that last line is `labeled`, the role of its actor:

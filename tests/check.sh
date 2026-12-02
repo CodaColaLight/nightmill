@@ -118,6 +118,7 @@ add() { # add <kind> <name> [first] [slow] [jq] [nogitbash] [alone]
 real_steps() {
 # steps: begin
 add lint lint
+add bash smoke-approval.sh
 add bash smoke-check.sh alone
 add bash smoke-control.sh
 add bash smoke-dashboard.sh
@@ -233,6 +234,7 @@ map evals/* test-evals.sh
 map hooks/* claude plugin validate,claude plugin test
 map hooks/hooks.json smoke-hook.sh,smoke-guard.sh,test-guard-rules.sh
 map schema/nightmill.schema.json smoke-json.sh,smoke-validate.sh,smoke-template-board.sh,smoke-check.sh,test-watch-checks.sh,test-gh-timeout.sh,test-schema-described.sh
+map scripts/approval.* smoke-approval.sh,test-approval.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
 map scripts/control.* smoke-control.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
 map scripts/dashboard.* smoke-dashboard.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
 map scripts/drive.* test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,smoke-drive.sh,test-script-help.sh,test-gh-bounded.sh
@@ -278,7 +280,8 @@ map templates/nightmill.example.json smoke-json.sh,smoke-validate.sh,smoke-model
 map templates/spec.md test-spec-template.sh
 map tests/*.sh test-lint-pipefail.sh,test-mktemp-template.sh,test-restricted-path-git.sh
 map tests/ci-jobs-summary.sh test-ci-summary.sh
-map tests/fake-gh.sh smoke-status.sh,smoke-template-board.sh,test-fake-gh.sh,smoke-flow.sh
+map tests/fake-gh.sh smoke-status.sh,smoke-template-board.sh,test-fake-gh.sh,smoke-flow.sh,smoke-approval.sh
+map tests/fixtures/approval/* smoke-approval.sh
 map tests/fixtures/ci-summary/* test-ci-summary.sh
 map tests/fixtures/dashboard/* smoke-dashboard.sh
 map tests/fixtures/drive/* smoke-drive.sh

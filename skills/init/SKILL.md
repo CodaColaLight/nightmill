@@ -167,7 +167,7 @@ Build the full list of changes. Mark each line **create**, **change** or **exist
   | `labels.needsSpec` (`needs-spec`) | `E99695` | Story accepted but the spec is not written yet |
   | `blocked` | `000000` | Waiting on another issue (name it in the body) |
   | `paused` | `FBCA04` | Pauses every run on the issues of this epic (nightmill's pause flag) |
-  | `approved` | `1A7F37` | The maintainer approved the spec; /next checks that an admin added it |
+  | `approved` | `1A7F37` | Fallback approval record: /next reads it when the board's change to Approved cannot be read |
   | `<labels.areaPrefix><area>` for each of `areas` | `1D76DB` | Area: `<area>` |
   | `<labels.priorityPrefix><priority, lower case>` for each of `board.priorities` | Critical `B60205`, High `D93F0B`, Medium `F9D0C4`, Low `C5DEF5` | Priority: `<priority>` |
 
@@ -286,13 +286,13 @@ Build the full list of changes. Mark each line **create**, **change** or **exist
   - **C. Edits in the slots**, one rule: `Edit(//<R as POSIX path, without its leading slash>/slot-*/**)`, for
     example `Edit(//Users/a/work/app-wt/slot-*/**)` or, on Windows, `Edit(//c/Users/a/work/app-wt/slot-*/**)`.
     `slot-*` is one path segment, so `<R>/.slots/` (markers, ledger, capacity) is not covered and still prompts.
-  - **D. The scripts**, 6 rules, for `<name>` in `slot`, `room`, `gate`, `validate-config`, `status`, `parts`:
+  - **D. The scripts**, 7 rules, for `<name>` in `slot`, `room`, `gate`, `validate-config`, `status`, `parts`, `approval`:
     `Bash(bash "<P>/scripts/<name>.sh" *)`. Other scripts get no rule. The folder holds the version, so after an upgrade the next run finds these missing and adds the new ones;
     rules of another plugin folder already in the file are kept, and the plan says
     `kept: <k> script rules for another plugin folder`.
   - **E. The directory**: `<R>` once in `permissions.additionalDirectories` (the array is created when missing),
     so files in the slots are read without a prompt and a `cd` into a slot is read-only.
-  - **Count.** `26 + 25 × worktrees.slots` rules and one directory: 76 rules for 2 slots, 126 for 4.
+  - **Count.** `27 + 25 × worktrees.slots` rules and one directory: 77 rules for 2 slots, 127 for 4.
   - **Never broader.** Each rule names its subcommand before the first `*`. No bare `git push` rule, no wildcard
     for git as a whole or for `git -C` in any directory, no hard reset, no `git stash drop`, `git branch -D`,
     `git clean` or `git checkout`. Refusing the forbidden actions is the job of **Deny rules** and the plugin's guard hook (#110), not this line's.
@@ -309,7 +309,7 @@ Build the full list of changes. Mark each line **create**, **change** or **exist
     by rule, C, D, then `permissions.additionalDirectories`); for a present file the diff (the missing rules
     appended at the end of `permissions.allow` in that order, `<R>` appended to `additionalDirectories`, every other
     byte unchanged). Above it one sentence: it grants the skills' git commands in the main checkout and in the
-    slots, edits in the slots, the six scripts of nightmill `<version>` and the quick check; it does not grant
+    slots, edits in the slots, the seven scripts of nightmill `<version>` and the quick check; it does not grant
     other git commands, other directories or other scripts; the plugin's scripts change folder with each version.
   - **Git.** The `git check-ignore` line of **Edit permission** covers this file too; it is said once.
   - **Apply** with the other settings changes, after **Edit permission**, merging without removing or reordering
