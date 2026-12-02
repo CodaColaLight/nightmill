@@ -179,6 +179,9 @@ GQ "init create view" 'mutation { createProjectV2View(input: {projectId: "P", na
 GQ "init update view" 'mutation { updateProjectV2View(input: { viewId: "V", filter: "-label:epic,bug" }) { projectV2View { id } } }' 0
 B "story add sub issue" "gh api graphql -f query='mutation(\$p:ID!,\$c:ID!){ addSubIssue(input:{issueId:\$p, subIssueId:\$c}){ issue { number } } }' -f p=I_1 -f c=I_1" 0
 B "next last edited query" "gh api graphql -f query='query { repository(owner: \"o\", name: \"r\") { issue(number: 5) { lastEditedAt } } }'" 0
+B "next approval timeline read" "gh api repos/o/r/issues/5/timeline --paginate --jq '.[] | select((.event == \"labeled\" or .event == \"unlabeled\") and .label.name == \"approved\") | [.event, .actor.login, .created_at] | @tsv'" 0
+B "next approval reviews read" "gh api repos/o/r/pulls/6/reviews --paginate --jq '.[] | select(.state == \"APPROVED\" or .state == \"CHANGES_REQUESTED\" or .state == \"DISMISSED\") | [.user.login, .state, .submitted_at] | @tsv'" 0
+B "next approval permission read" "gh api repos/o/r/collaborators/someone/permission --jq .permission" 0
 GQ "mutation word inside a string" 'query { search(query: "mutation { deleteIssue }", type: ISSUE, first: 1) { issueCount } }' 0
 [ ! -s "$tmp/gh.log" ] || fail "the skills' own mutations: the guard called gh: $(cat "$tmp/gh.log")"
 

@@ -80,11 +80,38 @@ written below.
   (empty when the body was never edited). When `lastEditedAt` is later than that comment's `created_at`, change
   nothing and stop with `Stopped: the body of #<issue> was edited after the spec comment (<lastEditedAt>). Nothing was changed; the status stays Approved.`
   The maintainer then checks the edit; posting the spec comment again as that login clears the stop.
+- **The approval** (**The approval** in the `workflow` skill), only when the status found is Approved, named by number
+  or picked from the board, and only after the edit check passed; a story found at In progress, Review or Done is not
+  checked again. `<pr>` is the number in the spec comment the edit check found (`Spec: <path> (PR #<pr>)`), absent
+  when it names none. Read in this order, each one command with no pipe:
+  1. The label: `gh api repos/<owner>/<repo>/issues/<n>/timeline --paginate --jq '.[] | select((.event == "labeled" or .event == "unlabeled") and .label.name == "approved") | [.event, .actor.login, .created_at] | @tsv'`;
+     the last line counts.
+  2. When that last line is `labeled`, the role of its actor:
+     `gh api repos/<owner>/<repo>/collaborators/<login>/permission --jq .permission`. `admin`: the approval is found,
+     and the reviews are not read.
+  3. Otherwise, with `<pr>`: `gh api repos/<owner>/<repo>/pulls/<pr>/reviews --paginate --jq '.[] | select(.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED") | [.user.login, .state, .submitted_at] | @tsv'`;
+     for each login its last line counts (a `COMMENTED` review changes nothing); for each login whose last line is
+     `APPROVED`, oldest first, read the role as in 2 until one is `admin`.
+  A login is looked up only when it matches `^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$` and has at most 39 characters; any other
+  actor (a bot such as `name[bot]`, an empty one) is not an admin, with no call. A login's role is read once per run.
+  `<o>/<r>` is `<owner>/<repo>`; `<found>` lists what was read, joined with `; `:
+  `label approved added by <login> at <created_at>` for a last `labeled` event, and
+  `approving review by <login> on PR #<pr> at <submitted_at>` for each last `APPROVED` review. Print one line:
+  - found: `Approval of #<n>: <the one record that counts, in the form of <found>>, an admin of <o>/<r>.` and go on;
+  - made by someone else (no record counts and `<found>` is not empty):
+    `Stopped: the approval of #<n> was not made by an admin of <o>/<r>: <found>. Nothing was changed; the status stays Approved. The maintainer adds the label approved as an admin.`
+  - missing (no last `labeled` event and no last `APPROVED` review):
+    `Stopped: #<n> is at Approved, but no approval is recorded: no label approved added by an admin of <o>/<r> and no approving review by one on <PR #<pr> | the spec pull request (the spec comment names none)>. Nothing was changed; the status stays Approved. The maintainer adds the label approved as an admin.`
+  - cannot be read (a command fails, or answers what this rule cannot read):
+    `Stopped: the approval of #<n> could not be read: <the first line of gh's message>. Nothing was changed; the status stays Approved.`
+  A stop changes nothing: no status, label, assignment, comment, milestone, branch or slot (the claim comes after
+  it), and it reports no step. A stop of a story picked from the board ends the run; `/next` does not go on to the
+  next Approved story.
 - At In progress or Review (the edit check above runs as today), step 2.1 reads the status back and finds the spec;
   then find the story's own artefacts and where it resumes ("Resuming a story" below), print the resume line, and go
   on from there; a refusal there changes nothing.
 - **The claim** (rule 5 of **Picking an issue** in the `workflow` skill), after the check for a body edited after the
-  spec comment and the resume, before step 2.1. A resumed run claims with the status found as `<expected>` (In
+  spec comment, the approval check and the resume, before step 2.1. A resumed run claims with the status found as `<expected>` (In
   progress, Review, or Done for an open issue of a story in several pull requests, row N2a). `/next` keeps the
   assignment after the pull request opens and after it merges.
 
@@ -996,7 +1023,8 @@ reverts nothing; the status stays Review.
 
 ## Hard rules
 
-Never set Ready or Approved (only the maintainer does). Never close an epic. Never delete files
+Never set Ready or Approved (only the maintainer does). Never add the label `approved` and never submit an approving
+review. Never close an epic. Never delete files
 without asking. Never merge any other way than `gh pr merge <pr> <git.mergeFlags>` (a plain
 `gh pr merge` would bypass the checks), never with `--admin`, never `gh run rerun`, and never disable a check; a red
 pull request is fixed within `review.maxFixRounds` check fix rounds or handed over (step 9).

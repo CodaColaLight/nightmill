@@ -160,6 +160,7 @@ Build the full list of changes. Mark each line **create**, **change** or **exist
   | `labels.needsSpec` (`needs-spec`) | `E99695` | Story accepted but the spec is not written yet |
   | `blocked` | `000000` | Waiting on another issue (name it in the body) |
   | `paused` | `FBCA04` | Pauses every run on the issues of this epic (nightmill's pause flag) |
+  | `approved` | `1A7F37` | The maintainer approved the spec; /next checks that an admin added it |
   | `<labels.areaPrefix><area>` for each of `areas` | `1D76DB` | Area: `<area>` |
   | `<labels.priorityPrefix><priority, lower case>` for each of `board.priorities` | Critical `B60205`, High `D93F0B`, Medium `F9D0C4`, Low `C5DEF5` | Priority: `<priority>` |
 

@@ -19,14 +19,20 @@ Backlog > Ready > Spec > Spec review > Approved > In progress > Review > Done
 | Ready | Acceptance criteria reviewed; an agent may start the spec (or, for a bug, the fix) | **only the maintainer** |
 | Spec | An agent is writing the spec | the agent |
 | Spec review | The spec is merged as a docs PR; waiting for the maintainer | the agent |
-| Approved | The spec is approved; **any** worker may implement it | **only the maintainer** |
+| Approved | The maintainer approved the spec and recorded it (see below); **any** worker may implement it | **only the maintainer** |
 | In progress | Being implemented or fixed | the agent |
 | Review | A PR is open | the agent |
 | Done | Merged or closed | the PR's `Closes #N` |
 
 Bugs skip the spec: Ready > In progress > Review > Done.
 
-Two gates belong to the maintainer, Ready and Approved. Everything else is an agent's job, and a
+Two gates belong to the maintainer, Ready and Approved. Approving takes the board status and the label `approved`
+on the issue (or, when the agent runs as a separate login, an approving review of the spec pull request); `/next`
+checks that an admin of the repository made it and stops otherwise, changing nothing
+([docs/decisions/0006](docs/decisions/0006-an-approval-is-recorded-by-an-admin.md)). A project set up before this
+version creates the label (`gh label create approved --color 1A7F37 --description "The maintainer approved the spec; /next checks that an admin added it"`,
+or `/nightmill:init` again) and adds it, as the admin login, to every story already at Approved
+(`gh issue edit <n> --add-label approved`). Everything else is an agent's job, and a
 different agent can pick a story up at any stage because the board and the repository hold the state,
 not a conversation.
 
@@ -325,8 +331,9 @@ maintainer asked to review it. A red check is fixed within `review.maxFixRounds`
 - **The maintainer's login.** The agent runs as the login `gh` is signed in as and treats that login as the
   maintainer. So its pull requests, comments and board edits are the maintainer's, and nothing on GitHub tells them
   apart ([#178](https://github.com/CodaColaLight/nightmill/issues/178)).
-- **Anyone with write access to the board**: the board keeps no record of who set a status, so an approval cannot be
-  traced to the maintainer ([#177](https://github.com/CodaColaLight/nightmill/issues/177)).
+- **Anyone with write access to the board**: it can still set a status, but `/next` starts only on an approval
+  recorded by an admin of the repository, as the label `approved` or an approving review of the spec pull request
+  ([#177](https://github.com/CodaColaLight/nightmill/issues/177)).
 - **The files in the repository**: specs, decisions, `CLAUDE.md` and `.claude/nightmill.json`, whose
   `worktrees.warmup` and `verification.check` commands run on the machine. A pull request's change to
   `.claude/nightmill.json` no longer governs a run before it merges: the skills and the slot script read the config from
@@ -389,7 +396,7 @@ The guard script's refusals are shown by its smoke test (`tests/smoke-guard.sh`)
 | A change under `.claude/` or `.github/` is not auto-merged | enforced by `tests/lint.sh` for the skills' text only; no mechanism checks it at run time | [#111](https://github.com/CodaColaLight/nightmill/issues/111) |
 | The guard hook and the other scripts (status, room, control, models, the dashboard and the pane) read the config from the base branch | not enforced yet | none filed |
 | The `worker` agent cannot start subagents or use web or MCP tools | enforced by the `tools:` line of `agents/worker.md`, pinned by `tests/lint.sh`; it keeps Bash and PowerShell, so it can still run any shell command | [#142](https://github.com/CodaColaLight/nightmill/issues/142) |
-| `/next` checks who set Approved | not enforced yet | [#177](https://github.com/CodaColaLight/nightmill/issues/177) |
+| `/next` checks who set Approved | enforced by /next's text only: it reads who added the label approved (the issue timeline) or approved the spec pull request (its reviews) and refuses anyone but an admin of the repository; while the agent runs as the maintainer's login it cannot tell the two apart | [#177](https://github.com/CodaColaLight/nightmill/issues/177) |
 | An agent claims an issue before it changes anything | not enforced yet: the skills' text assigns, reads back and refuses; no mechanism refuses a second run, and two runs under one login are told apart only by the status read back | [#176](https://github.com/CodaColaLight/nightmill/issues/176) |
 | The agent runs as its own identity, so a required review and code owners can gate its merges | not enforced yet | [#178](https://github.com/CodaColaLight/nightmill/issues/178), [#162](https://github.com/CodaColaLight/nightmill/issues/162) |
 | An unattended run is bounded by limits and a kill switch | enforced by scripts/gate.* (the pause flag and the limits, before every step of the skills that change anything and of the driver) and by Claude Code (--max-turns, --max-budget-usd on the driver's runs); a launch of a role is checked after it returns | [#165](https://github.com/CodaColaLight/nightmill/issues/165) |

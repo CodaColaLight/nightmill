@@ -58,12 +58,21 @@ Backlog > Ready > Spec > Spec review > Approved > In progress > Review > Done
 | Ready | Acceptance criteria reviewed; an agent may start the spec (or, for a bug, the fix) | **only the maintainer** |
 | Spec | An agent is writing the spec | the agent, the moment it picks the story up |
 | Spec review | The spec is written and merged; waiting for the maintainer | the agent, when the spec PR is open |
-| Approved | The maintainer approved the spec; **any** worker may implement it | **only the maintainer** |
+| Approved | The maintainer approved the spec and recorded it (**The approval** below); **any** worker may implement it | **only the maintainer** |
 | In progress | Being implemented (stories) or fixed (bugs); a story in several pull requests stays here until its last one opens | the agent, when it starts, and again when board automation moved a story in several pull requests on while an earlier part is open or merged |
 | Review | The PR that closes the issue is open (for a story in several pull requests, its last one) | the agent, when that PR opens |
 | Done | Merged or closed | the PR's `Closes #N`, or the maintainer |
 
 Bugs skip the spec: Ready > In progress > Review > Done.
+
+**The approval.** The maintainer approves a spec by setting Approved on the board and records it where GitHub keeps
+its author: the label `approved` on the issue, or an approving review of the spec pull request. It counts when the last
+`labeled` or `unlabeled` event of the label `approved` in the issue timeline is `labeled`, or when a login's last
+review of the spec pull request that is `APPROVED`, `CHANGES_REQUESTED` or `DISMISSED` is `APPROVED`; and that actor
+is an admin of the repository (`gh api repos/<owner>/<repo>/collaborators/<login>/permission --jq .permission` prints
+`admin`; `maintainer.name` is a display name and is not used). The board status still picks the story; `/next`
+verifies the record before its claim (**The approval** in step 1 of `/next`) and stops, changing nothing, when no
+admin made it. A story found at In progress or Review is not checked again. Why: `docs/decisions/0006-an-approval-is-recorded-by-an-admin.md`.
 
 The board must show the real state at every moment. Set a status the moment the state changes, then
 **read it back** (`gh project item-list`) before telling anyone a status. Never set Ready or Approved.
@@ -146,7 +155,7 @@ options disables the workflows that pointed at a removed option.
 5. **The claim**. `/spec`, `/next`, `/fix` and each bug of `/fix all` claim their issue before the run's first change
    to the board, a branch or a slot: after the gate's point 2 (`gate.sh --issue <n>`) and after every check that
    changes nothing (the resume and its refusals, `/spec`'s free-slot check, `/next`'s check for a body edited after
-   the spec comment), and before the first status set, milestone, branch or take. A run that ends before its first
+   the spec comment and its approval check), and before the first status set, milestone, branch or take. A run that ends before its first
    change makes no claim. `<n>` is the issue, `<login>` the login the run works as (`gh api user --jq .login`), and
    `<expected>` the status the picking accepted (Ready or Approved for a fresh run, the status found for a resumed
    one, Ready for every bug). Someone else is any assignee whose login is not `<login>`; an issue assigned to
@@ -741,7 +750,7 @@ The pull request stays at Review the whole time; the watch sets no status.
 
 ## Hard rules
 
-Never set Ready or Approved. Never close an epic. Never delete files without asking. Never push to
+Never set Ready or Approved. Never add the label `approved` and never submit an approving review. Never close an epic. Never delete files without asking. Never push to
 the base branch. Never merge any other way than with `git.mergeFlags`. Part of this is enforced: `/init`'s
 deny rules refuse a merge with `--admin`, deleting an issue, a board or the repository, an API `DELETE`, a force push
 and a push to the base branch, and the plugin's guard hook refuses a status edit to Ready or Approved, any merge

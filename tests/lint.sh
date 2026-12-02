@@ -1800,10 +1800,11 @@ echo "== bash files do not use jq"
 # with only git, gh and bash. Only tests/smoke-json.sh may call jq, as an oracle when it is installed, and
 # this file names it in its own checks. A mention in a comment line is fine. The step list of tests/check.sh carries
 # the CI mark jq and the groups @with-jq and @without-jq (iteration 70), so the check and the two tests of the marks,
-# tests/smoke-check.sh and tests/test-ci-parts.sh, name the word without calling jq.
+# tests/smoke-check.sh and tests/test-ci-parts.sh, name the word without calling jq. gh's own flag --jq runs the
+# filter inside gh, not the jq program, so a command text with --jq (iteration 97) is not a use of jq.
 for f in scripts/*.sh scripts/lib/* tests/*.sh; do
   case "$f" in tests/smoke-json.sh|tests/lint.sh|tests/check.sh|tests/smoke-check.sh|tests/test-ci-parts.sh) continue ;; esac
-  if grep -nw jq "$f" | grep -v -E '^[0-9]+:[[:space:]]*#' | grep . >/dev/null; then
+  if sed 's/--jq / /g' "$f" | grep -nw jq | grep -v -E '^[0-9]+:[[:space:]]*#' | grep . >/dev/null; then
     echo "FAIL: $f uses jq outside a comment; read JSON with scripts/lib/json.sh"; fail=1
   fi
 done
