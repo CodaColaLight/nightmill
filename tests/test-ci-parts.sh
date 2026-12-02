@@ -127,7 +127,7 @@ rules() {
 
   # rule 10a: the Git Bash parts (iterations 64, 66 and 70). A step starts at a line of six spaces, a dash and a space; a
   # compact `- key: value` counts as the key, and every run line counts (bug #296). The matrix is one line, part: [1, 2, ..., <n>]
-  local gpblock gfblock gbad="" gname="" gro=0 gff=0 gfd=0 gif=0 gifok=0 gneeds=0 gneedsok=0 gruns=0 grunok=0 grl="" gsh=0 gcoe=0 gm gw gmat gmok=0 glist
+  local gpblock gfblock gbad="" gname="" gro=0 gff=0 gfd=0 gif=0 gifok=0 gneeds=0 gruns=0 grunok=0 grl="" gsh=0 gcoe=0 gm gw gmat gmok=0 glist
   local gks=()
   local GBRUN='run: bash tests/check.sh --summary "$GITHUB_STEP_SUMMARY" $CHECK_SELECT @gitbash-${{ matrix.part }}'
   gstep_end() { # the step just read: is it the one run step, with its keys?
@@ -142,14 +142,13 @@ rules() {
     case "$l" in
       '    name: Git Bash smoke part ${{ matrix.part }} of '*) gname=${l##* of } ;;
       "    runs-on: windows-latest") gro=1 ;;
-      "    if: github.event_name == 'pull_request'") gifok=1 ;;
-      "    needs: [lint, smoke-bash]") gneedsok=1 ;;
+      "    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/')") gifok=1 ;;
     esac
     case "$t" in
       "fail-fast: false") gff=1 ;;
       "fetch-depth: 0") gfd=1 ;;
-      "if:"*) [ "$l" = "    if: github.event_name == 'pull_request'" ] || gif=1 ;;
-      "needs:"*) [ "$l" = "    needs: [lint, smoke-bash]" ] || gneeds=1 ;;
+      "if:"*) [ "$l" = "    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/')" ] || gif=1 ;;
+      "needs:"*) gneeds=1 ;;
       "shell: bash") gsh=1 ;;
       "continue-on-error:"*) gcoe=1 ;;
       "run:"*) gruns=$((gruns + 1)); grl=$t ;;
@@ -173,10 +172,9 @@ rules() {
   [ -n "$gbad" ] || [ "$gro" = 1 ] || gbad="not runs-on: windows-latest"
   [ -n "$gbad" ] || [ "$gff" = 1 ] || gbad="no fail-fast: false"
   [ -n "$gbad" ] || [ "$gfd" = 1 ] || gbad="no fetch-depth: 0"
-  [ -n "$gbad" ] || [ "$gif" = 0 ] || gbad="an if: line other than 'if: github.event_name == 'pull_request''"
-  [ -n "$gbad" ] || [ "$gifok" = 1 ] || gbad="no 'if: github.event_name == 'pull_request'' line (the parts run on a pull request only)"
-  [ -n "$gbad" ] || [ "$gneeds" = 0 ] || gbad="a needs: line other than 'needs: [lint, smoke-bash]'"
-  [ -n "$gbad" ] || [ "$gneedsok" = 1 ] || gbad="no 'needs: [lint, smoke-bash]' line (the parts wait for the Linux jobs)"
+  [ -n "$gbad" ] || [ "$gif" = 0 ] || gbad="an if: line other than 'if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/')'"
+  [ -n "$gbad" ] || [ "$gifok" = 1 ] || gbad="no 'if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/')' line (the parts run weekly and on demand only)"
+  [ -n "$gbad" ] || [ "$gneeds" = 0 ] || gbad="a needs: line"
   [ -n "$gbad" ] || [ "$gcoe" = 0 ] || gbad="a continue-on-error: line"
   if [ -z "$gbad" ]; then
     if [ "$gmok" = 0 ]; then gbad="the matrix is not one line 'part: [1, 2, ..., $nparts]'"
@@ -200,7 +198,7 @@ rules() {
   if [ -z "$gfblock" ]; then
     gbad="the job smoke-gitbash is missing"
   else
-    for gw in '    name: Git Bash scripts smoke tests' '    needs: smoke-gitbash-part' "    if: always() && github.event_name == 'pull_request'" '    runs-on: ubuntu-latest'; do
+    for gw in '    name: Git Bash scripts smoke tests' '    needs: smoke-gitbash-part' "    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/'))" '    runs-on: ubuntu-latest'; do
       grep -qxF -- "$gw" <<<"$gfblock" || { gbad="missing: ${gw#    }"; break; }
     done
     if [ -n "$gbad" ]; then
@@ -217,7 +215,7 @@ rules() {
 
   # rule 12 (iteration 94, part 2): the macOS job. Each line is read with its indent and a leading `- ` stripped; the first
   # check that fails gives the text
-  local mblock mbad="" mi=-1 mfirst=999 mtools=-1 mlint=0 mchk=0 mnrun=0 mjobcoe=0 mname=0 mro=0 mfd=0 mbif="" mkw
+  local mblock mbad="" mif=0 mi=-1 mfirst=999 mtools=-1 mlint=0 mchk=0 mnrun=0 mjobcoe=0 mname=0 mro=0 mfd=0 mbif="" mkw
   local sp=0 sv=0 sf=0
   local MCHK='run: bash tests/check.sh --summary "$GITHUB_STEP_SUMMARY" $CHECK_SELECT @with-jq,@without-jq'
   mstep_commit() {
@@ -233,11 +231,12 @@ rules() {
     case "$l" in
       "    name: macOS bash scripts smoke tests") mname=1 ;;
       "    runs-on: macos-latest") mro=1 ;;
+      "    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/')") mif=1 ;;
     esac
     t=${t#- }
     case "$t" in
       "fetch-depth: 0") mfd=1 ;;
-      "if:"*) [ -n "$mbif" ] || mbif="an if: line" ;;
+      "if:"*) [ "$l" = "    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/')" ] || [ -n "$mbif" ] || mbif="an if: line" ;;
       "needs:"*) [ -n "$mbif" ] || mbif="a needs: line" ;;
       "strategy:"*|"matrix:"*) [ -n "$mbif" ] || mbif="a matrix" ;;
       "continue-on-error:"*) mjobcoe=1 ;;
@@ -262,6 +261,7 @@ rules() {
   elif [ "$mro" = 0 ]; then mbad="missing: runs-on: macos-latest"
   elif [ "$mfd" = 0 ]; then mbad="no fetch-depth: 0"
   elif [ -n "$mbif" ]; then mbad=$mbif
+  elif [ "$mif" = 0 ]; then mbad="no if: line that limits the job to schedule and workflow_dispatch"
   elif [ "$mjobcoe" = 1 ]; then mbad="a continue-on-error: line"
   elif [ "$mnrun" != 3 ]; then mbad="$mnrun run steps, not exactly three"
   elif [ "$mtools" -lt 0 ] || [ "$mtools" -ge "$mfirst" ]; then mbad="no step before the check that puts bash 3.2 and the BSD tools first on the PATH"
@@ -390,8 +390,7 @@ gb_case gbshell '/shell: bash/d' 'in a step with shell: bash)'
 gb_case gbtwo '/run: bash tests\/check\.sh/a\
       - run: echo x' 'the Git Bash parts are malformed'
 gb_case gbname '/^    name: /s/ of [0-9][0-9]*$/ of X/' 'the Git Bash parts are malformed'
-gb_case gbnoif "/^    if: github.event_name == 'pull_request'\$/d" 'the Git Bash parts are malformed'
-gb_case gbnoneeds '/^    needs: \[lint, smoke-bash\]$/d' 'the Git Bash parts are malformed'
+gb_case gbnoif "/^    if: github.event_name == 'schedule' || /d" 'the Git Bash parts are malformed'
 gb_case gbneeds '/^    runs-on: /a\
     needs: smoke-bash' 'the Git Bash parts are malformed'
 gb_case gbfailfast '/fail-fast: false/d' 'the Git Bash parts are malformed'
@@ -500,6 +499,7 @@ expect_gb macgone 'the macOS job is malformed (the job smoke-macos is missing'
 mac_case macname 's/^    name: macOS bash scripts smoke tests$/    name: macOS bash scripts smoke tests (not blocking)/' 'missing: name: macOS bash scripts smoke tests)'
 mac_case macubuntu 's/^    runs-on: macos-latest$/    runs-on: ubuntu-latest/' 'missing: runs-on: macos-latest'
 mac_case macdepth '/fetch-depth: 0/d' 'no fetch-depth: 0'
+mac_case macnoif "/^    if: github.event_name == 'schedule'/d" 'no if: line that limits the job to schedule and workflow_dispatch'
 mac_case macif "/^    runs-on: /a\\
     if: github.event_name == 'push'" 'an if: line'
 mac_case macneeds '/^    runs-on: /a\

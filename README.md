@@ -1185,7 +1185,9 @@ steps on Ubuntu, and all of them but `test-lintcopy-output.sh` (the Ubuntu job r
 parts on seven Windows runners at once (decision record 0004), the longest steps alone in theirs; a failing step fails
 its part, and the required check `Git Bash scripts smoke tests` is a final job that fails unless every part succeeded;
 the lint and the same bash steps run on a macOS runner, with the system's bash 3.2 and BSD tools first on the PATH, and
-a failing step fails the required check `macOS bash scripts smoke tests`;
+a failing step fails the required check `macOS bash scripts smoke tests`; the Windows and macOS jobs run weekly, on
+demand and on a release pull request (head branch `release/*`), and are skipped on any other pull request and on a push
+to `main`, to spare the runner minutes;
 the marks on the lines of the step list in `tests/check.sh` say which steps run alone and which run on Ubuntu only,
 and every CI job takes its steps from that list, so a new test is one line there; a test that no map line names runs in every
 selective `--affected` run, and a map line in `tests/check.sh` makes it run only for the paths it names. On a pull request each CI smoke job runs

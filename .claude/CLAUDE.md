@@ -46,7 +46,10 @@ twice (installed and `--plugin-dir`) in one session; they shadow each other.
   Projects pin by version.
 - **CI and merging.** `ci.yml` runs on every push and PR to `main`. A ruleset protects `main`: squash
   only, no force push, a PR merges only when the lint, the bash smoke-test job, the macOS smoke-test job
-  and the Git Bash smoke tests pass (`claude plugin validate` does not block). Only ever `gh pr merge <n> --auto --squash`; a plain
+  and the Git Bash smoke tests pass (`claude plugin validate` does not block). The two macOS and Windows checks are
+  required but skipped on an ordinary PR: they run weekly (Monday 04:00 UTC), on `workflow_dispatch` and on a release
+  PR (head branch `release/*`, which also runs the full steps), so a release cannot merge without them. A change that
+  can break bash 3.2 or Git Bash: run them by hand (`gh workflow run ci.yml --ref <branch>`) before merging. Only ever `gh pr merge <n> --auto --squash`; a plain
   `gh pr merge` would let the admin bypass merge a red PR. A red PR is fixed, never forced.
 
 ## Commands
