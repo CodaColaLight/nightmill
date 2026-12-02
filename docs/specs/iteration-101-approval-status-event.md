@@ -121,8 +121,8 @@ Read on `spec/101-approval-status-event` at d8e55c2 (equal to `main`), on 2026-1
     it without a prompt and unattended. Until `/init` runs again in an existing project (the rules name the plugin's
     version folder, so every upgrade already needs that run), the call prompts in an interactive session and is
     denied in a headless one. A denied call never starts the script, so the script cannot detect it: the skill text
-    treats a call that returns no exit code (denied, or not run) as *cannot be read* and falls back, with its own
-    reason (rule 2). Reason: iteration 97 decision 7 named the allow rule as the cost of a script; without it the
+    recognises it by the tool's refusal text (never by a missing exit code, which a success also has), treats it as
+    *cannot be read* and falls back, with its own reason (rule 2). Reason: iteration 97 decision 7 named the allow rule as the cost of a script; without it the
     board route would never work where the driver runs.
 
 ## Criteria and rules
@@ -142,13 +142,23 @@ Read on `spec/101-approval-status-event` at d8e55c2 (equal to `main`), on 2026-1
    template (`tests/test-mktemp-template.sh`).
 2. **`/next`** (`skills/next/SKILL.md`, bullet **The approval**): its first sentence stays; before the numbered label
    read a new first step:
-   `0. The board: bash "${CLAUDE_PLUGIN_ROOT}/scripts/approval.sh" --issue <n>`; print its line. Exit 0: the approval
-   is found, nothing more is read. Exit 1 or 4: stop (a stop as below). Exit 3, or any other exit (then print
-   `The board's status change of #<n> to <A> cannot be used (approval.sh ended with <code>: <its first line on standard error>); checking the label and the review instead.`),
-   or no exit code at all (the call was denied or did not run; then print
-   `The board's status change of #<n> to <A> cannot be used (approval.sh did not run: <the first line of the tool's answer>); checking the label and the review instead.`):
-   go on with step 1 (the label). The bullet states the five lines of rule 3 and the rule of decision 8 in one
-   sentence, and says the label and review are read only after exit 3 or another exit. Steps 1 to 3, the login
+   `0. The board: bash "${CLAUDE_PLUGIN_ROOT}/scripts/approval.sh" --issue <n>`; print its line. The tool shows an
+   exit code only when a command fails, so the step never reads the mere absence of an exit code:
+   - *Found*: the command ended with exit 0 (no failure shown) **and** its output is exactly one line that starts
+     with `Approval of #<n>: set to ` (the script's found line); nothing more is read. An exit 0 never counts without
+     that line.
+   - Exit 1 or 4: stop with the script's line; when the answer holds no line of the script (a crash under `set -u`
+     exits 1), print `Stopped: approval.sh failed: <the first line of the tool's answer>. Nothing was changed; the status stays Approved.`
+     and do not fall back.
+   - Exit 3, or any other failure shown (then print
+     `The board's status change of #<n> to <A> cannot be used (approval.sh ended with <code>: <its first line on standard error>); checking the label and the review instead.`).
+   - A denied or not-run call, recognised by the tool's refusal text (the permission denial it reports), or a
+     success with no found line: not an approval; print
+     `The board's status change of #<n> to <A> cannot be used (approval.sh did not run: <the first line of the tool's answer>); checking the label and the review instead.`,
+     or, when the output is empty, the same line with the reason `approval.sh printed no result`.
+   After exit 3 and the two fallback cases, go on with step 1 (the label). The bullet states the five lines of rule
+   3 and the rule of decision 8 in one sentence, and says the label and review are read only after exit 3, another
+   failure, a denied or not-run call, or a success without the found line (decision 10). Steps 1 to 3, the login
    pattern, `<found>` and #177's four lines do not change. The bullet names `docs/decisions/0007`.
 3. **The lines** the script prints, `<o>/<r>` being `<owner>/<repo>`, `<A>` `board.statuses.approved`; `<who>` is
    the event's login, followed by ` (board automation)` when `wasAutomated` is true, or `an unknown actor` when the
@@ -236,6 +246,8 @@ Read on `spec/101-approval-status-event` at d8e55c2 (equal to `main`), on 2026-1
   11. *usage*: no argument, `--issue 0`, `--issue 1x` → 2; `--help` → 0 with the usage line and an empty log.
   12. *reads only*: over all cases the log holds only `api graphql ...` and `api repos/acme/widgets/collaborators/...`
       calls; the work tree and the refs are unchanged (snapshot before and after).
+  13. *found only with its line*: over all cases, standard output is exactly one line starting with
+      `Approval of #<n>: set to ` when and only when the exit is 0 (`--help` aside), so rule 2's success test holds.
 - Criterion 5, the fallback reaching the label route, and criterion 4: **`tests/test-approval.sh`** gets a section
   `== iteration 101: the board route` (same helpers; line 118 reassigns `S` to a line ending, so the section reads
   `/spec` through `sall`, never `$S`):
@@ -243,8 +255,9 @@ Read on `spec/101-approval-status-event` at d8e55c2 (equal to `main`), on 2026-1
     `/issues/<n>/timeline --paginate` (the label read); it contains `Exit 0`, `Exit 1 or 4`, `Exit 3`, the starts
     `Approval of #<n>: set to `, `Stopped: #<n> was set to `, `The board's status change of #<n> to `,
     `checking the label and the review instead.`, `approval.sh did not run: ` (the denied call, decision 10), `the
-    role of <login> on ` and `docs/decisions/0007`; #177's pins
-    stay as they are.
+    role of <login> on ` and `docs/decisions/0007`; for rule 2's success test `exactly one line`, `refusal text`,
+    `An exit 0 never counts without`, `approval.sh printed no result` and `Stopped: approval.sh failed: `, and it does
+    not contain `no exit code at all` (an exit 0 with a wrong or empty line is not an approval); #177's pins stay.
   - `scripts/approval.sh` contains `PROJECT_V2_ITEM_STATUS_CHANGED_EVENT`, `timelineItems(last: 100`, `wasAutomated`,
     `gh_call api graphql`, `/collaborators/`, the login pattern, and the same four line starts.
   - `skills/workflow/SKILL.md` contains `scripts/approval.sh` and `docs/decisions/0007`; its Approved row still has
@@ -266,7 +279,7 @@ Read on `spec/101-approval-status-event` at d8e55c2 (equal to `main`), on 2026-1
   `test-lint-pipefail.sh` and `test-mktemp-template.sh` cover the new script through `scripts/*.sh`.
 
 Each new pin is broken once in a scratch copy and seen to fail (drop the script call, put it after the label read,
-drop the fallback line, make the script treat a Bot as a login, drop the project filter, split rows with `read`), then restored; How verified
+drop the fallback line, let an exit 0 count without the found line, make the script treat a Bot as a login, drop the project filter, split rows with `read`), then restored; How verified
 lists the results. `bash tests/check.sh` is green.
 
 What only the manual check shows: that the model runs the script, prints its line and goes on, stops or falls back as
@@ -302,11 +315,6 @@ from a separate checkout of the branch (`claude --plugin-dir <that checkout>`):
   `Only the maintainer sets Approved. Setting Approved on the board is enough when the maintainer is an admin; the
   label `approved` or an approving review of the spec pull request from another login than its author is the
   fallback (**The approval** in the `workflow` skill)`.
-Who writes what: every test path is the TESTER's (`tests/smoke-approval.sh`, `tests/fixtures/approval/`,
-`tests/test-approval.sh`, `tests/smoke-guard.sh`, `tests/test-script-help.sh`, `tests/check.sh`, the pins in
-`tests/lint.sh`, `tests/test-checkpoints.sh`, `tests/test-rebase-conflict.sh`); every other file is the implementer's
-(`scripts/approval.sh`, the skills, `README.md`, the decision records, `.claude/CLAUDE.md`, the bug form, `CHANGELOG.md`).
-
 - `skills/init/SKILL.md`: group D, **Count** and the plan sentence of Run permissions (rule 9); label row `approved`: Description `Fallback approval record: /next reads it when the
   board's change to Approved cannot be read`; the README's `gh label create approved ... --description` in The flow
   takes the same text.
@@ -327,6 +335,11 @@ Who writes what: every test path is the TESTER's (`tests/smoke-approval.sh`, `te
   Approved stops /next with who set it and when, and only when that change cannot be read (or the status field is not
   named Status) does /next say so and check the label approved or an approving review as before. docs/decisions/0007
   supersedes the route part of 0006; /init grants the script an allow rule. No config key.`
+
+Who writes what: every test path is the TESTER's (`tests/smoke-approval.sh`, `tests/fixtures/approval/`,
+`tests/test-approval.sh`, `tests/smoke-guard.sh`, `tests/test-script-help.sh`, `tests/check.sh`, the pins in
+`tests/lint.sh`, `tests/test-checkpoints.sh`, `tests/test-rebase-conflict.sh`); every other file is the implementer's
+(`scripts/approval.sh`, the skills, `README.md`, the decision records, `.claude/CLAUDE.md`, the bug form, `CHANGELOG.md`).
 
 ## Risks
 
