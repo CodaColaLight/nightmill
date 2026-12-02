@@ -149,6 +149,7 @@ add bash test-changelog-refs.sh
 add bash test-checkpoints.sh
 add bash test-ci-summary.sh
 add bash test-claim.sh
+add bash test-evals.sh
 add bash test-fake-gh.sh
 add bash test-fix-pick.sh
 add bash test-gh-bounded.sh
@@ -220,13 +221,14 @@ lintonly docs/*
 map .claude-plugin/* claude plugin validate,claude plugin test
 map .claude-plugin/plugin.json smoke-release.sh,test-release-resume.sh,test-release-low-defects.sh
 lintonly .claude/CLAUDE.md
-map .github/workflows/ci.yml smoke-check.sh
+map .github/workflows/ci.yml smoke-check.sh,test-evals.sh
 map CHANGELOG.md smoke-release.sh,test-release-resume.sh,test-release-low-defects.sh,test-changelog-refs.sh
 map CONTRIBUTING.md smoke-check.sh
 map README.md smoke-release.sh,smoke-check.sh,test-release-resume.sh,test-release-low-defects.sh,test-resume-stuck.sh,test-story-dedup.sh,test-spec-template.sh,test-watch-checks.sh,test-guard-rules.sh,test-rebase-conflict.sh,test-claim.sh,test-schema-described.sh,test-approval.sh,test-checkpoints.sh
 map agents/* test-script-modes.sh,test-guard-rules.sh,claude plugin validate,claude plugin test
 map agents/spec-reviewer.md test-spec-template.sh
 map agents/worker.md test-worker-merge.sh
+map evals/* test-evals.sh
 map hooks/* claude plugin validate,claude plugin test
 map hooks/hooks.json smoke-hook.sh,smoke-guard.sh,test-guard-rules.sh
 map schema/nightmill.schema.json smoke-json.sh,smoke-validate.sh,smoke-template-board.sh,smoke-check.sh,test-watch-checks.sh,test-gh-timeout.sh,test-schema-described.sh
