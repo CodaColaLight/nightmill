@@ -1488,15 +1488,15 @@ echo "== the final CI job writes the job times"
 echo "== CI selects the steps a pull request affects"
 # Iteration 60, decision 8: on a pull request every smoke job runs tests/check.sh --affected --within <its list>, on
 # every other event --only <its list>, through one workflow variable (1); every job starts on every event, so the
-# three required names always report: no path filter on 'on:' (2), no 'if:' on a required job or its steps but the
-# if: always() of smoke-gitbash (1); the smoke jobs fetch the history, so origin/main exists
+# three required names always report on a pull request: no path filter on 'on:' (2), no 'if:' on a job but the
+# ones of the cost cut (iteration-free change, see the okif table below) and none on a step of lint or smoke-bash (1); the smoke jobs fetch the history, so origin/main exists
 # (4). One awk pass (bug #270: no process per line); it assumes the block style ci.yml uses (jobs at 2 spaces, job
 # keys at 4).
 ci_sel_env="  CHECK_SELECT: \${{ github.event_name == 'pull_request' && '--affected --within' || '--only' }}"
 while IFS= read -r l; do
   case $l in
     env) echo "FAIL: $chk_ci: the env block is not exactly the line '$ci_sel_env'"; fail=1 ;;
-    on) echo "FAIL: $chk_ci: the 'on:' block is not exactly push to main and pull_request (a path filter would leave a required job unreported)"; fail=1 ;;
+    on) echo "FAIL: $chk_ci: the 'on:' block is not exactly push to main, pull_request, the weekly schedule and workflow_dispatch (a path filter would leave a required job unreported on a pull request)"; fail=1 ;;
     if\ *) echo "FAIL: $chk_ci: job ${l#if } has an 'if:' (a required job runs on every event)"; fail=1 ;;
     depth\ *) echo "FAIL: $chk_ci: job ${l#depth } does not check out with fetch-depth: 0 (the changed paths need origin/main)"; fail=1 ;;
   esac
@@ -1509,12 +1509,19 @@ done < <(LC_ALL=C awk -v want="$ci_sel_env" '
   # the jobs
   blk == "jobs:" && /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { job = $1; sub(/:$/, "", job); next }
   blk != "jobs:" { job = "" }
-  job != "" && /^    if:/ { if (!(job == "smoke-gitbash" && $0 == "    if: always()") && !bad[job]++) print "if " job }
+  job != "" && /^    if:/ { if (!($0 == okif[job]) && !bad[job]++) print "if " job }
   job != "" && /^      +(- )?if:/ && (job == "lint" || job == "smoke-bash") && !bad[job]++ { print "if " job }
   job != "" && /^[[:space:]]+fetch-depth: 0[[:space:]]*$/ { depth[job] = 1 }
+  BEGIN {
+    # the job-level if: lines (the cost cut: Windows on a pull request only, macOS weekly, the push to main runs Linux only)
+    okif["lint"] = okif["smoke-bash"] = okif["validate"] = "    if: github.event_name == '"'"'pull_request'"'"' || github.event_name == '"'"'push'"'"'"
+    okif["smoke-gitbash-part"] = "    if: github.event_name == '"'"'pull_request'"'"'"
+    okif["smoke-gitbash"] = "    if: always() && github.event_name == '"'"'pull_request'"'"'"
+    okif["smoke-macos"] = "    if: github.event_name == '"'"'schedule'"'"' || github.event_name == '"'"'workflow_dispatch'"'"'"
+  }
   END {
     if (nenv != 1 || ne != 1 || env[1] != want) print "env"
-    if (non != 1 || no != 3 || on[1] != "  push:" || on[2] != "    branches: [main]" || on[3] != "  pull_request:") print "on"
+    if (non != 1 || no != 6 || on[1] != "  push:" || on[2] != "    branches: [main]" || on[3] != "  pull_request:" || on[4] != "  schedule:" || on[5] != "    - cron: '"'"'0 4 * * 1'"'"'" || on[6] != "  workflow_dispatch:") print "on"
     if (!depth["smoke-bash"]) print "depth smoke-bash"
   }' "$chk_ci")
 # Iteration 88, decision 11: the job lint (from '  lint:' to the next job) holds each of its three lines exactly once, and
