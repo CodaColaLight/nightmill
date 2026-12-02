@@ -158,15 +158,17 @@ pull request. So `/init` has a second plan line, **Run permissions**, that adds 
   ledger, capacity) is not covered.
 - **The git commands in the main checkout**: `git fetch origin`, `git switch`, `git add`, `git commit`,
   `git push -u origin` with the spec, feature or fix prefix, `git pull --ff-only`, `git rebase origin/<base>`,
-  `--continue` and `--abort`, `git stash push` and `list`, `git ls-tree`, `git rev-parse`.
+  `--continue` and `--abort`, `git merge --no-edit origin/<base>` and `git merge --abort`, `git stash push`, `pop`
+  and `list`, `git ls-tree`, `git rev-parse`.
 - **The git commands in each slot**, written `git -C <slot> ...` for every slot from 1 to `worktrees.slots`: the
   subcommands `/next`, `/fix` and their agents run there (status, diff, log, add, commit, stash, the plumbing for
-  the tester's files, the two `reset` forms, the rebase and its abort and a push with the spec, feature or fix prefix).
+  the tester's files, the two `reset` forms, the rebase and its abort, the merge of the base and its abort, and a push
+  with the spec, feature or fix prefix).
 - **Six scripts** at the plugin's folder, `slot`, `room`, `gate`, `validate-config`, `status` and `parts`, in the bash form, and the
   quick check (`<verification.check> --quick`). The full and the affected check in a slot are written through
   `slot.sh --run-check` and so fall under the slot script's rule.
 
-That makes `23 + 23 × worktrees.slots` rules (69 for 2 slots) and one directory. The skills write each of those
+That makes `26 + 25 × worktrees.slots` rules (76 for 2 slots) and one directory. The skills write each of those
 commands in exactly one form, because a rule matches only the text that is typed: in a slot always
 `git -C <absolute slot path> ...`, the quick check as `cd <absolute slot path> && <verification.check> --quick`, the
 full and the affected check as `bash "<plugin>/scripts/slot.sh" --run-check --slot <n> [--affected]`.
@@ -579,8 +581,8 @@ role, its model, where the model comes from, its effort (from the config, or not
 Before the implementer starts, `/next` has a `tester` subagent on its configured model (`agents/tester.md`) write at
 least one test for every acceptance criterion from the approved spec into the slot, uncommitted, and run them to see
 them fail for the missing behaviour; it writes only test files and fixtures, and the session stops when it leaves
-anything else. The implementer then makes those tests pass and commits them with the code once the check is green. The
-pull request's How verified names the tester's model and which test covers which criterion.
+anything else. The implementer then makes those tests pass and commits them with the code, one acceptance criterion at a time, each
+on a green check, and the session pushes each such checkpoint before the pull request. The pull request's How verified names the tester's model and which test covers which criterion.
 
 `/fix` does the same before the fixer: the `tester` writes a regression test from the bug report into the slot,
 uncommitted, and runs it to see it fail for the reason the report gives. A bug it cannot reproduce stops the run before

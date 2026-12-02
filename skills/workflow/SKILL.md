@@ -473,8 +473,8 @@ round never leads to a proposal.
   line unchanged in its own output right after the take, and puts it, as a line of its own directly after the paragraph
   that names the slot path, into the prompt of every role it launches in that slot for the rest of the run (tester,
   implementer, fixer, spec writer, the reviewers, a check fix round's producer). A later take of the run replaces it
-  with that take's line, or with none. The session does not rebase, reset or otherwise act on it; the rebase before the
-  pull request is unchanged. A slot reused without a take prints no line and passes none.
+  with that take's line, or with none. The session does not rebase, reset or otherwise act on it; the rebase (or the
+  merge, `/next` step 5) before the pull request is unchanged. A slot reused without a take prints no line and passes none.
 - In a slot every git command is `git -C <absolute slot path> ...`; `/init`'s **Run permissions** covers exactly the
   forms the skills write.
 - At most the agent limit agents (subagents, slot builds, your own builds) at the same time. The limit is the live
@@ -502,7 +502,8 @@ round never leads to a proposal.
   The `room: leftover processes not checked` line is said once per run, like the other `not checked` lines.
   The check never changes the agent limit, stops an agent or releases a slot; `parallel.roomCheck` false turns it off.
 - Not two tasks over the same files; `parallel.hotFiles` stay with one task. Never pair
-  `parallel.doNotPair`. Rebase on the base branch before the PR. A conflict: **A rebase conflict** in **CI and
+  `parallel.doNotPair`. Rebase on the base branch before the PR, or merge it into a branch already pushed (`/next`
+  step 5). A conflict: **A rebase conflict** in **CI and
   merging**.
 - Prefer a fresh agent with a short, specific prompt over a fork. Give a role's agent the model and the effort that
   **Agent roles and models** gives it.
@@ -608,7 +609,8 @@ when `git -C <slot path> diff --name-only --diff-filter=U` lists at least one pa
 own rule: the list is exactly the one path `<iterations.changelog>`. Any other list, with or without that path, at any
 stop of the rebase, is a rebase conflict; in `/fix` every conflict is one. Nothing is resolved by any agent. Without
 slots, every command below runs in the session's checkout without `-C <slot path>`; point 5 of the gate runs before
-the push and before `gh pr create`. In this order:
+the push and before `gh pr create`. In `/next` step 5 a branch already pushed is merged, not rebased: the abort is
+`git -C <slot path> merge --abort`; the steps and lines are the same. In this order:
 
 1. **The files.** `<files>` is the output of `git -C <slot path> diff --name-only --diff-filter=U`, taken before the
    abort: each path in backticks, in git's order, joined with `, `; with more than 20 paths, the first 20 followed by
@@ -751,7 +753,8 @@ The pull request stays at Review the whole time; the watch sets no status.
 ## Hard rules
 
 Never set Ready or Approved. Never add the label `approved` and never submit an approving review. Never close an epic. Never delete files without asking. Never push to
-the base branch. Never merge any other way than with `git.mergeFlags`. Part of this is enforced: `/init`'s
+the base branch. Never merge a pull request any other way than with `git.mergeFlags` (`/next` step 5's `git merge` of the base into a
+branch already pushed merges no pull request). Part of this is enforced: `/init`'s
 deny rules refuse a merge with `--admin`, deleting an issue, a board or the repository, an API `DELETE`, a force push
 and a push to the base branch, and the plugin's guard hook refuses a status edit to Ready or Approved, any merge
 without `--auto`, and a force push or a push to the base branch in any `git` form. A refused command is final: report
