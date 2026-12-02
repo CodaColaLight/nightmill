@@ -266,19 +266,21 @@ Build the full list of changes. Mark each line **create**, **change** or **exist
     Git Bash, `/...` elsewhere). `<S>` is one slot, `<R>/slot-<n>` with the separator
     of that form. `<P>` is `${CLAUDE_PLUGIN_ROOT}` exactly as it expands in this text, the same string every skill
     of this installed version expands to, so a rule and the command the model copies from a skill are the same text.
-  - **A. The main checkout**, 16 rules: `Bash(git fetch origin)`, `Bash(git switch *)`, `Bash(git add *)`,
+  - **A. The main checkout**, 19 rules: `Bash(git fetch origin)`, `Bash(git switch *)`, `Bash(git add *)`,
     `Bash(git commit *)`, `Bash(git push -u origin <Sp>*)`, `Bash(git push -u origin <Fe>*)`,
     `Bash(git push -u origin <Fx>*)`, `Bash(git pull --ff-only)`, `Bash(git rebase origin/<B>)`,
-    `Bash(git rebase --continue)`, `Bash(git rebase --abort)`, `Bash(git stash push *)`, `Bash(git stash list)`,
+    `Bash(git rebase --continue)`, `Bash(git rebase --abort)`, `Bash(git merge --no-edit origin/<B>)`,
+    `Bash(git merge --abort)`, `Bash(git stash push *)`, `Bash(git stash pop *)`, `Bash(git stash list)`,
     `Bash(git ls-tree *)`, `Bash(git rev-parse *)`, `Bash(<C> --quick)`.
-  - **B. Each slot**, 23 rules per slot `<S>`, for n from 1 to `worktrees.slots`, in this order:
+  - **B. Each slot**, 25 rules per slot `<S>`, for n from 1 to `worktrees.slots`, in this order:
     `Bash(git -C <S> status *)`, `Bash(git -C <S> diff *)`, `Bash(git -C <S> log *)`, `Bash(git -C <S> add *)`,
     `Bash(git -C <S> commit *)`, `Bash(git -C <S> stash push *)`, `Bash(git -C <S> stash list)`,
     `Bash(git -C <S> stash pop *)`, `Bash(git -C <S> hash-object *)`, `Bash(git -C <S> rev-parse *)`,
     `Bash(git -C <S> ls-tree *)`, `Bash(git -C <S> merge-base *)`, `Bash(git -C <S> reset --mixed -q *)`,
     `Bash(git -C <S> reset -q -- *)`, `Bash(git -C <S> update-index *)`, `Bash(git -C <S> checkout-index *)`,
     `Bash(git -C <S> symbolic-ref *)`, `Bash(git -C <S> rebase origin/<B>)`, `Bash(git -C <S> rebase --continue)`,
-    `Bash(git -C <S> rebase --abort)`, `Bash(git -C <S> push -u origin <Fe>*)`, `Bash(git -C <S> push -u origin <Fx>*)`,
+    `Bash(git -C <S> rebase --abort)`, `Bash(git -C <S> merge --no-edit origin/<B>)`, `Bash(git -C <S> merge --abort)`,
+    `Bash(git -C <S> push -u origin <Fe>*)`, `Bash(git -C <S> push -u origin <Fx>*)`,
     `Bash(git -C <S> push -u origin <Sp>*)`. A slot added later (a higher
     `worktrees.slots`, `--capacity --slot-count`) has no rules until `/init` runs again.
   - **C. Edits in the slots**, one rule: `Edit(//<R as POSIX path, without its leading slash>/slot-*/**)`, for
@@ -290,7 +292,7 @@ Build the full list of changes. Mark each line **create**, **change** or **exist
     `kept: <k> script rules for another plugin folder`.
   - **E. The directory**: `<R>` once in `permissions.additionalDirectories` (the array is created when missing),
     so files in the slots are read without a prompt and a `cd` into a slot is read-only.
-  - **Count.** `23 + 23 × worktrees.slots` rules and one directory: 69 rules for 2 slots, 115 for 4.
+  - **Count.** `26 + 25 × worktrees.slots` rules and one directory: 76 rules for 2 slots, 126 for 4.
   - **Never broader.** Each rule names its subcommand before the first `*`. No bare `git push` rule, no wildcard
     for git as a whole or for `git -C` in any directory, no hard reset, no `git stash drop`, `git branch -D`,
     `git clean` or `git checkout`. Refusing the forbidden actions is the job of **Deny rules** and the plugin's guard hook (#110), not this line's.

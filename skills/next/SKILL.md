@@ -144,8 +144,11 @@ written below.
 3. **Have the tests written first, then hand the coding to the implementer.**
    The session never writes the tests or the code itself. A subagent in the role `tester` writes the failing tests
    from the spec (see "The tester" below); then a subagent in the role `implementer` writes the code that makes them
-   pass (see "The implementer" below): for each, count the agents, launch it, read its result. For a part of a story
-   in several pull requests the prompts take only the part's criteria ("A story in several pull requests" below).
+   pass (see "The implementer" below), launched once per acceptance criterion of the run, in the issue's order: each
+   launch makes its criterion green and commits it as one checkpoint, and the session pushes the branch after each,
+   before the pull request (see "The checkpoints" below). For each launch, count the agents, launch it, read its
+   result. For a part of a story in several pull requests the prompts take only the part's criteria ("A story in
+   several pull requests" below).
 4. **Have the change reviewed** by a different agent, the `codeReviewer` (see "The code review" below), and let
    the implementer fix what is blocking in the code and the tester what is blocking in its tests. Then, if the change touches any of `verification.manualCheckPaths`, the
    manual check applies. Before it, check the room on the machine (**Parallel work** in the `workflow` skill). Then
@@ -153,7 +156,7 @@ written below.
    When it counts as done is in **Definition of done** of the `workflow` skill; one you cannot perform in full is not
    done: report it so in step 6 and go on.
 5. When the implementer's result is `partial` and lists `unmet:` paths under Left or a dispute that is still open
-   (its last result counts), first copy the text of each of those paths and of each disputed file that is not committed
+   (for each criterion, the last launch of it counts, with the verdicts "The checkpoint resume" rebuilds), first copy the text of each of those paths and of each disputed file that is not committed
    (`git -C <slot> diff -- <path>` for a changed file, the file for a new one) for step 8, then set them aside with
    `git -C <slot> stash push --include-untracked -m "Unmet tests for #<issue>: <title>" -- <the paths>`, so the tree is
    clean for the rebase and for the release of the slot. Rebase on `origin/<git.baseBranch>` (the tree is clean):
@@ -164,7 +167,14 @@ written below.
    one in more files than `<iterations.changelog>`, at any stop of the rebase: **A rebase conflict** in the `workflow`
    skill (`git -C <slot path> rebase --abort`, push the branch as it was, open the pull request as a draft that
    withholds auto-merge, comment the files on the issue, label it `blocked`, stop with the slot taken); nothing is
-   resolved, and no CHANGELOG entry, check or commit follows. Then add the CHANGELOG
+   resolved, and no CHANGELOG entry, check or commit follows. A branch already pushed (a checkpoint of "The
+   checkpoints") is merged instead, because a rebased branch could only be pushed by force: after `git fetch origin`,
+   when `git -C <slot path> rev-parse -q --verify refs/remotes/origin/<branch>` prints a hash, run
+   `git -C <slot path> merge --no-edit origin/<git.baseBranch>` instead of the rebase; on a conflict in exactly
+   `<iterations.changelog>` keep both entries in iteration order, `git -C <slot path> add <iterations.changelog>`, then
+   `git -C <slot path> commit --no-edit` (git's own merge message, which holds no text from the issue). Any other
+   conflict is **A rebase conflict** with `git -C <slot path> merge --abort` as its abort, its steps and lines
+   unchanged. A branch not on `origin` is rebased as above. Then add the CHANGELOG
    entry for iteration N, only when `iterations.changelog` on the branch has no entry for iteration N. Step 5 does not
    read or write the spec: its status line is written in step 6, once the pull request has a number. Check the room on
    the machine (**Parallel work** in the `workflow` skill), then run the check:
@@ -176,7 +186,7 @@ written below.
    (report `stopped`). Then push with `git -C <slot path> push -u origin <branch>`; a rejected push stops
    with `Stopped: the push of <branch> was rejected: <first line of git's message>. Nothing was opened; the status of #<issue> is In progress and the slot is taken.` Without slots the
    same commands run in the checkout without `-C <slot path>` (`git rebase origin/<git.baseBranch>`,
-   `git push -u origin <branch>`), the check as `<verification.check>` (or with ` --affected`). Every commit message is
+   `git merge --no-edit origin/<git.baseBranch>`, `git push -u origin <branch>`), the check as `<verification.check>` (or with ` --affected`). Every commit message is
    passed with `-m "<message>"`, never through a command substitution or a heredoc. For a part that is not the last,
    after the push and before `gh pr create`, the keyword scan of "A story in several pull requests" runs on the pull
    request's title, body and commits.
@@ -420,8 +430,8 @@ The table is read top to bottom; the first row that matches decides.
 | N5 | the branch in a slot that is visibly at work (above) | refused (the table above) | |
 | N6 | the branch, in a stalled, unknown or `done` slot, or in no slot | `the slot` | the slot (below), then N7 to N9 on what the branch holds |
 | N7 | the slot's tree not clean | refused: `Stopped: slot <s> (<branch>) of #<n> has uncommitted files from an earlier run: <paths, at most 10, then "and <k> more">. Nothing else was changed; commit, stash or discard them and run /next <n> again.` (report `stopped`) | |
-| N8 | no commit on the branch (`git -C <slot> log origin/<git.baseBranch>..HEAD` empty) | `the tester` | step 3 as today, then steps 4 to 9 |
-| N9 | commits on the branch | `the code review` | the tester's files (below), then "The code review" from step 1 (round 0, the full `review.maxFixRounds`), steps 4 to 9 |
+| N8 | no commit on the branch (`git -C <slot> log origin/<git.baseBranch>..HEAD` empty) | `the tester` | step 3 as today, then steps 4 to 9; with an entry `Tests not yet in a checkpoint of #<issue>` (its whole message, "The checkpoints") in `git -C <slot path> stash list` refused, changing nothing: `#<n> has a stash entry "Tests not yet in a checkpoint of #<issue>" but no commit on its branch; the maintainer pops or drops it. Nothing was changed.` (the tester would write the tests again, so the entry is neither popped nor left beside a second one) |
+| N9 | commits on the branch | `the code review`, or `criterion <k'> of <c>` after a checkpoint | "The checkpoint resume" (below), the tester's files (below), then the criterion launches from `<k'>` when it found one, then "The code review" from step 1 (round 0, the full `review.maxFixRounds`), steps 4 to 9 |
 | N10 | no artefact | refused (no artefact, above) | |
 
 **The slot** (N6). A slot that holds the branch (stalled, unknown or `done`) is reused as it is: no take. Otherwise the
@@ -432,6 +442,35 @@ slots, the session's checkout is switched to it (`git switch <branch>`, the tree
 `resumed` (role `session`) to the slot, so that it shows `running` again; from there every step is reported as today.
 Then post **the claim comment** (step 5 of **The claim** in the `workflow` skill).
 A take that fails because the branch is checked out elsewhere stops with the take's line, as every failed take does.
+
+**The checkpoint resume** (N9), three steps before "The code review", in this order:
+
+1. **The stash.** The entries whose whole message is `Tests not yet in a checkpoint of #<issue>` ("The checkpoints")
+   in `git -C <slot path> stash list`, left by a clean stop or by a launch or session that died between its stash and
+   its pop:
+   - with one entry, pop it, `git -C <slot path> stash pop stash@{<n>}`;
+   - with more than one, refuse, changing nothing:
+     `#<n> has more than one stash entry "Tests not yet in a checkpoint of #<issue>"; the maintainer keeps one. Nothing was changed.`;
+   - when the pop fails, stop with the line of "The checkpoints" (`Stopped: the stash "Tests not yet in a checkpoint of #<issue>" could not be put back: ...`).
+
+   `<tester files>` are the test paths of the branch's diff (as below) plus the popped paths; rule 1 of "The tester's
+   files" records them, round 0. The code review's prompt lists the popped ones as not committed.
+2. **The verdicts.** `git -C <slot path> log --reverse --format=%s origin/<git.baseBranch>..HEAD`: each subject matching
+   `^Iteration <N>: criterion ([1-9][0-9]*) of ([1-9][0-9]*)( not met)?: ` records criterion `<k>` as met or not met,
+   a later subject of the same `<k>` replacing an earlier one. These are the earlier run's results per criterion. A
+   criterion of the run that is met neither there nor by this run makes the run partial (steps 7 and 8), and at step 5
+   the uncommitted tester files are its `unmet:` paths. Without such a subject the run resumes as today.
+3. **Where.** When HEAD's subject matches and the run has a criterion after HEAD's `<k>` in its order, the run resumes
+   at `criterion <k'> of <c>`, the first such criterion, whether `<k>` was met or not: a clean stop comes only after a
+   criterion's last launch. The criterion launches go on from `<k'>`, with `not known (resumed run)` for the tester's
+   `Criteria` lines. Then come "The code review" from step 1 and steps 4 to 9. A HEAD that is not a checkpoint, or
+   whose criterion is the run's last, resumes at the code review as today.
+
+The resume line is then `Resuming #<n> at criterion <k'> of <c>: <what was found>`; for a part it is
+`Resuming #<n> at part <p> of <m>, criterion <k'> of <c>: <what was found>` (`<p>` the part's number). "How verified"
+begins with the block below, with "at the code review" replaced by "at criterion <k'> of <c>", and the line under
+`Closes #<issue>` is
+`Written by the implementer role on <model>, criteria before <k'> in an earlier run that stopped at a checkpoint.`
 
 **The tester's files in a resumed code review** (N9). The dead run's `<tester files>` are not known. Take as
 `<tester files>` every path of `git -C <slot> diff --name-only origin/<git.baseBranch>...HEAD` that is a test path by
@@ -587,7 +626,9 @@ End with the result block of your instructions, and nothing after it.
 The session keeps the picking line, the board statuses, the slot, the manual check, the CHANGELOG entry, the
 pull request and every hard rule. The failing tests are the tester's; the code, and a test for a criterion the tester
 did not test, are the implementer's, and so is the commit of both. The implementer is launched only after "The tester"
-went on.
+went on. For a run with at least one criterion it is launched once per criterion, and each such criterion launch adds
+the paragraph of "The checkpoints" at the end of the prompt below; a part whose list is `none` launches it once,
+without that paragraph, as before.
 
 1. **Count.** Before the launch count the agents running (the workflow rule: subagents, slot builds, your own
    builds). At the agent limit (read it now, as the workflow skill says: `slot.sh --capacity --porcelain`, the live value, else `parallel.maxAgents`) wait for one to end and say what you
@@ -602,7 +643,8 @@ went on.
    (`Stopped: the implementer role cannot run at effort <effort>: <the reason>. Nothing was started at another effort.`);
    in either case add that the status of #<issue> is In progress and the slot is taken.
 3. **Read the result.** First check the tester's files (see "The tester's files"); a change is undone there before
-   anything below. The subagent's last message ends with the result block below. Check the branch:
+   anything below. A criterion launch is then read by "The checkpoints" (the stash, the checks on a launch's result,
+   the push), not by the branch check here. The subagent's last message ends with the result block below. Check the branch:
    `git -C <slot> status --short` is empty and `git -C <slot> log origin/<git.baseBranch>..HEAD` is not. Do not
    re-run the whole check to verify it; CI is the independent run.
    - `Result: complete`: go on with step 4.
@@ -708,6 +750,136 @@ tester's text again, and the commits of that round are back in the working tree,
 changing the tester's files, run the check, commit.
 ```
 
+## The checkpoints
+
+A crash or a full context loses at most one criterion of work. For a run with at least one criterion (all the issue's
+acceptance criteria, or for a part the criteria of its list), step 3 launches the implementer once per criterion, in
+the issue's order, after the tester. Each launch makes its criterion green and commits it as one **checkpoint
+commit**, whose message names the criterion; the session then pushes the branch, before any pull request exists. A
+part whose list is `none` launches the implementer once, as "The implementer" says: its commit names the story and is
+not a checkpoint. Without slots every command of this section runs without `-C <slot path>`.
+
+**The launch.** Every launch is a fresh agent ("The implementer", steps 1 and 2; report `implement` before it, and rule
+2 of "The tester's files" records `<round base>`) with the implementer's prompt, word for word, and at its end (after
+the undo or dispute paragraph of a relaunch) the paragraph below. `<k>` is the criterion's number among the issue's
+acceptance criteria, also in a part; `<c>` is the number of the issue's acceptance criteria, the `<c>` of step 2.1.
+The implementer commits; the session pushes, because the gate before a push and rule 3 of "The tester's files" are the
+session's, and both come before a push.
+
+**What is green and what is committed.** A criterion is green when its tests pass and the check (or the affected
+check, which the workflow skill allows before a commit) is green. Its tests are the tests its `Criteria` line names:
+the tester's line, or, when the tester's lines are not known (a resumed run), the line the launch returns for it,
+naming tester tests that are not committed. For a criterion marked `not tested`, or one with no tester test the launch
+can name, it is the test the launch writes first and watches failing. The tests of every criterion committed before
+must still pass. The paths a launch adds are exactly the files it changed or created that are not tester files, plus
+every tester file whose tests all pass now, whole and unchanged; never `-A`, `.`, a directory or another file. A
+tester file stays the tester's as a whole: it is committed once, at the first checkpoint at which all its tests pass,
+and a file that also holds tests of a later or an unmet criterion stays uncommitted until then. "Never commit red"
+holds unchanged: every checkpoint is committed on a green check or a green affected check.
+
+**The message.** The session builds both forms and passes them in the launch's paragraph; the launch uses one of them
+verbatim with `-m "<message>"`, never through a command substitution or a here-document:
+
+- met: `Iteration <N>: criterion <k> of <c>: <text> (#<issue>)`
+- not met: `Iteration <N>: criterion <k> of <c> not met: <text> (#<issue>)`
+
+`<text>` is made by the session from the criterion's line in the issue body, without its leading `- [ ] ` or `- [x] `.
+Every character other than an ASCII letter, a digit, a space or one of `. , ; ( ) + = _ '` becomes one space. Runs of
+spaces become one, and leading and trailing spaces are removed. A text longer than 60 characters is cut to its first
+57, trailing spaces are removed again, and `...` follows. An empty result is `(no text)`. So the message holds nothing
+the shell expands inside double quotes, and no issue reference other than the trailing `(#<issue>)`.
+
+**The stash entry.** The tester files that are not yet in a checkpoint are set aside under one message,
+`Tests not yet in a checkpoint of #<issue>`; it carries no issue title, so no text from the issue reaches the shell.
+The stash is shared by all worktrees, so an entry is looked up, popped or checked by its whole message: a line of
+`git -C <slot path> stash list` reads `stash@{<n>}: On <branch>: <message>`, and it is an entry of this issue only when
+the text after `On <branch>: ` is equal to `Tests not yet in a checkpoint of #<issue>` in full (string equality), never
+by a substring match: the entry of #12 is not one of #1. Every pop names that entry,
+`git -C <slot path> stash pop stash@{<n>}`, never the top entry without looking.
+
+The paragraph of a criterion launch, with the placeholders filled in:
+
+```markdown
+This launch makes criterion <k> of <c> and no other: <the criterion, verbatim>. Its tests: <the tester's Criteria line for it | not known (resumed run): find them among the tester's files that are not committed and name them in your Criteria line>. Criteria <the numbers already committed as met, comma-separated | none> are committed on the branch. In this launch these rules replace steps 1 and 3 of "Do this", the sentences on committing and setting aside the tester's files, and the stash message "Unmet tests for #<issue>: <title>":
+1. Run the tests of this criterion and watch them fail; for a criterion marked `not tested`, or with no test of the tester, write its test first and watch it fail.
+3. Set aside every uncommitted tester file whose tests do not all pass: `git -C <slot path> stash push --include-untracked -m "Tests not yet in a checkpoint of #<issue>" -- <the paths>`, once; with no such file, run neither this stash push nor the pop below. Run the check, `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n>` (or with `--affected`). When it is green, `git -C <slot path> add <each path>` (the files you changed or created, and every tester file whose tests all pass now, whole and unchanged; never `-A`, `.` or a directory), then `git -C <slot path> commit -m "<the met message>"`. When you cannot meet the criterion, commit what you wrote the same way, only on a green check, with `-m "<the not-met message>"`, and list its tester files under Left as `unmet: <path> (criterion <k>)`. Then, when you ran that stash push, pop that entry by its whole message: in `git -C <slot path> stash list` the entry whose message, after `On <branch>: `, is equal to "Tests not yet in a checkpoint of #<issue>" in full (never a substring match: other issues' entries share the stash), then `git -C <slot path> stash pop stash@{<n>}`. Make at most one commit; never commit red.
+```
+
+"Do not push" of the prompt stays. A `Result: complete` launch makes exactly one commit, with the met message.
+
+**The push after each checkpoint.** Before every criterion launch the session reads `git -C <slot path> stash list`;
+an entry whose whole message is `Tests not yet in a checkpoint of #<issue>` (a stale one: the stash is shared by all
+worktrees) stops the run, changing nothing, with
+`Stopped: a stash entry "Tests not yet in a checkpoint of #<issue>" from an earlier run is still there; the maintainer pops or drops it. The status of #<issue> is In progress and the slot is taken.`
+So an entry found after a launch is that launch's own, and at most one entry of the message exists for an issue.
+After a launch returns, in this order:
+
+1. **The set-aside.** The session puts back a set-aside the launch left (it ended between its stash and its pop): one
+   entry whose whole message is `Tests not yet in a checkpoint of #<issue>` is popped,
+   `git -C <slot path> stash pop stash@{<n>}`; more than one, or a pop that fails, stops with
+   `Stopped: the stash "Tests not yet in a checkpoint of #<issue>" could not be put back: <more than one entry | first line of git's message>. The status of #<issue> is In progress and the slot is taken.`
+2. **The tester's files** (rule 3 of "The tester's files"; a change is undone there by rule 4), then the result.
+3. **The checks on a launch's result.** A launch whose result is not `failed` and whose commit passes all three checks
+   is a checkpoint:
+   - `git -C <slot path> log --format=%s <round base>..HEAD` prints at most one line, and exactly one for
+     `Result: complete`;
+   - that line is the met message (complete) or the not-met message (partial);
+   - `git -C <slot path> status --porcelain --untracked-files=all` lists only paths of `<tester files>`, already found
+     unchanged by rule 3.
+
+   When any of these fails, the run stops with
+   `Stopped: the implementer returned failed: its commits are not the checkpoint of criterion <k>: <the subjects, joined with "; " | its tree has other files: <paths>>`,
+   with the branch and the slot. A partial launch with no commit has nothing to push. A `Result: failed` launch, or a
+   missing block, stops with the line of "The implementer", step 3; the checkpoints pushed before it stay on `origin`.
+4. **The gate and the push.** The session runs the gate (point 5, `--issue` and `--slot`), then
+   `git -C <slot path> push -u origin <branch>`, never forced (without slots `git push -u origin <branch>`). Gate exit
+   1, 2 or 4 stops with its line, exit 3 is the breach, and either way the checkpoint stays committed in the slot, not
+   pushed. A rejected push stops with
+   `Stopped: the push of <branch> was rejected: <first line of git's message>. Nothing was opened; the status of #<issue> is In progress and the slot is taken.`
+   (report `stopped`). A checkpoint is pushed whatever paths it touches: there is no pull request yet, so nothing can be
+   auto-merged, and step 7's check of `.claude/` and `.github/` paths runs as today before auto-merge. CI does not run
+   on the pushed branch, so the check of the launch is the only check a checkpoint gets until step 5's check and the
+   pull request's CI.
+5. **Then** a dispute exchange (rule 5 of "The tester's files"), or the next launch. A dispute is exchanged after the
+   launch's checkpoint was pushed and counts as a fix round; the same criterion is then launched again with "The
+   tester has answered the dispute", so one criterion can have a not-met checkpoint followed by a met one. An undone
+   launch counts as a fix round as today; while a round is left the same criterion is launched again with "The
+   previous round changed the tester's files ...". Fix rounds of the code review and of the checks are not
+   checkpoints: their commits name the story and are pushed where they are today (step 5, step 9, the extra round).
+
+**The result blocks.** No line is added to the implementer's block: per launch, `Criteria:` holds the line of its
+criterion and `Commits:` its one checkpoint. The session keeps each launch's block. The pull request takes the
+`Criteria` line of the last launch of each criterion, and the `Check:` and `New check steps:` lines of the last launch.
+Step 5's set-aside and "How verified" take the `unmet:` paths and the open `Disputes:` of every criterion that has no
+met checkpoint at the end. The run is partial when a criterion of the run has no met checkpoint, and steps 7 and 8
+apply as for `Result: partial`. The code review runs once, after the last criterion's last launch ("The tester's
+files", after rule 5).
+
+**The clean stop: six checkpoints per run.** The session cannot measure its own context, and an implementer's context
+is bounded by one criterion; the stand-in for "the context is nearly used" is a fixed count. A run that has pushed 6
+checkpoints (met or not met, a relaunched criterion's included) stops cleanly when its next step is the first launch
+of a criterion of the run: after the last push and after the dispute exchanges and relaunches of the criterion just
+pushed, never between them. It runs, in order:
+
+1. `git -C <slot path> stash push --include-untracked -m "Tests not yet in a checkpoint of #<issue>" -- <every path git -C <slot path> status --porcelain --untracked-files=all lists>`.
+   These paths are only tester files, unchanged, by the checks on a launch's result. With no path, no stash push runs.
+2. Report `stopped`.
+3. Print
+   `Stopped: checkpoint after criterion <k> of <c> of #<issue>: this run pushed 6 checkpoints, the most one run makes before its context is nearly used. <branch> is pushed at <short hash>; <the tester's tests not yet committed are set aside in stash "Tests not yet in a checkpoint of #<issue>" | no test is set aside>. The status of #<issue> is In progress and the slot is taken; /next <issue> goes on at criterion <the next criterion's number> <once slot <s> reads stalled, <worktrees.stalledAfterMinutes> minutes after this line | now (no slot)>.`
+
+No pull request, no status change, no comment. The slot stays taken. Its last report, `stopped`, is fresh, so `/status`
+shows it `running` and row N5 refuses a `/next <issue>` until `worktrees.stalledAfterMinutes` has passed; then it reads
+`stalled` and N6 takes it, and "The checkpoint resume" goes on at the next criterion.
+
+**After a stop other than the clean stop** (a gate stop, a failed launch, a crash), the session makes no stash: the
+uncommitted tester files stay in the tree, every checkpoint before the stop is on `origin`, and row N7 refuses the tree
+on resume. The maintainer then stashes the tester files with
+`git -C <slot path> stash push --include-untracked -m "Tests not yet in a checkpoint of #<issue>" -- <the paths>` only
+when no entry of that whole message exists yet; when one exists (the session died during a launch's check, between its
+stash and its pop), the maintainer first pops it by its message, so that no second entry is made. The maintainer
+discards the rest, and `/next <n>` goes on at the next criterion. On a branch with no commit the maintainer discards
+the tester files instead: row N8 refuses such an entry.
+
 ## The tester's files
 
 The implementer makes the tester's tests pass without touching them, and a test it disputes goes back to the tester.
@@ -726,7 +898,7 @@ path is not the tester's, and a tester file is the tester's as a whole. The sess
    `<path> <blob> <round>` per tester file, with the `<path>` and `<blob>` of its line here and round 0; a line of it is
    never replaced. A file a later launch of the tester adds gets its line there too, with the blob first recorded for it
    and the fix round it was added in.
-2. **Before every launch of the implementer** (the first and every fix round) record `<round base>`, the output of
+2. **Before every launch of the implementer** (every criterion launch and every fix round) record `<round base>`, the output of
    `git -C <slot> rev-parse HEAD`.
 3. **Check.** After every result of the implementer (the first launch and every fix round, whatever the `Result:`
    says, also `failed` and a missing block) and before any other check of that result, check every line of
@@ -742,9 +914,13 @@ path is not the tester's, and a tester file is the tester's as a whole. The sess
 4. **Undo.** When one or more tester files changed, undo the round, in this order:
    1. `git -C <slot> merge-base --is-ancestor <round base> HEAD` must succeed (the branch still contains the round's
       start); otherwise stop with `Stopped: the implementer returned failed: the branch no longer contains <round base>`.
+      Then, when `refs/remotes/origin/<branch>` exists,
+      `git -C <slot path> merge-base --is-ancestor refs/remotes/origin/<branch> <round base>` must succeed (a pushed
+      checkpoint is never inside the undo); otherwise stop with
+      `Stopped: the implementer returned failed: undoing the round would take back pushed commits of <branch>`.
    2. `git -C <slot> reset --mixed -q <round base>`: the round's commits are taken back; their changes, and everything
       else the round left in the working tree, stay in the working tree, uncommitted. Nothing is deleted, nothing is
-      pushed (nothing was pushed yet), no stash entry is popped or dropped.
+      pushed (the round's commits were not pushed), no stash entry is popped or dropped.
    3. For every changed tester file, from its line of `<tester blobs>`:
       `git -C <slot> update-index --add --cacheinfo <mode>,<blob>,<path>`, then `git -C <slot> checkout-index -f -- <path>`
       (writes the tester's text into the working tree, creating its directory, with git's filters), then
@@ -803,8 +979,12 @@ path is not the tester's, and a tester file is the tester's as a whole. The sess
    A named path that exists and is not in `<tester files>` is not a disputed file: the check that every listed path not
    in `<tester files>` is untracked keeps it unchanged.
 
-The code review runs after every result of the implementer that is not undone and not answered by a dispute exchange,
-so the last result is always reviewed and a story is still reviewed at most `1 + review.maxFixRounds` times.
+The code review runs after the result of the last criterion launch (for a part whose list is `none`, its one launch)
+and after the result of every fix round of the code review, every check fix round and the extra round, each when it is
+not undone and not answered by a dispute exchange. A relaunch of a criterion after an undo or a dispute counts against
+`review.maxFixRounds` but is not one of these rounds: it ends with that criterion's checkpoint, and the code review
+waits for the last criterion's last launch. So the last result is always reviewed and a story is still reviewed at
+most `1 + review.maxFixRounds` times.
 
 The tester's dispute prompt, with the placeholders filled in:
 
@@ -1025,6 +1205,7 @@ reverts nothing; the status stays Review.
 
 Never set Ready or Approved (only the maintainer does). Never add the label `approved` and never submit an approving
 review. Never close an epic. Never delete files
-without asking. Never merge any other way than `gh pr merge <pr> <git.mergeFlags>` (a plain
-`gh pr merge` would bypass the checks), never with `--admin`, never `gh run rerun`, and never disable a check; a red
-pull request is fixed within `review.maxFixRounds` check fix rounds or handed over (step 9).
+without asking. Never merge a pull request any other way than `gh pr merge <pr> <git.mergeFlags>` (a plain
+`gh pr merge` would bypass the checks). The one other merge is step 5's `git merge --no-edit origin/<git.baseBranch>`
+into the story's own branch, already pushed; it merges no pull request. Never merge with `--admin`, never `gh run rerun`, and never disable a check;
+a red pull request is fixed within `review.maxFixRounds` check fix rounds or handed over (step 9).

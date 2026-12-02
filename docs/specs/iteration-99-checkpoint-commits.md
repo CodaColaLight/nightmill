@@ -1,6 +1,6 @@
 # Iteration 99: /next commits and pushes a checkpoint after each green acceptance criterion
 
-Status: draft, awaiting approval (#149)
+Status: delivered in iteration 99 (PR #485)
 
 Story #149 of epic #107 (hardening from the code review of 0.2.0, finding MD-S15). `/next` stops handing all of a
 story to one implementer that commits once at the end. It now launches a fresh implementer for each acceptance
