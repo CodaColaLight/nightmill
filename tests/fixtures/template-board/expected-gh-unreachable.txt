@@ -1,0 +1,2 @@
+auth status
+project view 7 --owner acme --format json

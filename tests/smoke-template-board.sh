@@ -7,6 +7,14 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/nightmill-smoke-template-board.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 FIX="$here/tests/fixtures/template-board"
+# iteration 98 (#153): the fake gh logs every argument of each call through tests/fake-gh.sh; the usable runs compare
+# that log with $FIX/expected-gh.txt and the unreachable run with $FIX/expected-gh-unreachable.txt
+# (UPDATE_GH_CALLS_FIXTURES=1 rewrites them; read the diff before committing)
+export FAKE_GH_LIB="$here/tests/fake-gh.sh"
+export GH_LOG="$tmp/gh.log"
+export FAKE_GH_TMP="$tmp"
+# shellcheck source=fake-gh.sh
+. "$FAKE_GH_LIB"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
@@ -21,7 +29,7 @@ S="$plugin/scripts/template-board.sh"
 mkdir "$tmp/bin"
 cat > "$tmp/bin/gh" <<'EOF'
 #!/usr/bin/env bash
-echo "$*" >> "$GH_LOG"
+. "$FAKE_GH_LIB"; fake_gh_log "$@"
 case "$1 $2" in
   "auth status")
     if [ -n "${GH_NOAUTH:-}" ]; then echo "You are not logged into any GitHub hosts." >&2; exit 1; fi
@@ -78,6 +86,7 @@ run "$cfg_default" fields-ok.json
 expect "usable, every name from the schema defaults" "template: usable (acme/7)"
 run "$cfg_custom" fields-custom.json
 expect "usable, field and status names from the config" "template: usable (acme/7)"
+fake_gh_expect "usable run with the config names" "$FIX/expected-gh.txt" || exit 1
 
 echo "== not usable"
 setup_template '{ "owner": "acme", "number": null }'
@@ -87,6 +96,7 @@ grep -q . "$tmp/gh.log" && fail "a template without a number must not call gh: $
 setup_template '{ "owner": "acme", "number": 7 }'
 GH_UNREACHABLE=1 run "$cfg_default" fields-ok.json
 expect "gh cannot read the project" "template: not usable: not reachable"
+fake_gh_expect "unreachable run" "$FIX/expected-gh-unreachable.txt" || exit 1
 run "$cfg_area" fields-ok.json
 expect "the config renames a field the template does not have" "template: not usable: fields differ"
 run "$cfg_default" fields-area-text.json
@@ -100,6 +110,7 @@ expect "the Status options are in another order" "template: not usable: statuses
 
 echo "== reads only"
 run "$cfg_default" fields-ok.json
+fake_gh_expect "reads only" "$FIX/expected-gh.txt" || exit 1
 for c in 'project view' 'project field-list' 'auth status'; do
   grep -q "$c" "$tmp/gh.log" || fail "gh $c was never called"
 done
