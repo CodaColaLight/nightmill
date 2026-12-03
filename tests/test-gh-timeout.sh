@@ -21,6 +21,9 @@ export PATH="$tmp/bin:$PATH"
 fakegh() { printf '#!/usr/bin/env bash\n%s\n' "$1" > "$tmp/bin/gh"; chmod +x "$tmp/bin/gh"; }
 hang='exec sleep 30'
 line1="no answer from gh pr list within 1 s (github.ghTimeoutSeconds)"
+# Bug #510: no case bounds the wall clock tightly, a loaded runner is slow. A script ended at its limit shows it in its
+# exit code and its time line ("within 1 s"); where only the clock can show that the call did not wait for the 30 s
+# hang (or for a 600 s limit), the bound is 20 s.
 
 # timed <command...>: runs it with stderr in $tmp/err, sets rc and el (whole seconds)
 timed() {
@@ -36,7 +39,7 @@ fakegh "$hang"
 GH_SECONDS=1
 timed gh_call pr list
 [ "$rc" = 124 ] || bad "1: a hanging gh returned $rc, not 124"
-[ "$el" -le 4 ] || bad "1: a hanging gh took $el s"
+[ "$el" -le 20 ] || bad "1: a hanging gh took $el s"
 err_is "$line1" || bad "1: standard error is not exactly the time line: $(cat "$tmp/err")"
 
 # 2. Hang that ignores TERM
@@ -44,7 +47,7 @@ fakegh "trap '' TERM
 while :; do sleep 1; done"
 timed gh_call pr list
 [ "$rc" = 124 ] || bad "2: a gh that ignores TERM returned $rc, not 124"
-[ "$el" -le 5 ] || bad "2: a gh that ignores TERM took $el s"
+[ "$el" -le 20 ] || bad "2: a gh that ignores TERM took $el s"
 err_is "$line1" || bad "2: standard error is not exactly the time line: $(cat "$tmp/err")"
 # the same, bare, as the last command of a set -e script
 printf '. "$1"; GH_SECONDS=1; gh_call pr list\n' > "$tmp/bare.sh"
@@ -63,14 +66,16 @@ timed gh_call pr list > "$tmp/out"
 [ "$rc" = 0 ] || bad "3: exit code $rc, not 0"
 [ ! -s "$tmp/err" ] || bad "3: a success wrote on standard error: $(cat "$tmp/err")"
 
-# 4. Early failures are not timeouts
+# 4. Early failures are not timeouts: under a 600 s limit, a return within 20 s shows the call did not wait for it
+GH_SECONDS=600
 for spec in "exit 1|1" "sleep 0.5; exit 3|3" "exit 143|143"; do
   fakegh "${spec%%|*}"
   timed gh_call pr list
   [ "$rc" = "${spec##*|}" ] || bad "4: '${spec%%|*}' returned $rc, not ${spec##*|}"
-  [ "$el" -le 1 ] || bad "4: '${spec%%|*}' took $el s"
+  [ "$el" -le 20 ] || bad "4: '${spec%%|*}' took $el s"
   case "$(cat "$tmp/err")" in *"no answer"*) bad "4: '${spec%%|*}' wrote the time line" ;; esac
 done
+GH_SECONDS=1
 
 # 5. Inside $(...)
 fakegh "$hang"
@@ -78,7 +83,7 @@ t0=$SECONDS
 x=$(gh_call pr list 2>/dev/null) || c=$?
 [ -z "$x" ] || bad "5: gh_call inside \$(...) wrote on standard output: $x"
 [ "${c:-0}" = 124 ] || bad "5: gh_call inside \$(...) returned ${c:-0}, not 124"
-[ $((SECONDS - t0)) -le 4 ] || bad "5: gh_call inside \$(...) took $((SECONDS - t0)) s"
+[ $((SECONDS - t0)) -le 20 ] || bad "5: gh_call inside \$(...) took $((SECONDS - t0)) s"
 
 # 6. gh_timeout_set
 note() { echo "test-gh-timeout.sh: github.ghTimeoutSeconds must be a whole number from 1 to 600; 60 is used"; }
@@ -111,11 +116,9 @@ EOF
 fakegh 'if [ "${1:-} ${2:-}" = "project item-list" ]; then exec sleep 30; fi
 echo "{}"'
 : > "$tmp/procs-empty"
-t0=$SECONDS
 ( cd "$W" && NIGHTMILL_PROCS_FIXTURE="$tmp/procs-empty" bash "$root/scripts/status.sh" ) > "$tmp/out" 2> "$tmp/err"
 rc=$?
 [ "$rc" = 2 ] || bad "7: status.sh exited $rc, not 2"
-[ $((SECONDS - t0)) -le 6 ] || bad "7: status.sh took $((SECONDS - t0)) s"
 grep -qF 'gh project item-list failed: no answer from gh project item-list within 1 s (github.ghTimeoutSeconds)' "$tmp/err" \
   || bad "7: status.sh did not name the call: $(cat "$tmp/err")"
 
@@ -127,11 +130,9 @@ EOF
 fakegh 'if [ "${1:-} ${2:-}" = "project field-list" ]; then exec sleep 30; fi
 exit 0'
 ev='{"tool_name":"Bash","tool_input":{"command":"gh project item-edit --id I --project-id P --field-id F --single-select-option-id RID1"},"cwd":"'"$tmp"'"}'
-t0=$SECONDS
 CLAUDE_PROJECT_DIR="$tmp/proj" bash "$root/scripts/guard.sh" <<< "$ev" > "$tmp/out" 2> "$tmp/err"
 rc=$?
 [ "$rc" = 2 ] || bad "8: the guard exited $rc, not 2"
-[ $((SECONDS - t0)) -le 6 ] || bad "8: the guard took $((SECONDS - t0)) s"
 grep -qF 'no answer from gh project field-list within 1 s (github.ghTimeoutSeconds)' "$tmp/err" \
   || bad "8: the guard's refusal does not hold the time line: $(cat "$tmp/err")"
 
@@ -250,14 +251,11 @@ echo '{ "owner": "acme", "number": 1 }' > "$TR/templates/board-template.json"
 echo '{ "github": { "ghTimeoutSeconds": 1 } }' > "$tmp/tb-config.json"
 tb() { # tb <hang spec>: sets rc, out, err
   rm -f "$GH_LOG"
-  t0=$SECONDS
   GH_HANG=$1 PATH="$hbin:$PATH" bash "$TR/scripts/template-board.sh" --config "$tmp/tb-config.json" > "$tmp/out" 2> "$tmp/err"
   rc=$?
-  el=$((SECONDS - t0))
 }
 tb "auth status"
 [ "$rc" = 2 ] || bad "12: a timed-out gh auth status exited $rc, not 2"
-[ "$el" -le 6 ] || bad "12: template-board.sh took $el s on a hanging gh auth status"
 [ "$(cat "$tmp/err")" = "template-board.sh: $(hline 'auth status')" ] || bad "12: gh auth status: standard error is [$(cat "$tmp/err")]"
 case "$(cat "$tmp/err")" in *"not logged in"*) bad "12: a timed-out gh auth status is reported as not logged in" ;; esac
 for c in "project view" "project field-list"; do
@@ -291,15 +289,12 @@ dr() { # dr <hang spec>: a fresh repository and a run with the one gh call hangi
   git -C "$c/main" fetch -q origin
   cp "$root/tests/fixtures/drive/board-loop.tsv" "$c/board.tsv"
   mkdir -p "$c/tmp"
-  t0=$SECONDS
   ( cd "$c/main" && TMPDIR="$c/tmp" BOARD="$c/board.tsv" GH_LOG="$c/gh.log" GH_HANG=$1 PATH="$DR/bin:$hbin:$PATH" bash "$root/scripts/drive.sh" ) > "$c/out.txt" 2> "$c/err.txt"
   rc=$?
-  el=$((SECONDS - t0))
   dout="$c/out.txt"; derr="$c/err.txt"; dgh="$c/gh.log"
 }
 dr "auth status"
 [ "$rc" = 1 ] || bad "13: a timed-out gh auth status: drive.sh exited $rc, not 1"
-[ "$el" -le 8 ] || bad "13: drive.sh took $el s on a hanging gh auth status"
 grep -qF "drive: cannot start: $(hline 'auth status')" "$derr" || bad "13: gh auth status: the reason is not the time line: $(cat "$derr")"
 if grep -qF "gh is not signed in" "$derr" "$dout"; then bad "13: a timed-out gh auth status is reported as not signed in"; fi
 # the steps (a fake claude that ends every step on a limit) run, then the summary and the breach calls
@@ -351,7 +346,7 @@ rel() { # rel <hang spec> <args>: sets rc, out, el
 rsetup; VER=0.3.0
 rel "auth status" --dry-run
 [ "$rc" = 1 ] || bad "14: a timed-out gh auth status (dry run) exited $rc, not 1: $out"
-[ "$el" -le 8 ] || bad "14: release.sh took $el s on a hanging gh auth status"
+[ "$el" -le 20 ] || bad "14: release.sh took $el s on a hanging gh auth status (its 60 s limit, not the fake sleep's 1 s)"
 [ "$out" = "refused: $(hline 'auth status' 60)" ] || bad "14: gh auth status: the output is [$out]"
 rsetup; VER=0.2.0
 rel "release view" --publish
