@@ -1,6 +1,6 @@
 # Iteration 100: a retrospective becomes due by merged stories or CI time, and /nightmill:retro files its findings
 
-Status: draft, awaiting approval (#387)
+Status: delivered in iteration 100 (PR #495)
 
 Story #387 of epic #386 (Retrospectives). A new script, `scripts/retro.sh`, says whether a retrospective is due. It
 counts the stories merged since the last retrospective, from the merged pull requests and the `free` lines of the
