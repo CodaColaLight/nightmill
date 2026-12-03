@@ -12,9 +12,12 @@ trap 'rm -rf "$tmp"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 [ -f "$G" ] || fail "scripts/guard.sh does not exist"
 
-mkdir -p "$tmp/bin" "$tmp/proj/.claude" "$tmp/trunk/.claude" "$tmp/bare"
+mkdir -p "$tmp/bin" "$tmp/proj/.claude" "$tmp/trunk/.claude" "$tmp/bare" "$tmp/slow/.claude"
 cat > "$tmp/proj/.claude/nightmill.json" <<'JSON'
 { "github": { "owner": "o", "projectNumber": 7 } }
+JSON
+cat > "$tmp/slow/.claude/nightmill.json" <<'JSON'
+{ "github": { "owner": "o", "projectNumber": 7, "ghTimeoutSeconds": 1 } }
 JSON
 cat > "$tmp/trunk/.claude/nightmill.json" <<'JSON'
 { "github": { "owner": "o", "projectNumber": 7 }, "git": { "baseBranch": "trunk" } }
@@ -26,6 +29,12 @@ if [ "\${1:-}" = project ] && [ "\${2:-}" = field-list ]; then
   [ -e "$tmp/gh.fail" ] && { echo "stub failure" >&2; exit 1; }
   printf 'Ready\tRID1\n'
   printf 'Approved\tAID2\n'
+  exit 0
+fi
+if [ "\${1:-}" = pr ] && [ "\${2:-}" = view ]; then
+  [ -e "$tmp/body.fail" ] && { echo "stub failure" >&2; exit 1; }
+  [ -e "$tmp/body.slow" ] && sleep 5 > /dev/null 2>&1
+  [ -f "$tmp/body" ] && cat "$tmp/body"
   exit 0
 fi
 exit 0
@@ -371,6 +380,64 @@ mkdir -p "$tmp/st/scripts"; cp -R "$here/scripts/lib" "$tmp/st/scripts/lib"
 st=$(bash "$tmp/st/scripts/guard.sh" --self-test < /dev/null 2>&1); code=$?
 case "$st" in "guard: does not work: exit 0 for gh pr merge 1 --squash"*) ;; *) fail "--self-test with a guard that lets a merge through: got: $st";; esac
 [ "$code" = 1 ] || fail "--self-test with a guard that lets a merge through: expected exit 1, got $code"
+
+echo "== the verdict before an auto-merge"
+# body_is <text>: what gh pr view prints for the pull request (printf '%b' keeps escapes such as \r and \n)
+body_is() { rm -f "$tmp/body"; [ -z "${1:-}" ] || printf '%b\n' "$1" > "$tmp/body"; }
+rm -f "$tmp/body" "$tmp/body.fail" "$tmp/body.slow"
+MERGE='gh pr merge 5 --auto --squash'
+VERIFIED='Verdict: reproduced yes, fixed verified'
+REFV="auto-merge of a pull request whose verdict is"
+TWO="two auto-merges, or an auto-merge and a status edit"
+nviews() { grep -c '^pr view' "$tmp/gh.log" || true; }
+nfl() { grep -c '^project field-list' "$tmp/gh.log" || true; }
+V() { # V <name> <body> <command> <exit code> [stderr text]
+  body_is "$2"; : > "$tmp/gh.log"
+  B "$1" "$3" "$4" "${5:-}"
+}
+V "verdict verified" "$VERIFIED" "$MERGE" 0
+V "verdict partial" 'Verdict: reproduced yes, fixed partial' "$MERGE" 2 "$REFV \"Verdict: reproduced yes, fixed partial\"."
+V "verdict failed" 'Verdict: reproduced yes, fixed failed' "$MERGE" 2 "$REFV \"Verdict: reproduced yes, fixed failed\"."
+V "verdict not reproduced" 'Verdict: reproduced no, fixed failed' "$MERGE" 2 "$REFV \"Verdict: reproduced no, fixed failed\"."
+V "verdict verified with a trailing CR" "Closes #5\\r\\n$VERIFIED\\r" "$MERGE" 0
+V "two verdict lines, one partial" "$VERIFIED\\nVerdict: reproduced yes, fixed partial" "$MERGE" 2 "fixed partial"
+V "criteria all met" 'Criteria met: 3 of 3' "$MERGE" 0
+V "criteria not all met" 'Criteria met: 2 of 3; not met: 3' "$MERGE" 2 "$REFV \"Criteria met: 2 of 3; not met: 3\"."
+V "criteria of a part, all met" 'Criteria met: 2 of 2 in part 1 of 3' "$MERGE" 0
+V "criteria of an empty part" 'Criteria met: 0 of 0 in part 2 of 3' "$MERGE" 0
+V "criteria of a part, one not met" 'Criteria met: 1 of 2 in part 1 of 2; not met: 2' "$MERGE" 2 "$REFV"
+V "a body with neither line" 'Closes #5\nWritten by the implementer role on a model.' "$MERGE" 0
+body_is "$VERIFIED"; : > "$tmp/gh.log"; : > "$tmp/body.fail"
+B "pr view fails" "$MERGE" 2 "could not be read"
+rm -f "$tmp/body.fail"
+V "disable auto reads nothing" 'Verdict: reproduced yes, fixed partial' 'gh pr merge 5 --disable-auto' 0
+[ "$(nviews)" = 0 ] || fail "disable auto: the guard read the body: $(cat "$tmp/gh.log")"
+V "merge without auto reads nothing" 'Verdict: reproduced yes, fixed partial' 'gh pr merge 5 --squash' 2 "$NOAUTO"
+[ "$(nviews)" = 0 ] || fail "merge without auto: the guard read the body: $(cat "$tmp/gh.log")"
+V "-R is passed on" "$VERIFIED" 'gh -R o/r pr merge 5 --auto --squash' 0
+grep -qxF 'pr view 5 --repo o/r --json body -q .body' "$tmp/gh.log" || fail "-R: the call is not 'pr view 5 --repo o/r --json body -q .body': $(cat "$tmp/gh.log")"
+V "verdict partial inside bash -c" 'Verdict: reproduced yes, fixed partial' "bash -c 'gh pr merge 5 --auto --squash'" 2 "$REFV"
+body_is 'Verdict: reproduced yes, fixed partial'
+check "verdict partial, powershell tool" PowerShell "$MERGE" 2 "$REFV"
+V "two auto-merges" "$VERIFIED" "$MERGE && gh pr merge 6 --auto --squash" 2 "$TWO"
+[ "$(nviews)" = 1 ] || fail "two auto-merges: expected one pr view, got $(nviews): $(cat "$tmp/gh.log")"
+grep -qxF 'pr view 5 --json body -q .body' "$tmp/gh.log" || fail "two auto-merges: the one read is not that of 5: $(cat "$tmp/gh.log")"
+V "status edit then auto-merge" "$VERIFIED" "$EDIT SID3 && $MERGE" 2 "$TWO"
+{ [ "$(nfl)" = 1 ] && [ "$(nviews)" = 0 ]; } || fail "status edit then auto-merge: expected one field-list and no pr view: $(cat "$tmp/gh.log")"
+V "auto-merge then status edit" "$VERIFIED" "$MERGE && $EDIT SID3" 2 "$TWO"
+{ [ "$(nfl)" = 0 ] && [ "$(nviews)" = 1 ]; } || fail "auto-merge then status edit: expected one pr view and no field-list: $(cat "$tmp/gh.log")"
+V "two status edits make one lookup" "$VERIFIED" "$EDIT SID3 && $EDIT SID3" 0
+[ "$(nfl)" = 1 ] || fail "two status edits: expected one field-list, got $(nfl): $(cat "$tmp/gh.log")"
+proj="$tmp/slow"
+body_is "$VERIFIED"; : > "$tmp/gh.log"; : > "$tmp/body.slow"
+t0=$SECONDS
+B "a slow pr view is ended at the limit" "$MERGE && gh pr merge 6 --auto --squash" 2 "no answer from gh pr view within 1 s"
+t1=$SECONDS
+rm -f "$tmp/body.slow"; proj="$tmp/proj"
+sleep 1
+[ "$(nviews)" = 1 ] || fail "slow pr view: expected one pr view, got $(nviews): $(cat "$tmp/gh.log")"
+[ $((t1 - t0)) -lt 5 ] || fail "slow pr view: the guard took $((t1 - t0)) s, not less than 5"
+body_is ""
 
 echo "== everything else"
 : > "$tmp/gh.log"

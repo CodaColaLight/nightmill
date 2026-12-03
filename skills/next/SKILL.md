@@ -222,7 +222,10 @@ written below.
    rewritten), titled `Iteration <N>: <what> (#<issue>)` with `Closes #<issue>` (a part of a story in several pull
    requests: the title and the `Part of #<issue>` line of "A story in several pull requests"), directly under it the line
    `Written by the implementer role on <model>.` (`<model>` is the exact string passed as `model` in the
-   Agent call; a run resumed at the code review writes the lines of "Resuming a story" instead), and a "How verified" section written from the tester's and the implementer's result blocks (tests, the
+   Agent call; a run resumed at the code review writes the lines of "Resuming a story" instead), directly under that line
+   (or under the line or lines "Resuming a story" puts there, after `Fix rounds by the implementer role on <model>.` when
+   it is written) the criteria line of "The criteria line", `Criteria met: <k> of <n>` (the body holds exactly one line
+   that begins `Criteria met: `; the draft of **A rebase conflict** carries it too), and a "How verified" section written from the tester's and the implementer's result blocks (tests, the
    check) and your own manual check, and the `## Review` section of "The code review" (step 5 there). "How verified"
    begins with:
 
@@ -247,8 +250,9 @@ written below.
    `Manual check: not done: <why it could not be performed, one sentence>`, directly followed by
    `Merge after the manual check: gh pr merge <branch> <git.mergeFlags>` (the pull request's head branch and the value
    of `git.mergeFlags` written out) only when the manual check is the only reason auto-merge is withheld: none of
-   step 7's other reasons applies (a story trigger, a partial result, a blocking finding of the last review, an open
-   dispute, either merge-step check, a `git diff` that fails counting as one) and not the maintainer asked to review it,
+   step 7's other reasons applies (a criteria line that is not `<n> of <n>`, a story trigger, a partial result, a
+   blocking finding of the last review, an open dispute, either merge-step check, a `git diff` that fails counting as
+   one) and not the maintainer asked to review it,
    counted only from this run's prompt and the comments of the maintainer's login that step 1 reads (not the issue
    body, not anyone else's text). Otherwise the not-done line stands alone. When a dispute is still open (see "The tester's files"),
    add after `## Review`:
@@ -292,7 +296,11 @@ written below.
    again after a minute (board automation may have changed it). For a part that is not the last, Review is not set:
    the status stays In progress: read it back, and again after a minute; when it reads anything else, set In progress
    and read it back.
-7. Enable auto-merge: `gh pr merge <pr> <git.mergeFlags>`, because the spec was approved. Do **not**,
+7. Enable auto-merge, **the criteria line first**: auto-merge is enabled only when the criteria line of step 6 reads
+   `<n> of <n>` (with or without the part's words, and with no `; not met:`). Otherwise `gh pr merge` is not run, and
+   the body says `Auto-merge is not enabled: not every acceptance criterion is met (see the Criteria met line).` where it says why auto-merge was withheld. The
+   rule is necessary, not sufficient: the reasons below still apply. Then enable auto-merge:
+   `gh pr merge <pr> <git.mergeFlags>`, because the spec was approved. Do **not**,
    and say why in the PR, when the PR changes one of `escalation.storyTriggers`, is partial, skipped
    a required manual check, or has blocking review findings left, or has a dispute over the tester's tests still
    open. Then say `Auto-merge is not enabled: a dispute over the tester's tests is still open (see Disputed tests).`
@@ -304,6 +312,12 @@ written below.
    when one applies it does not enable auto-merge, prints the line and posts it once with
    `gh pr comment <pr> --body "<the line>"` (only when no comment of the maintainer's login on the pull request starts
    with `Auto-merge is not enabled:`); the body is not rewritten.
+   **A refusal of the guard** at `gh pr merge` (`nightmill guard: refused: ...`, for example an auto-merge of a pull
+   request whose verdict is not full): auto-merge stays off. Print
+   `Auto-merge is not enabled: <the guard's line after "nightmill guard: refused: ">` and post it once with
+   `gh pr comment <pr> --body "<the line>"`, only when no comment of the agent's login on the pull request starts with
+   `Auto-merge is not enabled:`. The run then ends as a pull request whose auto-merge was withheld (unwatched, report
+   `done`).
 8. Only for a story of one pull request or the last part (a partial earlier part: "A story in several pull
    requests"). If the story ends up only partly done: file the rest as a new story under the same epic (`/story`),
    link both issues, say so in the PR. The PR still closes the old issue; never tick criteria that were not met.
@@ -450,7 +464,7 @@ The table is read top to bottom; the first row that matches decides.
 
 | # | Found | Resumes at | Then |
 |---|---|---|---|
-| N1 | an open pull request that closes the issue, or for a split story an open part pull request | `Review`, or for a part that is not the last `the open part` | a part that is not the last: the scan of "A story in several pull requests" (its title and body read by `gh pr view <pr> --json title,body`), then In progress set when it is not, read back, again after a minute, then step 7 and step 9 as for a closing one; a closing one: set Review when it is not, read it back, again after a minute; then **the delivered status line** of step 6 with that pull request's number, `Status: delivered in iteration <N> (PR #<pr>)` (a line already right changes nothing; a line missing, wrong or left uncommitted by a stopped run is written, checked, committed and pushed, with its red-check and rejected-push stops), in the checkout that "The checkout" of step 9 gives a resumed run (the slot that holds the branch, else `--take <branch> --issue <n> --kind story` and the report `resumed`; without slots `git switch <branch>`, the tree clean but for the spec; a take that fails stops with the take's line); a part that is not the last writes no line; step 7 only when its `autoMergeRequest` is empty and its body does not have `Auto-merge is not enabled`; then step 9 (Watching the checks), with the full `review.watchChecksMinutes` and the check fix rounds the pull request's records leave; report `done` to the slot that holds its branch, if any, when the watch ends green or out of time |
+| N1 | an open pull request that closes the issue, or for a split story an open part pull request | `Review`, or for a part that is not the last `the open part` | a part that is not the last: the scan of "A story in several pull requests" (its title and body read by `gh pr view <pr> --json title,body`), then In progress set when it is not, read back, again after a minute, then step 7 and step 9 as for a closing one; a closing one: set Review when it is not, read it back, again after a minute; then **the delivered status line** of step 6 with that pull request's number, `Status: delivered in iteration <N> (PR #<pr>)` (a line already right changes nothing; a line missing, wrong or left uncommitted by a stopped run is written, checked, committed and pushed, with its red-check and rejected-push stops), in the checkout that "The checkout" of step 9 gives a resumed run (the slot that holds the branch, else `--take <branch> --issue <n> --kind story` and the report `resumed`; without slots `git switch <branch>`, the tree clean but for the spec; a take that fails stops with the take's line); a part that is not the last writes no line; step 7 only when its `autoMergeRequest` is empty and its body does not have `Auto-merge is not enabled`, and before it the line of "The criteria line" derived for row N1 (after `git fetch origin`, `git log --reverse --format=%s origin/<git.baseBranch>..origin/<branch>` in the main checkout): when it is not `<n> of <n>`, auto-merge is not enabled, the run prints `Auto-merge is not enabled: not every acceptance criterion is met (see the Criteria met line).` and posts it once with `gh pr comment <pr> --body "<the line>"`, only when no comment of the agent's login on the pull request starts with `Auto-merge is not enabled:` (the body is not rewritten); then step 9 (Watching the checks), with the full `review.watchChecksMinutes` and the check fix rounds the pull request's records leave; report `done` to the slot that holds its branch, if any, when the watch ends green or out of time |
 | N2 | a merged one that closes the issue, none open; for a split story the merged last part | refused: `#<n>: its pull request #<pr> has merged; its Closes sets Done. Nothing was changed.` | |
 | N2a | a split story, the issue open, parts 1 to k-1 merged, none open | `part <k> of <m>` | In progress set when it is not, read back; N3 on part k's pull requests; then the branch of part k: none, step 2.2 (the take of the part's branch) and steps 3 to 9; one, N5 to N9 on it. A merged part above an unmerged one is refused: `#<n>: part <j> of <m> has merged (PR #<pr>) but part <k> has not; the maintainer decides. Nothing was changed.` |
 | N3 | only closed, unmerged ones | refused: `#<n>: its pull request #<pr> was closed without a merge; the maintainer decides. Nothing was changed.` | |
@@ -895,7 +909,8 @@ pushed, never between them. It runs, in order:
 3. Print
    `Stopped: checkpoint after criterion <k> of <c> of #<issue>: this run pushed 6 checkpoints, the most one run makes before its context is nearly used. <branch> is pushed at <short hash>; <the tester's tests not yet committed are set aside in stash "Tests not yet in a checkpoint of #<issue>" | no test is set aside>. The status of #<issue> is In progress and the slot is taken; /next <issue> goes on at criterion <the next criterion's number> <once slot <s> reads stalled, <worktrees.stalledAfterMinutes> minutes after this line | now (no slot)>.`
 
-No pull request, no status change, no comment. The slot stays taken. Its last report, `stopped`, is fresh, so `/status`
+Then print, as the last line, the line of "The criteria line" derived from the branch. No pull request, no status change,
+no comment. The slot stays taken. Its last report, `stopped`, is fresh, so `/status`
 shows it `running` and row N5 refuses a `/next <issue>` until `worktrees.stalledAfterMinutes` has passed; then it reads
 `stalled` and N6 takes it, and "The checkpoint resume" goes on at the next criterion.
 
@@ -907,6 +922,52 @@ when no entry of that whole message exists yet; when one exists (the session die
 stash and its pop), the maintainer first pops it by its message, so that no second entry is made. The maintainer
 discards the rest, and `/next <n>` goes on at the next criterion. On a branch with no commit the maintainer discards
 the tester files instead: row N8 refuses such an entry.
+
+## The criteria line
+
+Every run that took or switched to the story's branch ends with one line that says how many criteria of the run are
+met. `<n>` is the number of criteria of the run: all the issue's acceptance criteria (the `<c>` of step 2.1) for a
+story of one pull request, or the number of criteria in the part's list for a part, which is 0 for a list of `none`.
+`<k>` is the number of those criteria whose last checkpoint is met. The not-met numbers are the criteria's numbers
+among the issue's acceptance criteria (the `<k>` of the checkpoint subjects), in ascending order, joined with `, `. The
+line is exactly:
+
+- all met: `Criteria met: <k> of <n>` (so `<k>` equals `<n>`);
+- otherwise: `Criteria met: <k> of <n>; not met: <j>, <j>`;
+- for a part, ` in part <p> of <m>` follows `<n>`: `Criteria met: <k> of <n> in part <p> of <m>`, or
+  `Criteria met: <k> of <n> in part <p> of <m>; not met: <j>`. A part whose list is `none` gives
+  `Criteria met: 0 of 0 in part <p> of <m>`.
+
+No other text is on the line.
+
+**How it is derived.** From the subjects of the branch, never from the session's memory, so a fresh run, a resumed run
+and a run after a clean stop give the same answer:
+`git -C <slot path> log --reverse --format=%s origin/<git.baseBranch>..HEAD` (without slots without `-C <slot path>`);
+for row N1, after `git fetch origin`,
+`git log --reverse --format=%s origin/<git.baseBranch>..origin/<branch>` in the main checkout. Each subject that
+matches the pattern of "The checkpoint resume", step 2, records criterion `<k>` as met or not met, and a later subject
+of the same `<k>` replaces an earlier one, as there. A criterion of the run with no matching subject is not met: a
+partial launch that committed nothing, or a branch from before the checkpoints resumed at the code review. A `<k>` that
+is not a criterion of the run is ignored. Merge commits and fix-round commits do not match. This is the rule "the run
+is partial when a criterion of the run has no met checkpoint", printed; a fix round that repairs a criterion after its
+not-met checkpoint does not make it met.
+
+**Where it goes.**
+- *The PR body* (step 6, and the draft of **A rebase conflict**): directly under `Written by the implementer role on
+  <model>.`, or under the line or lines that "Resuming a story" puts there instead (after
+  `Fix rounds by the implementer role on <model>.` when it is written). The body holds exactly one line that begins
+  `Criteria met: `. A reused open pull request (row N1, step 6's reuse) keeps its body. "The extra review round", step
+  3, rebuilds the body with the line derived again.
+- *The final message*: its last line is the line, derived when it is printed. This covers a `Stopped:` line, the
+  clean stop after six checkpoints, a hand-over, the end of the watch and the messages of **When the rounds are used
+  up**. The line ends every run that took or switched to the story's branch: step 2.2's take or `git switch -c`, or
+  the resume rows N1, N2a after its take, and N6 to N9. Picking stops, refusals of step 1 and the refusal rows of
+  "Resuming a story" (N2 to N5, N7, N8's stash refusal, N10) carry no line.
+- *Example*: the clean stop of a seven-criterion story after criterion 6 ends with
+  `Criteria met: 5 of 7; not met: 4, 7` when criterion 4 was committed not met.
+
+The line decides auto-merge first (step 7): only `<n> of <n>` is auto-merged, and the guard hook refuses an agent's
+auto-merge of a pull request whose body carries a line that is not full.
 
 ## The tester's files
 
@@ -1192,7 +1253,7 @@ findings format, the rounds and the pairing rule are in **Findings and fix round
    step 7 says why auto-merge was withheld,
    `Auto-merge is not enabled: blocking review findings are still open (see Review).`
    Otherwise the rule of step 7 decides, unchanged. Your final message to the maintainer says whether auto-merge is
-   on and, if not, that blocking findings are open. When the last review of this run has a blocking finding, the
+   on and, if not, that blocking findings are open, and ends with the line of "The criteria line". When the last review of this run has a blocking finding, the
    final message is the one of **When the rounds are used up** in the `workflow` skill: the fixable case with its
    proposal, or the decision case; it never offers a merge. A run resumed at an open pull request (row N1) that finds
    blocking findings open in its body says
@@ -1219,8 +1280,8 @@ machine and the gate apply at every launch and before the push.
 2. **The push**, after the review, whether or not it has a blocking finding: `git -C <slot path> push -u origin <branch>`
    (in the session's checkout without `-C`), never forced.
 3. **The body.** Build it again as step 6 builds it, from what the run holds, now with the extra round in `## Review`,
-   the `How verified` lines of round `<k>` and `## Disputed tests` as the rules give them, write it to a file and set it
-   with `gh pr edit <pr> --body-file <file>`. The blocking-findings line is in the body only when the extra review has a
+   the `How verified` lines of round `<k>`, `## Disputed tests` as the rules give them and the line of "The criteria
+   line" derived again, write it to a file and set it with `gh pr edit <pr> --body-file <file>`. The blocking-findings line is in the body only when the extra review has a
    blocking finding.
 4. **Auto-merge.** Step 7 runs again with its rule and its two merge-step checks unchanged. With auto-merge on, watch the
    checks (step 9) as after the first opening. The manual check is not run again.
