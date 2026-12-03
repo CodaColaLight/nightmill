@@ -149,6 +149,7 @@ add bash test-baseconfig-pathconv.sh
 add bash test-board-listing.sh
 add bash test-changelog-refs.sh
 add bash test-checkpoints.sh
+add bash test-ci-parts-sed-portable.sh
 add bash test-ci-summary.sh
 add bash test-claim.sh
 add bash test-evals.sh
@@ -301,7 +302,7 @@ map tests/lint.sh smoke-release.sh,smoke-validate.sh,smoke-status.sh,smoke-check
 map tests/smoke-check.sh test-lintcopy-output.sh
 map tests/smoke-history.sh test-restricted-path-git.sh
 map tests/smoke-release.sh test-smoke-release-locale.sh
-map tests/test-ci-parts.sh smoke-check.sh,test-lintcopy-output.sh
+map tests/test-ci-parts.sh smoke-check.sh,test-lintcopy-output.sh,test-ci-parts-sed-portable.sh
 map tests/test-spec-template.sh test-lintcopy-output.sh
 # affects: end
 MAP
