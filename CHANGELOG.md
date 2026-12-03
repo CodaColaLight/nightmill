@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.1.0 (2026-12-03)
+
 - Iteration 104 (#496): test-lintcopy-output.sh keeps its pins of #217, #280, #293 and #340 but no longer runs smoke-status.sh, smoke-release.sh and smoke-check.sh whole: it runs their lint-on-a-copy blocks and one lint copy, with a control that removes the guard, and fits the check's step budget again.
 - Iteration 101 (#490): setting Approved on the board as an admin of the repository is enough for /next: the new read-only scripts/approval.sh reads the issue's last board status change on the configured project (ProjectV2ItemStatusChangedEvent) and checks its actor's role; anyone else's change to Approved stops /next with who set it and when, and only when that change cannot be read (or the status field is not named Status) does /next say so and check the label approved or an approving review as before. docs/decisions/0007 supersedes the route part of 0006; /init grants the script an allow rule. No config key.
 - Iteration 100 (#387), part 3: /nightmill:retro asks for the scope (code, ci or both) unless it is given, launches the new read-only retrospective agent on roles.retrospective.model (new keys roles.retrospective.model and .effort, and limits.turnsPerRole.retrospective, default 300) under the gate, the kill switch and gate.sh --started (the time limit of a run without an issue), and files its findings with retro.sh --file.
