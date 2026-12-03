@@ -183,6 +183,7 @@ add bash test-slot-behind.sh
 add bash test-slot-issue-claim.sh
 add bash test-slot-low-defects.sh
 add bash test-slot-number.sh
+add bash test-smoke-slot-locale.sh
 add bash test-spec-size-bash32.sh
 add bash test-spec-template.sh first
 add bash test-status-controls.sh
