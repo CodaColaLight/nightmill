@@ -149,6 +149,7 @@ add bash test-baseconfig-pathconv.sh
 add bash test-board-listing.sh
 add bash test-changelog-refs.sh
 add bash test-checkpoints.sh
+add bash test-ci-parts-sed-portable.sh
 add bash test-ci-summary.sh
 add bash test-claim.sh
 add bash test-evals.sh
@@ -183,6 +184,7 @@ add bash test-slot-behind.sh
 add bash test-slot-issue-claim.sh
 add bash test-slot-low-defects.sh
 add bash test-slot-number.sh
+add bash test-smoke-release-locale.sh
 add bash test-smoke-slot-locale.sh
 add bash test-spec-size-bash32.sh
 add bash test-spec-template.sh first
@@ -300,7 +302,8 @@ map tests/fixtures/template-board/* smoke-template-board.sh
 map tests/lint.sh smoke-release.sh,smoke-validate.sh,smoke-status.sh,smoke-check.sh,test-lintcopy-output.sh,test-story-dedup.sh,test-spec-template.sh,test-lint-words.sh,test-schema-described.sh
 map tests/smoke-check.sh test-lintcopy-output.sh
 map tests/smoke-history.sh test-restricted-path-git.sh
-map tests/test-ci-parts.sh smoke-check.sh,test-lintcopy-output.sh
+map tests/smoke-release.sh test-smoke-release-locale.sh
+map tests/test-ci-parts.sh smoke-check.sh,test-lintcopy-output.sh,test-ci-parts-sed-portable.sh
 map tests/test-spec-template.sh test-lintcopy-output.sh
 # affects: end
 MAP

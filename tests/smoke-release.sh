@@ -128,7 +128,7 @@ setup
   [ -z "$(git status --porcelain)" ] || fail "working tree not clean after prepare"
   [ "$(git rev-list --count main..release/v0.2.0)" = 1 ] || fail "expected exactly one commit on the release branch"
   [ "$(git log -1 --format=%s release/v0.2.0)" = "Release 0.2.0" ] || fail "wrong commit subject"
-  changed=$(git diff --name-only main release/v0.2.0 | sort | tr '\n' ' ')
+  changed=$(git diff --name-only main release/v0.2.0 | LC_ALL=C sort | tr '\n' ' ')
   [ "$changed" = ".claude-plugin/plugin.json CHANGELOG.md README.md " ] || fail "unexpected files changed: $changed"
   pj=$(gshow release/v0.2.0:.claude-plugin/plugin.json)
   case "$pj" in *'"version": "0.2.0",'*) ;; *) fail "plugin.json lacks the new version" ;; esac
