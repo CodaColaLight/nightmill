@@ -595,7 +595,8 @@ ev_case evname 's/^    name: claude plugin eval (not blocking)$/    name: claude
 ev_case evro 's/^    runs-on: ubuntu-latest$/    runs-on: macos-latest/' 'missing: runs-on: ubuntu-latest)'
 ev_case evcoe '/^    continue-on-error: true$/d' 'no job-level continue-on-error: true)'
 ev_case evcoestep '/^    continue-on-error: true$/d;/^    steps:$/,${s/^        - name: Run the eval suite$/        - continue-on-error: true\
-          name: Run the eval suite/}' 'no job-level continue-on-error: true)'
+          name: Run the eval suite/
+}' 'no job-level continue-on-error: true)'
 ev_case evnoif '/^    if: /d' 'no if: line that limits the job to schedule and workflow_dispatch)'
 ev_case evpr "s/^    if: .*\$/    if: github.event_name == 'pull_request' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'/" 'an if: line that is not exactly schedule and workflow_dispatch)'
 ev_case evpush "s/^    if: .*\$/    if: github.event_name != 'x'/" 'an if: line that is not exactly schedule and workflow_dispatch)'
