@@ -1,6 +1,6 @@
 # Iteration 104: test-lintcopy-output.sh runs its four regression pins without the whole scripts it nests
 
-Status: draft, awaiting approval (#496)
+Status: delivered in iteration 104 (PR #501)
 
 Story #496, epic #337 (fast verification loop). `tests/test-lintcopy-output.sh` takes longer than
 `verification.stepBudgetSeconds` (180 s) because it runs six whole bash scripts to reach four small regression pins.
