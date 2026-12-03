@@ -10,7 +10,8 @@
 #                              # the retrospective agent's findings block: the ones not concrete or similar to an issue
 #                              # are left out, the rest filed as one [Epic] and one [Story] each, as sub-issues, added
 #                              # to the board (no status or label set: Backlog comes from its workflow Item added);
-#                              # the kill switch and gate.sh before each create; the run recorded as --record does
+#                              # the kill switch and gate.sh --started <the stamp in seconds> before each create
+#                              # (the time limit of a run on no issue, part 3); the run recorded as --record does
 #   retro.sh -h | --help       # print the usage line on standard output and exit 0, in any position
 #
 # Run it from inside any checkout of the project. It reads the base branch's .claude/nightmill.json
@@ -249,7 +250,7 @@ if [ "$mode" = file ]; then
       echo "retro: stopped: the kill switch is set ($stopfile); $k of $m issues filed; not recorded" >&2
       exit 1
     fi
-    g=$(bash "$here/gate.sh" 2>&1); rc=$?
+    g=$(bash "$here/gate.sh" --started "$(ledger_epoch "$started")" 2>&1); rc=$?
     if [ "$rc" != 0 ]; then
       printf '%s\n' "$g" >&2
       echo "retro: stopped by the gate; $k of $m issues filed; not recorded" >&2

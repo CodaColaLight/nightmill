@@ -429,7 +429,7 @@ echo "== roles and models are described"
 # and a description in the schema; the example and this repository's config carry them; the README names them.
 # shellcheck source=scripts/lib/json.sh
 . scripts/lib/json.sh
-role_defaults="specWriter:opus specReviewer:opus tester:sonnet implementer:opus codeReviewer:opus fixer:opus worker:haiku"
+role_defaults="specWriter:opus specReviewer:opus tester:sonnet implementer:opus codeReviewer:opus fixer:opus worker:haiku retrospective:opus"
 rank_default="haiku sonnet opus fable"
 json_load schema/nightmill.schema.json
 for k in roles models review; do
@@ -703,13 +703,45 @@ for w in 'Cause:' 'Fix:' 'Test:'; do
   grep -qF -- "$w" skills/fix/SKILL.md || { echo "FAIL: skills/fix/SKILL.md: the fixer's result block lacks $w"; fail=1; }
 done
 # no agent file for the producers: the prompt is in the skill, the default model is in the schema. The agents are
-# the worker and the two reviewers (iterations 18 and 20), which need a tool list that keeps them read-only.
-for a in agents/*.md; do
-  case "$a" in
-    agents/worker.md|agents/code-reviewer.md|agents/spec-reviewer.md|agents/tester.md) ;;
-    *) echo "FAIL: $a: only the worker, the two reviewers and the tester have an agent file (the implementer's and the fixer's prompts are in the skills)"; fail=1 ;;
-  esac
-done
+# the worker, the two reviewers, the tester and the retrospective (iterations 18, 20 and 100), which need a tool list
+# that keeps them read-only. The rule lives in tests/test-agent-files.sh.
+bash tests/test-agent-files.sh "$PWD" || fail=1
+
+echo "== a retrospective agent reviews the code or the CI time (iteration 100)"
+# The agent file (read-only tools, its own model), the skill that launches it (the scope question, the gate, the filing,
+# never started by a model) and the findings form, the same in both (decision 8).
+ra=agents/retrospective.md
+rs=skills/retro/SKILL.md
+rfmt='^(Retro: findings \| no findings|Findings: <n>|Finding: <.*|Area: <.*|Context: <.*|Goal: <.*|Criterion: <.*|Evidence: <.*)$'
+if [ -f "$ra" ]; then
+  grep -qx 'name: retrospective' "$ra" || { echo "FAIL: $ra has no 'name: retrospective'"; fail=1; }
+  [ "$(sed -n 's/^tools:[[:space:]]*//p' "$ra" | head -1)" = "Read, Grep, Glob" ] || { echo "FAIL: $ra: the tools must be exactly 'Read, Grep, Glob' (no Bash, Write, Edit or Agent)"; fail=1; }
+  json_load schema/nightmill.schema.json
+  ra_default=$(json_get properties.roles.properties.retrospective.properties.model.default)
+  [ "$ra_default" = opus ] || { echo "FAIL: schema: roles.retrospective.model default is not opus"; fail=1; }
+  [ "$(sed -n 's/^model:[[:space:]]*//p' "$ra" | head -1)" = "$ra_default" ] || { echo "FAIL: $ra: model is not the schema default of roles.retrospective.model ($ra_default)"; fail=1; }
+  [ -n "$(grep -E "$rfmt" "$ra")" ] || { echo "FAIL: $ra has no line of the findings form"; fail=1; }
+else
+  echo "FAIL: $ra is missing"; fail=1
+fi
+if [ -f "$rs" ]; then
+  for w in 'nightmill:retrospective' 'roles.retrospective.model' 'gate.sh' 'retro.sh --file' 'retro: cannot check:'; do
+    grep -qF -- "$w" "$rs" || { echo "FAIL: $rs does not mention the retrospective item: $w"; fail=1; }
+  done
+  # a model must never start a retrospective: the flag is in the frontmatter (the awk of tests/test-story-invocable.sh)
+  rflag=$(awk '/^---[[:space:]]*$/ { n++; next } n == 1 && /^disable-model-invocation:[[:space:]]*true[[:space:]]*$/ { print "yes"; exit } n >= 2 { exit }' "$rs")
+  [ "$rflag" = yes ] || { echo "FAIL: skills/retro/SKILL.md: no disable-model-invocation: true (a model must never start a retrospective)"; fail=1; }
+  # the scope question and its three answers
+  grep -qF 'Which retrospective? Answer `code` (a full code review), `ci` (the CI time) or `both`.' "$rs" || { echo "FAIL: $rs does not ask 'Which retrospective? Answer \`code\` (a full code review), \`ci\` (the CI time) or \`both\`.'"; fail=1; }
+  grep -qx 'argument-hint: \[code | ci | both\]' "$rs" || { echo "FAIL: $rs: argument-hint is not [code | ci | both]"; fail=1; }
+  # the findings form is the same in the skill and the agent file
+  [ -n "$(grep -E "$rfmt" "$rs")" ] || { echo "FAIL: $rs has no line of the findings form"; fail=1; }
+  if [ -f "$ra" ] && [ "$(grep -E "$rfmt" "$rs")" != "$(grep -E "$rfmt" "$ra")" ]; then
+    echo "FAIL: the lines of the findings form differ between $rs and $ra"; fail=1
+  fi
+else
+  echo "FAIL: $rs is missing"; fail=1
+fi
 
 echo "== /spec hands the writing to a subagent"
 # /spec launches a specWriter subagent on the configured model (iteration 14): the keys, the result block, the merge

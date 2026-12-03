@@ -328,6 +328,37 @@ gate --issue 21; want_code 0 "no ledger"
 last_lines "no ledger" 'gate: spent on #21: $0.00 of $25.00' "gate: go"
 reset_ledger
 
+echo "== a run on no issue: --started"
+clock_at 1000
+now=$(cat "$NIGHTMILL_CLOCK_FILE")
+gate --started $((now - 181 * 60)); want_code 3 "started 181 minutes ago"
+has "$all" "gate: limit: the run has been working for 181 minutes; the limit is 180 (limits.minutesPerIssue)" "started 181 minutes ago"
+gate --started $((now - 179 * 60)); want_code 0 "started 179 minutes ago"
+gate --started $((now - 180 * 60)); want_code 3 "started exactly 180 minutes ago"
+gate --started $((now - 181 * 60)) --issue 21; want_code 2 "started with an issue"
+has "$err" "usage: gate.sh [--issue <n> | --started <seconds>] [--slot <s>] [--role <role> --turns <t>]" "started with an issue"
+gate --started 0; want_code 2 "started 0"
+has "$err" "usage: gate.sh [--issue <n> | --started <seconds>]" "started 0"
+gate --started 12x; want_code 2 "started 12x"
+has "$err" "usage: gate.sh [--issue <n> | --started <seconds>]" "started 12x"
+gate --started 5 --started 6; want_code 2 "two started"
+has "$err" "usage: gate.sh [--issue <n> | --started <seconds>]" "two started"
+gate --started; want_code 2 "started without a value"
+gate --help; want_code 0 "help names started"
+has "$out" "--started <seconds>" "help names started"
+set_cfg '"limits": { "paused": true }'
+gate --started $((now - 60)); want_code 1 "started under a pause"
+set_cfg ""
+clock_at 1
+
+echo "== the retrospective role"
+gate --role retrospective --turns 300; want_code 0 "retrospective 300"
+gate --role retrospective --turns 301; want_code 3 "retrospective 301"
+has "$all" "gate: limit: the retrospective role took 301 turns; the limit is 300 (limits.turnsPerRole.retrospective)" "retrospective 301"
+set_cfg '"limits": { "turnsPerRole": { "retrospective": 7 } }'
+gate --role retrospective --turns 8; want_code 3 "a configured retrospective limit"
+set_cfg ""
+
 echo "== usage"
 gate --turns 3; want_code 2 "turns without role"
 has "$err" "usage" "turns without role"

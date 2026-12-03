@@ -65,13 +65,14 @@ if [ -n "$lim" ]; then
     'the time of every other step, a check included, does' 'a whole number from 1 to 10080'; do
     [[ "$mpi" == *"$ph"* ]] || fail "schema: the description of limits.minutesPerIssue lacks: $ph"
   done
+  [[ "$mpi" == *'scripts/gate.sh --started'* ]] || fail "schema: the description of limits.minutesPerIssue lacks the scripts/gate.sh --started sentence (a run on no issue, iteration 100)"
   check_key "$(sub_entry "$lim" issuesPerRun)" limits.issuesPerRun integer 1 100 10
   check_key "$(sub_entry "$lim" costPerIssueUsd)" limits.costPerIssueUsd number 0.01 10000 25
   tpr=$(sub_entry "$lim" turnsPerRole)
   [ -n "$tpr" ] || fail "schema: limits.turnsPerRole is missing"
   n=$(printf '%s\n' "$tpr" | grep -o '"type": *"integer"' | wc -l | tr -d ' ')
-  [ "$n" = 8 ] || fail "schema: limits.turnsPerRole has $n integer keys, 8 expected"
-  for pair in session=200 specWriter=150 specReviewer=80 tester=150 implementer=300 codeReviewer=80 fixer=200 worker=40; do
+  [ "$n" = 9 ] || fail "schema: limits.turnsPerRole has $n integer keys, 9 expected"
+  for pair in session=200 specWriter=150 specReviewer=80 tester=150 implementer=300 codeReviewer=80 fixer=200 worker=40 retrospective=300; do
     k=${pair%=*}
     check_key "$(sub_entry "$tpr" "$k")" "limits.turnsPerRole.$k" integer 1 10000 "${pair#*=}"
   done
@@ -88,7 +89,7 @@ if [ -f "$example" ]; then
     kv "$ef" minutesPerIssue 180 || fail "templates/nightmill.example.json: limits.minutesPerIssue is not 180"
     kv "$ef" issuesPerRun 10 || fail "templates/nightmill.example.json: limits.issuesPerRun is not 10"
     kv "$ef" costPerIssueUsd 25 || fail "templates/nightmill.example.json: limits.costPerIssueUsd is not 25"
-    for pair in session=200 specWriter=150 specReviewer=80 tester=150 implementer=300 codeReviewer=80 fixer=200 worker=40; do
+    for pair in session=200 specWriter=150 specReviewer=80 tester=150 implementer=300 codeReviewer=80 fixer=200 worker=40 retrospective=300; do
       kv "$ef" "${pair%=*}" "${pair#*=}" || fail "templates/nightmill.example.json: limits.turnsPerRole.${pair%=*} is not ${pair#*=}"
     done
   fi
@@ -106,6 +107,8 @@ else
     *'(`minutesPerIssue`, default 180, 1 to 10080: working minutes; the time after the slot reports `stopped`, `handed-over` or `done` until its next ledger line does not count)'*) ;;
     *) fail "README.md: the limits row lacks the working-minutes text of iteration 84" ;;
   esac
+  case "$row" in *retrospective*) ;; *) fail "README.md: the limits row lacks retrospective" ;; esac
+  case "$row" in *'gate.sh --started'*) ;; *) fail "README.md: the limits row lacks the gate.sh --started text (iteration 100)" ;; esac
   # the defaults are the schema's
   for pair in minutesPerIssue=180 issuesPerRun=10 costPerIssueUsd=25; do
     k=${pair%=*}

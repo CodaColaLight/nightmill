@@ -52,10 +52,12 @@ not a conversation.
 | `/nightmill:models` | One table of each agent role's model, where it comes from (the config or the default), its effort, its rank and whether the reviewer pairings hold. Read-only. |
 | `/nightmill-slots [off]` | Opens a read-only pane beside the chat with every slot and its agent (running, stalled, unknown), rereading them every `panelRefreshSeconds`; `off` closes it. Needs Claude Code 2.1.287 or later (see "Watching the run beside the chat"). |
 | `/nightmill:control` | One pass of the opt-in load controller: measures the load and, in `apply` mode, raises or lowers the agent limit within the configured bounds; `/loop 5m /nightmill:control` runs it in a session. |
+| `/nightmill:retro [code\|ci\|both]` | A retrospective, started only by the maintainer: asks for the scope unless it is given (a full code review, the CI time, or both), launches the read-only `retrospective` agent under the gate and the kill switch, and files its new, concrete findings as stories under one epic, in Backlog, with `scripts/retro.sh --file` ([Retrospectives](#retrospectives)). |
 | `/nightmill:check` | Runs the project's check command and fixes the cause of a failure. |
 | `/nightmill:init` | The install chat: detects what `gh` and the repository can tell, asks the rest one question at a time, shows one plan and, after one confirmation, creates the board with its columns view, the labels, the config, the issue forms, the CLAUDE.md snippet and the permission rules. |
 | `workflow` skill | The process rules. Claude loads it when it touches an issue, a spec, a slot or a PR. |
 | `worker` agent | A cheap subagent for mechanical, fully specified jobs. |
+| `retrospective` agent | Reviews the code or the CI time for `/nightmill:retro` and reports findings in a fixed form; it can only read. |
 | `scripts/slot.sh` | Permanent worktree slots: `--take <branch> [--issue N --kind story\|bug]`, `--release N`, `--abandon N`, `--reap`, `--status`, `--capacity`, `--report <step>`, `--run-check --slot N [--affected]`. |
 | `scripts/stages.sh` | Read-only: the time a story spent in each stage, from the slots' record `ledger.tsv`, for one issue (`--issue N`) or the last N takes (`--last N`). |
 | `scripts/history.sh` | Read-only: how the work went in a window - time per board status, fix rounds and check fix rounds, cost per issue, slot utilisation - from `ledger.tsv` and the board's status changes, as text, JSON (`--json`) or one static page (`--html <dir>`). |
@@ -533,7 +535,7 @@ The schema documents every key; the short version:
 | `iterations` | Spec directory and name pattern, CHANGELOG path, milestone pattern, decisions directory, and the most lines a spec may have (`maxSpecLines`, default 0: no limit) |
 | `verification` | The check command, which paths also need a manual check and what that check is, an optional bench rule, how many steps of the check run at once (`checkJobs`, default 4, for a check that reads it), and the platform the project runs on (`platform`: `windows`, `unix` or `all`, default `all`, for a check that reads it; nightmill's own check does not read it and runs the bash tests on every platform), and the time budget of the check (`checkBudgetSeconds`, one run, and `stepBudgetSeconds`, one step; default 0: no budget, for a check that reads them; nightmill's own check prints an OVER BUDGET line and does not fail) and the epic whose stories /spec and /next take without asking while the check is over budget (`budgetEpic`, default 0: none) |
 | `escalation.storyTriggers` | Kinds of change that make a bug a story and block auto-merge |
-| `roles` | The model of each agent role (`roles.<role>.model`, an alias the Agent tool takes: `sonnet`, `opus`, `haiku` or `fable`) and, optionally, its reasoning effort (`roles.<role>.effort`: `low`, `medium`, `high`, `xhigh` or `max`, the values the Agent tool takes; default not set: no effort is passed and the role runs at its usual effort): `specWriter`, `specReviewer`, `tester`, `implementer`, `codeReviewer`, `fixer`, `worker` |
+| `roles` | The model of each agent role (`roles.<role>.model`, an alias the Agent tool takes: `sonnet`, `opus`, `haiku` or `fable`) and, optionally, its reasoning effort (`roles.<role>.effort`: `low`, `medium`, `high`, `xhigh` or `max`, the values the Agent tool takes; default not set: no effort is passed and the role runs at its usual effort): `specWriter`, `specReviewer`, `tester`, `implementer`, `codeReviewer`, `fixer`, `worker`, `retrospective` |
 | `models.ranking` | The models from weakest to strongest, for judging that a reviewer is at least as strong as the role it reviews |
 | `review.maxFixRounds` | How many fix rounds a producer gets after a review, and how many check fix rounds a pull request gets after a red check, over every run (default 3) |
 | `review.watchChecksMinutes` | Minutes a skill watches its pull request's checks after enabling auto-merge, per push (default 30) |
@@ -543,7 +545,7 @@ The schema documents every key; the short version:
 | `worktrees` | Slot root, count, port bases, warm-up commands (bash syntax: both `slot.*` and `new-worktree.*` run each in bash), run hints, and `stalledAfterMinutes` (default 30): the minutes without a report after which a busy slot's agent counts as stalled, and `reportRefreshMinutes` (default 5): the minutes between the refreshes of a busy slot's report time while `slot.sh --run-check` runs the check in it, and `dashboardRefreshSeconds` (default 60): how often `scripts/dashboard.*` rewrites the page in the browser, and `panelRefreshSeconds` (default 15): how often the slots pane beside the chat reads the slots again, and specWarmup (default false): run the warm-up when /spec takes a slot, which it otherwise skips |
 | `unattended` | For `scripts/drive.*`: the most minutes one driver run starts steps for (`maxMinutes`, default 240) and the issue its summary is posted on (`summaryIssue`, no default: printed only) |
 | `retro` | When a retrospective is due (`scripts/retro.*`): after this many stories have merged since the last one (`afterStories`, default 10, 0 to 1000; 0: never by count), and when the median CI time of the last 10 merged code pull requests is above this many minutes (`ciMinutes`, default 15, 0 to 1440; 0: never by CI time). Read from the base branch only |
-| `limits` | The pause flag (`paused`, default false) and the limits of every run: minutes per issue (`minutesPerIssue`, default 180, 1 to 10080: working minutes; the time after the slot reports `stopped`, `handed-over` or `done` until its next ledger line does not count), turns per launch of each role and of a headless session per issue (`turnsPerRole.<role>`, default `session` 200, `specWriter` 150, `specReviewer` 80, `tester` 150, `implementer` 300, `codeReviewer` 80, `fixer` 200, `worker` 40), issues per run (`issuesPerRun`, default 10), cost per issue (`costPerIssueUsd`, default 25). Read from the base branch only ([Limits and the kill switch](#limits-and-the-kill-switch)) |
+| `limits` | The pause flag (`paused`, default false) and the limits of every run: minutes per issue (`minutesPerIssue`, default 180, 1 to 10080: working minutes; the time after the slot reports `stopped`, `handed-over` or `done` until its next ledger line does not count); with gate.sh --started, a run on no issue (/nightmill:retro) counts the minutes since its start, turns per launch of each role and of a headless session per issue (`turnsPerRole.<role>`, default `session` 200, `specWriter` 150, `specReviewer` 80, `tester` 150, `implementer` 300, `codeReviewer` 80, `fixer` 200, `worker` 40, `retrospective` 300), issues per run (`issuesPerRun`, default 10), cost per issue (`costPerIssueUsd`, default 25). Read from the base branch only ([Limits and the kill switch](#limits-and-the-kill-switch)) |
 
 Keys are matched by their exact spelling (`Slots` is not `slots`; `validate-config` warns about it),
 and an empty string for a label, a status name or `verification.manualCheckText` counts as not set.
@@ -552,7 +554,7 @@ and an empty string for a label, a status name or `verification.manualCheckText`
 
 ### Agent roles and models
 
-Seven agent roles each run on a model the config names. All of `roles`, `models` and `review` are optional, and
+Eight agent roles each run on a model the config names. All of `roles`, `models` and `review` are optional, and
 so is every key inside them: a role that is absent, or whose `model` is empty, takes its default.
 
 | Role | Does | Default model | Default effort |
@@ -564,6 +566,7 @@ so is every key inside them: a role that is absent, or whose `model` is empty, t
 | `codeReviewer` | Reviews the change before the pull request opens | `opus` | not set |
 | `fixer` | Fixes a bug | `opus` | not set |
 | `worker` | Does mechanical, fully specified jobs (the `worker` agent) | `haiku` | not set |
+| `retrospective` | Reviews the code or the CI time for `/nightmill:retro` and reports findings, read-only (the `retrospective` agent); not compared with any role | `opus` | not set |
 
 `specReviewer` reviews `specWriter`; `codeReviewer` reviews `implementer` and `fixer`. A reviewer should rank at
 least as high as each role it reviews. The rank comes from `models.ranking`, the models from weakest to
@@ -789,6 +792,32 @@ object on one line (durations in seconds, money with two decimals, `null` for `-
 file, `<dir>/index.html`, with the same tables and a bar per status and per slot: one `<style>` block, no script, no
 link, nothing loaded, so it opens without a network or a server; open it yourself, the script opens no browser.
 Spec review rounds (a spec's slot is abandoned, so its rounds count toward no issue; its time counts toward the slots) and headless runs started by hand (no `run` line) are not in it.
+
+### Retrospectives
+
+A retrospective looks back over the merged work and files what it finds as stories. Nothing runs it on its own: no
+schedule, no driver step and no model starts it (`/nightmill:retro` carries `disable-model-invocation: true`); the
+maintainer types `/nightmill:retro`.
+
+- **When it is due:** `scripts/retro.sh` says so when `retro.afterStories` (default 10) stories have merged since the
+  last retrospective, counted from the merged pull requests and the `free` lines of the slots' record `ledger.tsv`, or
+  when the median CI time of the last 10 merged code pull requests is above `retro.ciMinutes` (default 15) minutes.
+  0 turns a trigger off. `/nightmill:status` and the driver's summary show the line; neither runs a retrospective.
+- **The record:** each retrospective is a `retro` line in `ledger.tsv` (its start, its scope, the epic and the number
+  of stories filed). A code review resets the story count, a CI review the CI window, `both` both.
+- **The scopes:** `code` (a full code review: drift between modules, duplicated or dead code, tests that pin wording,
+  broken invariants, documents out of step), `ci` (the CI time: `retro.sh --ci`, the local check record, the CI
+  workflow and the check script) or `both`. Without an argument the skill asks which.
+- **The agent:** `retrospective` (`agents/retrospective.md`) can only read (`Read, Grep, Glob`), runs on
+  `roles.retrospective.model` (default `opus`) and its effort, and its turns are bounded by
+  `limits.turnsPerRole.retrospective` (default 300). It ends with a fixed findings block, at most 10 findings.
+- **The limits:** the skill runs the gate before it starts and after the agent returns, and checks the kill switch;
+  `gate.sh --started <seconds>` bounds the run's minutes by `limits.minutesPerIssue`, as there is no issue.
+- **The filing:** `scripts/retro.sh --file` leaves out a finding without a concrete, testable criterion or with an
+  evidence that does not exist, and one similar to an existing issue (the search of `/nightmill:story`). It files one
+  `[Epic] Retrospective <day>: <scope>` and one story per finding left, from the issue forms, as sub-issues of the epic,
+  and adds them to the board, checking the kill switch and the gate before each one. It sets no status: Backlog comes
+  from the board's workflow "Item added", and the stories go through `/nightmill:spec` like any other.
 
 ### Watching the run in a browser
 
@@ -1185,8 +1214,8 @@ run, driver or not ([#165](https://github.com/CodaColaLight/nightmill/issues/165
 | | Kill switch | Pause flag |
 |---|---|---|
 | Where | the file `.git/nightmill-stop` | `limits.paused` in the base branch's config, or the label `paused` on the issue's epic |
-| Reaches | the driver on this machine | every skill that changes anything and every driver, on every machine |
-| Read by | the driver, before each step | `scripts/gate.*`: the skills before every step, the driver before every step |
+| Reaches | the driver and `/nightmill:retro` on this machine | every skill that changes anything and every driver, on every machine |
+| Read by | the driver, before each step; `/nightmill:retro` at its start and `retro.sh --file` before each issue it creates | `scripts/gate.*`: the skills before every step, the driver before every step |
 | Set by | `touch .git/nightmill-stop` | a merged change of the config, or the label on the epic |
 | Effect | the driver starts no further step | no further step starts; a running skill stops at its next step |
 

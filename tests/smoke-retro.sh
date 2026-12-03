@@ -518,7 +518,7 @@ grep -q '`looks` becomes `look`, `issues` becomes `issue`, `class` stays' "$SKIL
 
 # --- the project for filing: labels that differ from the defaults, areas, invariants, a manual check text ---
 FILE_INV='["Generic", "Bash only"]'
-STARTED=2026-11-20T08:00:00Z
+STARTED=$(ledger_stamp 1800000000) # the fake clock's now: the gate (--started) reads it, so a run that has just begun files
 file_cfg() { # file_cfg [status field] [extra members after worktrees]
   local sf=${1:-Status} extra=${2:-}
   mkdir -p "$main/.claude" "$main/scripts"
@@ -923,7 +923,7 @@ items_json status 500:Backlog 501:Backlog 502:Backlog > "$GH_ITEMS"
 run_file "$FIX/findings-two.txt" code "$STARTED"
 [ "$code" = 0 ] || fail "files: exit $code: $(cat "$c/both.txt")"
 [ "$(grep -c '' "$CAP/created.tsv")" = 3 ] || fail "files: not 3 issues created: $(cat "$CAP/created.tsv")"
-[ "$(sed -n 1p "$CAP/created.tsv")" = "500	[Epic] Retrospective 2026-11-20: code review	kind:epic	acme/widgets" ] || fail "files: the epic is [$(sed -n 1p "$CAP/created.tsv")]"
+[ "$(sed -n 1p "$CAP/created.tsv")" = "500	[Epic] Retrospective 2027-01-15: code review	kind:epic	acme/widgets" ] || fail "files: the epic is [$(sed -n 1p "$CAP/created.tsv")]"
 [ "$(sed -n 2p "$CAP/created.tsv")" = "501	[Story] Cleanup script skips hidden directories	kind:story,wants-spec,area/scripts	acme/widgets" ] || fail "files: the first story is [$(sed -n 2p "$CAP/created.tsv")]"
 [ "$(sed -n 3p "$CAP/created.tsv")" = "502	[Story] Docs index lists a removed page	kind:story,wants-spec,area/docs	acme/widgets" ] || fail "files: the second story is [$(sed -n 3p "$CAP/created.tsv")]"
 [ "$(grep -c '^issue create' "$GH_LOG")" = 3 ] || fail "files: not 3 issue create calls: $(cat "$GH_LOG")"
@@ -1007,7 +1007,7 @@ for spec in "ci|CI time" "both|code review and CI time"; do
   reset_ledger
   run_file "$FIX/findings-two.txt" "$sc" "$STARTED"
   [ "$code" = 0 ] || fail "scope $sc: exit $code: $(cat "$c/both.txt")"
-  [ "$(sed -n 1p "$CAP/created.tsv" | cut -f2)" = "[Epic] Retrospective 2026-11-20: $txt" ] || fail "scope $sc: the epic is [$(sed -n 1p "$CAP/created.tsv")]"
+  [ "$(sed -n 1p "$CAP/created.tsv" | cut -f2)" = "[Epic] Retrospective 2027-01-15: $txt" ] || fail "scope $sc: the epic is [$(sed -n 1p "$CAP/created.tsv")]"
   want_section "scope $sc" "$CAP/body-501.md" Context "the cleanup pass ignores dot folders, so stale files stay
 
 Found by the retrospective started $STARTED ($txt)."
@@ -1061,5 +1061,47 @@ rm -f "$main/.git/nightmill-stop"
 need_line "the kill switch" "retro: stopped: the kill switch is set ($main/.git/nightmill-stop); 0 of 3 issues filed; not recorded"
 no_create "the kill switch"
 no_record "the kill switch"
+
+echo "== files: the time limit of a run on no issue (gate.sh --started, part 3)"
+# the gate reads now through ledger_clock (1800000000, 2027-01-15T08:00:00Z); a retrospective that began in 2000 has
+# worked for 14221920 minutes, far above limits.minutesPerIssue, so nothing is created and nothing recorded
+file_cfg Status
+reset_ledger
+run_file "$FIX/findings-two.txt" code 2000-01-01T00:00:00Z
+[ "$code" = 1 ] || fail "started long ago: exit $code, 1 expected: $(cat "$c/both.txt")"
+grep -q '^gate: limit: the run has been working for ' "$c/both.txt" || fail "started long ago: the gate's limit line is missing: $(cat "$c/both.txt")"
+need_line "started long ago" "retro: stopped by the gate; 0 of 3 issues filed; not recorded"
+no_create "started long ago"
+no_record "started long ago"
+# a stamp of the clock's now (never date -u) reaches the gate converted to seconds and files
+reset_ledger
+run_file "$FIX/findings-two.txt" code "$(ledger_stamp 1800000000)"
+[ "$code" = 0 ] || fail "started now: exit $code, 0 expected: $(cat "$c/both.txt")"
+[ "$(grep -c '^issue create' "$GH_LOG")" = 3 ] || fail "started now: not 3 issue create calls: $(cat "$GH_LOG")"
+# a start just under the limit goes, one at the limit stops (the default is 180 minutes)
+reset_ledger
+run_file "$FIX/findings-two.txt" code "$(ledger_stamp $((1800000000 - 179 * 60)))"
+[ "$code" = 0 ] || fail "started 179 minutes ago: exit $code, 0 expected: $(cat "$c/both.txt")"
+reset_ledger
+run_file "$FIX/findings-two.txt" code "$(ledger_stamp $((1800000000 - 180 * 60)))"
+[ "$code" = 1 ] || fail "started 180 minutes ago: exit $code, 1 expected: $(cat "$c/both.txt")"
+no_create "started 180 minutes ago"
+
+echo "== the agent files: only the five named ones (part 3, decision 13)"
+AF="$here/tests/test-agent-files.sh"
+[ -f "$AF" ] || fail "tests/test-agent-files.sh does not exist"
+[ -f "$here/agents/retrospective.md" ] || fail "agents/retrospective.md does not exist"
+rm -rf "$c/af"; mkdir -p "$c/af"
+cp -R "$here/agents" "$c/af/agents"
+[ -f "$c/af/agents/retrospective.md" ] || fail "agent files: the copy of agents/ has no retrospective.md"
+afout=$(bash "$AF" "$c/af" 2>&1); afcode=$?
+[ "$afcode" = 0 ] || fail "agent files: the repository's agents fail the rule (exit $afcode): $afout"
+bash "$AF" >/dev/null 2>&1 || fail "agent files: tests/test-agent-files.sh fails on this repository"
+printf -- '---\nname: other\n---\n' > "$c/af/agents/other.md"
+afout=$(bash "$AF" "$c/af" 2>&1); afcode=$?
+[ "$afcode" = 1 ] || fail "agent files: agents/other.md gives exit $afcode, 1 expected: $afout"
+grep -qF "FAIL: agents/other.md: only the worker, the two reviewers, the tester and the retrospective have an agent file (the implementer's and the fixer's prompts are in the skills)" <<<"$afout" || fail "agent files: the FAIL line for agents/other.md is missing: $afout"
+rm -f "$c/af/agents/other.md"
+bash "$AF" "$c/af" >/dev/null 2>&1 || fail "agent files: without agents/other.md the rule fails"
 
 echo "SMOKE-RETRO OK"

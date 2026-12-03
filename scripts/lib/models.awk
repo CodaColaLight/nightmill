@@ -66,7 +66,7 @@ BEGIN {
   if (!croot) { print "models: " cfile ": not valid JSON (" jerr ")" > "/dev/stderr"; exit 2 }
   if (jk[croot] != "object") { print "models: " cfile ": not a JSON object" > "/dev/stderr"; exit 2 }
 
-  nroles = split("specWriter specReviewer tester implementer codeReviewer fixer worker", roles, " ")
+  nroles = split("specWriter specReviewer tester implementer codeReviewer fixer worker retrospective", roles, " ")
   does["specWriter"] = "writes the spec of a Ready story"
   does["specReviewer"] = "reviews specWriter"
   does["tester"] = "writes the failing tests before the code"
@@ -74,6 +74,7 @@ BEGIN {
   does["codeReviewer"] = "reviews implementer and fixer"
   does["fixer"] = "fixes a bug"
   does["worker"] = "does mechanical, fully specified jobs"
+  does["retrospective"] = "reviews the code or the CI time"
 
   # the effective ranking
   rk = mch(mch(croot, "models"), "ranking")
