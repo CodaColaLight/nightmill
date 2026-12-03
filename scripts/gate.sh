@@ -2,7 +2,7 @@
 # scripts/gate.sh - may the next step start? The pause flag and the limits of a run (nightmill, iteration 53, #165).
 # The rules and the texts are in docs/specs/iteration-53-run-limits.md (decision 3).
 #
-#   gate.sh [--issue <n>] [--slot <s>] [--role <role> --turns <t>]
+#   gate.sh [--issue <n> | --started <seconds>] [--slot <s>] [--role <role> --turns <t>]
 #   gate.sh -h | --help        # print the usage line on standard output and exit 0, in any position
 #
 # Run it from inside any checkout of the project. It reads the base branch's .claude/nightmill.json
@@ -21,22 +21,26 @@
 #   "gate: spent on #<n>: $<x> of $<l>", and "gate: go".
 # Exit code 0 go, 1 the project is paused, 2 cannot check (also a usage error), 3 a limit is breached, 4 the issue's
 # epic is paused.
+# --started <seconds> (iteration 100, #387, decision 15 of docs/specs/iteration-100-retrospective.md): the start of a
+# run that works on no issue (/nightmill:retro), seconds since 1970; after the pause checks the gate exits 3 when the
+# whole minutes since it are at least limits.minutesPerIssue. It cannot go with --issue.
 set -uo pipefail
-usage_text="usage: gate.sh [--issue <n>] [--slot <s>] [--role <role> --turns <t>]"
+usage_text="usage: gate.sh [--issue <n> | --started <seconds>] [--slot <s>] [--role <role> --turns <t>]"
 for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
 
 usage() { echo "$usage_text" >&2; exit 2; }
 
-issue=""; slot=""; role=""; turns=""
+issue=""; slot=""; role=""; turns=""; started=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --issue|--slot|--turns)
+    --issue|--slot|--turns|--started)
       [ $# -ge 2 ] || usage
       [[ "$2" =~ ^[1-9][0-9]{0,9}$ ]] || usage
       case "$1" in
         --issue) [ -z "$issue" ] || usage; issue=$2 ;;
         --slot) [ -z "$slot" ] || usage; slot=$2 ;;
         --turns) [ -z "$turns" ] || usage; turns=$2 ;;
+        --started) [ -z "$started" ] || usage; started=$2 ;;
       esac
       shift ;;
     --role)
@@ -51,6 +55,7 @@ while [ $# -gt 0 ]; do
 done
 if [ -n "$role" ] && [ -z "$turns" ]; then usage; fi
 if [ -z "$role" ] && [ -n "$turns" ]; then usage; fi
+if [ -n "$issue" ] && [ -n "$started" ]; then usage; fi
 
 here=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=scripts/lib/json.sh
@@ -114,12 +119,12 @@ if [ -n "$r" ]; then
   paused=$val
 fi
 minutes=$(whole minutesPerIssue 1 10080 180) || exit 2
-roles="session specWriter specReviewer tester implementer codeReviewer fixer worker"
+roles="session specWriter specReviewer tester implementer codeReviewer fixer worker retrospective"
 role_limit=""
 for rl in $roles; do
   case $rl in
     session) d=200 ;; specWriter) d=150 ;; specReviewer) d=80 ;; tester) d=150 ;;
-    implementer) d=300 ;; codeReviewer) d=80 ;; fixer) d=200 ;; *) d=40 ;;
+    implementer) d=300 ;; codeReviewer) d=80 ;; fixer) d=200 ;; retrospective) d=300 ;; *) d=40 ;;
   esac
   v=$(whole "turnsPerRole.$rl" 1 10000 "$d") || exit 2
   [ "$rl" != "$role" ] || role_limit=$v
@@ -231,6 +236,17 @@ if [ -n "$issue" ]; then
       echo "gate: limit: #$issue has been worked on for $el minutes in this run; the limit is $minutes (limits.minutesPerIssue)"
       exit 3
     fi
+  fi
+fi
+
+# --- 6b. the minutes of a run on no issue (--started, iteration 100 decision 15) ---
+if [ -n "$started" ]; then
+  ledger_clock
+  # shellcheck disable=SC2154
+  el=$(( (ledger_s - started) / 60 )); [ "$el" -ge 0 ] || el=0
+  if [ "$el" -ge "$minutes" ]; then
+    echo "gate: limit: the run has been working for $el minutes; the limit is $minutes (limits.minutesPerIssue)"
+    exit 3
   fi
 fi
 

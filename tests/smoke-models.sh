@@ -30,6 +30,7 @@ declare -A DOES=(
   [codeReviewer]='reviews implementer and fixer'
   [fixer]='fixes a bug'
   [worker]='does mechanical, fully specified jobs'
+  [retrospective]='reviews the code or the CI time'
 )
 
 # table <role|model|from|rank|check[|effort]>...: the expected table, with the padding worked out here (an oracle written
@@ -69,11 +70,11 @@ $want"
 
 DEF_ROWS=(
   'specWriter|opus|default|3|-' 'specReviewer|opus|default|3|ok' 'tester|sonnet|default|2|-'
-  'implementer|opus|default|3|-' 'codeReviewer|opus|default|3|ok' 'fixer|opus|default|3|-' 'worker|haiku|default|1|-'
+  'implementer|opus|default|3|-' 'codeReviewer|opus|default|3|ok' 'fixer|opus|default|3|-' 'worker|haiku|default|1|-' 'retrospective|opus|default|3|-'
 )
 CFG_ROWS=(
   'specWriter|opus|config|3|-' 'specReviewer|opus|config|3|ok' 'tester|sonnet|config|2|-'
-  'implementer|opus|config|3|-' 'codeReviewer|opus|config|3|ok' 'fixer|opus|config|3|-' 'worker|haiku|config|1|-'
+  'implementer|opus|config|3|-' 'codeReviewer|opus|config|3|ok' 'fixer|opus|config|3|-' 'worker|haiku|config|1|-' 'retrospective|opus|config|3|-'
 )
 RK_CFG='ranking: haiku < sonnet < opus < fable (config)'
 SW='"specWriter": { "model": "opus", "effort": "" }'; SR='"specReviewer": { "model": "opus", "effort": "" }'
@@ -81,14 +82,15 @@ CR='"codeReviewer": { "model": "opus", "effort": "" }'; RK='"ranking": ["haiku",
 
 echo "== no keys prints the defaults and says so"
 want1=$(cat <<'EOF'
-role          does                                      model   from     effort   rank  check
-specWriter    writes the spec of a Ready story          opus    default  not set  3     -
-specReviewer  reviews specWriter                        opus    default  not set  3     ok
-tester        writes the failing tests before the code  sonnet  default  not set  2     -
-implementer   writes the code of an Approved story      opus    default  not set  3     -
-codeReviewer  reviews implementer and fixer             opus    default  not set  3     ok
-fixer         fixes a bug                               opus    default  not set  3     -
-worker        does mechanical, fully specified jobs     haiku   default  not set  1     -
+role           does                                      model   from     effort   rank  check
+specWriter     writes the spec of a Ready story          opus    default  not set  3     -
+specReviewer   reviews specWriter                        opus    default  not set  3     ok
+tester         writes the failing tests before the code  sonnet  default  not set  2     -
+implementer    writes the code of an Approved story      opus    default  not set  3     -
+codeReviewer   reviews implementer and fixer             opus    default  not set  3     ok
+fixer          fixes a bug                               opus    default  not set  3     -
+worker         does mechanical, fully specified jobs     haiku   default  not set  1     -
+retrospective  reviews the code or the CI time           opus    default  not set  3     -
 
 ranking: haiku < sonnet < opus < fable (default)
 pairings: ok
@@ -103,14 +105,15 @@ run "example" "$ex" "$(table "${CFG_ROWS[@]}")"$'\n\n'"$RK_CFG"$'\npairings: ok'
 
 echo "== a reviewer below its producer is flagged"
 want3=$(cat <<'EOF'
-role          does                                      model   from     effort   rank  check
-specWriter    writes the spec of a Ready story          opus    config   not set  3     -
-specReviewer  reviews specWriter                        sonnet  config   not set  2     BELOW specWriter
-tester        writes the failing tests before the code  sonnet  default  not set  2     -
-implementer   writes the code of an Approved story      opus    default  not set  3     -
-codeReviewer  reviews implementer and fixer             opus    default  not set  3     ok
-fixer         fixes a bug                               opus    default  not set  3     -
-worker        does mechanical, fully specified jobs     haiku   default  not set  1     -
+role           does                                      model   from     effort   rank  check
+specWriter     writes the spec of a Ready story          opus    config   not set  3     -
+specReviewer   reviews specWriter                        sonnet  config   not set  2     BELOW specWriter
+tester         writes the failing tests before the code  sonnet  default  not set  2     -
+implementer    writes the code of an Approved story      opus    default  not set  3     -
+codeReviewer   reviews implementer and fixer             opus    default  not set  3     ok
+fixer          fixes a bug                               opus    default  not set  3     -
+worker         does mechanical, fully specified jobs     haiku   default  not set  1     -
+retrospective  reviews the code or the CI time           opus    default  not set  3     -
 
 ranking: haiku < sonnet < opus < fable (default)
 pairings: 1 below, 0 not ranked
@@ -122,53 +125,53 @@ run "spec reviewer below" "$case3" "$want3"
 echo "== the code reviewer below both producers"
 case4=$(edit "$ex" "$CR" '"codeReviewer": { "model": "haiku", "effort": "" }')
 run "code reviewer below" "$case4" "$(table 'specWriter|opus|config|3|-' 'specReviewer|opus|config|3|ok' 'tester|sonnet|config|2|-' \
-  'implementer|opus|config|3|-' 'codeReviewer|haiku|config|1|BELOW implementer, fixer' 'fixer|opus|config|3|-' 'worker|haiku|config|1|-')"$'\n\n'"$RK_CFG"$'\npairings: 2 below, 0 not ranked'
+  'implementer|opus|config|3|-' 'codeReviewer|haiku|config|1|BELOW implementer, fixer' 'fixer|opus|config|3|-' 'worker|haiku|config|1|-' 'retrospective|opus|config|3|-')"$'\n\n'"$RK_CFG"$'\npairings: 2 below, 0 not ranked'
 
 echo "== a model that is not in the ranking is flagged"
 case5a=$(edit "$ex" "$SR" '"specReviewer": { "model": "mystery", "effort": "" }')
 run "unranked reviewer" "$case5a" "$(table 'specWriter|opus|config|3|-' 'specReviewer|mystery|config|-|NOT RANKED' 'tester|sonnet|config|2|-' \
-  'implementer|opus|config|3|-' 'codeReviewer|opus|config|3|ok' 'fixer|opus|config|3|-' 'worker|haiku|config|1|-')"$'\n\n'"$RK_CFG"$'\npairings: 0 below, 1 not ranked'
+  'implementer|opus|config|3|-' 'codeReviewer|opus|config|3|ok' 'fixer|opus|config|3|-' 'worker|haiku|config|1|-' 'retrospective|opus|config|3|-')"$'\n\n'"$RK_CFG"$'\npairings: 0 below, 1 not ranked'
 case5b=$(edit "$ex" '"implementer": { "model": "opus", "effort": "" }' '"implementer": { "model": "mystery", "effort": "" }')
 run "unranked producer" "$case5b" "$(table 'specWriter|opus|config|3|-' 'specReviewer|opus|config|3|ok' 'tester|sonnet|config|2|-' \
-  'implementer|mystery|config|-|NOT RANKED' 'codeReviewer|opus|config|3|ok' 'fixer|opus|config|3|-' 'worker|haiku|config|1|-')"$'\n\n'"$RK_CFG"$'\npairings: 0 below, 1 not ranked'
+  'implementer|mystery|config|-|NOT RANKED' 'codeReviewer|opus|config|3|ok' 'fixer|opus|config|3|-' 'worker|haiku|config|1|-' 'retrospective|opus|config|3|-')"$'\n\n'"$RK_CFG"$'\npairings: 0 below, 1 not ranked'
 
 echo "== tester and worker are never flagged"
 run "tester and worker" "$(edit "$(edit "$ex" '"tester": { "model": "sonnet", "effort": "" }' '"tester": { "model": "haiku", "effort": "" }')" '"worker": { "model": "haiku", "effort": "" }' '"worker": { "model": "mystery", "effort": "" }')" \
   "$(table 'specWriter|opus|config|3|-' 'specReviewer|opus|config|3|ok' 'tester|haiku|config|1|-' \
-  'implementer|opus|config|3|-' 'codeReviewer|opus|config|3|ok' 'fixer|opus|config|3|-' 'worker|mystery|config|-|-')"$'\n\n'"$RK_CFG"$'\npairings: ok'
+  'implementer|opus|config|3|-' 'codeReviewer|opus|config|3|ok' 'fixer|opus|config|3|-' 'worker|mystery|config|-|-' 'retrospective|opus|config|3|-')"$'\n\n'"$RK_CFG"$'\npairings: ok'
 
 echo "== same level in one ranking entry"
 same=$(edit "$(edit "$ex" "$RK" '"ranking": ["haiku", "sonnet", "opus=claude-opus-5-5", "fable"]')" "$SW" '"specWriter": { "model": "claude-opus-5-5", "effort": "" }')
 run "same level" "$same" "$(table 'specWriter|claude-opus-5-5|config|3|-' 'specReviewer|opus|config|3|ok' 'tester|sonnet|config|2|-' \
-  'implementer|opus|config|3|-' 'codeReviewer|opus|config|3|ok' 'fixer|opus|config|3|-' 'worker|haiku|config|1|-')"$'\n\nranking: haiku < sonnet < opus=claude-opus-5-5 < fable (config)\npairings: ok'
+  'implementer|opus|config|3|-' 'codeReviewer|opus|config|3|ok' 'fixer|opus|config|3|-' 'worker|haiku|config|1|-' 'retrospective|opus|config|3|-')"$'\n\nranking: haiku < sonnet < opus=claude-opus-5-5 < fable (config)\npairings: ok'
 
 echo "== an empty model takes the default"
 run "empty model" "$(edit "$ex" "$SR" '"specReviewer": { "model": "", "effort": "" }')" "$(table 'specWriter|opus|config|3|-' 'specReviewer|opus|default|3|ok' 'tester|sonnet|config|2|-' \
-  'implementer|opus|config|3|-' 'codeReviewer|opus|config|3|ok' 'fixer|opus|config|3|-' 'worker|haiku|config|1|-')"$'\n\n'"$RK_CFG"$'\npairings: ok'
+  'implementer|opus|config|3|-' 'codeReviewer|opus|config|3|ok' 'fixer|opus|config|3|-' 'worker|haiku|config|1|-' 'retrospective|opus|config|3|-')"$'\n\n'"$RK_CFG"$'\npairings: ok'
 
 echo "== an invalid ranking"
 run "invalid ranking" "$(edit "$ex" "$RK" '"ranking": "opus"')" "$(table 'specWriter|opus|config|-|-' 'specReviewer|opus|config|-|-' 'tester|sonnet|config|-|-' \
-  'implementer|opus|config|-|-' 'codeReviewer|opus|config|-|-' 'fixer|opus|config|-|-' 'worker|haiku|config|-|-')"$'\n\nranking: invalid (needs a non-empty list; run validate-config)\npairings: not checked'
+  'implementer|opus|config|-|-' 'codeReviewer|opus|config|-|-' 'fixer|opus|config|-|-' 'worker|haiku|config|-|-' 'retrospective|opus|config|-|-')"$'\n\nranking: invalid (needs a non-empty list; run validate-config)\npairings: not checked'
 
 echo "== the effort of a role (iteration 77)"
 # the effort column: <value> (config) when the key is a non-empty string, invalid (config) when it is not a string, not set otherwise
 T='"tester": { "model": "sonnet", "effort": "" }'
 run "effort from the config" "$(edit "$(edit "$ex" "$SW" '"specWriter": { "model": "opus", "effort": "high" }')" "$T" '"tester": { "model": "sonnet", "effort": "low" }')" \
   "$(table 'specWriter|opus|config|3|-|high (config)' 'specReviewer|opus|config|3|ok' 'tester|sonnet|config|2|-|low (config)' \
-  'implementer|opus|config|3|-' 'codeReviewer|opus|config|3|ok' 'fixer|opus|config|3|-' 'worker|haiku|config|1|-')"$'\n\n'"$RK_CFG"$'\npairings: ok'
+  'implementer|opus|config|3|-' 'codeReviewer|opus|config|3|ok' 'fixer|opus|config|3|-' 'worker|haiku|config|1|-' 'retrospective|opus|config|3|-')"$'\n\n'"$RK_CFG"$'\npairings: ok'
 run "effort not valid" "$(edit "$(edit "$ex" '"fixer": { "model": "opus", "effort": "" }' '"fixer": { "model": "opus", "effort": "huge" }')" '"worker": { "model": "haiku", "effort": "" }' '"worker": { "model": "haiku", "effort": 3 }')" \
   "$(table 'specWriter|opus|config|3|-' 'specReviewer|opus|config|3|ok' 'tester|sonnet|config|2|-' \
-  'implementer|opus|config|3|-' 'codeReviewer|opus|config|3|ok' 'fixer|opus|config|3|-|huge (config)' 'worker|haiku|config|1|-|invalid (config)')"$'\n\n'"$RK_CFG"$'\npairings: ok'
+  'implementer|opus|config|3|-' 'codeReviewer|opus|config|3|ok' 'fixer|opus|config|3|-|huge (config)' 'worker|haiku|config|1|-|invalid (config)' 'retrospective|opus|config|3|-')"$'\n\n'"$RK_CFG"$'\npairings: ok'
 only=${bare%\}}',"roles":{"tester":{"effort":"max"}}}'
 out_only=$(printf '%s\n' "$only" > "$tmp/only.json"; bash "$M" --config "$tmp/only.json")
 printf '%s\n' "$out_only" | grep -E '^tester +writes the failing tests before the code +sonnet +default +max \(config\) +2 +-$' >/dev/null || fail "effort only: the tester row is wrong in: $out_only"
 grep -qxF 'No role model and no ranking in the config: these are the defaults of the schema.' <<<"$out_only" || fail "effort only: the defaults line is missing in: $out_only"
 run "effort is not compared (same model)" "$(edit "$(edit "$ex" "$SW" '"specWriter": { "model": "opus", "effort": "max" }')" "$SR" '"specReviewer": { "model": "opus", "effort": "low" }')" \
   "$(table 'specWriter|opus|config|3|-|max (config)' 'specReviewer|opus|config|3|ok|low (config)' 'tester|sonnet|config|2|-' \
-  'implementer|opus|config|3|-' 'codeReviewer|opus|config|3|ok' 'fixer|opus|config|3|-' 'worker|haiku|config|1|-')"$'\n\n'"$RK_CFG"$'\npairings: ok'
+  'implementer|opus|config|3|-' 'codeReviewer|opus|config|3|ok' 'fixer|opus|config|3|-' 'worker|haiku|config|1|-' 'retrospective|opus|config|3|-')"$'\n\n'"$RK_CFG"$'\npairings: ok'
 run "effort does not save a weak reviewer" "$(edit "$ex" "$CR" '"codeReviewer": { "model": "haiku", "effort": "max" }')" \
   "$(table 'specWriter|opus|config|3|-' 'specReviewer|opus|config|3|ok' 'tester|sonnet|config|2|-' \
-  'implementer|opus|config|3|-' 'codeReviewer|haiku|config|1|BELOW implementer, fixer|max (config)' 'fixer|opus|config|3|-' 'worker|haiku|config|1|-')"$'\n\n'"$RK_CFG"$'\npairings: 2 below, 0 not ranked'
+  'implementer|opus|config|3|-' 'codeReviewer|haiku|config|1|BELOW implementer, fixer|max (config)' 'fixer|opus|config|3|-' 'worker|haiku|config|1|-' 'retrospective|opus|config|3|-')"$'\n\n'"$RK_CFG"$'\npairings: 2 below, 0 not ranked'
 
 echo "== usage errors exit 2"
 set +e; err=$(bash "$M" --config "$tmp/does-not-exist.json" 2>&1 >/dev/null); rc=$?; set -e

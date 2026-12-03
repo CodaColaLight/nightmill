@@ -261,6 +261,10 @@ Seven roles do the work of a story. Each runs as a subagent on the model the con
 A reviewer ranks at least as high as each role it reviews: `specReviewer` over `specWriter`, `codeReviewer` over
 `implementer` and `fixer`. `models.ranking` holds the order.
 
+An eighth role, `retrospective`, is no part of a story: it reviews the code or the CI time for `/retro` and reports
+findings, read-only (`agents/retrospective.md`, tools `Read, Grep, Glob`). It is reviewed by the maintainer (the stories
+`retro.sh --file` files from its findings go through `/spec`) and is not compared with any role.
+
 **Which model.** The model of a role R is `roles.R.model` when the configuration has it as a non-empty string;
 otherwise the `default` of `properties.roles.properties.R.properties.model` in
 `${CLAUDE_PLUGIN_ROOT}/schema/nightmill.schema.json`. Pass it explicitly as the `model` of the Agent call on every
@@ -516,10 +520,10 @@ round never leads to a proposal.
 - Do not launch agents just to wait on a dependency; start them when it has merged.
 
 **The pause and the limits** (#165). The pause flag and the limits of every run are checked by the gate,
-`bash "${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh" [--issue <n>] [--slot <s>] [--role <role> --turns <t>]`
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh" [--issue <n> | --started <seconds>] [--slot <s>] [--role <role> --turns <t>]`
 (`scripts/gate.sh`). It reads `limits` only from the base branch's configuration (a branch cannot
 unpause or raise the limits of its own run), the label `paused` on the issue's epic, and the driver's run lines in the slots'
-record; it changes nothing. `/next`, `/fix`, `/spec`, `/check`, `/story` and `/control` run it before every
+record; it changes nothing. `/next`, `/fix`, `/spec`, `/check`, `/story`, `/control` and `/retro` run it before every
 step, that is exactly:
 
 1. at the start of the run, before the first change (before the picking line), without `--issue`;
@@ -533,7 +537,7 @@ step, that is exactly:
    `the turns of a launch are not reported; limits.turnsPerRole is not checked`;
 5. before every push, before every pull request is opened, and before every watch call of **Watching the checks**;
 6. in `/check`, before each run of the check (at most three, unchanged); in `/story`, before step 4 (create); in
-   `/control`, before the pass.
+   `/control`, before the pass; in /retro, before each issue is created (inside retro.sh --file).
 
 `/status`, `/models` and `/init` do not run it. What the skill does with the exit code:
 
@@ -572,7 +576,10 @@ driver's step start (`NIGHTMILL_RUN_STARTED`): the time after the slot reports `
 its next ledger line does not count, so a stopped or paused slot uses none of it; `limits.costPerIssueUsd` the cost of the driver's headless runs of the
 issue, from the ledger; `limits.turnsPerRole.<role>` the tool uses of one launch (checked after it returns), and for
 `session` the driver's `--max-turns` per issue; `limits.issuesPerRun` the issues one `/fix all` run or one driver run
-starts (in a driver step, `NIGHTMILL_ISSUES_LEFT` lowers it to what the driver run has left).
+starts (in a driver step, `NIGHTMILL_ISSUES_LEFT` lowers it to what the driver run has left). A run on no issue
+(`/retro`) passes `--started <seconds>` (its start, seconds since 1970) instead of `--issue`, and
+`limits.minutesPerIssue` then counts the whole minutes since that start; its exit 3 has no issue to comment on or
+label, so `/retro` only stops with `Stopped: limit: <reason>. Nothing more was filed.`
 
 ## CI and merging
 

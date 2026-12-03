@@ -32,7 +32,7 @@ def_line() { printf 'FAIL: %s: %s is optional and has no default (add "default",
 # 1. the real schema and README pass
 newdir; cp "$here/schema/nightmill.schema.json" "$d/$p"; cp "$here/README.md" "$d/README.md"
 run; expect_rc 0 "case 1 real schema"
-expect_has 'schema: 138 properties described, 101 optional leaves with a default' "case 1"
+expect_has 'schema: 142 properties described, 104 optional leaves with a default' "case 1"
 expect_has 'LINT OK' "case 1"
 
 # 2. a clean small schema
