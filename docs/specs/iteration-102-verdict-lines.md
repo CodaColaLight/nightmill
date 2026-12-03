@@ -1,6 +1,6 @@
 # Iteration 102: /fix ends with a Verdict line and /next with a Criteria met line, and only a full one is auto-merged
 
-Status: draft, awaiting approval (#167)
+Status: delivered in iteration 102 (PR #506)
 
 Story #167 of epic #163 (closing the gaps to comparable tools). The loop already exists: `/next` makes one checkpoint per
 acceptance criterion (iteration 99) and `/fix` has the tester before the fixer (iteration 26) and the fixer's `Result:`.
