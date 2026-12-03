@@ -54,7 +54,7 @@ Backlog > Ready > Spec > Spec review > Approved > In progress > Review > Done
 
 | Status | Meaning | Who sets it |
 |---|---|---|
-| Backlog | Filed, not reviewed | /story, the maintainer |
+| Backlog | Filed, not reviewed | /story, /nightmill:bug, the maintainer |
 | Ready | Acceptance criteria reviewed; an agent may start the spec (or, for a bug, the fix) | **only the maintainer** |
 | Spec | An agent is writing the spec | the agent, the moment it picks the story up |
 | Spec review | The spec is written and merged; waiting for the maintainer | the agent, when the spec PR is open |
@@ -103,7 +103,7 @@ options disables the workflows that pointed at a removed option.
   by number, on a story at Spec, Spec review, In progress or Review to finish its own work (**Picking an issue**).
 - Every PR closes exactly one story or fixes one bug, except the earlier pull requests of a story delivered in
   several (below). `/spec` writes the spec for a Ready story, `/next`
-  implements an Approved one, `/fix` fixes a bug, `/story` files a story.
+  implements an Approved one, `/fix` fixes a bug, `/story` files a story, `/nightmill:bug` files a bug.
 - **Bugs are not iterations**: no spec, milestone, iteration number or CHANGELOG entry. A failing test
   first, then the smallest fix of the cause. A fix that needs one of `escalation.storyTriggers` is a story.
 - **A story only partly done**: file the rest as a new story under the same epic (`/story`), link both
@@ -523,7 +523,7 @@ round never leads to a proposal.
 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh" [--issue <n> | --started <seconds>] [--slot <s>] [--role <role> --turns <t>]`
 (`scripts/gate.sh`). It reads `limits` only from the base branch's configuration (a branch cannot
 unpause or raise the limits of its own run), the label `paused` on the issue's epic, and the driver's run lines in the slots'
-record; it changes nothing. `/next`, `/fix`, `/spec`, `/check`, `/story`, `/control` and `/retro` run it before every
+record; it changes nothing. `/next`, `/fix`, `/spec`, `/check`, `/story`, `/nightmill:bug`, `/control` and `/retro` run it before every
 step, that is exactly:
 
 1. at the start of the run, before the first change (before the picking line), without `--issue`;
@@ -536,7 +536,7 @@ step, that is exactly:
    Agent result's usage; when the result names none, the check is not made and the skill says once per run
    `the turns of a launch are not reported; limits.turnsPerRole is not checked`;
 5. before every push, before every pull request is opened, and before every watch call of **Watching the checks**;
-6. in `/check`, before each run of the check (at most three, unchanged); in `/story`, before step 4 (create); in
+6. in `/check`, before each run of the check (at most three, unchanged); in `/story`, before step 4 (create); in `/nightmill:bug`, before it creates the issue (step 8); in
    `/control`, before the pass; in /retro, before each issue is created (inside retro.sh --file).
 
 `/status`, `/models` and `/init` do not run it. What the skill does with the exit code:
