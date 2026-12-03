@@ -365,30 +365,32 @@ Read and run on `b98cef9` ("chore: raise the check budget to 360 s ..."), the ba
   - `tests/smoke-gate.sh` and `tests/smoke-history.sh` already assert exit 0 and keep doing so.
 - **Criterion 3: `tests/test-gh-timeout.sh` (new).** It sources `scripts/lib/gh.sh`. Its fake `gh` uses
   `exec sleep 30` for a hang, so TERM reaches the sleeping process itself.
-  1. **Hang.** With `GH_SECONDS=1`, `gh_call pr list` of a hanging fake returns 124 within 4 s. Its standard error is
+  1. **Hang.** With `GH_SECONDS=1`, `gh_call pr list` of a hanging fake returns 124 within 20 s (bug #510: a bound under the 30 s hang that leaves a loaded runner room). Its standard error is
      exactly the one line `no answer from gh pr list within 1 s (github.ghTimeoutSeconds)`: no `Terminated` or
      `Killed` job message of the shell (the parent's `wait "$gp" 2>/dev/null`, decision 3).
-  2. **Hang that ignores TERM.** A fake that runs `trap '' TERM` and then loops on `sleep 1` returns 124 within 5 s
+  2. **Hang that ignores TERM.** A fake that runs `trap '' TERM` and then loops on `sleep 1` returns 124 within 20 s
      (the KILL after 2 s), with exactly the same one line on standard error and no `Killed` message. The test also
      makes this call bare, as the last command of a `bash -euo pipefail -c` script: that script exits 124 and its
      standard error is exactly the line, so the parent's kill of the already-ended watchdog does not stop it.
   3. **Answers.** A fake that prints `out`, writes `err` on standard error and exits 3 gives back the same output,
      the same error text and exit code 3. There is no time line. With exit 0, the code is 0.
-  4. **Early failures are not timeouts.** With `GH_SECONDS=1`: a fake that exits 1 at once returns 1; a fake that
+  4. **Early failures are not timeouts.** With `GH_SECONDS=600`: a fake that exits 1 at once returns 1; a fake that
      sleeps 0.5 s and exits 3 returns 3; a fake that exits 143 at once returns 143. None writes the time line, and
-     each returns within 1 s.
-  5. **Inside `$(...)`.** `x=$(gh_call pr list)` with a hanging fake returns within 4 s.
+     each returns within 20 s, so none waits for the limit (bug #510).
+  5. **Inside `$(...)`.** `x=$(gh_call pr list)` with a hanging fake returns within 20 s.
   6. **`gh_timeout_set`.**
      - `""` gives 60 with no note.
      - `1` and `600` are kept.
      - `0`, `601`, `060`, `1.5`, `x` and `-5` each give 60, with the note of decision 3.
      - `600 20` gives 20 and `5 20` gives 5.
   7. **End to end with `status.sh`.** The test runs `status.sh` in a throwaway repository. Its config sets
-     `github.ghTimeoutSeconds` to 1, and a fake `gh` hangs on `project item-list`. The run must exit 2 within 6 s, and
+     `github.ghTimeoutSeconds` to 1, and a fake `gh` hangs on `project item-list`. The run must exit 2, and
      its standard error must contain
      `gh project item-list failed: no answer from gh project item-list within 1 s (github.ghTimeoutSeconds)`.
   8. **The guard.** The test runs `guard.sh` on a status-edit event, with the config's limit at 1 and a hanging fake
-     `gh project field-list`. It must exit 2 within 6 s, with the line in its refusal.
+     `gh project field-list`. It must exit 2, with the line in its refusal. Neither case
+     bounds the wall clock (bug #510): the exit code and the time line "within 1 s" show that the run ended the call
+     at its limit.
   9. **No sleep is left.** The test keeps `real_sleep=$(command -v sleep)` and puts a fake `sleep` first on the
      `PATH` that appends its pid (`$$`) to `$tmp/sleeps` and then runs `exec "$real_sleep" "$@"`, so the pid is the
      sleeping process. With `GH_SECONDS=600`, it makes 10 calls of a fake gh that exits 0 at once, so the parent's

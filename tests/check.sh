@@ -157,6 +157,7 @@ add bash test-evals.sh
 add bash test-fake-gh.sh
 add bash test-fix-pick.sh
 add bash test-gh-bounded.sh
+add bash test-gh-timeout-slack.sh
 add bash test-gh-timeout-slow-teardown.sh
 add bash test-gh-timeout.sh
 add bash test-guard-rules.sh alone
@@ -306,6 +307,7 @@ map tests/smoke-check.sh test-lintcopy-output.sh
 map tests/smoke-history.sh test-restricted-path-git.sh
 map tests/smoke-release.sh test-smoke-release-locale.sh
 map tests/test-ci-parts.sh smoke-check.sh,test-lintcopy-output.sh,test-ci-parts-sed-portable.sh
+map tests/test-gh-timeout.sh test-gh-timeout-slack.sh
 map tests/test-spec-template.sh test-lintcopy-output.sh
 # affects: end
 MAP
