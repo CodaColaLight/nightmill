@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/test-skill-config-fallback.sh - regression for #127, #111 and #241: the config injection of workflow, spec, next, fix,
-# story and check reads the configuration from the base branch (origin/HEAD) and must fall back to the "run /nightmill:init" hint when there is no config, and each skill (init too, for this part only) must declare allowed-tools
+# story, check and bug read the configuration from the base branch (origin/HEAD) and must fall back to the "run /nightmill:init" hint when there is no config, and each skill (init too, for this part only) must declare allowed-tools
 # that cover its own injection command. A skill is text plus an injection the harness runs, so the test runs the
 # injection command itself, with the argument conversion of Git Bash on Windows made visible in every shell and not
 # switched off by the caller (bug 302).
@@ -129,7 +129,7 @@ check_allowed_tools() {
   [ -z "$uncovered" ] || bad "$name: allowed-tools has no rule for part(s) of the injection command: $uncovered"
 }
 
-for name in workflow spec next fix story check; do
+for name in workflow spec next fix story check bug; do
   skill="$here/skills/$name/SKILL.md"
   echo "== /$name config injection"
   if [ ! -f "$skill" ]; then bad "$name: skills/$name/SKILL.md missing"; continue; fi
