@@ -9,6 +9,8 @@
 # puts the slot back and says so; a killed take leaves a dead claim), and the Behind line of a take that reuses a
 # local branch more than 20 commits behind its base ref (iteration 95).
 set -euo pipefail
+# The cases grep git's and the system's messages in English (bug #504): pin the locale for the whole file.
+export LC_ALL=C LANGUAGE=C
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/nightmill-smoke-slot.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT

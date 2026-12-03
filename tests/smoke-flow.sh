@@ -8,8 +8,10 @@
 # gives the step kinds (skill, local, script, refused, maintainer, github, status, slot) and the list of what the pass
 # does not replay. Every gh call of the pass is logged through tests/fake-gh.sh and compared, at the end, with
 # tests/fixtures/flow/expected-gh.txt (UPDATE_GH_CALLS_FIXTURES=1 rewrites it; read the diff before committing).
-# Three cases break one thing each on a scratch copy of the plugin root and must fail: the guard without its Ready
-# check, status.sh with another --limit, and a skill whose command fragment is reworded.
+# Four cases break one thing each and must fail: the guard without its Ready check, status.sh with another --limit, a
+# skill whose command fragment is reworded, and (iteration 102, #167) a pass whose PR 21 body says a criterion is not met,
+# so that the guard refuses the auto-merge of the skill's gh pr merge. The guard reads each auto-merged pull request's
+# body with gh pr view; the fake board stores the body of every pull request it opens.
 # Needs bash, git and awk. bash 3.2 and Git Bash: no associative arrays, no printf %q, plain diff and cmp.
 set -uo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -187,12 +189,19 @@ case "${1:-} ${2:-}" in
     printf '%s\n' "$head" > "$S/pr.$k.head"
     printf '%s\n' "$oid" > "$S/pr.$k.oid"
     printf '%s\n' 0 > "$S/pr.$k.auto"
+    printf '%s\n' "$body" > "$S/pr.$k.body"
     : > "$S/pr.$k.closes"
     case "$body" in
       *"Closes #"*) c=${body#*Closes #}; c=${c%%[!0-9]*}; echo "$c" > "$S/pr.$k.closes" ;;
     esac
     echo "$k" >> "$S/prs"
     echo "https://github.com/acme/widgets/pull/$k"
+    ;;
+  "pr view")
+    k=$3
+    [ -f "$S/pr.$k.body" ] || die "no pull request #$k"
+    [ "$hasj" = 1 ] && [ "$(flag --json "$@")" = body ] && [ "$jexpr" = .body ] || bad "$@"
+    cat "$S/pr.$k.body"
     ;;
   "pr merge")
     k=$3
@@ -427,7 +436,7 @@ run_pass() {
         [ "$got" = "$f2" ] || { step_bad "slot $f1 is '$got', not '$f2'"; return 1; }
         ;;
     esac
-  done < "$FIX/pass.txt"
+  done < "${PASS_FILE:-$FIX/pass.txt}"
   fake_gh_expect "the pass" "$FIX/expected-gh.txt" || return 1
   return 0
 }
@@ -464,5 +473,11 @@ must_fail limit "$p" "FAIL: the pass: the gh calls differ from $FIX/expected-gh.
 echo "== a skill whose fragment is reworded fails at the first claim"
 p=$(broke fragment skills/workflow/SKILL.md 's/gh issue edit <n> --add-assignee @me/gh issue edit <n> --assign-me @me/')
 must_fail fragment "$p" "(skill): skills/workflow/SKILL.md does not hold the fragment: gh issue edit <n> --add-assignee @me"
+echo "== a pass whose pull request says a criterion is not met fails at the auto-merge"
+sed "s/'Criteria met: 1 of 1'/'Criteria met: 0 of 1; not met: 1'/" "$FIX/pass.txt" > "$tmp/pass-notmet.txt"
+if cmp -s "$FIX/pass.txt" "$tmp/pass-notmet.txt"; then fail "case notmet: the change of pass.txt did not apply"; fi
+err=$(unset UPDATE_GH_CALLS_FIXTURES; PASS_FILE="$tmp/pass-notmet.txt" run_pass "$here" case-notmet 2>&1 > /dev/null) && fail "case notmet: the pass went through with a criterion not met"
+case "$err" in *"(skill): the guard refused the command (exit 2)"*) ;; *) fail "case notmet: not refused by the guard at a skill step: $err" ;; esac
+case "$err" in *'auto-merge of a pull request whose verdict is "Criteria met: 0 of 1; not met: 1"'*) ;; *) fail "case notmet: the failure lacks the verdict line: $err" ;; esac
 
 echo "FLOW OK"

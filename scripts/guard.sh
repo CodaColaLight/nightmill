@@ -6,6 +6,10 @@
 #     updateProjectV2ItemFieldValue naming it); the option ids are read at run time with gh project field-list,
 #     only for a command that edits a status, and a status edit is refused when they cannot be read
 #   - every merge that is not gh pr merge ... --auto, gh pr merge with --admin, and a merge through gh api
+#   - (iteration 102, #167) an auto-merge (gh pr merge ... --auto) of a pull request whose body carries a verdict line
+#     that is not full: a line beginning Verdict: other than Verdict: reproduced yes, fixed verified, or a line
+#     beginning Criteria met: whose two numbers differ or that names criteria not met; the body is read with
+#     gh pr view, and an auto-merge whose body cannot be read is refused; a body with neither line is let through
 #   - a force push and a push to git.baseBranch in every git form, git -C <slot path> push included
 #   - (iteration 50, #253) a remote branch delete (git push --delete, -d, --prune, --mirror or an empty source :<ref>),
 #     a forced local branch delete (git branch -D, or --delete with --force), and a GraphQL mutation (gh api graphql)
@@ -28,10 +32,12 @@
 # docs/specs/iteration-85-guard-hidden-commands.md.
 #   CLAUDE_PROJECT_DIR   the project root (set by Claude Code); the current directory when unset
 #   CLAUDE_PLUGIN_ROOT   the plugin folder (set by Claude Code); read only to recognise /init's self-test call
-# Needs bash and awk, no jq (lib/json.sh reads the event and the config); gh only for a status edit.
-# The gh call goes through scripts/lib/gh.sh with the limit github.ghTimeoutSeconds, capped at 20 s so the guard ends
-# well within the hook's 30-second timeout (iteration 90); a call that times out refuses the status edit with the line
-# 'no answer from gh project field-list within <N> s (github.ghTimeoutSeconds)' as the reason. A bad value gives no note.
+# Needs bash and awk, no jq (lib/json.sh reads the event and the config); gh only for a status edit and an auto-merge,
+# at most one call per command, so the guard ends within the hook's 30-second timeout. A command that would need a
+# second call (two auto-merges, or an auto-merge and a status edit) is refused before it. The gh call goes through scripts/lib/gh.sh with the limit github.ghTimeoutSeconds, capped at 20 s so the guard ends
+# well within the hook's 30-second timeout (iteration 90); a call that times out refuses the status edit (or the
+# auto-merge) with the line 'no answer from gh project field-list within <N> s (github.ghTimeoutSeconds)' (or
+# gh pr view) as the reason. A bad value gives no note.
 set -uo pipefail
 
 here=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -206,6 +212,7 @@ json_load "$cfg" 2>/dev/null || :
 gh_timeout_set "$(json_get github.ghTimeoutSeconds)" 20 2> /dev/null
 owner=$(json_get github.owner)
 number=$(json_get github.projectNumber)
+repo=$(json_get github.repo)
 field=$(json_get board.statusField Status)
 ready=$(json_text board.statuses.ready Ready)
 approved=$(json_text board.statuses.approved Approved)
@@ -213,8 +220,9 @@ base=$(json_get git.baseBranch main)
 [ -n "$base" ] || base=main
 
 # The verdicts, one line per judged segment, in order: R<TAB><kind> (refused), I<TAB><option id> (an item-edit),
-# Q<TAB><segment text> (a GraphQL status edit), M<TAB><field> (a GraphQL mutation not on the allow list), and
-# E<TAB>end as the last line. Tabs and newlines inside a word or text become spaces.
+# Q<TAB><segment text> (a GraphQL status edit), M<TAB><field> (a GraphQL mutation not on the allow list),
+# P<TAB><selector><TAB><repo> (an auto-merge whose body is read; either may be empty), and E<TAB>end as the last line.
+# Tabs and newlines inside a word or text become spaces.
 verdicts=$(G_CMD=$cmd G_PS=$([ "$tool" = PowerShell ] && echo 1 || echo 0) G_BASE=$base LC_ALL=C awk '
 function clean(x) { gsub(/[\t\n\r]/, " ", x); return x }
 function ends(w, suf) { return length(w) >= length(suf) && substr(w, length(w) - length(suf) + 1) == suf }
@@ -381,11 +389,13 @@ function gql_bad(s,   n, i, j, c, p, b, inmut, st, nm) {
   }
   return ""
 }
-function judge_gh(k,   m, w, merge, api, gql, auto, admin, disable, rest, edit, opt, doc, isdoc, bad) {
-  merge = 0; api = 0; gql = 0; auto = 0; admin = 0; disable = 0; rest = 0; edit = 0; opt = ""
+function judge_gh(k,   m, w, merge, api, gql, auto, admin, disable, rest, edit, opt, doc, isdoc, bad, mi, sel, rp) {
+  merge = 0; api = 0; gql = 0; auto = 0; admin = 0; disable = 0; rest = 0; edit = 0; opt = ""; mi = 0; rp = ""
   for (m = k + 1; m <= nw; m++) {
     w = W[m]
-    if (w == "pr" && m < nw && W[m + 1] == "merge") merge = 1
+    if (w == "pr" && m < nw && W[m + 1] == "merge") { merge = 1; if (!mi) mi = m + 1 }
+    if ((w == "-R" || w == "--repo") && m < nw) rp = W[m + 1]
+    else if (substr(w, 1, 7) == "--repo=") rp = substr(w, 8)
     if (w == "project" && m < nw && W[m + 1] == "item-edit") edit = 1
     if (w == "api") api = 1
     if (w == "graphql") gql = 1
@@ -399,6 +409,16 @@ function judge_gh(k,   m, w, merge, api, gql, auto, admin, disable, rest, edit, 
   if (merge && !disable) {
     if (admin) { verdict("R", "admin"); return }
     if (!auto) { verdict("R", "auto"); return }
+    # the selector: the first word after merge that is not an option or the value of one (iteration 102, decision 8)
+    sel = ""
+    for (m = mi + 1; m <= nw; m++) {
+      w = W[m]
+      if (w == "-b" || w == "--body" || w == "-F" || w == "--body-file" || w == "-t" || w == "--subject" || w == "-A" || w == "--author-email" || w == "--match-head-commit" || w == "-R" || w == "--repo") { m++; continue }
+      if (substr(w, 1, 1) == "-") continue
+      sel = w; break
+    }
+    print "P\t" clean(sel) "\t" clean(rp); judged = 1
+    return
   }
   if (api && rest) { verdict("R", "api"); return }
   if (api && gql && index(segtext, "mergePullRequest")) { verdict("R", "api"); return }
@@ -526,11 +546,51 @@ lookup() {
 status_refuse() {
   refuse "nightmill guard: refused: setting $1 on the board. Only the maintainer sets $ready and $approved."
 }
+# calls: the gh calls this run has made; at most one per command (iteration 102, decision 8)
+calls=0
+two_refuse() {
+  refuse "nightmill guard: refused: a command with two auto-merges, or an auto-merge and a status edit, which the guard cannot check within the hook's time limit. Run each as its own command."
+}
+# need_call: refuse when the one gh call of this command is already used, else count it
+need_call() {
+  [ "$calls" -lt 1 ] || two_refuse
+  calls=$((calls + 1))
+}
+
+# body_check <selector> <repo>: read the pull request's body and refuse an auto-merge whose verdict line is not full
+body_check() {
+  local sel=$1 rp=$2 grc=0 out line r
+  local -a args=(pr view)
+  [ -z "$sel" ] || args+=("$sel")
+  [ -z "$rp" ] || args+=(--repo "$rp")
+  args+=(--json body -q .body)
+  out=$(gh_call "${args[@]}" 2> "$evf.gh") || grc=$?
+  if [ "$grc" = 124 ]; then
+    r=$(tail -n 1 "$evf.gh" 2> /dev/null | tr -d '\r')
+    refuse "nightmill guard: refused: auto-merge, because the pull request's body could not be read ($r). Read it and try again."
+  elif [ "$grc" != 0 ]; then
+    refuse "nightmill guard: refused: auto-merge, because the pull request's body could not be read (gh pr view failed). Read it and try again."
+  fi
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%$'\r'}
+    case "$line" in
+      'Verdict: '*)
+        [ "$line" = 'Verdict: reproduced yes, fixed verified' ] && continue ;;
+      'Criteria met: '*)
+        if [[ $line =~ ^Criteria\ met:\ ([0-9]+)\ of\ ([0-9]+)(\ in\ part\ [1-9]\ of\ [1-9])?$ ]] \
+          && [ "$((10#${BASH_REMATCH[1]}))" = "$((10#${BASH_REMATCH[2]}))" ]; then continue; fi ;;
+      *) continue ;;
+    esac
+    refuse "nightmill guard: refused: auto-merge of a pull request whose verdict is \"$line\". Only a fix verified or every criterion met is auto-merged; the maintainer merges it."
+  done <<< "$out"
+}
+
 lookup_refuse() {
   refuse "nightmill guard: refused: a status edit, because the $ready and $approved option ids could not be read ($why). Read the board and try again; never set $ready or $approved."
 }
 
-while IFS=$'\t' read -r kind val; do
+while IFS= read -r vline; do
+  kind=${vline%%$'\t'*}; val=${vline#*$'\t'}
   case "$kind" in
     R)
       case "$val" in
@@ -546,11 +606,18 @@ while IFS=$'\t' read -r kind val; do
         nest) refuse "nightmill guard: refused: a command with more than 64 nested commands, which the guard does not read to the end. Split it into shorter commands." ;;
       esac ;;
     M) refuse "nightmill guard: refused: the GraphQL mutation $val, which no skill sends." ;;
+    P)
+      need_call
+      if [ -z "$repo" ] || [ -z "$owner" ]; then dr=""; else dr="$owner/$repo"; fi
+      prp=${val#*$'\t'}
+      body_check "${val%%$'\t'*}" "${prp:-$dr}" ;;
     I)
+      [ "$looked" = 1 ] || need_call
       lookup || lookup_refuse
       if [ -n "$val" ] && [ "$val" = "$rid" ]; then status_refuse "$ready"; fi
       if [ -n "$val" ] && [ "$val" = "$aid" ]; then status_refuse "$approved"; fi ;;
     Q)
+      [ "$looked" = 1 ] || need_call
       lookup || lookup_refuse
       if word_in "$val" "$rid"; then status_refuse "$ready"; fi
       if word_in "$val" "$aid"; then status_refuse "$approved"; fi ;;
