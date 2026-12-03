@@ -77,6 +77,9 @@ label `blocked`, `Stopped: limit: <reason>. Labelled blocked.`; no status is set
    substitution or a heredoc. Open the PR titled `fix: <what> (#N)` with `Fixes #N`, directly under it the line
    `Fixed by the fixer role on <model>.` (`<model>` is the exact string passed as `model` in the fixer's Agent call),
    and the sections Cause, Fix and How verified, and the `## Review` section of "The code review" (step 5 there).
+   **The verdict line** ("The verdict" below) stands directly under `Fixed by the fixer role on <model>.`, or under the
+   `Lane:` line when there is one: `Verdict: reproduced <yes | no>, fixed <verified | partial | failed>`. The body holds
+   exactly one line that begins `Verdict: `; the draft of **A rebase conflict** carries it too.
    How verified is written from the tester's and the fixer's result blocks (the test, the check) and the manual
    steps, and begins with:
 
@@ -101,8 +104,9 @@ label `blocked`, `Stopped: limit: <reason>. Labelled blocked.`; no status is set
    `Manual check: not done: <why it could not be performed, one sentence>`, directly followed by
    `Merge after the manual check: gh pr merge <branch> <git.mergeFlags>` (the pull request's head branch and the value
    of `git.mergeFlags` written out) only when the manual check is the only reason auto-merge is withheld: none of the
-   other reasons below applies (a story trigger, a partial fix, a blocking finding of the last review, an open dispute,
-   either merge-step check, a `git diff` that fails counting as one) and not the maintainer asked to review it, counted
+   other reasons below applies (a verdict other than `Verdict: reproduced yes, fixed verified`, a story trigger, a
+   partial fix, a blocking finding of the last review, an open dispute, either merge-step check, a `git diff` that
+   fails counting as one) and not the maintainer asked to review it, counted
    from this run's prompt only (no issue comment and not the issue body). Otherwise the not-done line stands alone.
    Before the pull request is opened with a dispute still open (see "The tester's files"), set each disputed file
    that is not committed aside with
@@ -146,7 +150,11 @@ label `blocked`, `Stopped: limit: <reason>. Labelled blocked.`; no status is set
    are test paths by the `Test paths:` line of "The tester", and the 60-line rule above applies as it does to the
    tester's diff (with `<test files>` in the place of `<tester files>`). Such a pull request has no `## Review` section
    and no `## Disputed tests` section.
-   Set the status to Review and read it back. For a complete fix enable auto-merge (`gh pr merge <pr> <git.mergeFlags>`); not for a partial fix, one
+   Set the status to Review and read it back. **The verdict comes first:** auto-merge is enabled only when the verdict
+   line is `Verdict: reproduced yes, fixed verified`; otherwise `gh pr merge` is not run, and the body says
+   `Auto-merge is not enabled: the fix is not verified (see the Verdict line).` where it says why auto-merge was
+   withheld. The rule is necessary, not sufficient: the reasons that follow still apply.
+   For a complete fix enable auto-merge (`gh pr merge <pr> <git.mergeFlags>`); not for a partial fix, one
    that has blocking review findings left, or one that touches `escalation.storyTriggers` (that is a story), or one
    whose required manual check is not done (then say
    `Auto-merge is not enabled: the manual check is not done (see How verified).`), or one
@@ -155,6 +163,12 @@ label `blocked`, `Stopped: limit: <reason>. Labelled blocked.`; no status is set
    Before it (one bug and `/fix all` alike), the two checks of the merge step in **CI and merging** of the `workflow`
    skill: `git.mergeFlags`, split at spaces, has a word `--auto` and no word that is `--admin` or starts with `--admin=`, else `Auto-merge is not enabled: git.mergeFlags is "<value>"; it must contain --auto and never --admin.`; and `git -C <slot path> diff --name-only --no-renames origin/<git.baseBranch>...<branch>` (in the session's checkout without `-C <slot path>`) lists no path that starts with `.claude/` or `.github/`, else `Auto-merge is not enabled: it changes <the first such path>, under .claude/ or .github/, which is never auto-merged.` (a `git diff` that fails: `Auto-merge is not enabled: the changed paths could not be listed (<the first line of git's message>).`). When one applies, `gh pr merge` is not run and the line goes where the PR
    says why auto-merge was withheld.
+   **A refusal of the guard** at `gh pr merge` (`nightmill guard: refused: ...`, for example an auto-merge of a pull
+   request whose verdict is not full): auto-merge stays off. Print
+   `Auto-merge is not enabled: <the guard's line after "nightmill guard: refused: ">` and post it once with
+   `gh pr comment <pr> --body "<the line>"`, only when no comment of the agent's login on the pull request starts with
+   `Auto-merge is not enabled:`. The run then ends as a pull request whose auto-merge was withheld (unwatched, report
+   `done`).
 7. **Watch the checks** (**Watching the checks** in the `workflow` skill), after step 6, only when the pull request
    has auto-merge on (`gh pr view <pr> --json autoMergeRequest` is not empty); a pull request whose auto-merge step 6
    withheld ends the run as before, unwatched. The watch, its bound, its verdict, green, the time running out, the
@@ -555,6 +569,57 @@ session never writes the test or the code itself, in either lane.
    The `Verified` cell of a bug that stayed in the lane begins with `fast lane, no code review; `, and one that left
    begins with `left the fast lane: <reason>; `.
 
+## The verdict
+
+Every run that launched the tester (or the fast lane's agent) ends with one verdict line, exactly one of:
+
+- `Verdict: reproduced yes, fixed verified`
+- `Verdict: reproduced yes, fixed partial`
+- `Verdict: reproduced yes, fixed failed`
+- `Verdict: reproduced no, fixed failed`
+
+No other text is on the line. `reproduced yes` means the run holds a regression test that an agent result showed
+failing for the issue's reason, and the session accepted that result: the tester's `Result: complete` on the long way,
+or the fast lane's agent's `Result: complete` (its `Test:` line) for a bug that stays in the lane. Every other case is
+`reproduced no`. `fixed` is read from the fixer's last result that was not undone: the first launch, the last review
+fix round, or the extra round when one ran; on the fast lane, the one agent's result.
+
+- `complete` with a pull request opened (or a draft after a rebase conflict) is `verified`.
+- `partial` with a pull request opened is `partial`. A dispute still open is reported `partial` by the fixer, so it
+  lands here.
+- A run that ends without a pull request is `failed`, whatever the fixer returned: "fixed" names what the run
+  delivers, and the `Stopped:` line before the verdict says why.
+
+`reproduced no` with `verified` or `partial` cannot occur: no fixer runs without a reproduction. The first matching row
+decides:
+
+| Reproduction | Fixer's last result | Pull request | Verdict |
+|---|---|---|---|
+| tester `complete` | `complete` | opened (or draft) | `Verdict: reproduced yes, fixed verified` |
+| tester `complete` | `partial` (an open dispute included) | opened (or draft) | `Verdict: reproduced yes, fixed partial` |
+| tester `complete` | `failed`, no block, a branch check that fails, an undone last round, or any stop before the pull request | none | `Verdict: reproduced yes, fixed failed` |
+| tester `partial` (not reproduced) | not launched | none | `Verdict: reproduced no, fixed failed` |
+| tester `failed`, no block, files that are not tests, a deleted file | not launched | none | `Verdict: reproduced no, fixed failed` |
+| fast lane, stayed: agent `complete` | the same result | opened (or draft) | `Verdict: reproduced yes, fixed verified` |
+| fast lane: agent `failed`, no block, or a branch check that fails (rule 4.2 or 4.4) | the same result | none | `Verdict: reproduced no, fixed failed` |
+
+A bug that leaves the fast lane (rule 4.1, 4.3 or 4.5) is judged by the long-way rows; the fast lane's attempt does not
+count as the reproduction. A stop after the pull request opened changes nothing in the line: the line was fixed when
+the body was built, and check fix rounds (step 7) do not change it. A rebase-conflict tail other than `draft` (push
+rejected, no pull request, abort failed) opens no pull request, so it gives `fixed failed`.
+
+**Where it goes.**
+- *The PR body* (step 6, and the draft of **A rebase conflict**): directly under `Fixed by the fixer role on <model>.`,
+  or under the `Lane:` line when there is one; the body holds exactly one line that begins `Verdict: `. "The extra
+  review round", step 3, builds the body again with the verdict of that round's fixer.
+- *The final message of one bug*: its last line is the verdict, after every other line: a `Stopped:` line, a
+  hand-over, the watch's green or out-of-time line, the messages of **When the rounds are used up** and the
+  after-the-extra-round messages. With a pull request it is the line the body carries at the run's end. A run that
+  ends before the tester or the fast lane's agent is launched (a refusal of step 1, a story of step 2, a claim, a take,
+  or a model or effort that cannot be used for the first launch) carries no line.
+- *`/fix all`*: each bug's pull request body has its own line; the final message ends with the `#<n> Verdict: ...`
+  lines of "Batch mode".
+
 ## The tester's files
 
 The fixer makes the tester's regression test pass without touching it, and a test it disputes goes back to the
@@ -841,7 +906,7 @@ format, the rounds and the pairing rule are in **Findings and fix rounds** in th
    do **not** enable auto-merge and say, where step 6 says why auto-merge was withheld,
    `Auto-merge is not enabled: blocking review findings are still open (see Review).`
    Otherwise the rule of step 6 decides, unchanged. Your final message to the maintainer says whether auto-merge is
-   on and, if not, that blocking findings are open. With one bug, when the last review of this run has a blocking
+   on and, if not, that blocking findings are open, and ends with the verdict line ("The verdict"). With one bug, when the last review of this run has a blocking
    finding, the final message is the one of **When the rounds are used up** in the `workflow` skill: the fixable case
    with its proposal, or the decision case; it never offers a merge. After an extra round the section also has
    `- Extra rounds used: 1 of 1, accepted by the maintainer` and the `fixed in the extra round:` lines, as the
@@ -866,9 +931,10 @@ count of agents, the room on the machine and the gate apply at every launch and 
 2. **The push**, after the review, whether or not it has a blocking finding: `git -C <slot path> push -u origin <branch>`
    (in the session's checkout without `-C`), never forced.
 3. **The body.** Build it again as step 6 builds it, from what the run holds, now with the extra round in `## Review`,
-   the `How verified` lines of round `<k>` and `## Disputed tests` as the rules give them, write it to a file and set it
+   the `How verified` lines of round `<k>`, `## Disputed tests` as the rules give them and the verdict line derived
+   again from the result of round `<k>`'s fixer ("The verdict"), write it to a file and set it
    with `gh pr edit <pr> --body-file <file>`. The blocking-findings line is in the body only when the extra review has a
-   blocking finding.
+   blocking finding. A round that does not finish leaves the body and its verdict line as they were.
 4. **Auto-merge.** The auto-merge part of step 6 runs again with its rule and its two merge-step checks unchanged. With
    auto-merge on, watch the checks (step 7) as after the first opening. The manual check is not run again.
 5. **The final message**: one of the after-the-extra-round messages of the `workflow` skill; no new proposal.
@@ -1039,6 +1105,11 @@ differences (step 7 does not run: `/fix all` watches no pull request):
 
   <a> with a pull request, <b> skipped, <c> stopped, <d> not started; local branches kept by freed slots: <branches | none>.
   ```
+
+  After the table and the count line, the final message ends with one verdict line per bug that launched its tester
+  or its fast lane's agent, in the table's row order, by the rules of "The verdict" (each bug's pull request body has
+  its own line):
+  `#<n> Verdict: reproduced <yes | no>, fixed <verified | partial | failed>`. The table's columns do not change.
 
   `<title>` is without a leading `[Bug] `. A bug stopped by a rebase conflict has `-` in the PR column for every tail
   but `draft`, and counts under `<c> stopped`. "The check of decision 2" is the check of "Freeing the slot once the PR is

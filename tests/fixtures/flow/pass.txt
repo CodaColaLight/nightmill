@@ -121,7 +121,7 @@ skill	skills/workflow/SKILL.md	gh issue comment <n> --body "claimed by <session>
 # Review: /next
 local	-	-	slot1	printf '%s\n' 'flow' > flow.txt && git -C "$SLOT1" add flow.txt && git -C "$SLOT1" commit -m 'Iteration 1: flow (#7)'
 local	skills/next/SKILL.md	git -C <slot path> push -u origin <branch>	slot1	git -C "$SLOT1" push -u origin feat/1-flow
-skill	skills/next/SKILL.md	Closes #<issue>	main	gh pr create --title "Iteration 1: flow (#7)" --body "Closes #7" --head feat/1-flow --base main	https://github.com/acme/widgets/pull/21
+skill	skills/next/SKILL.md	Closes #<issue>	main	gh pr create --title "Iteration 1: flow (#7)" --body "$(printf '%s\n%s' 'Closes #7' 'Criteria met: 1 of 1')" --head feat/1-flow --base main	https://github.com/acme/widgets/pull/21
 skill	skills/next/SKILL.md	gh project item-list	main	gh project item-list 1 --owner acme --limit 200 --format json	-
 skill	skills/next/SKILL.md	gh project field-list	main	gh project field-list 1 --owner acme --format json	-
 skill	skills/next/SKILL.md	gh project item-edit	main	gh project item-edit --id PVTI_7 --project-id PVT_flow --field-id PVTSSF_status --single-select-option-id OPT_REVIEW	-

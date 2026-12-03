@@ -53,6 +53,9 @@ need "$s" \
   'updateProjectV2Field' 'updateProjectV2ItemFieldValue' 'updateProjectV2View' \
   'nightmill guard: refused: a command whose program is a variable or a substitution' \
   'nightmill guard: refused: a command with more than 64 nested commands' \
+  'nightmill guard: refused: auto-merge of a pull request whose verdict is ' \
+  "nightmill guard: refused: auto-merge, because the pull request's body could not be read" \
+  'nightmill guard: refused: a command with two auto-merges, or an auto-merge and a status edit' \
   'nightmill guard: refused: the guard failed (' \
   '--self-test' 'guard: works'
 
