@@ -1,6 +1,6 @@
 # Iteration 103: a /nightmill:bug skill files a bug from a short description
 
-Status: draft, awaiting approval (#272)
+Status: delivered in iteration 103 (PR #511)
 
 Story #272 under epic #163 (closing the gaps to comparable tools). A new skill, `skills/bug/SKILL.md`, invoked as
 `/nightmill:bug <description>`, turns a short description into a bug issue in the sections of the project's bug form, in

@@ -15,7 +15,7 @@ Backlog > Ready > Spec > Spec review > Approved > In progress > Review > Done
 
 | Status | Meaning | Who sets it |
 |---|---|---|
-| Backlog | Filed, not reviewed | `/story`, the maintainer |
+| Backlog | Filed, not reviewed | `/story`, `/nightmill:bug`, the maintainer |
 | Ready | Acceptance criteria reviewed; an agent may start the spec (or, for a bug, the fix) | **only the maintainer** |
 | Spec | An agent is writing the spec | the agent |
 | Spec review | The spec is merged as a docs PR; waiting for the maintainer | the agent |
@@ -48,6 +48,7 @@ not a conversation.
 | `/nightmill:next [N]` | Takes an Approved story and implements it: slot, tests, code, check, PR, auto-merge. With nothing Approved it lists the Ready stories and points to `/spec`. With a number it also continues a story that a run left at In progress or Review, from the first step that left nothing behind. |
 | `/nightmill:fix [N\|all]` | Fixes a bug: failing test first, smallest fix, one PR. `all` fixes every Ready bug, several at once (one per free slot, within the agent limit and the room), and ends with one table. |
 | `/nightmill:story <idea>` | Turns a one-line idea into a story issue under the right epic, in Backlog, after it has shown any open or closed issue with a similar title and asked. |
+| `/nightmill:bug <description>` | Turns a short description into a bug issue in the sections of the bug form, after it has shown any open or closed issue with a similar title and asked; files it only when the maintainer accepts the draft, with the bug, area and priority labels, in Backlog with its area and priority set. Never decides that a bug is a story. |
 | `/nightmill:status` | One table of what waits for the maintainer and what is stuck: board items with their PR and CI state, every slot with what its agent is doing (running, stalled), stale states flagged. Read-only. `--json` prints it as JSON. |
 | `/nightmill:models` | One table of each agent role's model, where it comes from (the config or the default), its effort, its rank and whether the reviewer pairings hold. Read-only. |
 | `/nightmill-slots [off]` | Opens a read-only pane beside the chat with every slot and its agent (running, stalled, unknown), rereading them every `panelRefreshSeconds`; `off` closes it. Needs Claude Code 2.1.287 or later (see "Watching the run beside the chat"). |
@@ -85,7 +86,7 @@ not a conversation.
 
 Every script in the table except the two hooks (`guard.sh` and `session-start.sh`) answers `-h` and `--help` with its usage on standard output (exit 0).
 
-Bare `/spec`, `/next`, `/fix`, `/story`, `/check` also work unless another plugin or the project defines them.
+Bare `/spec`, `/next`, `/fix`, `/story`, `/check` also work unless another plugin or the project defines them. Bare `/bug` is Claude Code's own command; file a bug with `/nightmill:bug`.
 
 ## Install
 
