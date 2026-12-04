@@ -3,7 +3,7 @@
 # gh_call sends to its watchdog (or the watchdog's kill of its sleep) is sometimes lost, so a `sleep $GH_SECONDS` (up to
 # 600 s) outlives the call. Here the loss is made certain: a stand-in `sleep` first on PATH ignores TERM (an ignored
 # signal stays ignored across exec) and then execs the real sleep, so the watchdog's kill cannot stop it. gh_call is
-# called with a gh that exits 0 at once and GH_SECONDS=600. No sleep the watchdog started may still be alive after 5 s:
+# called with a gh that lives 1.5 s, exits 0 and GH_SECONDS=600. No sleep the watchdog started may still be alive after 5 s:
 # a watchdog whose sleeps are bounded (about 1 s a step) is done in time; a `sleep 600` is not.
 set -u
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -37,8 +37,11 @@ trap '' TERM
 echo "\$\$ \$*" >> "$pids"
 exec "$real_sleep" "\$@"
 EOS
-cat > "$tmp/bin/gh" <<'EOS'
+# gh lives about 1.5 s: the watchdog starts (and the stand-in records) its first sleep before gh is gone, and the stand-in
+# has long ignored TERM when gh_call's TERM arrives. A gh that exits at once could end before any sleep was started.
+cat > "$tmp/bin/gh" <<EOS
 #!/usr/bin/env bash
+"$real_sleep" 1.5
 exit 0
 EOS
 chmod +x "$tmp/bin/sleep" "$tmp/bin/gh"
@@ -51,8 +54,10 @@ rc=0
 gh_call pr list || rc=$?
 [ "$rc" = 0 ] || bad "gh_call returned $rc for a gh that exits 0"
 
-# give the watchdog's sleep a moment to be started and recorded, then poll up to 5 s for every recorded sleep to end
-"$real_sleep" 0.3
+# a run that recorded no sleep proves nothing (the old `sleep $GH_SECONDS` code would pass it): it fails
+[ -s "$pids" ] || bad "no sleep of the watchdog was recorded while gh was running, so the test checked nothing"
+
+# poll up to 5 s for every recorded sleep to end
 left=""
 t=0
 while [ "$t" -lt 50 ]; do
@@ -67,4 +72,4 @@ done
 [ -z "$left" ] || bad "a sleep started by the watchdog is still running 5 s after gh_call returned:$left"
 
 [ "$fail" = 0 ] || exit 1
-echo "OK: gh_call leaves no sleep behind when gh answers at once, even if the watchdog's kill is lost"
+echo "OK: gh_call leaves no sleep behind when gh answers, even if the watchdog's kill is lost"

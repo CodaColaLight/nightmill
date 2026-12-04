@@ -222,8 +222,8 @@ Read and run on `b98cef9` ("chore: raise the check budget to 360 s ..."), the ba
      `gh auth status`. The line goes to the same place as gh's own standard error, so every caller that already shows
      gh's error shows the line.
    - **Where it must work.** It works under `set -euo pipefail` and inside `$(...)`. No process of the call or of the
-     watchdog, its sleeps included, outlives `gh_call` by more than 1 s after it returns (a sleep whose kill was lost
-     ends within 1 s by itself, above).
+     watchdog, its sleeps included, outlives `gh_call` by more than 2 s after it returns (a sleep whose kill was lost
+     ends within 1 s by itself, or within 2 s in the grace of step 4, above).
    - **No `timeout` command.** `timeout` is not used, even where it exists. It is missing on macOS, and two code
      paths would behave differently. The watchdog needs only bash, `sleep` and `kill`, so there is no case of "no
      timeout tool".
