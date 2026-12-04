@@ -36,14 +36,14 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# a sleep that really survives the timeout; its duration (987) tells it from other sleeps
+# a sleep that really survives the timeout; its duration (987) tells it from other sleeps. It is started through case
+# 9's recording sleep (the first PATH folder of case 9), which records its pid and its line of who started it and when
 mkdir -p "$tmp/stubborn"
 cat > "$tmp/stubborn/sleep" <<EOS
 #!/usr/bin/env bash
 if [ "\$1" = 1 ]; then
-  "$real_sleep" 987 > /dev/null 2>&1 < /dev/null &
+  "\${PATH%%:*}/sleep" 987 > /dev/null 2>&1 < /dev/null &
   echo \$! >> "$pids"
-  echo \$! >> "\${PATH%%:*}/../sleeps"
 fi
 exec "$real_sleep" "\$@"
 EOS
@@ -79,6 +79,13 @@ while [[ "$tail_" =~ $re_clock ]]; do
   tail_=${tail_#*"${BASH_REMATCH[0]}"}
 done
 [ "$n" -ge 2 ] || bad "the failure shows $n clock values, expected the time the poll gave up and the time now: $out"
+# who started the survivor and when (#473): its recorded line with its arguments and a start time, and the start and
+# return times of the hanging call
+re_rec="recorded: pid=${pid:-x} ppid=[0-9]+ at=${re_clock}[^ ]* args=\[987\]"
+[[ "$rest" =~ $re_rec ]] || bad "the failure does not show who started the survivor, when, with 987: $out"
+re_call="the hanging gh_call started ${re_clock}[^ ]*, returned $re_clock"
+[[ "$rest" =~ $re_call ]] || bad "the failure does not show when the hanging gh_call started and returned: $out"
+[ "$(printf '%s\n' "$out" | grep -c 'FAIL: 9: a sleep (pid ')" = 1 ] || bad "more than one FAIL line for one survivor: $out"
 
 [ "$fail" = 0 ] || exit 1
 echo "OK: case 9 names the surviving sleep (ps line, age, time the poll gave up)"
