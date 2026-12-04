@@ -37,11 +37,12 @@ cleanup() {
 trap cleanup EXIT
 
 # a sleep that really survives the timeout; its duration (987) tells it from other sleeps. It is started through case
-# 9's recording sleep (the first PATH folder of case 9), which records its pid and its line of who started it and when
+# 9's recording sleep (the first PATH folder of case 9), which records its pid and its line of who started it and when.
+# Only the first 1 s sleep leaves one: the watchdog sleeps in 1 s steps (#473), and this test wants one survivor.
 mkdir -p "$tmp/stubborn"
 cat > "$tmp/stubborn/sleep" <<EOS
 #!/usr/bin/env bash
-if [ "\$1" = 1 ]; then
+if [ "\$1" = 1 ] && mkdir "$tmp/once" 2>/dev/null; then
   "\${PATH%%:*}/sleep" 987 > /dev/null 2>&1 < /dev/null &
   echo \$! >> "$pids"
 fi

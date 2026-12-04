@@ -362,10 +362,10 @@ dr "issue view"
 grep -qxF "drive: $(hline 'issue view')" "$derr" || bad "13: gh issue view: standard error has no 'drive: <time line>': $(cat "$derr")"
 grep -qF "issue edit" "$dgh" || bad "13: gh issue view: the label call was not made after the timeout"
 
-# 14. release.sh: it reads no config, its limit is 60 s; a fake sleep turns 60 into 1
+# 14. release.sh: it reads no config, its limit is 60 s; a fake sleep turns each 1 s step of the watchdog into 0.01 s
 cat > "$hbin/sleep" <<EOF2
 #!/usr/bin/env bash
-[ "\${1:-}" = 60 ] && set -- 1
+[ "\${1:-}" = 1 ] && set -- 0.01
 exec "$real_sleep" "\$@"
 EOF2
 chmod +x "$hbin/sleep"
@@ -397,7 +397,7 @@ rel() { # rel <hang spec> <args>: sets rc, out, el
 rsetup; VER=0.3.0
 rel "auth status" --dry-run
 [ "$rc" = 1 ] || bad "14: a timed-out gh auth status (dry run) exited $rc, not 1: $out"
-[ "$el" -le 20 ] || bad "14: release.sh took $el s on a hanging gh auth status (its 60 s limit, not the fake sleep's 1 s)"
+[ "$el" -le 20 ] || bad "14: release.sh took $el s on a hanging gh auth status (its 60 s limit, not the fake sleep's 60 steps of 0.01 s)"
 [ "$out" = "refused: $(hline 'auth status' 60)" ] || bad "14: gh auth status: the output is [$out]"
 rsetup; VER=0.2.0
 rel "release view" --publish
