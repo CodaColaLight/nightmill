@@ -36,7 +36,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# a sleep that really survives the timeout; its duration (987) marks it in a ps line
+# a sleep that really survives the timeout; its duration (987) tells it from other sleeps
 mkdir -p "$tmp/stubborn"
 cat > "$tmp/stubborn/sleep" <<EOS
 #!/usr/bin/env bash
@@ -56,19 +56,29 @@ case "$out" in
   *) bad "case 9 does not fail when a recorded sleep survives the timeout: $out" ;;
 esac
 
-# the survivor's ps line: its command, which the pid message alone does not hold
-case "$out" in
-  *"sleep 987"*) ;;
-  *) bad "the failure does not show the ps line of the surviving process (expected 'sleep 987'): $out" ;;
-esac
-# its age
-shopt -s nocasematch
-re_age='(age|etime|elapsed|running for|started)'
-[[ "$out" =~ $re_age ]] || bad "the failure does not show the age of the surviving process: $out"
-# the time at which the poll gave up
-re_time='([0-9]{1,2}:[0-9]{2}:[0-9]{2}|gave up|giving up|poll ended|poll stopped)'
-[[ "$out" =~ $re_time ]] || bad "the failure does not show when the poll gave up: $out"
-shopt -u nocasematch
+# What follows "still running" on the FAIL line. Git Bash's ps has no -o and shows the program path without arguments
+# (/usr/bin/sleep), so the survivor is recognised by its pid and the program name, never by the argument 987.
+line=$(printf '%s\n' "$out" | grep -F 'FAIL: 9: a sleep (pid ' | head -1)
+rest=${line#*still running}
+re_pid='\(pid ([0-9]+)\)'
+pid=""
+[[ "$line" =~ $re_pid ]] && pid=${BASH_REMATCH[1]}
+if [ -z "$pid" ]; then
+  bad "the FAIL line carries no survivor pid: $out"
+else
+  # the ps line of the survivor: its pid again, then at least one more field (age or start time), then the program
+  re_ps="(^|[^0-9])${pid}[[:space:]]+[^[:space:]]+.*sleep"
+  [[ "$rest" =~ $re_ps ]] || bad "the failure does not show a ps line of the surviving process (pid $pid, a field, sleep): $out"
+fi
+# the time at which the poll gave up and the time now: two clock values
+re_clock='[0-9]{1,2}:[0-9]{2}:[0-9]{2}'
+n=0
+tail_=$rest
+while [[ "$tail_" =~ $re_clock ]]; do
+  n=$((n + 1))
+  tail_=${tail_#*"${BASH_REMATCH[0]}"}
+done
+[ "$n" -ge 2 ] || bad "the failure shows $n clock values, expected the time the poll gave up and the time now: $out"
 
 [ "$fail" = 0 ] || exit 1
 echo "OK: case 9 names the surviving sleep (ps line, age, time the poll gave up)"
