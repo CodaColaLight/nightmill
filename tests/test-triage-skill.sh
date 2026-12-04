@@ -66,6 +66,21 @@ fi
 # criterion 3: the marker and the command that parses it, and the login it works as
 need marker "gh api repos/<owner>/<repo>/issues/<n>/comments --paginate --jq '.[] | select(.user.login == \"<login>\") | select(.body | startswith(\"Triage recommendation: \")) | .id'"
 need login 'gh api user --jq .login'
+# the marker the check parses is the text the comment body begins with: the first line of the body template, inside
+# the heredoc that `gh issue comment` reads, starts with the string the check passes to startswith(...)
+marker=$(sed -n 's/.*startswith("\([^"]*\)").*/\1/p' "${f}" | head -n 1)
+if [ -z "${marker}" ]; then
+  echo "FAIL: ${f} has no startswith(\"...\") marker in the marker check"; fail=1
+else
+  first=$(awk '
+    /gh issue comment <n> --body-file - <<.NIGHTMILL_TRIAGE_EOF./ { seen = 1; next }
+    seen && /^```/ { if (inblock) exit; inblock = 1; next }
+    seen && inblock { print; exit }' "${f}")
+  case "${first}" in
+    "${marker}"*) ;;
+    *) echo "FAIL: ${f}: the comment body template begins with '${first}', not with the marker '${marker}'"; fail=1 ;;
+  esac
+fi
 
 [ "${fail}" = 0 ] && echo "ok: /nightmill:triage comments a marked recommendation and holds no command that changes the board"
 exit "${fail}"
