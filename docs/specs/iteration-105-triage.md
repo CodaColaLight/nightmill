@@ -1,6 +1,6 @@
 # Iteration 105: /nightmill:triage comments one recommendation on each Backlog item and changes nothing else
 
-Status: draft, awaiting approval (#175)
+Status: delivered in iteration 105 (PR #515)
 
 Story #175 under epic #163 (closing the gaps to comparable tools). A new skill, `skills/triage/SKILL.md`, invoked by the
 maintainer as `/nightmill:triage` (bare `/triage` where nothing else defines it), lists the board, takes the open issues

@@ -11,7 +11,7 @@ cd "$(dirname "$0")/.." || exit 1
 fail=0
 opt="--j""q"   # the option text, built so the word is not spelled out (lint: bash files do not use it)
 
-for s in spec next fix; do
+for s in spec next fix triage; do
   f=skills/$s/SKILL.md
   line=$(grep -F 'gh project item-list <project>' "$f" | head -n 1)
   if [ -z "$line" ]; then echo "FAIL: $f holds no board listing"; fail=1; continue; fi
@@ -40,7 +40,7 @@ for s in spec next fix; do
 done
 
 # The three listing skills and the workflow skill name both keys.
-for s in spec next fix workflow; do
+for s in spec next fix triage workflow; do
   f=skills/$s/SKILL.md
   if ! grep -F 'board.statusField' "$f" >/dev/null || ! grep -F 'board.priorityField' "$f" >/dev/null; then
     echo "FAIL: $f does not name board.statusField and board.priorityField"; fail=1
@@ -54,7 +54,7 @@ done
   # (a) every listing skill holds all three escapes, each as a fixed string:
   # \" (double quote), \\ (backslash) and '\'' (single quote inside the single-quoted argument)
   esc_ok=1
-  for s in spec next fix; do
+  for s in spec next fix triage; do
     f=skills/$s/SKILL.md
     if ! grep -F -e '\"' "$f" >/dev/null \
        || ! grep -F -e '\\' "$f" >/dev/null \
