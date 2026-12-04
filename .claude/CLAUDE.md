@@ -68,7 +68,7 @@ powershell -ExecutionPolicy Bypass -File tools/make-social-preview.ps1          
 
 ```
 .claude-plugin   plugin.json (name, version), marketplace.json, icon.png
-skills           one folder per skill: workflow (rules), spec, next, fix, story, bug, check, init, status, models,
+skills           one folder per skill: workflow (rules), spec, next, fix, story, bug, triage, check, init, status, models,
                  control, retro
 agents           worker.md, code-reviewer.md, spec-reviewer.md, tester.md, retrospective.md
 scripts          slot, new-worktree, render-templates, status, models, validate-config, stages, history, load,

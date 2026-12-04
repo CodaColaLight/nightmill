@@ -133,7 +133,7 @@ else
   done
 fi
 ext=ps1
-for sk in next fix spec check story control; do
+for sk in next fix spec check story control triage; do
   f="$root/skills/$sk/SKILL.md"
   if [ ! -f "$f" ]; then fail "skills/$sk/SKILL.md: missing"; continue; fi
   grep -qF 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh"' "$f" || fail "skills/$sk/SKILL.md: no call bash \"\${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh\""

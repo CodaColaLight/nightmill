@@ -129,7 +129,7 @@ check_allowed_tools() {
   [ -z "$uncovered" ] || bad "$name: allowed-tools has no rule for part(s) of the injection command: $uncovered"
 }
 
-for name in workflow spec next fix story check bug; do
+for name in workflow spec next fix story check bug triage; do
   skill="$here/skills/$name/SKILL.md"
   echo "== /$name config injection"
   if [ ! -f "$skill" ]; then bad "$name: skills/$name/SKILL.md missing"; continue; fi

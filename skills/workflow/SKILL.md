@@ -104,6 +104,8 @@ options disables the workflows that pointed at a removed option.
 - Every PR closes exactly one story or fixes one bug, except the earlier pull requests of a story delivered in
   several (below). `/spec` writes the spec for a Ready story, `/next`
   implements an Approved one, `/fix` fixes a bug, `/story` files a story, `/nightmill:bug` files a bug.
+  `/nightmill:triage`, started by the maintainer, comments one recommendation on each Backlog item and changes nothing
+  else; that comment is no work on the issue, and only the maintainer acts on it.
 - **Bugs are not iterations**: no spec, milestone, iteration number or CHANGELOG entry. A failing test
   first, then the smallest fix of the cause. A fix that needs one of `escalation.storyTriggers` is a story.
 - **A story only partly done**: file the rest as a new story under the same epic (`/story`), link both
@@ -523,7 +525,7 @@ round never leads to a proposal.
 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh" [--issue <n> | --started <seconds>] [--slot <s>] [--role <role> --turns <t>]`
 (`scripts/gate.sh`). It reads `limits` only from the base branch's configuration (a branch cannot
 unpause or raise the limits of its own run), the label `paused` on the issue's epic, and the driver's run lines in the slots'
-record; it changes nothing. `/next`, `/fix`, `/spec`, `/check`, `/story`, `/nightmill:bug`, `/control` and `/retro` run it before every
+record; it changes nothing. `/next`, `/fix`, `/spec`, `/check`, `/story`, `/nightmill:bug`, `/nightmill:triage`, `/control` and `/retro` run it before every
 step, that is exactly:
 
 1. at the start of the run, before the first change (before the picking line), without `--issue`;
@@ -536,7 +538,7 @@ step, that is exactly:
    Agent result's usage; when the result names none, the check is not made and the skill says once per run
    `the turns of a launch are not reported; limits.turnsPerRole is not checked`;
 5. before every push, before every pull request is opened, and before every watch call of **Watching the checks**;
-6. in `/check`, before each run of the check (at most three, unchanged); in `/story`, before step 4 (create); in `/nightmill:bug`, before it creates the issue (step 8); in
+6. in `/check`, before each run of the check (at most three, unchanged); in `/story`, before step 4 (create); in `/nightmill:bug`, before it creates the issue (step 8); in `/nightmill:triage`, before each comment; in
    `/control`, before the pass; in /retro, before each issue is created (inside retro.sh --file).
 
 `/status`, `/models` and `/init` do not run it. What the skill does with the exit code:
@@ -577,9 +579,10 @@ its next ledger line does not count, so a stopped or paused slot uses none of it
 issue, from the ledger; `limits.turnsPerRole.<role>` the tool uses of one launch (checked after it returns), and for
 `session` the driver's `--max-turns` per issue; `limits.issuesPerRun` the issues one `/fix all` run or one driver run
 starts (in a driver step, `NIGHTMILL_ISSUES_LEFT` lowers it to what the driver run has left). A run on no issue
-(`/retro`) passes `--started <seconds>` (its start, seconds since 1970) instead of `--issue`, and
+(`/retro`, `/nightmill:triage`) passes `--started <seconds>` (its start, seconds since 1970) instead of `--issue`, and
 `limits.minutesPerIssue` then counts the whole minutes since that start; its exit 3 has no issue to comment on or
 label, so `/retro` only stops with `Stopped: limit: <reason>. Nothing more was filed.`
+`/nightmill:triage` stops with `Stopped: limit: <reason>. Nothing more was commented.`
 
 ## CI and merging
 
