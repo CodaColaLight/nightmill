@@ -160,9 +160,18 @@ for _ in $(seq 1 25); do
   [ "$left" = 0 ] && break
   "$real_sleep" 0.2
 done
+gave=$(date +%T)
 while read -r p; do
   [ -n "$p" ] || continue
-  if kill -0 "$p" 2>/dev/null; then bad "9: a sleep (pid $p) is still running"; kill "$p" 2>/dev/null; fi
+  if kill -0 "$p" 2>/dev/null; then
+    # what the survivor is (#473): a stuck wrapper or a slow death; Git Bash's ps knows no -o (it shows STIME instead)
+    psl=$(ps -p "$p" -o pid=,etime=,command= 2>/dev/null) || psl=""
+    [ -n "$psl" ] || psl=$(ps -p "$p" 2>/dev/null) || psl=""
+    [ -n "$psl" ] || psl=$(ps -ef 2>/dev/null | awk -v p="$p" '$2 == p') || psl=""
+    psl=${psl//$'\n'/ | }
+    bad "9: a sleep (pid $p) is still running; ps (pid, age as etime, command): ${psl:-none}; the poll gave up at $gave, now $(date +%T)"
+    kill "$p" 2>/dev/null
+  fi
 done < "$tmp/sleeps"
 PATH=$OLDPATH
 
