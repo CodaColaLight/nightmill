@@ -11,7 +11,9 @@
 #                                error and returns 124. Otherwise it returns gh's own exit code and writes nothing.
 #
 # Pure bash: a background watchdog (sleep and kill), no timeout command, the same on Linux, macOS and Git Bash. The
-# marker of a timeout is the watchdog's exit code (1); no file is written.
+# marker of a timeout is the watchdog's exit code (1); no file is written. The watchdog sleeps in steps of 1 s (and
+# stops as soon as gh is gone), so a kill that is lost (Git Bash, bash before 5.1) leaves a sleep of at most 1 s,
+# not one of GH_SECONDS (#473); SECONDS keeps slow steps from stretching the limit.
 
 gh_timeout_set() {
   local v=${1:-} cap=${2:-}
@@ -32,10 +34,15 @@ gh_call() {
   GH_PROMPT_DISABLED=1 gh "$@" < /dev/null &
   gp=$!
   (
-    fired=0; s=; stop=0; trap '' INT
+    fired=0; s=; stop=0; n=0; t0=$SECONDS; trap '' INT
     trap 'stop=1; [ -z "$s" ] || { kill "$s" 2>/dev/null || true; exit "$fired"; }' TERM
-    sleep "${GH_SECONDS:-60}" & s=$!; [ "$stop" = 0 ] || { kill "$s" 2>/dev/null || true; exit "$fired"; }; wait "$s" || true
-    s=
+    while [ "$stop" = 0 ] && [ "$n" -lt "${GH_SECONDS:-60}" ] && [ $((SECONDS - t0)) -le "${GH_SECONDS:-60}" ] &&
+      kill -0 "$gp" 2>/dev/null; do
+      sleep 1 & s=$!; [ "$stop" = 0 ] || { kill "$s" 2>/dev/null || true; exit "$fired"; }; wait "$s" || true
+      s=
+      n=$((n + 1))
+    done
+    { [ "$stop" = 0 ] && kill -0 "$gp" 2>/dev/null; } || exit "$fired"
     fired=1
     kill -TERM "$gp" 2>/dev/null || true
     sleep 2 & s=$!; [ "$stop" = 0 ] || { kill "$s" 2>/dev/null || true; exit "$fired"; }; wait "$s" || true

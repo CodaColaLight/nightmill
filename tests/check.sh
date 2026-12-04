@@ -160,6 +160,7 @@ add bash test-gh-bounded.sh
 add bash test-gh-timeout-case9-diagnostics.sh
 add bash test-gh-timeout-slack.sh
 add bash test-gh-timeout-slow-teardown.sh
+add bash test-gh-timeout-watchdog-sleep.sh
 add bash test-gh-timeout.sh
 add bash test-guard-rules.sh alone
 add bash test-json-bom.sh

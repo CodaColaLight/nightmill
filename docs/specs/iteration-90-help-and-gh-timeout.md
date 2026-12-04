@@ -148,7 +148,8 @@ Read and run on `b98cef9` ("chore: raise the check budget to 360 s ..."), the ba
    - **The watchdog**, step by step. It inherits `set -euo pipefail` from the caller, so every command that can
      return non-zero is written so that it cannot stop the watchdog, and every variable the trap reads is set before
      the trap is installed:
-     1. It sets `fired=0`, `s=` (empty: no sleep yet) and `stop=0`, then `trap '' INT`, and only then installs
+     1. It sets `fired=0`, `s=` (empty: no sleep yet), `stop=0`, `n=0` and `t0=$SECONDS`, then `trap '' INT`, and
+        only then installs
         `trap 'stop=1; [ -z "$s" ] || { kill "$s" 2>/dev/null || true; exit "$fired"; }' TERM`. The trap reads only
         `s`, `fired` and `stop`, all set before it is installed, so it never fails on `set -u`; `gp` is set by the
         parent before the watchdog starts.
@@ -157,26 +158,34 @@ Read and run on `b98cef9` ("chore: raise the check budget to 360 s ..."), the ba
         - **`s` empty** (no sleep yet, or a sleep has been started with `&` but `s=$!` has not run, or between two
           sleeps): the trap only sets `stop=1` and returns. It cannot kill a sleep whose pid it does not know, so the
           flag check below does that.
-     2. It runs
-        `sleep "$GH_SECONDS" & s=$!; [ "$stop" = 0 ] || { kill "$s" 2>/dev/null || true; exit "$fired"; }; wait "$s" || true`.
+     2. It waits in steps of 1 s (bug #473): while `stop` is 0, fewer than `GH_SECONDS` steps have run,
+        `$((SECONDS - t0))` is at most `GH_SECONDS` and `kill -0 "$gp"` still finds gh, it runs
+        `sleep 1 & s=$!; [ "$stop" = 0 ] || { kill "$s" 2>/dev/null || true; exit "$fired"; }; wait "$s" || true`,
+        then `s=` and `n=$((n + 1))`.
         Each of its sleeps runs in the background and is waited for, so a TERM during the wait runs the trap at once,
         which kills the sleep that is running. The **flag check** right after `s=$!` closes the window between `&`
         and `s=$!`: a TERM that came in that window has set `stop=1`, so the sleep that was just started is killed at
-        once and the watchdog exits with `$fired` (0 here: not a timeout).
-     3. When that sleep ends, it sets `s=`, then `fired=1`, and only then sends `kill -TERM "$gp" 2>/dev/null ||
-        true` (gh may have ended on its own in the meantime).
+        once and the watchdog exits with `$fired` (0 here: not a timeout). The steps bound every sleep the watchdog
+        starts: where the parent's TERM or the watchdog's `kill "$s"` is lost (seen in Git Bash, and on bash older
+        than 5.1, below), what is left is one sleep of at most 1 s, not a `sleep "$GH_SECONDS"` of up to 600 s, and
+        the watchdog itself ends within about 1 s, because gh is gone. The `SECONDS` bound keeps the time a step takes
+        to start (slow in Git Bash) from stretching the limit: it ends the wait after at least `GH_SECONDS` and at most
+        about `GH_SECONDS` + 1 s, never earlier, since `SECONDS` counts whole seconds.
+     3. After the loop, `{ [ "$stop" = 0 ] && kill -0 "$gp" 2>/dev/null; } || exit "$fired"`: a watchdog that was
+        told to stop, or whose gh has ended, exits with 0 (not a timeout). Otherwise it sets `fired=1` and only then
+        sends `kill -TERM "$gp" 2>/dev/null || true` (gh may have ended on its own in the meantime).
      4. It runs
         `sleep 2 & s=$!; [ "$stop" = 0 ] || { kill "$s" 2>/dev/null || true; exit "$fired"; }; wait "$s" || true`,
         then `s=` and `kill -KILL "$gp" 2>/dev/null || true`. The flag check is the same as in step 2; a TERM that
-        came while `s` was empty in step 3 is caught here.
+        came while `s` was empty in step 3 is caught here. This sleep is 2 s at most.
      5. It exits with `$fired`.
      - **Every `sleep ... & s=$!` is followed at once by the flag check**, on the same line. These two are the only
         sleeps. So whenever a TERM reaches the watchdog, the running sleep is killed within one command, whether `s`
         was set or not, and none outlives the watchdog, with one exception. On bash older than 5.1 (macOS's bash 3.2),
         a `kill "$s"` sent right after `s=$!` can reach the forked child before it has reset its signal handlers and
-        run `sleep`; the child then only runs the trap, and the kill is lost. That sleep runs on for up to
-        `GH_SECONDS`. It takes two races at once (the TERM in the window between `&` and `s=$!`, and the kill before
-        the child execs), and it is harmless: its output goes to `/dev/null` and nothing waits for it (Risks). Each command is `set -e` safe: the flag check and every
+        run `sleep`; the child then only runs the trap, and the kill is lost. In Git Bash a kill or the parent's TERM
+        is lost too, now and then (#473). That sleep runs on for at most 1 s (2 s in the grace of step 4), and its
+        output goes to `/dev/null` and nothing waits for it (Risks). Each command is `set -e` safe: the flag check and every
         `kill` are on the left of `||`, and `exit` ends the subshell on purpose.
    - **The parent, after starting both:**
      1. `rc=0; wait "$gp" 2>/dev/null || rc=$?` gives gh's exit code `rc`, so that `set -e` does not stop it. The
@@ -189,7 +198,9 @@ Read and run on `b98cef9` ("chore: raise the check budget to 360 s ..."), the ba
         there without the line. Then `wrc=0; wait "$wp" 2>/dev/null || wrc=$?` gives the watchdog's exit code `wrc`;
         `wait` still returns the code of a watchdog that has already exited. The TERM ends the watchdog's sleep,
         through the trap when `s` is set and through the flag check of step 2 or 4 when it is not, so no `sleep` is
-        left (apart from the double race on bash older than 5.1, above).
+        left (apart from a lost kill, above, which leaves one of at most 1 s). Where the TERM itself is lost, this
+        `wait` waits for the watchdog to end by itself: within about 1 s, since its loop stops when `kill -0 "$gp"`
+        no longer finds the gh that this shell has just reaped.
      - No other command of the call returns non-zero: the two `&` starts, `gp=$!` and `wp=$!` cannot fail, and the
        line is written with `printf` to standard error. The only non-zero code `gh_call` gives is its own return.
      3. The call **timed out** exactly when `wrc` is 1 **and** `rc` is 143 or 137 (gh ended by TERM or KILL). Only
@@ -199,8 +210,10 @@ Read and run on `b98cef9` ("chore: raise the check budget to 360 s ..."), the ba
      4. In every other case it returns `rc`, writes nothing of its own, and gh's standard output and standard error
         have passed through unchanged.
    - **The marker is the watchdog's exit code.** It is read once, by `wait "$wp"` after gh has ended. There is no file
-     and no temporary folder, so there is nothing to clean up. `SECONDS` and the clock are never read.
-   - **Never earlier.** The watchdog sets `fired=1` only after a full `sleep "$GH_SECONDS"`. A gh that exits on its
+     and no temporary folder, so there is nothing to clean up. The clock is read only as `SECONDS`, by the
+     watchdog's bound of step 2.
+   - **Never earlier.** The watchdog sets `fired=1` only after `GH_SECONDS` full 1 s steps, or after `SECONDS` has
+     counted more than `GH_SECONDS`, which is at least `GH_SECONDS` real seconds. A gh that exits on its
      own before that, with any code and even with a limit of 1 s, is not a timeout: the parent kills the watchdog
      during its sleep, so `wrc` is 0. If gh exits at the very moment the limit ends, the TERM finds no running gh,
      `rc` stays gh's own code, and the call is not a timeout either. A gh that exits 143 by itself, with the watchdog
@@ -209,8 +222,8 @@ Read and run on `b98cef9` ("chore: raise the check budget to 360 s ..."), the ba
      `gh auth status`. The line goes to the same place as gh's own standard error, so every caller that already shows
      gh's error shows the line.
    - **Where it must work.** It works under `set -euo pipefail` and inside `$(...)`. No process of the call or of the
-     watchdog, its sleeps included, outlives `gh_call` by more than 1 s after it returns, except the one sleep that the
-     double race on bash older than 5.1 can leave (above).
+     watchdog, its sleeps included, outlives `gh_call` by more than 1 s after it returns (a sleep whose kill was lost
+     ends within 1 s by itself, above).
    - **No `timeout` command.** `timeout` is not used, even where it exists. It is missing on macOS, and two code
      paths would behave differently. The watchdog needs only bash, `sleep` and `kill`, so there is no case of "no
      timeout tool".
@@ -399,13 +412,12 @@ Read and run on `b98cef9` ("chore: raise the check budget to 360 s ..."), the ba
      case 10 covers the window by reading the code. It also runs case 1 once more under the fake `sleep`. After that
      call returns, the test polls every 0.2 s for up to 5 s until `kill -0` fails for every pid in `$tmp/sleeps`, and
      fails for any pid that is still running then: a killed process can stay visible for a while on macOS and in Git
-     Bash, so a fixed 1 s wait failed there (#465). (On bash older than 5.1 the double race of decision 3 could leave one sleep; it needs two races at once
-     in 10 calls, and CI runs bash 5.)
+     Bash, so a fixed 1 s wait failed there (#465). (A lost kill, decision 3, leaves a sleep of at most 1 s, which ends within the 5 s.)
   10. **The flag check follows every sleep (code reading).** The window between `sleep ... &` and `s=$!` is a few
       instructions wide, and no test can make a TERM land in it on demand: case 9 only makes it likely. So the test
       also reads `scripts/lib/gh.sh`. Every line that contains `s=$!` must contain, right after it,
       `s=$!; [ "$stop" = 0 ] || { kill "$s" 2>/dev/null || true; exit "$fired"; }`, and there must be exactly two such
-      lines (the `sleep "$GH_SECONDS"` and the `sleep 2` of decision 3). The TERM trap line (the one that ends in
+      lines (the `sleep 1` step and the `sleep 2` of decision 3). The TERM trap line (the one that ends in
       `TERM`) must contain `stop=1` before `[ -z "$s" ]`. `stop=0` must be set before the TERM trap: on an earlier
       line, or on the same line as long as `stop=0` comes before the TERM `trap` text (step 1 may be one line,
       `fired=0; s=; stop=0; trap '' INT; trap '...' TERM`). The `trap '' INT` is not the line this rule means. The
@@ -546,11 +558,11 @@ Pull request 3 (release dry run):
 - **Changed exit codes for help.** A caller that relied on `-h` failing (exit 1 or 2) now sees 0. No skill or test
   outside those listed does this. The grep for `-h` / `--help` in `tests/` and `skills/` found only the five smoke
   files.
-- **A sleep left behind on old bash.** On bash older than 5.1 (macOS's bash 3.2), a TERM that lands between
+- **A sleep left behind when a kill is lost.** On bash older than 5.1 (macOS's bash 3.2), a TERM that lands between
   `sleep ... &` and `s=$!`, followed by a `kill "$s"` that reaches the forked child before it resets its handlers and
-  execs, loses the kill (decision 3). One `sleep` then runs on for up to `GH_SECONDS`. It needs both races at once,
-  its output goes to `/dev/null`, nothing waits for it, and gh itself has already ended, so it costs one idle process
-  and nothing else.
+  execs, loses the kill (decision 3); in Git Bash a kill or the parent's TERM is lost now and then (#473). One `sleep`
+  then runs on, for at most 1 s (2 s in the grace), because the watchdog sleeps in steps of 1 s. Its output goes to
+  `/dev/null`, nothing waits for it, and gh itself has already ended, so it costs one idle process for a second.
 - **The check's time.** It goes up by three new steps, in the CI part `@gitbash-7`, and the check is already over its
   time budget. `tests/test-gh-timeout.sh` alone waits about 13 s on Linux: case 1 (1 s), case 2 (3 s), cases 5, 7
   and 8 (about 1 s each), case 9's repeat of case 1 and its 1 s wait, and the timeout of case 11. In Git Bash it
