@@ -137,13 +137,43 @@ grep -qF 'no answer from gh project field-list within 1 s (github.ghTimeoutSecon
   || bad "8: the guard's refusal does not hold the time line: $(cat "$tmp/err")"
 
 # 9. No sleep is left
+# stamp: the wall-clock time, HH:MM:SS.mmm where the platform gives milliseconds (bash 5's EPOCHREALTIME, GNU date's
+# %N; macOS date prints a literal N there and bash 3.2 has no EPOCHREALTIME), else HH:MM:SS; never fails
+stamp() {
+  local t="" s f
+  if [ -n "${EPOCHREALTIME:-}" ]; then
+    s=${EPOCHREALTIME%[.,]*}; f=${EPOCHREALTIME#*[.,]}
+    t=$(printf '%(%T)T' "$s" 2>/dev/null) || t=""
+    case "$t" in [0-9][0-9]:[0-9][0-9]:[0-9][0-9]) t="$t.${f:0:3}" ;; *) t="" ;; esac
+  fi
+  if [ -z "$t" ]; then
+    t=$(date +%T.%N 2>/dev/null) || t=""
+    case "$t" in
+      [0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9]*) t=${t:0:12} ;;
+      *) t=$(date +%T 2>/dev/null) || t="" ;;
+    esac
+  fi
+  printf '%s' "${t:-?}"
+}
+# the recording sleep: its pid in $tmp/sleeps (what the poll reads) and, for a failure line (#473), one line in
+# $tmp/sleeps.log: pid, parent pid, time, arguments and the parent's command line; a failed lookup changes nothing
 cat > "$tmp/fake/sleep" <<EOF
 #!/usr/bin/env bash
 echo \$\$ >> "$tmp/sleeps"
+$(declare -f stamp)
+{
+  at=\$(stamp)
+  pc=\$(ps -p "\$PPID" -o command= 2>/dev/null) || pc=""
+  [ -n "\$pc" ] || pc=\$(ps -p "\$PPID" 2>/dev/null | tail -n 1) || pc=""
+  [ -n "\$pc" ] || pc=\$(ps -ef 2>/dev/null | awk -v p="\$PPID" '\$2 == p') || pc=""
+  pc=\${pc//\$'\\n'/ | }
+  printf 'pid=%s ppid=%s at=%s args=[%s] parent=[%s]\\n' "\$\$" "\$PPID" "\$at" "\$*" "\${pc:-?}" >> "$tmp/sleeps.log"
+} 2>/dev/null
 exec "$real_sleep" "\$@"
 EOF
 chmod +x "$tmp/fake/sleep"
 : > "$tmp/sleeps"
+: > "$tmp/sleeps.log"
 OLDPATH=$PATH
 PATH="$tmp/fake:$PATH"
 fakegh 'exit 0'
@@ -151,7 +181,9 @@ GH_SECONDS=600
 for _ in 1 2 3 4 5 6 7 8 9 10; do gh_call pr list || bad "9: a gh that exits 0 returned non-zero"; done
 fakegh "$hang"
 GH_SECONDS=1
+call0=$(stamp)
 timed gh_call pr list
+call1=$(stamp)
 [ "$rc" = 124 ] || bad "9: the repeat of case 1 returned $rc"
 # a killed process can stay visible a while (macOS, Git Bash): wait up to 5 s for the recorded sleeps to end
 for _ in $(seq 1 25); do
@@ -169,7 +201,17 @@ while read -r p; do
     [ -n "$psl" ] || psl=$(ps -p "$p" 2>/dev/null) || psl=""
     [ -n "$psl" ] || psl=$(ps -ef 2>/dev/null | awk -v p="$p" '$2 == p') || psl=""
     psl=${psl//$'\n'/ | }
-    bad "9: a sleep (pid $p) is still running; ps (pid, age as etime, command): ${psl:-none}; the poll gave up at $gave, now $(date +%T)"
+    # who started it and when, against the hanging call's start and return; what else is still alive: the recorded
+    # pids, the survivor's children and this shell's children
+    rl=$(grep "^pid=$p " "$tmp/sleeps.log" 2>/dev/null) || rl=""
+    rl=${rl//$'\n'/ | }
+    ps -ef > "$tmp/ps-ef" 2>/dev/null || : > "$tmp/ps-ef"
+    al=$(awk -v p="$p" -v me="$$" -v f="$tmp/sleeps" '
+      BEGIN { while ((getline l < f) > 0) if (l != "") rec[l] = 1 }
+      NR > 1 && (($2 in rec) || $3 == p || $3 == me) && !($3 == me && ($NF == "-ef" || $NF ~ /(^|\/)ps$/))' \
+      "$tmp/ps-ef" 2>/dev/null) || al=""
+    al=${al//$'\n'/ | }
+    bad "9: a sleep (pid $p) is still running; ps (pid, age as etime, command): ${psl:-none}; the poll gave up at $gave, now $(date +%T); recorded: ${rl:-none}; the hanging gh_call started $call0, returned $call1; alive (recorded, its children, the test's children): ${al:-none}"
     kill "$p" 2>/dev/null
   fi
 done < "$tmp/sleeps"
