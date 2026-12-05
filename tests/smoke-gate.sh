@@ -336,7 +336,7 @@ has "$all" "gate: limit: the run has been working for 181 minutes; the limit is 
 gate --started $((now - 179 * 60)); want_code 0 "started 179 minutes ago"
 gate --started $((now - 180 * 60)); want_code 3 "started exactly 180 minutes ago"
 gate --started $((now - 181 * 60)) --issue 21; want_code 2 "started with an issue"
-has "$err" "usage: gate.sh [--issue <n> | --started <seconds>] [--slot <s>] [--role <role> --turns <t>]" "started with an issue"
+has "$err" "usage: gate.sh [--issue <n> | --started <seconds>] [--slot <s>] [--role <role> [--turns <t>] [--model <model> [--tokens <n>] [--ms <d>]]]" "started with an issue"
 gate --started 0; want_code 2 "started 0"
 has "$err" "usage: gate.sh [--issue <n> | --started <seconds>]" "started 0"
 gate --started 12x; want_code 2 "started 12x"
@@ -358,6 +358,196 @@ has "$all" "gate: limit: the retrospective role took 301 turns; the limit is 300
 set_cfg '"limits": { "turnsPerRole": { "retrospective": 7 } }'
 gate --role retrospective --turns 8; want_code 3 "a configured retrospective limit"
 set_cfg ""
+
+# --- iteration 107 (#534): a launch of a role is recorded: the gate writes one launch line with --role and --model ---
+# the helpers: rgate runs the gate and checks that the tree and the refs are unchanged and the record changed only by
+# appended lines ($newlines); plain_of runs the same call without the recording flags and keeps its exit code and output
+snap_tree() { { git -C "$main" status --porcelain; git -C "$main" for-each-ref; git -C "$main" rev-parse HEAD; } 2>&1; }
+rgate() {
+  local before after lb n
+  before=$(snap_tree); lb="$c/ledger.before"
+  if [ -f "$L" ]; then cp "$L" "$lb"; else : > "$lb"; fi
+  : > "$GH_LOG"
+  (unset NIGHTMILL_RUN_STARTED; [ -z "${RS:-}" ] || export NIGHTMILL_RUN_STARTED=$RS; cd "$main" && PATH="$tmp/bin:$PATH" bash "$G" "$@") > "$c/out.txt" 2> "$c/err.txt"
+  code=$?
+  out=$(cat "$c/out.txt"); err=$(cat "$c/err.txt"); all="$out"$'\n'"$err"
+  after=$(snap_tree)
+  [ "$before" = "$after" ] || fail "gate $*: the tree or a ref changed"
+  if [ -s "$GH_LOG" ]; then
+    while IFS= read -r l; do
+      case "$l" in "api graphql"*) ;; *) fail "gate $*: a gh call other than api graphql: $l" ;; esac
+    done < "$GH_LOG"
+  fi
+  n=$(wc -c < "$lb" | tr -d ' ')
+  if [ -f "$L" ]; then
+    head -c "$n" "$L" | cmp -s - "$lb" || fail "gate $*: the record's earlier lines changed"
+    tail -c +$((n + 1)) "$L" > "$c/newlines.txt"
+  else
+    : > "$c/newlines.txt"
+  fi
+  newlines=$(cat "$c/newlines.txt")
+  nnew=$(grep -c '' "$c/newlines.txt")
+}
+plain_of() { # plain_of <args>: the call without the recording flags; PC and POUT (the file) keep its result
+  gate "$@"
+  PC=$code; cp "$c/out.txt" "$c/plain-out.txt"
+}
+same_as_plain() { # same_as_plain <case>
+  [ "$code" = "$PC" ] || fail "$1: exit $code, $PC expected (as without the recording flags)"
+  cmp -s "$c/out.txt" "$c/plain-out.txt" || fail "$1: standard output differs from the call without the recording flags"
+}
+lf() { printf '%s\n' "$newlines" | awk -F'\t' -v n="$1" '{ print $n }'; } # lf <n>: field n of the one new line
+no_line() { [ "$nnew" = 0 ] || fail "$1: $nnew lines written, none expected: $newlines"; }
+one_launch() { # one_launch <case>: exactly one launch line of 11 fields
+  [ "$nnew" = 1 ] || fail "$1: $nnew lines written, 1 expected: $newlines"
+  [ "$(lf 1)" = launch ] || fail "$1: the line is not a launch line: $newlines"
+  [ "$(printf '%s\n' "$newlines" | awk -F'\t' '{ print NF }')" = 11 ] || fail "$1: the launch line has not 11 fields: $newlines"
+  [[ "$(lf 2)" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || fail "$1: field 2 is not a stamp: $(lf 2)"
+}
+RS=""
+
+echo "== launch: recorded"
+RS=$((T0 + 60 * 60))
+plain_of --issue 21 --slot 1 --role implementer --turns 10
+rgate --issue 21 --slot 1 --role implementer --turns 10 --model claude-x --tokens 3000 --ms 600000
+same_as_plain launch
+one_launch launch
+[ "$(lf 3)" = "$(stamp_at 60)" ] || fail "launch: field 3 is '$(lf 3)', the stamp of NIGHTMILL_RUN_STARTED ($(stamp_at 60)) expected"
+[ "$(lf 4)" = 1 ] || fail "launch: field 4 (slot) is '$(lf 4)'"
+[ "$(lf 5)" = implementer ] || fail "launch: field 5 (role) is '$(lf 5)'"
+[ "$(lf 6)" = claude-x ] || fail "launch: field 6 (model) is '$(lf 6)'"
+[ "$(lf 7)" = 10 ] || fail "launch: field 7 (turns) is '$(lf 7)'"
+[ "$(lf 8)" = 3000 ] || fail "launch: field 8 (tokens) is '$(lf 8)'"
+[ "$(lf 9)" = 600000 ] || fail "launch: field 9 (duration) is '$(lf 9)'"
+[ "$(lf 10)" = 21 ] || fail "launch: field 10 (issue) is '$(lf 10)'"
+[ -z "$(lf 11)" ] || fail "launch: field 11 (cost) is '$(lf 11)', empty expected"
+reset_ledger
+
+echo "== launch: the recording flags in any position"
+plain_of --issue 21 --role implementer --turns 10
+rgate --ms 5 --model claude-x --issue 21 --tokens 7 --role implementer --turns 10
+same_as_plain "flags in another order"
+one_launch "flags in another order"
+[ "$(lf 6)|$(lf 8)|$(lf 9)|$(lf 10)" = "claude-x|7|5|21" ] || fail "flags in another order: $newlines"
+reset_ledger
+
+echo "== launch: no usage reported"
+plain_of
+rgate --role implementer --model m
+want_code 0 "no usage"
+same_as_plain "no usage"
+one_launch "no usage"
+[ "$(lf 5)|$(lf 6)" = "implementer|m" ] || fail "no usage: role and model: $newlines"
+[ -z "$(lf 7)$(lf 8)$(lf 9)" ] || fail "no usage: fields 7 to 9 are not empty: $newlines"
+case "$all" in *"took"*) fail "no usage: a turns line was printed: $all" ;; esac
+reset_ledger
+
+echo "== launch: outside the driver"
+RS=""
+rgate --role implementer --turns 3 --model m
+one_launch "variable unset"
+[ -z "$(lf 3)" ] || fail "variable unset: field 3 is '$(lf 3)', empty expected"
+reset_ledger
+RS=abc
+rgate --role implementer --turns 3 --model m
+one_launch "variable abc"
+[ -z "$(lf 3)" ] || fail "variable abc: field 3 is '$(lf 3)', empty expected"
+reset_ledger
+RS=""
+
+echo "== launch: bad values never exit 2 and say so"
+plain_of --role implementer --turns 3
+bad_rec() { # bad_rec <case> <note> <field 6> <field 8> <field 9> <args>...
+  local what=$1 note=$2 f6=$3 f8=$4 f9=$5
+  shift 5
+  rgate "$@"
+  same_as_plain "$what"
+  [ "$code" != 2 ] || fail "$what: exit 2"
+  has "$err" "$note" "$what"
+  one_launch "$what"
+  [ "$(lf 6)|$(lf 8)|$(lf 9)" = "$f6|$f8|$f9" ] || fail "$what: fields 6, 8, 9: $(lf 6)|$(lf 8)|$(lf 9), $f6|$f8|$f9 expected"
+  reset_ledger
+}
+bad_rec "tokens 12x" "gate: the launch's --tokens is not recorded: \"12x\" is not a whole number" m "" "" --role implementer --turns 3 --model m --tokens 12x
+bad_rec "ms -1" "gate: the launch's --ms is not recorded: \"-1\" is not a whole number" m "" "" --role implementer --turns 3 --model m --ms -1
+bad_rec "model with a space" "gate: the launch's --model is not recorded: \"a b\" is not a model name" "" "" "" --role implementer --turns 3 --model 'a b'
+bad_rec "tokens twice" "gate: --tokens is given twice; its first value is recorded" m 5 "" --role implementer --turns 3 --model m --tokens 5 --tokens 6
+bad_rec "model without a value" "gate: --model has no value" "" "" "" --role implementer --turns 3 --model
+bad_rec "model then a flag" "gate: --model has no value" "" 5 "" --role implementer --turns 3 --model --tokens 5
+
+echo "== launch: no line without --role and --model"
+plain_of --role implementer --turns 3
+rgate --role implementer --turns 3 --tokens 5
+same_as_plain "tokens without model"
+no_line "tokens without model"
+has "$err" "gate: the launch is recorded only with --role and --model" "tokens without model"
+plain_of
+rgate --model m
+same_as_plain "model without role"
+no_line "model without role"
+has "$err" "gate: the launch is recorded only with --role and --model" "model without role"
+reset_ledger
+
+echo "== launch: an unknown role records nothing"
+plain_of --role nobody --turns 1
+want_code 2 "unknown role with turns"
+rgate --role nobody --model m
+want_code 2 "unknown role with model"
+has "$all" "gate: cannot check: unknown role nobody" "unknown role with model"
+no_line "unknown role"
+reset_ledger
+
+echo "== launch: recorded before a pause, a breach or a bad value"
+set_cfg '"limits": { "paused": true }'
+rgate --role implementer --turns 3 --model m
+want_code 1 "recorded under a pause"
+one_launch "recorded under a pause"
+reset_ledger
+set_cfg '"limits": { "minutesPerIssue": 0 }'
+rgate --role implementer --turns 3 --model m
+want_code 2 "recorded with a bad limits value"
+one_launch "recorded with a bad limits value"
+reset_ledger
+set_cfg ""
+
+echo "== launch: a run on no issue"
+clock_at 1000
+now=$(cat "$NIGHTMILL_CLOCK_FILE")
+rgate --started $((now - 60)) --role retrospective --model m
+want_code 0 "retrospective launch"
+one_launch "retrospective launch"
+[ -z "$(lf 10)" ] || fail "retrospective launch: field 10 is '$(lf 10)', empty expected"
+[ "$(lf 5)|$(lf 6)" = "retrospective|m" ] || fail "retrospective launch: $newlines"
+clock_at 1
+reset_ledger
+
+echo "== launch: no folder for the record"
+rm -rf "$c/wt"
+rgate --role implementer --turns 3 --model m
+want_code 0 "no folder"
+no_line "no folder"
+has "$err" "gate: the launch was not recorded (no folder " "no folder"
+[ ! -e "$c/wt/.slots" ] || fail "no folder: .slots was created"
+[ ! -e "$c/wt" ] || fail "no folder: the worktrees root was created"
+reset_ledger
+
+echo "== launch: a record that cannot be written never fails the gate"
+rm -f "$L"
+plain_of --issue 21 --role implementer --turns 3
+mkdir "$L"
+rgate --issue 21 --role implementer --turns 3 --model m --tokens 5
+same_as_plain "record is a folder"
+has "$err" "gate: the launch was not recorded (" "record is a folder"
+has "$out" 'gate: spent on #21: $0.00' "record is a folder"
+rmdir "$L"
+reset_ledger
+
+echo "== launch: a role alone is a usage error"
+gate --role implementer; want_code 2 "role alone"
+has "$err" "usage" "role alone"
+rgate --role implementer
+want_code 2 "role alone writes nothing"
+no_line "role alone"
 
 echo "== usage"
 gate --turns 3; want_code 2 "turns without role"

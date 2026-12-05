@@ -696,10 +696,10 @@ nothing was decided, and the hand-over names it.
 - Do not launch agents just to wait on a dependency; start them when it has merged.
 
 **The pause and the limits** (#165). The pause flag and the limits of every run are checked by the gate,
-`bash "${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh" [--issue <n> | --started <seconds>] [--slot <s>] [--role <role> --turns <t>]`
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh" [--issue <n> | --started <seconds>] [--slot <s>] [--role <role> [--turns <t>] [--model <model> [--tokens <n>] [--ms <d>]]]`
 (`scripts/gate.sh`). It reads `limits` only from the base branch's configuration (a branch cannot
 unpause or raise the limits of its own run), the label `paused` on the issue's epic, and the driver's run lines in the slots'
-record; it changes nothing. `/next`, `/fix`, `/spec`, `/check`, `/story`, `/nightmill:bug`, `/nightmill:triage`, `/control` and `/retro` run it before every
+record; it changes nothing on GitHub and writes only the launch's line in the slots' record (#534). `/next`, `/fix`, `/spec`, `/check`, `/story`, `/nightmill:bug`, `/nightmill:triage`, `/control` and `/retro` run it before every
 step, that is exactly:
 
 1. at the start of the run, before the first change (before the picking line), without `--issue`;
@@ -708,8 +708,11 @@ step, that is exactly:
 3. at every point where **Room on the machine** says to check the room (every launch of a role, every take, the manual
    check, the session's own check), right before that check and whether or not `parallel.roomCheck` is on, with
    `--issue` and, once a slot is taken, `--slot`;
-4. right after every launch of a role returns, with `--role <role> --turns <t>` added, `<t>` the `tool_uses` of the
-   Agent result's usage; when the result names none, the check is not made and the skill says once per run
+4. right after every launch of a role returns, with `--role <role> --turns <t> --model <model> --tokens <n> --ms <d>`
+   added: `<t>` the `tool_uses`, `<n>` the `total_tokens` and `<d>` the `duration_ms` of the Agent result's usage, and
+   `<model>` the model passed in the Agent call (**Which model**); the gate records the launch with them. A value the
+   result does not name is left out with its flag. When the result names no `tool_uses`, the gate still runs, without
+   `--turns` (the launch is still recorded; the turns check is not made), and the skill says once per run
    `the turns of a launch are not reported; limits.turnsPerRole is not checked`;
 5. before every push, before every pull request is opened, and before every watch call of **Watching the checks**;
 6. in `/check`, before each run of the check (at most three, unchanged); in `/story`, before step 4 (create); in `/nightmill:bug`, before it creates the issue (step 8); in `/nightmill:triage`, before each comment; in

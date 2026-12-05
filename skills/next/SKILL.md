@@ -21,8 +21,8 @@ skill of this plugin; this skill is the step list.
 
 **The pause and the limits** (the `workflow` skill) are checked before every step of this list, by the six points
 listed there: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh"`,
-with `--issue <N>` once the story is known, `--slot <n>` once a slot is taken and `--role <role> --turns <t>` after a
-launch returns. Exit 1, 2 or 4 stops the run with its `Stopped:` line; exit 3 is the breach (comment, label `blocked`,
+with `--issue <N>` once the story is known, `--slot <n>` once a slot is taken and `--role <role> --model <model>` with the launch's
+usage after a launch returns (point 4 there). Exit 1, 2 or 4 stops the run with its `Stopped:` line; exit 3 is the breach (comment, label `blocked`,
 `Stopped: limit: <reason>. Labelled blocked.`; no status is set).
 
 ## 1. Pick the issue

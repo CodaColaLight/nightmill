@@ -23,8 +23,8 @@ milestone, iteration number or CHANGELOG entry.
 
 **The pause and the limits** (the `workflow` skill) are checked before every step of this list, by the six points
 listed there: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh"`,
-with `--issue <N>` once the bug is known, `--slot <n>` once a slot is taken and `--role <role> --turns <t>` after a
-launch returns. For `/fix <N>` exit 1, 2 or 4 stops the run with its `Stopped:` line and exit 3 is the breach (comment,
+with `--issue <N>` once the bug is known, `--slot <n>` once a slot is taken and `--role <role> --model <model>` with the launch's
+usage after a launch returns (point 4 there). For `/fix <N>` exit 1, 2 or 4 stops the run with its `Stopped:` line and exit 3 is the breach (comment,
 label `blocked`, `Stopped: limit: <reason>. Labelled blocked.`; no status is set); for `/fix all` see "The gate" in
 "Batch mode".
 

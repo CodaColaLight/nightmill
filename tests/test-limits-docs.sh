@@ -132,6 +132,27 @@ else
     grep -qF -- "$w" "$wf" || fail "skills/workflow/SKILL.md: does not contain '$w'"
   done
 fi
+# iteration 107 (#534): the gate call after a launch passes the model and the usage the harness reports, and a launch whose
+# result names no tool_uses is still recorded
+if [ -f "$wf" ]; then
+  for w in '--model' 'total_tokens' 'duration_ms'; do
+    grep -qF -- "$w" "$wf" || fail "skills/workflow/SKILL.md: does not contain '$w' (the launch's usage the gate records)"
+  done
+fi
+for sk in next fix spec; do
+  f="$root/skills/$sk/SKILL.md"
+  [ -f "$f" ] || continue
+  grep -qF -- '--role <role> --model <model>' "$f" || fail "skills/$sk/SKILL.md: does not name '--role <role> --model <model>'"
+done
+rt="$root/skills/retro/SKILL.md"
+if [ -f "$rt" ]; then
+  step4=$(awk '/^4\. \*\*The gate\*\*/ { on = 1; print; next } on && /^[0-9]+\. / { exit } on { print }' "$rt")
+  case "$step4" in *'--model'*) ;; *) fail "skills/retro/SKILL.md: step 4's gate call does not have --model" ;; esac
+  case "$step4" in *'without `--turns`'*) ;; *) fail "skills/retro/SKILL.md: step 4 does not run the gate without --turns when the result names no tool_uses" ;; esac
+fi
+for f in "$root"/skills/*/SKILL.md; do
+  if grep -qF 'ledger.tsv' "$f"; then fail "${f#"$root"/}: names ledger.tsv (no skill writes or mentions the record)"; fi
+done
 ext=ps1
 for sk in next fix spec check story control triage; do
   f="$root/skills/$sk/SKILL.md"

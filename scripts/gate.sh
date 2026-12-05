@@ -2,7 +2,7 @@
 # scripts/gate.sh - may the next step start? The pause flag and the limits of a run (nightmill, iteration 53, #165).
 # The rules and the texts are in docs/specs/iteration-53-run-limits.md (decision 3).
 #
-#   gate.sh [--issue <n> | --started <seconds>] [--slot <s>] [--role <role> --turns <t>]
+#   gate.sh [--issue <n> | --started <seconds>] [--slot <s>] [--role <role> [--turns <t>] [--model <model> [--tokens <n>] [--ms <d>]]]
 #   gate.sh -h | --help        # print the usage line on standard output and exit 0, in any position
 #
 # Run it from inside any checkout of the project. It reads the base branch's .claude/nightmill.json
@@ -12,7 +12,13 @@
 # NIGHTMILL_ISSUES_LEFT (the issues the driver run may still start), and with --issue one gh api graphql query (the
 # issue's epic and its labels; through scripts/lib/gh.sh: a query that has not answered within github.ghTimeoutSeconds,
 # default 60, is stopped and the epic cannot be read: 'no answer from gh api graphql within <N> s
-# (github.ghTimeoutSeconds)', exit 2; iteration 90). It writes nothing, fetches nothing and changes nothing on GitHub.
+# (github.ghTimeoutSeconds)', exit 2; iteration 90). It fetches nothing and changes nothing on GitHub; it writes nothing but, with --role and --model, the one launch
+# line of iteration 107 (docs/specs/iteration-107-token-records.md decisions 4 and 5): launch, the stamp, the driver
+# step's start (NIGHTMILL_RUN_STARTED) or empty, the slot, the role, the model, the turns, --tokens, --ms, the issue and
+# an empty cost, appended to the record right after the config is loaded. --model, --tokens and --ms are read in any
+# position; a bad or missing value is recorded empty with a note on standard error, never an exit; --role needs --turns
+# or --model (without --turns the turns are not compared); no folder <root>/.slots or a record that cannot be written
+# is a note only.
 # The checks, in this order; the first that holds prints its line and exits:
 #   the config and its limits values (exit 2), limits.paused (exit 1), with --issue the label paused on the epic
 #   (exit 4), the cost of the issue over the run lines of the ledger, its working minutes in this run (decision 2 of
@@ -25,14 +31,35 @@
 # run that works on no issue (/nightmill:retro), seconds since 1970; after the pause checks the gate exits 3 when the
 # whole minutes since it are at least limits.minutesPerIssue. It cannot go with --issue.
 set -uo pipefail
-usage_text="usage: gate.sh [--issue <n> | --started <seconds>] [--slot <s>] [--role <role> --turns <t>]"
+usage_text="usage: gate.sh [--issue <n> | --started <seconds>] [--slot <s>] [--role <role> [--turns <t>] [--model <model> [--tokens <n>] [--ms <d>]]]"
 for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
 
 usage() { echo "$usage_text" >&2; exit 2; }
 
 issue=""; slot=""; role=""; turns=""; started=""
+# the recording flags (iteration 107 decision 5): read in any position, never a usage error; rec_notes are printed later
+rec_model=""; rec_tokens=""; rec_ms=""; seen_model=""; seen_tokens=""; seen_ms=""; rec_notes=()
+model_re='^[A-Za-z0-9][]A-Za-z0-9._:/@[-]{0,99}$'
+whole_re='^[0-9]{1,15}$'
 while [ $# -gt 0 ]; do
   case "$1" in
+    --model|--tokens|--ms)
+      f=$1; v=""; hasv=""
+      if [ $# -ge 2 ] && [ "${2#--}" = "$2" ]; then v=$2; hasv=1; fi
+      seen=""
+      case "$f" in --model) seen=$seen_model; seen_model=1 ;; --tokens) seen=$seen_tokens; seen_tokens=1 ;; --ms) seen=$seen_ms; seen_ms=1 ;; esac
+      if [ -n "$seen" ]; then
+        rec_notes+=("twice$f")
+      elif [ -z "$hasv" ]; then
+        rec_notes+=("novalue$f")
+      else
+        case "$f" in
+          --model) if [[ "$v" =~ $model_re ]]; then rec_model=$v; else rec_notes+=("bad$f"$'\t'"$v"); fi ;;
+          --tokens) if [[ "$v" =~ $whole_re ]]; then rec_tokens=$v; else rec_notes+=("bad$f"$'\t'"$v"); fi ;;
+          --ms) if [[ "$v" =~ $whole_re ]]; then rec_ms=$v; else rec_notes+=("bad$f"$'\t'"$v"); fi ;;
+        esac
+      fi
+      [ -z "$hasv" ] || shift ;;
     --issue|--slot|--turns|--started)
       [ $# -ge 2 ] || usage
       [[ "$2" =~ ^[1-9][0-9]{0,9}$ ]] || usage
@@ -53,7 +80,7 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-if [ -n "$role" ] && [ -z "$turns" ]; then usage; fi
+if [ -n "$role" ] && [ -z "$turns" ] && [ -z "$seen_model" ]; then usage; fi
 if [ -z "$role" ] && [ -n "$turns" ]; then usage; fi
 if [ -n "$issue" ] && [ -n "$started" ]; then usage; fi
 
@@ -82,6 +109,43 @@ base_config "$main" || cannot "$base_cfg_stop"
 if ! err=$(json_load "$base_cfg_file" 2>&1); then cannot "$err"; fi
 json_load "$base_cfg_file"
 gh_timeout_set "$(json_get github.ghTimeoutSeconds)"
+roles="session specWriter specReviewer tester implementer codeReviewer fixer worker retrospective"
+root_rel=$(json_get worktrees.root); root_rel=${root_rel:-"../$(basename "$main")-wt"}
+if [ -d "$main/$root_rel" ]; then root=$(cd "$main/$root_rel" && pwd); else root="$main/$root_rel"; fi
+
+# --- 1b. the launch line (iteration 107 decision 5): written before the values are checked, so a pause, a breach or
+# a bad limits value still records the launch; never an exit, never a line on standard output ---
+if [ ${#rec_notes[@]} -gt 0 ]; then
+  for rn in "${rec_notes[@]}"; do
+    case "$rn" in
+      twice*) echo "gate: ${rn#twice} is given twice; its first value is recorded" >&2 ;;
+      novalue*) echo "gate: ${rn#novalue} has no value" >&2 ;;
+      bad*)
+        rf=${rn#bad}; rv=${rf#*$'\t'}; rf=${rf%%$'\t'*}
+        what="a whole number"; [ "$rf" != --model ] || what="a model name"
+        echo "gate: the launch's $rf is not recorded: $(json_quote "$rv") is not $what" >&2 ;;
+    esac
+  done
+fi
+if [ -n "$seen_model$seen_tokens$seen_ms" ]; then
+  if [ -z "$role" ] || [ -z "$seen_model" ]; then
+    echo "gate: the launch is recorded only with --role and --model" >&2
+  elif case " $roles " in *" $role "*) true ;; *) false ;; esac; then
+    if [ ! -d "$root/.slots" ]; then
+      echo "gate: the launch was not recorded (no folder $root/.slots)" >&2
+    else
+      ledger_clock
+      rs=${NIGHTMILL_RUN_STARTED:-}; rec_step=""
+      if [[ "$rs" =~ ^[0-9]{1,12}$ ]]; then rec_step=$(ledger_stamp $((10#$rs))); fi
+      err=$(ledger_append "$root/.slots/ledger.tsv" launch "$(ledger_stamp "$ledger_s")" "$rec_step" "$slot" "$role" \
+        "$rec_model" "$turns" "$rec_tokens" "$rec_ms" "$issue" "" 2>&1)
+      if [ -n "$err" ]; then
+        err=$(printf '%s\n' "$err" | head -n 1); err=${err#slot: the record was not written (}; err=${err%)}
+        echo "gate: the launch was not recorded ($err)" >&2
+      fi
+    fi
+  fi
+fi
 
 # raw_of <path>: the kind and the value of a node, tab separated ("" when absent)
 raw_of() {
@@ -119,7 +183,6 @@ if [ -n "$r" ]; then
   paused=$val
 fi
 minutes=$(whole minutesPerIssue 1 10080 180) || exit 2
-roles="session specWriter specReviewer tester implementer codeReviewer fixer worker retrospective"
 role_limit=""
 for rl in $roles; do
   case $rl in
@@ -143,8 +206,6 @@ money() { LC_ALL=C awk -v x="$1" 'BEGIN { printf "%.2f", x }'; }
 if [ "$paused" = true ]; then echo "gate: paused: limits.paused is true on $base_cfg_from"; exit 1; fi
 
 owner=$(json_get github.owner); repo=$(json_get github.repo)
-root_rel=$(json_get worktrees.root); root_rel=${root_rel:-"../$(basename "$main")-wt"}
-if [ -d "$main/$root_rel" ]; then root=$(cd "$main/$root_rel" && pwd); else root="$main/$root_rel"; fi
 record="$root/.slots/ledger.tsv"
 [ -f "$record" ] && [ -r "$record" ] || record=""
 
@@ -253,7 +314,7 @@ fi
 # --- 7. the turns per role ---
 if [ -n "$role" ]; then
   [ -n "$role_limit" ] || cannot "unknown role $role"
-  if [ "$turns" -gt "$role_limit" ]; then
+  if [ -n "$turns" ] && [ "$turns" -gt "$role_limit" ]; then
     echo "gate: limit: the $role role took $turns turns; the limit is $role_limit (limits.turnsPerRole.$role)"
     exit 3
   fi
