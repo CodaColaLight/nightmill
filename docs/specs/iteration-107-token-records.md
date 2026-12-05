@@ -1,6 +1,6 @@
 # Iteration 107: every driver step and every launch of a role records its tokens, and the history shows them per issue and compares two periods
 
-Status: draft, awaiting approval (#534)
+Status: delivered in iteration 107 (PR #566)
 
 Story #534, the first story of epic #533 (reducing the tokens spent): it measures, so each later story of the epic can
 be ranked and checked. Today the slots' record `<worktrees.root>/.slots/ledger.tsv` holds one `run` line per driver
