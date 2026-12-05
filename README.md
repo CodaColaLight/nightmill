@@ -71,7 +71,7 @@ not a conversation.
 | `scripts/approval.sh` | Read-only: who last set the issue's board status to Approved and whether that login is an admin, for /next's approval check. Changes nothing. |
 | `scripts/control.sh` | One controller pass: measures like the load command and changes the live agent limit (and slot count) only through `slot --capacity`, only in `apply` mode. Stops nothing. |
 | `scripts/drive.sh` | Runs `/nightmill:fix all` and `/nightmill:next <N>` headless in a loop until nothing is Ready or Approved, the time limit is reached or the kill switch is set, then posts one summary. Sets no status. |
-| `scripts/gate.sh` | Checks the pause flag and the limits before a step: exit 0 go, 1 paused, 2 cannot check, 3 a limit is breached, 4 the epic is paused. Changes nothing. |
+| `scripts/gate.sh` | Checks the pause flag and the limits before a step: exit 0 go, 1 paused, 2 cannot check, 3 a limit is breached, 4 the epic is paused. Changes nothing on GitHub; with `--role` and `--model` it appends the launch's line to the slots' record. |
 | `scripts/status.sh` | Read-only: the table behind `/nightmill:status`, also as `--porcelain` or `--json`. |
 | `scripts/models.sh` | Read-only: the table behind `/nightmill:models`. |
 | `scripts/parts.sh` | Read-only: `--spec <file>` lists the pull requests of a story delivered in several (the spec's `## Pull requests`); `--scan --issue N` finds a closing keyword next to #N in a pull request's title, body and commit messages. No network, no file written. |
@@ -1247,6 +1247,19 @@ run, driver or not ([#165](https://github.com/CodaColaLight/nightmill/issues/165
   `exit <code>`, `signal`, `no-result`), the step's start, and `duration_ms`, `total_cost_usd` and `num_turns` of the
   run's JSON result. The gate sums the cost of an issue's lines (a `/fix all` line's cost shared equally among its
   bugs). A `claude -p` started by hand gets no line.
+- **The tokens:** right after each `run` line the driver appends one `tokens` line of source `usage` and one of source
+  `model` per entry of the result's `modelUsage` (at most 20), eleven fields: `tokens`, the stamp and the driver run's
+  start of the `run` line, the step's number, its issues, the source, the model's name (empty for `usage`), and the
+  input, output, cache-read and cache-write tokens the headless run reports. A value the run does not report is left
+  empty, never 0 (a step that gave no result or was ended by a signal has an empty `usage` line); a record that cannot be
+  written is a note and never fails the step.
+- **The launches:** the gate, run right after every launch of a role, records the launch when it gets `--role` and
+  `--model` (`gate.sh ... --role <role> [--turns <t>] --model <model> [--tokens <n>] [--ms <d>]`, the `tool_uses`,
+  `total_tokens` and `duration_ms` of the Agent result and the model passed): one `launch` line, eleven fields: `launch`,
+  the stamp, the driver step's start (empty outside a driver step), the slot, the role, the model, the turns, the
+  tokens, the duration, the issue and an empty cost. A value the harness does not give is left empty; a bad value is
+  recorded empty with a note, never an exit of its own; with no `<worktrees.root>/.slots` folder nothing is recorded.
+  Apart from that line the gate writes nothing.
 
 ### The summary
 

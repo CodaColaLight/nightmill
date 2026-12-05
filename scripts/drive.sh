@@ -19,7 +19,9 @@
 # starts a retrospective) and
 # NIGHTMILL_RUN_STARTED=<s> NIGHTMILL_ISSUES_LEFT=<k> claude -p "<prompt>" --permission-mode manual
 # --output-format json --max-turns <T> --max-budget-usd <B> in the main checkout. After every step it appends one
-# run line to <worktrees.root>/.slots/ledger.tsv (lib/ledger.sh). It sets no board status and adds none. The lock is <git common dir>/nightmill-drive.lock (one driver per repository), the kill
+# run line to <worktrees.root>/.slots/ledger.tsv (lib/ledger.sh), then one tokens line of source usage and one of source model per
+# entry of the result's modelUsage (at most 20), the tokens the headless run reports, an absent value empty
+# (docs/specs/iteration-107-token-records.md decisions 2, 3 and 10; a record that cannot be written is a note only). It sets no board status and adds none. The lock is <git common dir>/nightmill-drive.lock (one driver per repository), the kill
 # switch <git common dir>/nightmill-stop (only its existence counts; the driver never creates or removes it).
 # Every gh call goes through scripts/lib/gh.sh (iteration 90): one that has not answered within github.ghTimeoutSeconds
 # (default 60) is stopped with 'no answer from gh <command> within <N> s (github.ghTimeoutSeconds)'; a gh auth status
@@ -122,6 +124,10 @@ if [ -d "$main/$root_rel" ]; then slot_root=$(cd "$main/$root_rel" && pwd); else
 ledger="$slot_root/.slots/ledger.tsv"
 if [ "$has_slots" = 1 ]; then work_text="the slot and branch"; else work_text="the branch"; fi
 step_issues=""
+tok_usage=""       # the step's usage numbers: input, output, cacheRead, cacheWrite, \037 separated (iteration 107)
+tok_models=""      # the step's model rows: name, then the four numbers, \037 separated, one per line
+tok_note=""        # the notes of the step's model rows (more than 20, a name with a backslash)
+run_stamp=""       # field 2 of the last run line
 
 # --- the run ---
 lock="$gitdir/nightmill-drive.lock"
@@ -153,7 +159,7 @@ trap on_exit EXIT
 # alive_in <pgid>: the pids of the group; the ps of Git Bash (MSYS) takes neither -A nor -o, so there it reads
 # ps -el (PID PPID PGID ..., a row may start with a one-letter state) (#374)
 alive_in() {
-  local out
+  local out kind rest
   out=$(ps -A -o pid= -o pgid= 2>/dev/null) ||
     out=$(ps -el 2>/dev/null | LC_ALL=C awk 'NR > 1 { if ($1 !~ /^[0-9]+$/) $1 = ""; $0 = $0; print $1, $3 }')
   printf '%s\n' "$out" | LC_ALL=C awk -v g="$1" '$2 == g { print $1 }'
@@ -430,6 +436,8 @@ on_signal() {
     ledger_clock; step_dur[$steps]=$(ledger_duration $((ledger_s - step_t0)))
     step_pg=""
     run_line "$steps" signal "$step_issues" "" "" ""
+    tok_usage=""; tok_models=""; tok_note=""
+    token_lines "$steps" "$step_issues"
   fi
   echo "drive: ended: stopped by SIG$sig"
   build_code=130; [ "$sig" = TERM ] && build_code=143
@@ -509,12 +517,83 @@ run_line() {
   local err
   mkdir -p "$(dirname "$ledger")" 2>/dev/null || true
   ledger_clock
-  err=$(ledger_append "$ledger" run "$(ledger_stamp "$ledger_s")" "$(ledger_stamp "$start_s")" "$1" "${step_prompt[$1]}" "$3" "$2" \
+  run_stamp=$(ledger_stamp "$ledger_s")
+  err=$(ledger_append "$ledger" run "$run_stamp" "$(ledger_stamp "$start_s")" "$1" "${step_prompt[$1]}" "$3" "$2" \
     "$(ledger_stamp "$step_t0")" "$4" "$5" "$6" 2>&1)
   if [ -n "$err" ]; then
     err=${err#slot: the record was not written (}; err=${err%)}
     echo "drive: the run ledger was not written ($err)" >&2
   fi
+}
+
+# token_read: the tokens the loaded result reports (iteration 107 decision 3), from JSON_FLAT into tok_usage,
+# tok_models and tok_note; a value is kept only when it is a JSON number of 1 to 15 digits
+token_read() {
+  local out kind rest
+  out=$(printf '%s\n' "$JSON_FLAT" | LC_ALL=C awk -F '\t' '
+    function whole(v) { return (v ~ /^[0-9]+$/ && length(v) <= 15) ? v : "" }
+    $2 == "number" && $1 == "usage.input_tokens" { u[1] = whole($3); next }
+    $2 == "number" && $1 == "usage.output_tokens" { u[2] = whole($3); next }
+    $2 == "number" && $1 == "usage.cache_read_input_tokens" { u[3] = whole($3); next }
+    $2 == "number" && $1 == "usage.cache_creation_input_tokens" { u[4] = whole($3); next }
+    $2 == "number" && index($1, "modelUsage.") == 1 {
+      p = substr($1, 12); f = 0
+      if (p ~ /\.inputTokens$/) { f = 1; s = 12 }
+      else if (p ~ /\.outputTokens$/) { f = 2; s = 13 }
+      else if (p ~ /\.cacheReadInputTokens$/) { f = 3; s = 21 }
+      else if (p ~ /\.cacheCreationInputTokens$/) { f = 4; s = 25 }
+      if (!f) next
+      name = substr(p, 1, length(p) - s)
+      if (!(name in idx)) { idx[name] = ++n; nm[n] = name }
+      v[idx[name], f] = whole($3)
+    }
+    END {
+      S = "\037"
+      print "u" S u[1] S u[2] S u[3] S u[4]
+      w = 0
+      for (i = 1; i <= n; i++) {
+        name = nm[i]
+        if ((v[i, 1] v[i, 2] v[i, 3] v[i, 4]) == "") continue
+        if (index(name, "\\") > 0) { clean = ""; e = 1 }
+        else { clean = name; gsub(/[\001-\037\177]/, "", clean); e = 0; if (clean == "") continue }
+        if (w == 20) { print "x" S "more"; break }
+        w++
+        if (e) esc = 1
+        print "m" S clean S v[i, 1] S v[i, 2] S v[i, 3] S v[i, 4]
+      }
+      if (esc) print "x" S "escaped"
+    }' 2>/dev/null) || return 0
+  while IFS=$'\037' read -r kind rest; do
+    case "$kind" in
+      u) tok_usage=$rest ;;
+      m) tok_models="$tok_models$rest"$'\n' ;;
+      x) tok_note="$tok_note $rest" ;;
+    esac
+  done <<<"$out"
+  return 0
+}
+
+# token_lines <k> <issues>: the tokens lines of step k after its run line (iteration 107 decisions 2 and 10): one of
+# source usage, then one of source model per model row; stops at the first failed write; always returns 0
+token_lines() {
+  local k=$1 iss=$2 drv err="" u1="" u2="" u3="" u4="" name m1 m2 m3 m4
+  drv=$(ledger_stamp "$start_s")
+  case "$tok_note" in *more*) echo "drive: step $k reported more than 20 models; the first 20 are recorded" >&2 ;; esac
+  case "$tok_note" in *escaped*) echo "drive: step $k reported a model name with a backslash, tab or line break; it is recorded without its name" >&2 ;; esac
+  [ -z "$tok_usage" ] || IFS=$'\037' read -r u1 u2 u3 u4 <<<"$tok_usage"
+  err=$(ledger_append "$ledger" tokens "$run_stamp" "$drv" "$k" "$iss" usage "" "$u1" "$u2" "$u3" "$u4" 2>&1)
+  if [ -z "$err" ] && [ -n "$tok_models" ]; then
+    while IFS=$'\037' read -r name m1 m2 m3 m4; do
+      [ -n "$name$m1$m2$m3$m4" ] || continue
+      err=$(ledger_append "$ledger" tokens "$run_stamp" "$drv" "$k" "$iss" model "$name" "$m1" "$m2" "$m3" "$m4" 2>&1)
+      [ -z "$err" ] || break
+    done <<<"$tok_models"
+  fi
+  if [ -n "$err" ]; then
+    err=$(printf '%s\n' "$err" | head -n 1); err=${err#slot: the record was not written (}; err=${err%)}
+    echo "drive: the token record was not written ($err)" >&2
+  fi
+  return 0
 }
 
 # status_of <board tsv> <number>: the item's status on that board read ("" when it is not there)
@@ -605,6 +684,7 @@ run_step() {
   step_issues=$2
   steps=$((steps + 1)); k=$steps
   step_prompt[$k]=$prompt; step_rc[$k]="?"; step_cost[$k]="?"; step_turns[$k]="?"; step_dur[$k]="0s"
+  tok_usage=""; tok_models=""; tok_note=""
   ledger_clock; step_t0=$ledger_s
   left=$((lim_issues - started))
   set -m
@@ -621,6 +701,7 @@ run_step() {
     json_get result > "$run/step-$k.result"
     local c t
     c=$(json_get total_cost_usd); t=$(json_get num_turns); sub=$(json_get subtype); dur=$(json_get duration_ms)
+    token_read
     [[ "$c" =~ ^[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?$ ]] && { step_cost[$k]=$c; cst=$c; }
     [[ "$t" =~ ^[0-9]+$ ]] && { step_turns[$k]=$t; trn=$t; }
     [[ "$dur" =~ ^[0-9]+(\.[0-9]+)?$ ]] || dur=""
@@ -644,6 +725,7 @@ run_step() {
   fi
   if [ "$prompt" = "/nightmill:fix all" ]; then step_issues=$changed; fi
   run_line "$k" "$how" "$step_issues" "$dur" "$cst" "$trn"
+  token_lines "$k" "$step_issues"
   case "$how" in
     max-turns) limit_kind=turns; reason="the headless run reached its turn limit of $3 (limits.turnsPerRole.session × $5)" ;;
     max-budget) limit_kind=budget; reason="the headless run reached its budget of \$$4 (limits.costPerIssueUsd × $5)" ;;

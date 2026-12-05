@@ -71,6 +71,9 @@ GH
 # --- the fake claude: one line of $SCRIPT per step; actions separated by spaces ---
 #   status:N:Name  pr:P:STATE:N  stop  clock:+S  bg  hang  exit:C  stopped:Text_with_underscores  cost:X  turns:T  long
 #   dur:MS  subtype:S (the result's subtype, default success)  pause (commit limits.paused true and push it from the main checkout)
+#   usage:I:O:R:W (the result's usage object: input, output, cache read, cache creation)  model:NAME:I:O:R:W (one entry of modelUsage,
+#   repeatable, NAME written into the JSON key as given)  badusage (usage with a string and a fraction)  manymodels:N (N entries of
+#   modelUsage, m1 to mN)  nojson (standard output is not JSON)
 cat > "$tmp/bin/claude" <<'CL'
 #!/usr/bin/env bash
 echo "$*" >> "$CLAUDE_LOG"
@@ -81,6 +84,7 @@ k=$((k + 1))
 echo "$k" > "$STEPFILE"
 line=$(sed -n "${k}p" "$SCRIPT")
 cost=0.10; turns=3; code=0; stopped=""; long=""; dur=1500; subtype=success
+usage_json=""; models_json=""; nojson=""
 for a in $line; do
   case "$a" in
     status:*) IFS=: read -r _ n s <<<"$a"; awk -F'\t' -v OFS='\t' -v n="$n" -v s="${s//_/ }" '$1 == n { $2 = s } { print }' "$BOARD" > "$BOARD.new"; mv "$BOARD.new" "$BOARD" ;;
@@ -96,6 +100,15 @@ for a in $line; do
     long) long=1 ;;
     dur:*) dur=${a#dur:} ;;
     subtype:*) subtype=${a#subtype:} ;;
+    usage:*) IFS=: read -r _ ui uo ur uw <<<"$a"
+      usage_json=",\"usage\":{\"input_tokens\":$ui,\"output_tokens\":$uo,\"cache_creation_input_tokens\":$uw,\"cache_read_input_tokens\":$ur}" ;;
+    badusage) usage_json=',"usage":{"input_tokens":"12","output_tokens":1.5}' ;;
+    model:*) IFS=: read -r _ mn mi mo mr mw <<<"$a"
+      models_json="$models_json${models_json:+,}\"$mn\":{\"inputTokens\":$mi,\"outputTokens\":$mo,\"cacheReadInputTokens\":$mr,\"cacheCreationInputTokens\":$mw,\"costUSD\":0.01}" ;;
+    manymodels:*) for ((mk = 1; mk <= ${a#manymodels:}; mk++)); do
+        models_json="$models_json${models_json:+,}\"m$mk\":{\"inputTokens\":$mk,\"outputTokens\":1,\"cacheReadInputTokens\":2,\"cacheCreationInputTokens\":3,\"costUSD\":0.01}"
+      done ;;
+    nojson) nojson=1 ;;
     pause)
       awk '{ l[NR] = $0 } END { for (i = 1; i < NR; i++) print l[i]; print "  ,\"limits\": { \"paused\": true }"; print l[NR] }' "$MAIN/.claude/nightmill.json" > "$MAIN/.claude/nightmill.json.new"
       mv "$MAIN/.claude/nightmill.json.new" "$MAIN/.claude/nightmill.json"
@@ -109,7 +122,10 @@ else
   [ -z "$stopped" ] || msg="$msg\\nStopped: $stopped"
   [ -n "$stopped" ] || msg="$msg\\nAll good."
 fi
-printf '{"type":"result","subtype":"%s","result":"%s","duration_ms":%s,"total_cost_usd":%s,"num_turns":%s}\n' "$subtype" "$msg" "$dur" "$cost" "$turns"
+if [ -n "$nojson" ]; then echo "this is not json"; exit "$code"; fi
+extra="$usage_json"
+[ -z "$models_json" ] || extra="$extra,\"modelUsage\":{$models_json}"
+printf '{"type":"result","subtype":"%s","result":"%s","duration_ms":%s,"total_cost_usd":%s,"num_turns":%s%s}\n' "$subtype" "$msg" "$dur" "$cost" "$turns" "$extra"
 exit "$code"
 CL
 chmod +x "$tmp/bin/gh" "$tmp/bin/claude"
@@ -349,6 +365,10 @@ for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do kill -0 "$(cat "
 if kill -0 "$(cat "$BGPID")" 2>/dev/null; then kill "$(cat "$BGPID")"; fail "signal: the step's process is still alive"; fi
 has "$COMMENT" "Ended: stopped by SIGTERM." signal
 audit signal
+# the step ended by a signal also gets its run line and an empty usage line (iteration 107, #534, decision 3)
+sig_tok=$(awk -F'\t' '$1 == "tokens"' "$LEDGER" 2>/dev/null)
+[ "$(printf '%s\n' "$sig_tok" | grep -c .)" = 1 ] || fail "signal: $(printf '%s\n' "$sig_tok" | grep -c .) tokens lines, 1 expected"
+[ "$(printf '%s\n' "$sig_tok" | awk -F'\t' '{ print NF "|" $4 "|" $6 "|" $7 "|" $8 $9 $10 $11 }')" = "11|1|usage||" ] || fail "signal: the tokens line is not an empty usage line of step 1: $sig_tok"
 
 # long
 new_case; board board-loop.tsv; script "long status:11:Review pr:101:OPEN:11"; drive
@@ -657,5 +677,117 @@ drive
 unset GH_AUTH_FAIL
 has "$c/out.txt" "Did not start" "start summary"
 hasnt "$c/out.txt" "Retrospective:" "start summary has no retrospective line"
+
+# ---------- iteration 107 (#534): every step records the tokens its headless run reports ----------
+tokens_lines() { awk -F'\t' '$1 == "tokens"' "$LEDGER" 2>/dev/null; }
+# step_tokens <k>: the tokens lines of step k
+step_tokens() { awk -F'\t' -v k="$1" '$1 == "tokens" && $4 == k' "$LEDGER" 2>/dev/null; }
+# kinds: the kinds run and tokens of the ledger, in order, on one line
+kinds() { awk -F'\t' '$1 == "run" || $1 == "tokens" { printf "%s ", $1 }' "$LEDGER" 2>/dev/null; }
+nfields() { printf '%s\n' "$1" | awk -F'\t' '{ print NF }'; }
+
+# tokens: a /next step with a usage and two models
+new_case; board board-loop.tsv
+script "status:11:Review pr:101:OPEN:11" \
+  "status:21:Done pr:121:MERGED:21 usage:100:20:3000:400 model:m-a:100:20:3000:400 model:m-b.1[x]:50:5:0:60" \
+  "status:22:Done pr:122:MERGED:22"
+drive
+want_code 0 tokens
+[ "$(kinds)" = "run tokens run tokens tokens tokens run tokens " ] || fail "tokens: the run and tokens lines are in the order: $(kinds)"
+run2=$(run_lines | sed -n 2p)
+t=$(step_tokens 2)
+[ "$(printf '%s\n' "$t" | grep -c .)" = 3 ] || fail "tokens: step 2 has $(printf '%s\n' "$t" | grep -c .) tokens lines, 3 expected"
+n=1
+for want in "usage||100|20|3000|400" "model|m-a|100|20|3000|400" "model|m-b.1[x]|50|5|0|60"; do
+  l=$(printf '%s\n' "$t" | sed -n "${n}p")
+  [ "$(nfields "$l")" = 11 ] || fail "tokens: line $n has not 11 fields: $l"
+  [ "$(field "$l" 1)" = tokens ] || fail "tokens: line $n kind"
+  [ "$(field "$l" 2)" = "$(field "$run2" 2)" ] || fail "tokens: line $n field 2 is not the stamp of the run line"
+  [ "$(field "$l" 3)" = "$(field "$run2" 3)" ] || fail "tokens: line $n field 3 is not the start of the driver run"
+  [ "$(field "$l" 4)" = "$(field "$run2" 4)" ] || fail "tokens: line $n field 4 is not the step"
+  [ "$(field "$l" 5)" = "$(field "$run2" 6)" ] || fail "tokens: line $n field 5 is not the issues of the run line"
+  got=$(printf '%s\n' "$l" | awk -F'\t' '{ print $6 "|" $7 "|" $8 "|" $9 "|" $10 "|" $11 }')
+  [ "$got" = "$want" ] || fail "tokens: line $n fields 6 to 11: $got, $want expected"
+  n=$((n + 1))
+done
+# the steps without a usage get one usage line with empty numbers and no model line
+for k in 1 3; do
+  t=$(step_tokens $k)
+  [ "$(printf '%s\n' "$t" | grep -c .)" = 1 ] || fail "tokens: step $k has $(printf '%s\n' "$t" | grep -c .) tokens lines, 1 expected"
+  [ "$(nfields "$t")" = 11 ] || fail "tokens: step $k line has not 11 fields"
+  [ "$(printf '%s\n' "$t" | awk -F'\t' '{ print $6 "|" $7 "|" $8 $9 $10 $11 }')" = "usage||" ] || fail "tokens: step $k is not an empty usage line: $t"
+done
+audit tokens
+
+# no usage: the default result gives one usage line with empty numbers and no model line
+new_case; board board-loop.tsv; loop_script; drive
+want_code 0 "no usage"
+[ "$(kinds)" = "run tokens run tokens run tokens " ] || fail "no usage: the run and tokens lines are in the order: $(kinds)"
+[ "$(tokens_lines | awk -F'\t' '$6 != "usage" || $8 $9 $10 $11 != ""' | wc -l | tr -d ' ')" = 0 ] || fail "no usage: a line is not an empty usage line"
+
+# bad values: a string of digits and a fraction are empty, an absent number is empty
+new_case; board board-loop.tsv
+script "status:11:Review pr:101:OPEN:11 badusage" "status:21:Done pr:121:MERGED:21" "status:22:Done pr:122:MERGED:22"
+drive
+want_code 0 "bad values"
+t=$(step_tokens 1)
+[ "$(printf '%s\n' "$t" | grep -c .)" = 1 ] || fail "bad values: $(printf '%s\n' "$t" | grep -c .) tokens lines for step 1, 1 expected"
+[ "$(printf '%s\n' "$t" | awk -F'\t' '{ print NF "|" $6 "|" $8 "|" $9 "|" $10 "|" $11 }')" = "11|usage||||" ] || fail "bad values: fields 8 to 11 are not all empty: $t"
+
+# no result: standard output is not JSON, the run line says no-result and one empty usage line follows it
+new_case; board board-loop.tsv
+script "nojson" "status:21:Done pr:121:MERGED:21" "status:22:Done pr:122:MERGED:22"
+drive
+[ "$(field "$(run_lines | sed -n 1p)" 7)" = no-result ] || fail "no result: field 7 of the run line is $(field "$(run_lines | sed -n 1p)" 7)"
+t=$(step_tokens 1)
+[ "$(printf '%s\n' "$t" | grep -c .)" = 1 ] || fail "no result: $(printf '%s\n' "$t" | grep -c .) tokens lines for step 1, 1 expected"
+[ "$(printf '%s\n' "$t" | awk -F'\t' '{ print NF "|" $6 "|" $7 "|" $8 $9 $10 $11 }')" = "11|usage||" ] || fail "no result: not an empty usage line: $t"
+[ "$(kinds | cut -c1-21)" = "run tokens run tokens" ] || fail "no result: the tokens line does not follow the run line: $(kinds)"
+
+# fix all: field 5 is the issues of the run line
+new_case; board board-loop.tsv
+script "status:11:Review pr:101:OPEN:11 usage:1:2:3:4 model:m-a:1:2:3:4" "status:21:Done pr:121:MERGED:21" "status:22:Done pr:122:MERGED:22"
+drive
+want_code 0 "fix all tokens"
+l=$(step_tokens 1 | sed -n 1p)
+[ "$(field "$(run_lines | sed -n 1p)" 6)" = 11 ] || fail "fix all tokens: the run line has issues $(field "$(run_lines | sed -n 1p)" 6)"
+[ "$(field "$l" 5)" = 11 ] || fail "fix all tokens: field 5 is $(field "$l" 5), 11 expected"
+
+# 21 models: 20 model lines and the note
+new_case; board board-loop.tsv
+script "status:11:Review pr:101:OPEN:11 usage:1:2:3:4 manymodels:21" "status:21:Done pr:121:MERGED:21" "status:22:Done pr:122:MERGED:22"
+drive
+want_code 0 "21 models"
+[ "$(step_tokens 1 | awk -F'\t' '$6 == "model"' | wc -l | tr -d ' ')" = 20 ] || fail "21 models: $(step_tokens 1 | awk -F'\t' '$6 == "model"' | wc -l | tr -d ' ') model lines, 20 expected"
+[ "$(step_tokens 1 | awk -F'\t' '$6 == "usage"' | wc -l | tr -d ' ')" = 1 ] || fail "21 models: not one usage line"
+has "$c/err.txt" "drive: step 1 reported more than 20 models; the first 20 are recorded" "21 models"
+[ "$(step_tokens 1 | awk -F'\t' '$6 == "model" && $7 == "m1"' | wc -l | tr -d ' ')" = 1 ] || fail "21 models: the first model is not recorded"
+[ "$(step_tokens 1 | awk -F'\t' '$6 == "model" && $7 == "m21"' | wc -l | tr -d ' ')" = 0 ] || fail "21 models: the 21st model is recorded"
+
+# escaped name: a tab and a backslash in the name are recorded without the name, the note is printed once
+new_case; board board-loop.tsv
+script 'status:11:Review pr:101:OPEN:11 usage:1:2:3:4 model:a\tb:1:2:3:4 model:c\\d:5:6:7:8' "status:21:Done pr:121:MERGED:21" "status:22:Done pr:122:MERGED:22"
+drive
+want_code 0 "escaped name"
+t=$(step_tokens 1 | awk -F'\t' '$6 == "model"')
+[ "$(printf '%s\n' "$t" | grep -c .)" = 2 ] || fail "escaped name: $(printf '%s\n' "$t" | grep -c .) model lines, 2 expected"
+[ "$(printf '%s\n' "$t" | awk -F'\t' '{ print NF "|" $7 "|" $8 "|" $9 "|" $10 "|" $11 }' | paste -sd, -)" = "11||1|2|3|4,11||5|6|7|8" ] || fail "escaped name: $t"
+n=$(grep -cF "drive: step 1 reported a model name with a backslash, tab or line break; it is recorded without its name" "$c/err.txt" || true)
+[ "$n" = 1 ] || fail "escaped name: the note is printed $n times, once expected"
+
+# record not writable: the ledger is a folder; the run ends as with a writable record, the token note once per step
+rec_script() { script "status:11:Review pr:101:OPEN:11 usage:1:2:3:4 model:m-a:1:2:3:4 model:m-b:5:6:7:8" "status:21:Done pr:121:MERGED:21" "status:22:Done pr:122:MERGED:22"; }
+rows_of() { grep -E '^\| #|^[0-9]+\. /nightmill' "$COMMENT"; }
+new_case; board board-loop.tsv; rec_script; drive
+want_code 0 "record writable"
+ok_code=$code; ok_rows=$(rows_of)
+new_case; board board-loop.tsv; rec_script
+mkdir -p "$LEDGER"
+drive
+[ "$code" = "$ok_code" ] || fail "record not writable: exit $code, $ok_code expected"
+[ "$(rows_of)" = "$ok_rows" ] || fail "record not writable: the summary rows differ from the run with a writable record"
+n=$(grep -cF "drive: the token record was not written (" "$c/err.txt" || true)
+[ "$n" = 3 ] || fail "record not writable: the note is printed $n times, once per step (3) expected"
+audit "record not writable"
 
 echo "smoke-drive.sh: ok"
