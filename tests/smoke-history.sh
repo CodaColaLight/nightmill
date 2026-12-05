@@ -98,8 +98,8 @@ only_malformed_note() { # the one note on standard error: the skipped malformed 
   [ "$(printf '%s\n' "$err" | wc -l | tr -d ' ')" = 1 ] || fail "$1: standard error is not one line: $err"
   grep -qE '^history: skipped 1 malformed lines of .*ledger\.tsv$' <<<"$err" || fail "$1: the note about the malformed line: $err"
 }
-cell() { # cell <issue number> <column from the left, 1 = #n>: a cell of an issue row of the last text output
-  awk -v n="#$1" -v c="$2" '$1 == n { print $c }' "$tmp/out.txt"
+cell() { # cell <issue number> <column from the left, 1 = #n>: a cell of the first row of the issue (the issue table comes before the tokens block)
+  awk -v n="#$1" -v c="$2" '$1 == n { print $c; exit }' "$tmp/out.txt"
 }
 
 echo "== text"
@@ -147,7 +147,7 @@ for i in 0 1 2 3 4 5 6; do
 done
 for i in 0 1 2; do
   n=$(json_get "issues[$i].number")
-  want=$(awk -v n="#$n" '$1 == n { print $8, $9, $10, substr($11, 2) }' "$tmp/text.out")
+  want=$(awk -v n="#$n" '$1 == n { print $8, $9, $10, substr($11, 2); exit }' "$tmp/text.out")
   got="$(json_get "issues[$i].rounds" -) $(json_get "issues[$i].checks" -) $(json_get "issues[$i].runs") $(json_get "issues[$i].cost")"
   [ "$got" = "$want" ] || fail "json: issue #$n is [$got], the text form has [$want]"
 done
@@ -239,6 +239,7 @@ want_code 0 "run unknown"
 has "$out" "note: no run lines for the driver run 2026-11-08T00:00:00Z" "run unknown"
 has "$out" "history 2026-11-08T00:00:00Z to 2026-11-09T12:00:00Z (36h00m), driver run 2026-11-08T00:00:00Z" "run unknown"
 has "$out" 'cost: $0.00 in 0 headless runs; $0.00 on no issue; 0 runs without a cost' "run unknown"
+has "$out" "tokens: none recorded" "run unknown"
 
 echo "== gate agrees"
 # the fixture ledger of the gate (iteration 53): the spend of #21 is $4.00 and of #12 $3.00 (half of $6.00 for #11,#12)
@@ -284,12 +285,16 @@ grep -qE '^note: no record yet: .*/wt/\.slots/ledger\.tsv$' <<<"$out" || fail "n
 has "$out" "history 2026-11-02T12:00:00Z to 2026-11-09T12:00:00Z (168h00m)" "no ledger"
 [ "$(sed -n 3,10p "$tmp/out.txt")" = "$(sed -n 3,10p "$FIX/expected-text.txt")" ] || fail "no ledger: the status block is not the one of the board: $out"
 hasnt "$out" "no issue in the window" "no ledger"
+has "$out" "tokens: none recorded" "no ledger"
+[ "$(printf '%s\n' "$out" | grep -c '^tokens:')" = 1 ] || fail "no ledger: the tokens block is not the one line: $out"
 for n in 12 13 14; do
   [ "$(cell $n 11)" = - ] || fail "no ledger: the cost of #$n is [$(cell $n 11)], - expected: $out"
 done
 hist --json
 want_code 0 "no ledger json"
 json_check "$tmp/out.txt" || fail "no ledger json: not valid JSON"
+has "$out" '"tokens":{"session":null,"stepTotal":null,"launches":null,"launchesWithoutTokens":null,"launchesNotCounted":null}' "no ledger json: the empty numbers of the tokens object"
+has "$out" '"cost":null,"tokens":{"session":null,"stepTotal":null,"roles":[]}}' "no ledger json: an issue without a record has no tokens"
 cp "$FIX/ledger.tsv" "$L"
 
 echo "== fix rounds are the highest step number"
@@ -311,17 +316,158 @@ BOARD_DIR="$FIX/board-rounds" hist --json
 want_code 0 "fix rounds json"
 json_check "$tmp/out.txt" || fail "fix rounds json: not valid JSON"
 has "$out" '"number":31,' "fix rounds json"
-has "$out" '"rounds":3,"checks":1,"runs":0,"cost":null},{"number":32,' "fix rounds json: #31 is rounds 3, checks 1"
-has "$out" '"rounds":2,"checks":0,"runs":0,"cost":null},{"number":33,' "fix rounds json: #32 is rounds 2, checks 0"
-has "$out" '"rounds":0,"checks":0,"runs":0,"cost":null},{"number":34,' "fix rounds json: #33 is rounds 0, checks 0"
-has "$out" '"rounds":null,"checks":2,"runs":0,"cost":null},{"number":35,' "fix rounds json: #34 is rounds null, checks 2"
-has "$out" '"rounds":null,"checks":null,"runs":1,"cost":1.50}' "fix rounds json: #35 (no take) is rounds null, checks null"
-has "$out" '{"number":25,"times":{"ready":600,"spec":null,"specReview":null,"approved":null,"inProgress":null,"review":null},"rounds":null,"checks":null,"runs":0,"cost":null},{"number":31,' "fix rounds json: #25 (a stay, no take) is checks null"
+has "$out" '"rounds":3,"checks":1,"runs":0,"cost":null,"tokens":{"session":null,"stepTotal":null,"roles":[]}},{"number":32,' "fix rounds json: #31 is rounds 3, checks 1"
+has "$out" '"rounds":2,"checks":0,"runs":0,"cost":null,"tokens":{"session":null,"stepTotal":null,"roles":[]}},{"number":33,' "fix rounds json: #32 is rounds 2, checks 0"
+has "$out" '"rounds":0,"checks":0,"runs":0,"cost":null,"tokens":{"session":null,"stepTotal":null,"roles":[]}},{"number":34,' "fix rounds json: #33 is rounds 0, checks 0"
+has "$out" '"rounds":null,"checks":2,"runs":0,"cost":null,"tokens":{"session":null,"stepTotal":null,"roles":[]}},{"number":35,' "fix rounds json: #34 is rounds null, checks 2"
+has "$out" '"rounds":null,"checks":null,"runs":1,"cost":1.50,"tokens":{"session":{"runs":1,"withoutTokens":1,"input":null,"output":null,"cacheRead":null,"cacheWrite":null,"total":null},"stepTotal":{"runs":1,"withoutTokens":1,"input":null,"output":null,"cacheRead":null,"cacheWrite":null,"total":null},"roles":[]}}' "fix rounds json: #35 (no take) is rounds null, checks null"
+has "$out" '{"number":25,"times":{"ready":600,"spec":null,"specReview":null,"approved":null,"inProgress":null,"review":null},"rounds":null,"checks":null,"runs":0,"cost":null,"tokens":{"session":null,"stepTotal":null,"roles":[]}},{"number":31,' "fix rounds json: #25 (a stay, no take) is checks null"
 cp "$FIX/ledger.tsv" "$L"
+
+echo "== tokens per issue"
+# tests/fixtures/history/ledger-tokens.tsv (iteration 107, #534): two driver runs on 2026-11-20 and 2026-11-21 with tokens lines
+# and launch lines; the clock is after both. expected-tokens.txt holds the tokens block and the notes about tokens only.
+CLOCK_TOK=1795305600
+tok_part() { # the tokens block (from the tokens: line to the blank line) and the notes about tokens, of the last text output
+  awk '/^tokens:/ { on = 1 } on && /^$/ { on = 0 } on { print } /^note: .*(have no tokens recorded|have no tokens reported|outside a driver step)/ { print }' "$tmp/out.txt"
+}
+tok_same() { # tok_same <name> <expected file>
+  tok_part > "$tmp/tokpart.txt"
+  if ! cmp -s "$2" "$tmp/tokpart.txt"; then diff "$2" "$tmp/tokpart.txt" >&2 || true; fail "$1: the tokens block differs from $2"; fi
+}
+issue_tokens() { # issue_tokens <number>: the "tokens" value of the issue object in the last JSON output, without the issue's closing brace
+  printf '%s' "$out" | sed -e "s/.*{\"number\":$1,//" -e 's/},{"number":.*//' -e 's/}\],"cost":{.*//' -e 's/^.*"cost":[^,]*,"tokens"://'
+}
+top_tokens() { # the "tokens" object after the top-level "cost" object of the last JSON output
+  printf '%s' "$out" | sed -e 's/.*"cost":{"total"/"total"/' -e 's/^[^}]*},"tokens"://' -e 's/,"slots":.*//'
+}
+cp "$FIX/ledger-tokens.tsv" "$L"
+set_clock "$CLOCK_TOK"
+hist --from 2026-11-20 --to 2026-11-20T12:00:00Z
+want_code 0 "tokens text"
+[ -z "$err" ] || fail "tokens text: standard error is [$err]"
+tok_same "tokens text" "$FIX/expected-tokens.txt"
+# the block comes after the cost line and before the blank line of the slot block
+awk '/^cost:/ { c = NR } /^tokens:/ { t = NR } /^slots:/ { s = NR } END { exit !(c && t == c + 1 && s > t) }' "$tmp/out.txt" || fail "tokens text: the block is not right after the cost line: $out"
+[ "$(awk '/^tokens:/ { f = 1; next } f && /^$/ { exit } f { n++ } END { print n }' "$tmp/out.txt")" = 11 ] || fail "tokens text: not a header and ten rows"
+if grep -q "$(printf '\r')" "$tmp/out.txt"; then fail "tokens text: a carriage return in the output"; fi
+hist --json --from 2026-11-20 --to 2026-11-20T12:00:00Z
+want_code 0 "tokens json"
+json_check "$tmp/out.txt" || fail "tokens json: not valid JSON"
+[ "$(wc -l < "$tmp/out.txt" | tr -d ' ')" = 1 ] || fail "tokens json: the output is not one line"
+SESS='{"runs":1,"withoutTokens":0,"input":1000,"output":200,"cacheRead":30000,"cacheWrite":4000,"total":35200}'
+STEP='{"runs":1,"withoutTokens":0,"input":1500,"output":300,"cacheRead":35000,"cacheWrite":4600,"total":41400}'
+[ "$(issue_tokens 21)" = "{\"session\":$SESS,\"stepTotal\":$STEP,\"roles\":[{\"role\":\"codeReviewer\",\"launches\":1,\"withoutTokens\":1,\"tokens\":null},{\"role\":\"implementer\",\"launches\":1,\"withoutTokens\":0,\"tokens\":3000}]}" ] || fail "tokens json: #21: $(issue_tokens 21)"
+SPLIT='{"runs":1,"withoutTokens":0,"input":1000,"output":200,"cacheRead":5000,"cacheWrite":500,"total":6700}'
+for n in 22 23; do
+  [ "$(issue_tokens $n)" = "{\"session\":$SPLIT,\"stepTotal\":$SPLIT,\"roles\":[]}" ] || fail "tokens json: #$n (half of the run each): $(issue_tokens $n)"
+done
+NONE='{"runs":1,"withoutTokens":1,"input":null,"output":null,"cacheRead":null,"cacheWrite":null,"total":null}'
+[ "$(issue_tokens 24)" = "{\"session\":$NONE,\"stepTotal\":$NONE,\"roles\":[]}" ] || fail "tokens json: #24 (a run without a tokens line): $(issue_tokens 24)"
+[ "$(top_tokens)" = '{"session":{"runs":3,"withoutTokens":1,"input":3000,"output":600,"cacheRead":40000,"cacheWrite":5000,"total":48600},"stepTotal":{"runs":3,"withoutTokens":1,"input":3500,"output":700,"cacheRead":45000,"cacheWrite":5600,"total":54800},"launches":2,"launchesWithoutTokens":1,"launchesNotCounted":1}' ] || fail "tokens json: the totals: $(top_tokens)"
+has "$out" '"1 headless runs have no tokens recorded (an older record, or a run that reported none)","1 launches have no tokens reported; their rows count the others","1 launches outside a driver step are not counted"' "tokens json: the notes"
+# the JSON numbers are the ones the text prints (iteration 54 decision 10)
+cp "$tmp/out.txt" "$tmp/tokjson.out"
+hist --from 2026-11-20 --to 2026-11-20T12:00:00Z
+[ "$(awk '$1 == "#21" && $2 == "session" { print $4, $5, $6, $7, $8 }' "$tmp/out.txt")" = "1000 200 30000 4000 35200" ] || fail "tokens text: the #21 session row"
+json_load "$tmp/tokjson.out" || fail "tokens json: cannot load the output"
+[ "$(json_get 'cost.runs')" = 3 ] || fail "tokens json: the cost object lost its runs"
+
+echo "== tokens per issue of one driver run"
+hist --run 2026-11-20T01:00:00Z
+want_code 0 "tokens run"
+tok_part > "$tmp/tokpart.txt"
+# the same block and rows; a launch outside a driver step belongs to no driver run, so the third note is not printed
+grep -v 'outside a driver step' "$FIX/expected-tokens.txt" > "$tmp/tokrun.txt"
+if ! cmp -s "$tmp/tokrun.txt" "$tmp/tokpart.txt"; then diff "$tmp/tokrun.txt" "$tmp/tokpart.txt" >&2 || true; fail "tokens run: the tokens block differs from the window's without the third note"; fi
+hist --json --run 2026-11-20T01:00:00Z
+want_code 0 "tokens run json"
+json_check "$tmp/out.txt" || fail "tokens run json: not valid JSON"
+has "$(top_tokens)" '"launches":2,"launchesWithoutTokens":1,"launchesNotCounted":0}' "tokens run json"
+
+echo "== a malformed tokens or launch line is skipped and counted"
+{
+  cat "$FIX/ledger-tokens.tsv"
+  printf 'tokens\t2026-11-20T01:30:00Z\t2026-11-20T01:00:00Z\t1\t21\tusage\t\t1\t2\t3\n'
+  printf 'tokens\t2026-11-20T01:30:00Z\t2026-11-20T01:00:00Z\t1\t21\tbogus\t\t1\t2\t3\t4\n'
+  printf 'launch\t2026-11-20T01:20:00Z\t2026-11-20T01:00:10Z\t1\timplementer\tm\t1\t1\t1\t21\n'
+  printf 'launch\t2026-11-20T01:20:00Z\t2026-11-20T01:00:10Z\t1\timplementer\tm\t1\t12x\t1\t21\t\n'
+} > "$L"
+hist --from 2026-11-20 --to 2026-11-20T12:00:00Z
+want_code 0 "malformed tokens lines"
+[ "$err" = "history: skipped 4 malformed lines of $(cd "$tmp/wt/.slots" && pwd -P)/ledger.tsv" ] || fail "malformed tokens lines: the note is [$err]"
+tok_same "malformed tokens lines" "$FIX/expected-tokens.txt"
+
+echo "== two periods"
+cp "$FIX/ledger-tokens.tsv" "$L"
+hist --compare 2026-11-20..2026-11-20T23:59:59Z 2026-11-21..2026-11-21T23:59:59Z
+want_code 0 compare
+[ -z "$err" ] || fail "compare: standard error is [$err]"
+same compare "$FIX/expected-compare.txt"
+[ ! -s "$GH_LOG" ] || fail "compare: the board was read: $(cat "$GH_LOG")"
+hist --json --compare 2026-11-20..2026-11-20T23:59:59Z 2026-11-21..2026-11-21T23:59:59Z
+want_code 0 "compare json"
+same "compare json" "$FIX/expected-compare.json"
+json_check "$tmp/out.txt" || fail "compare json: not valid JSON"
+[ ! -s "$GH_LOG" ] || fail "compare json: the board was read"
+# the order of the arguments: the options may come first
+hist --json --compare 2026-11-20..2026-11-20T23:59:59Z 2026-11-21..2026-11-21T23:59:59Z
+hist --compare 2026-11-20..2026-11-20T23:59:59Z 2026-11-21..2026-11-21T23:59:59Z --json
+want_code 0 "compare, --json last"
+same "compare, --json last" "$FIX/expected-compare.json"
+# a period with no issue with session tokens: n is 0, every value is -
+hist --compare 2026-11-20..2026-11-20T23:59:59Z 2026-11-25..2026-11-25T23:59:59Z
+want_code 0 "compare with an empty period"
+has "$out" "b: 2026-11-25T00:00:00Z to 2026-11-25T23:59:59Z (23h59m), 0 issues" "compare with an empty period"
+grep -qE '^session +16200 +- +-$' <<<"$out" || fail "compare with an empty period: the session row: $out"
+hist --json --compare 2026-11-20..2026-11-20T23:59:59Z 2026-11-25..2026-11-25T23:59:59Z
+has "$out" '"issues":0,"perIssue":{"session":null,"stepTotal":null,"roles":{}}' "compare with an empty period json"
+# no record: the note and no issue
+rm -f "$L"
+hist --compare 2026-11-20..2026-11-20T23:59:59Z 2026-11-21..2026-11-21T23:59:59Z
+want_code 0 "compare, no record"
+has "$out" "note: no record yet: " "compare, no record"
+has "$out" "a: 2026-11-20T00:00:00Z to 2026-11-20T23:59:59Z (23h59m), 0 issues" "compare, no record"
+cp "$FIX/ledger-tokens.tsv" "$L"
+
+echo "== the previous readers skip the new lines"
+# stages.sh, which the previous version also has, prints the same with and without the tokens and launch lines
+st_run() { (cd "$main" && NIGHTMILL_CLOCK_FILE="$tmp/clock" bash "$here/scripts/stages.sh" --last 9 2>&1); }
+stripped() { awk -F '\t' '$1 != "tokens" && $1 != "launch"' "$1"; }
+cp "$FIX/ledger-tokens.tsv" "$L"
+with=$(st_run)
+stripped "$FIX/ledger-tokens.tsv" > "$L"
+without=$(st_run)
+[ "$with" = "$without" ] || fail "stages: the output changes with the tokens and launch lines: [$with] / [$without]"
+{ cat "$FIX/ledger.tsv"; awk -F '\t' '$1 == "tokens" || $1 == "launch"' "$FIX/ledger-tokens.tsv"; } > "$L"
+with=$(st_run)
+cp "$FIX/ledger.tsv" "$L"
+without=$(st_run)
+[ -n "$without" ] || fail "stages: no output on the fixture ledger"
+[ "$with" = "$without" ] || fail "stages: the output of the fixture ledger changes with tokens and launch lines appended: [$with] / [$without]"
+cp "$FIX/ledger.tsv" "$L"
+set_clock "$CLOCK_NOW"
+
+echo "== an older record has no tokens"
+# the fixture ledger has no tokens line: every number of before is as it was, the tokens block says ?
+hist
+want_code 0 "older record"
+tok_part > "$tmp/tokpart.txt"
+[ "$(sed -n 1p "$tmp/tokpart.txt")" = 'tokens: session ? in 4 headless runs (4 without tokens); step total ?; 0 launches of roles in driver steps (0 without tokens)' ] || fail "older record: the tokens line: $(sed -n 1p "$tmp/tokpart.txt")"
+hasnt "$out" "launches have no tokens reported" "older record"
+hasnt "$out" "outside a driver step" "older record"
+hist --json
+json_load "$tmp/out.txt" || fail "older record: not valid JSON"
+[ "$(json_get tokens.launches)" = 0 ] && [ "$(json_get tokens.launchesNotCounted)" = 0 ] && [ "$(json_get tokens.session.runs)" = 4 ] && [ "$(json_get tokens.session.input -)" = - ] || fail "older record: the tokens object: $(cat "$tmp/out.txt")"
 
 echo "== usage"
 for args in "--json --html $tmp/x" "--run 2026-11-09T01:00:00Z --from 2026-01-01" "--run 2026-11-09T01:00:00Z --to 2026-11-10" "--from 2026-13-01" \
-  "--from 2026-11-09 --to 2026-11-08" "--html" "--json --json" "--bogus" "--run 2026-11-09" "--from" "--from 2026-11-09 --from 2026-11-09" "extra"; do
+  "--from 2026-11-09 --to 2026-11-08" "--html" "--json --json" "--bogus" "--run 2026-11-09" "--from" "--from 2026-11-09 --from 2026-11-09" "extra" \
+  "--compare 2026-11-20..2026-11-21 2026-11-21..2026-11-22" "--compare 2026-11-20..2026-11-20" "--compare 2026-11-21..2026-11-20 2026-11-22..2026-11-23" \
+  "--compare 2026-11-20 2026-11-22" "--compare 2026-11-20..2026-11-20 2026-11-22..2026-11-22 --from 2026-11-01" \
+  "--compare 2026-11-20..2026-11-20 2026-11-22..2026-11-22 --to 2026-11-30" "--compare 2026-11-20..2026-11-20 2026-11-22..2026-11-22 --run 2026-11-09T01:00:00Z" \
+  "--compare 2026-11-20..2026-11-20 2026-11-22..2026-11-22 --html $tmp/x" \
+  "--compare 2026-11-20..2026-11-20 2026-11-22..2026-11-22 --compare 2026-11-24..2026-11-24 2026-11-26..2026-11-26"; do
   # shellcheck disable=SC2086
   hist $args
   want_code 2 "usage ($args)"
@@ -333,6 +479,7 @@ done
 hist --help
 want_code 0 help
 [[ "$out" == "usage: history.sh"* ]] || fail "help: no usage line on standard output: [$out]"
+[ "$out" = "usage: history.sh [--from <t>] [--to <t>] | [--run <stamp>] | [--compare <from>..<to> <from>..<to>]   [--json | --html <dir>]" ] || fail "help: the usage line does not name --compare: [$out]"
 
 echo "== outside a checkout and without a config"
 mkdir -p "$tmp/plain"

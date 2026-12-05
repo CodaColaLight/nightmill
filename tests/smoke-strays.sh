@@ -162,6 +162,17 @@ expect_list "two later lines" 110
 run
 text_has "latest line, empty name" "(slot 1 recorded report at $(ledger_stamp $((NOW - 700 + 200))))"
 : > "$LEDGER"
+# iteration 107 (#534): a launch line (field 3 a stamp, field 4 the slot, field 10 the issue) and a tokens line newer
+# than the process are not lines of slot 1: the process is not outlived-step, and the porcelain is the same as without them
+ledger_line step $((NOW - 700 + 20)) 1 implement
+run --porcelain
+without=$out
+printf 'launch\t%s\t%s\t1\timplementer\tm\t5\t3000\t60000\t1\t\n' "$(ledger_stamp $((NOW - 700 + 300)))" "$(ledger_stamp $((NOW - 700 + 100)))" >> "$LEDGER"
+printf 'tokens\t%s\t%s\t1\t1\tusage\t\t1\t2\t3\t4\n' "$(ledger_stamp $((NOW - 700 + 400)))" "$(ledger_stamp $((NOW - 700 + 100)))" >> "$LEDGER"
+expect_list "a launch line and a tokens line newer than the process" ""
+run --porcelain
+[ "$out" = "$without" ] || fail "the porcelain changes with a launch line and a tokens line: [$out] / [$without]"
+: > "$LEDGER"
 
 echo "== rule 3: busy with no run behind it"
 slots stalled free

@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # scripts/history.sh - how the work went in a window (iteration 54).
-#   history.sh [--from <t>] [--to <t>] | [--run <stamp>]   [--json | --html <dir>]
+#   history.sh [--from <t>] [--to <t>] | [--run <stamp>] | [--compare <from>..<to> <from>..<to>]   [--json | --html <dir>]
 #   history.sh -h | --help   prints the usage line on standard output and exits 0
 # <t> is YYYY-MM-DD (00:00:00Z of that day) or YYYY-MM-DDTHH:MM:SSZ; <stamp> the second form. The window is [from, to],
 # both ends included: to defaults to now, from to the earliest line of the record (or a week before to); --run <stamp>
-# is the window of one driver run, and only that run's run lines count.
-# Reads the record <worktrees.root>/.slots/ledger.tsv (take, step, free and run lines) and prints the fix rounds and
-# check fix rounds per issue, the cost per issue and the slot utilisation; the time issues stayed at each board status
+# is the window of one driver run, and only that run's run lines count. --compare <from>..<to> <from>..<to> compares
+# the tokens per issue of two periods that do not overlap (iteration 107 decision 9): it reads only the record, no board.
+# Reads the record <worktrees.root>/.slots/ledger.tsv (take, step, free, run, tokens and launch lines) and prints the fix
+# rounds and check fix rounds per issue, the cost per issue, the tokens per issue (the session, the step total and each
+# role, iteration 107) and the slot utilisation; the time issues stayed at each board status
 # comes from the board's status changes, read with one query, the only gh command it calls (a read):
 #   gh api graphql -f query='query($o: String!, $n: Int!, $after: String) { repositoryOwner(login: $o) { ... } }'
 # The call goes through scripts/lib/gh.sh: one that has not answered within github.ghTimeoutSeconds (default 60) is
@@ -17,7 +19,7 @@
 # or a page that cannot be written, 2 for a usage error, outside a checkout or without the config.
 # NIGHTMILL_CLOCK_FILE (tests only, see lib/ledger.sh) fixes "now". docs/specs/iteration-54-history-metrics.md.
 set -euo pipefail
-usage_text="usage: history.sh [--from <t>] [--to <t>] | [--run <stamp>]   [--json | --html <dir>]"
+usage_text="usage: history.sh [--from <t>] [--to <t>] | [--run <stamp>] | [--compare <from>..<to> <from>..<to>]   [--json | --html <dir>]"
 for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
 usage() { echo "$usage_text" >&2; exit 2; }
 
@@ -37,14 +39,24 @@ time_ok() { # <t>: a date or a stamp
   if [[ "$v" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then v="${v}T00:00:00Z"; fi
   stamp_ok "$v"
 }
+period_ok() { # <from>..<to>: both ends in p_from and p_to (seconds), from not later than to
+  case "$1" in *..*) ;; *) return 1 ;; esac
+  time_ok "${1%%..*}" || return 1; p_from=$t_s
+  time_ok "${1#*..}" || return 1; p_to=$t_s
+  [ "$p_from" -le "$p_to" ]
+}
 
-from=""; to=""; run=""; mode=text; dir=""
-has_from=0; has_to=0; has_run=0; has_json=0; has_html=0
+from=""; to=""; run=""; mode=text; dir=""; af=""; at=""; bf=""; bt=""
+has_from=0; has_to=0; has_run=0; has_json=0; has_html=0; has_cmp=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --from) [ $# -ge 2 ] && [ "$has_from" = 0 ] || usage; time_ok "$2" || usage; from=$t_s; has_from=1; shift ;;
     --to) [ $# -ge 2 ] && [ "$has_to" = 0 ] || usage; time_ok "$2" || usage; to=$t_s; has_to=1; shift ;;
     --run) [ $# -ge 2 ] && [ "$has_run" = 0 ] || usage; stamp_ok "$2" || usage; run=$2; has_run=1; shift ;;
+    --compare) [ $# -ge 3 ] && [ "$has_cmp" = 0 ] || usage
+      period_ok "$2" || usage; af=$p_from; at=$p_to
+      period_ok "$3" || usage; bf=$p_from; bt=$p_to
+      has_cmp=1; shift 2 ;;
     --json) [ "$has_json" = 0 ] || usage; has_json=1; mode=json ;;
     --html) [ $# -ge 2 ] && [ "$has_html" = 0 ] && [ -n "$2" ] || usage
       case "$2" in -*) usage ;; esac
@@ -55,6 +67,11 @@ while [ $# -gt 0 ]; do
 done
 if [ "$has_json" = 1 ] && [ "$has_html" = 1 ]; then usage; fi
 if [ "$has_run" = 1 ] && { [ "$has_from" = 1 ] || [ "$has_to" = 1 ]; }; then usage; fi
+if [ "$has_cmp" = 1 ]; then
+  if [ "$has_from" = 1 ] || [ "$has_to" = 1 ] || [ "$has_run" = 1 ] || [ "$has_html" = 1 ]; then usage; fi
+  # the two periods may not overlap
+  if [ "$af" -le "$bt" ] && [ "$bf" -le "$at" ]; then usage; fi
+fi
 ledger_clock
 # ledger_s is set by ledger_clock (lib/ledger.sh)
 # shellcheck disable=SC2154
@@ -90,7 +107,9 @@ query='query($o: String!, $n: Int!, $after: String) { repositoryOwner(login: $o)
 board=1; board_note=""; more=0
 : > "$tmp/board.tsv"
 one_line() { tr '\r\n' '  ' < "$1" | sed 's/[[:space:]]*$//'; }
-if [ -z "$owner" ] || [ -z "$number" ]; then
+if [ "$has_cmp" = 1 ]; then
+  : # --compare reads only the record (iteration 107 decision 9)
+elif [ -z "$owner" ] || [ -z "$number" ]; then
   board=0; board_note="github.owner and github.projectNumber are not set"
 elif ! command -v gh >/dev/null 2>&1; then
   board=0; board_note="gh is not installed or not on the PATH"
@@ -120,7 +139,8 @@ compute() {
     H_BOARD=$board H_BOARDFILE="$tmp/board.tsv" H_BOARDNOTE=$board_note H_MORE=$more H_PN=$number H_EPIC=$epic \
     H_ST_backlog=$(st backlog) H_ST_ready=$(st ready) H_ST_spec=$(st spec) H_ST_specReview=$(st specReview) \
     H_ST_approved=$(st approved) H_ST_inProgress=$(st inProgress) H_ST_review=$(st review) H_ST_done=$(st 'done') \
-    H_HAVEWT=$have_wt H_SLOTS=$slots H_OWNER=$owner H_REPO=$repo LC_ALL=C awk -f "$here/lib/history.awk"
+    H_HAVEWT=$have_wt H_SLOTS=$slots H_OWNER=$owner H_REPO=$repo \
+    H_CMP=$has_cmp H_AF=$af H_AT=$at H_BF=$bf H_BT=$bt LC_ALL=C awk -f "$here/lib/history.awk"
 }
 
 if [ "$mode" != html ]; then

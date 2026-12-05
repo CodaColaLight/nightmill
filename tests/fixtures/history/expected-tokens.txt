@@ -1,0 +1,15 @@
+tokens: session 48600 in 3 headless runs (1 without tokens); step total 54800; 2 launches of roles in driver steps (1 without tokens)
+issue  who               runs      input     output  cacheRead cacheWrite      total
+#21    session              1       1000        200      30000       4000      35200
+#21    step total           1       1500        300      35000       4600      41400
+#21    codeReviewer         1          -          -          -          -          ?
+#21    implementer          1          -          -          -          -       3000
+#22    session              1       1000        200       5000        500       6700
+#22    step total           1       1000        200       5000        500       6700
+#23    session              1       1000        200       5000        500       6700
+#23    step total           1       1000        200       5000        500       6700
+#24    session              1          ?          ?          ?          ?          ?
+#24    step total           1          ?          ?          ?          ?          ?
+note: 1 headless runs have no tokens recorded (an older record, or a run that reported none)
+note: 1 launches have no tokens reported; their rows count the others
+note: 1 launches outside a driver step are not counted
