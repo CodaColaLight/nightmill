@@ -1,6 +1,6 @@
 # Iteration 108: the driver's headless session runs on the model and effort that unattended.session names
 
-Status: draft, awaiting approval (#535)
+Status: delivered in iteration 108 (PR #568)
 
 Story #535, the second story of epic #533 (reducing the tokens spent), after #534 (iteration 107, the token records).
 Each role already has its model in `roles`, but the session that moves the board, runs git and launches the roles
