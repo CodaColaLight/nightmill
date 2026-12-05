@@ -62,7 +62,7 @@ not a conversation.
 | `retrospective` agent | Reviews the code or the CI time for `/nightmill:retro` and reports findings in a fixed form; it can only read. |
 | `scripts/slot.sh` | Permanent worktree slots: `--take <branch> [--issue N --kind story\|bug]`, `--release N`, `--abandon N`, `--reap`, `--status`, `--capacity`, `--report <step>`, `--run-check --slot N [--affected]`. |
 | `scripts/stages.sh` | Read-only: the time a story spent in each stage, from the slots' record `ledger.tsv`, for one issue (`--issue N`) or the last N takes (`--last N`). |
-| `scripts/history.sh` | Read-only: how the work went in a window - time per board status, fix rounds and check fix rounds, cost per issue, slot utilisation - from `ledger.tsv` and the board's status changes, as text, JSON (`--json`) or one static page (`--html <dir>`). |
+| `scripts/history.sh` | Read-only: how the work went in a window - time per board status, fix rounds and check fix rounds, cost and tokens per issue (or two periods compared, `--compare`), slot utilisation - from `ledger.tsv` and the board's status changes, as text, JSON (`--json`) or one static page (`--html <dir>`). |
 | `scripts/load.sh` | Read-only: measures CPU load and free memory over a short window, shows the agent limit and the slots in use, and suggests an agent limit with the reason. Changes nothing. |
 | `scripts/panel.sh` | Read-only: the slot lines the pane draws, from `slot --status --porcelain`. |
 | `scripts/dashboard.sh` | Read-only: a page in the browser with every slot and its agent (running, stalled), and what waits at Spec review and Approved, rewritten every `dashboardRefreshSeconds`. Changes nothing. |
@@ -766,7 +766,7 @@ GitHub and writes no file but the page of `--html`. Where things stand now is `/
 (`items`, `notes`, `slots` and `capacity`, the last two `null` without `worktrees`).
 
 ```sh
-bash scripts/history.sh [--from <t>] [--to <t>] | [--run <stamp>]   [--json | --html <dir>]
+bash scripts/history.sh [--from <t>] [--to <t>] | [--run <stamp>] | [--compare <from>..<to> <from>..<to>]   [--json | --html <dir>]
 ```
 
 `<t>` is a day (`2026-11-09`, read as its 00:00:00 UTC) or a UTC time (`2026-11-09T01:00:00Z`); both ends of the window
@@ -785,6 +785,14 @@ week before its end when there is none. `--run <stamp>` is the window of one dri
 - **Cost per issue** (from the ledger): the driver's `run` lines in the window, each line's `total_cost_usd` split
   evenly over the issues it names, the rule of the gate, so both give the same spend; then the total, the headless
   runs, the cost on no issue and the runs without a cost.
+- **Tokens per issue** (from the ledger, iteration 107): after the cost line, one `tokens:` line (the session's tokens
+  and the step total over the headless runs in the window, the runs without tokens, the launches of roles in driver
+  steps and those without tokens), then per issue a `session` row (the `usage` tokens of its runs), a `step total` row
+  (the `modelUsage` tokens of its runs, the roles' included), each split into input, output, cacheRead and cacheWrite
+  and divided evenly over the issues a run names, and one row per role with its launches and their tokens (`-` in the
+  split columns: a launch reports one number). `?` means none of the runs or launches has tokens recorded (an older
+  record, or a run that reported none), never 0; launches outside a driver step (`/spec` by hand) are only counted in a
+  note. With no run and no launch the block is `tokens: none recorded`.
 - **Slot utilisation** (from the ledger): per slot the takes in the window, the time they held the slot (from the
   claim to the freeing, a running take to the window's end, clipped to the window) and its share of the window; the
   utilisation is the held time over the slot count (`worktrees.slots`, raised to the highest slot in the record) times
@@ -796,6 +804,11 @@ not be read, never 0. The `note:` lines at the end say what was not counted or n
 object on one line (durations in seconds, money with two decimals, `null` for `-` and `?`). `--html <dir>` writes one
 file, `<dir>/index.html`, with the same tables and a bar per status and per slot: one `<style>` block, no script, no
 link, nothing loaded, so it opens without a network or a server; open it yourself, the script opens no browser.
+`--compare <from>..<to> <from>..<to>` compares the tokens per issue of two periods that do not overlap (each `<t>`
+as above, both ends included), so the effect of a change can be read: a period's issues are those of a headless run
+with session tokens in it, and each row (the session and its four parts, the step total, each role) is the period's
+sum over its issues divided by their number, with the change of `b` against `a` in whole percent (`-` when a period has
+no issue or a value is `?` or 0). It reads only the record, no board; `--json` prints it as one JSON object.
 Spec review rounds (a spec's slot is abandoned, so its rounds count toward no issue; its time counts toward the slots) and headless runs started by hand (no `run` line) are not in it.
 
 ### Retrospectives

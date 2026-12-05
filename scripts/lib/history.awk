@@ -99,18 +99,42 @@ function newtake(slot, at) {
   return nt
 }
 
-function readledger(f,   line, r, n, kind, slot, at, t, rc) {
+function readledger(f,   line, r, n, kind, slot, at, t, rc, key, x) {
   while ((rc = (getline line < f)) > 0) {
     sub(/\r$/, "", line)
     n = split(line, r, "\t")
     kind = r[1]
-    if (kind != "take" && kind != "step" && kind != "free" && kind != "run") continue
+    if (kind != "take" && kind != "step" && kind != "free" && kind != "run" && kind != "tokens" && kind != "launch") continue
     if (kind == "run") {
       if (n != 11 || !isstamp(r[2]) || !isstamp(r[3])) { bad++; continue }
       at = epoch(r[2])
       if (first == "" || at < first) first = at
       nr++
-      rat[nr] = at; rrun[nr] = r[3]; rissues[nr] = r[6]; rcost[nr] = r[10]
+      rat[nr] = at; rrun[nr] = r[3]; rissues[nr] = r[6]; rcost[nr] = r[10]; rstep[nr] = r[4]; rstart[nr] = r[8]
+      continue
+    }
+    if (kind == "tokens") { # iteration 107 decisions 2 and 6: one per (driver, step), source usage or model
+      if (n != 11 || !isstamp(r[2]) || !isstamp(r[3]) || r[4] !~ /^[0-9]+$/ || (r[6] != "usage" && r[6] != "model") \
+        || r[8] !~ /^[0-9]*$/ || r[9] !~ /^[0-9]*$/ || r[10] !~ /^[0-9]*$/ || r[11] !~ /^[0-9]*$/) { bad++; continue }
+      at = epoch(r[2])
+      if (first == "" || at < first) first = at
+      key = r[3] SUBSEP (r[4] + 0)
+      if (r[6] == "usage") {
+        tu[key] = 1
+        for (x = 8; x <= 11; x++) if (r[x] != "") { tuhas[key] = 1; tuv[key, x] += r[x] }
+      } else {
+        tm[key] = 1
+        for (x = 8; x <= 11; x++) if (r[x] != "") tmv[key, x] += r[x]
+      }
+      continue
+    }
+    if (kind == "launch") { # iteration 107 decisions 4 and 6
+      if (n != 11 || !isstamp(r[2]) || (r[3] != "" && !isstamp(r[3])) || r[4] !~ /^[0-9]*$/ || r[7] !~ /^[0-9]*$/ \
+        || r[8] !~ /^[0-9]*$/ || r[9] !~ /^[0-9]*$/ || r[10] !~ /^[0-9]*$/) { bad++; continue }
+      at = epoch(r[2])
+      if (first == "" || at < first) first = at
+      nl++
+      lat[nl] = at; lstep[nl] = r[3]; lrole[nl] = clean(r[5]); ltok[nl] = r[8]; lissue[nl] = r[10]
       continue
     }
     if (n != 11 || !isstamp(r[2]) || r[3] !~ /^[0-9]+$/) { bad++; continue }
@@ -171,7 +195,7 @@ BEGIN {
     if (NAME[i] == "") NAME[i] = DEF[i]
     if (!(NAME[i] in keyof)) keyof[NAME[i]] = i
   }
-  nnotes = 0; nt = 0; nr = 0; bad = 0; first = ""
+  nnotes = 0; nt = 0; nr = 0; nl = 0; bad = 0; first = ""
 
   # the ledger
   haveledger = (ENVIRON["H_LEDGER"] != "")
@@ -180,6 +204,9 @@ BEGIN {
     exit 1
   }
   if (bad > 0) printf "history: skipped %d malformed lines of %s\n", bad, ENVIRON["H_PATHNAME"] > "/dev/stderr"
+
+  # two periods (iteration 107 decision 9): only the record, no board
+  if (ENVIRON["H_CMP"] == "1") { compare(); exit 0 }
 
   # the window (decision 2)
   runnote = ""
@@ -321,6 +348,9 @@ BEGIN {
     util = (W > 0) ? int(100 * sum / (S * W) + 0.5) : ""
   }
 
+  # tokens per issue (iteration 107 decision 7)
+  if (MODE != "html") tokens()
+
   # the issues in order of their numbers
   for (x = 2; x <= nis; x++) {
     v = ilist[x]; y = x - 1
@@ -369,6 +399,7 @@ function printtext(   i, x, sl) {
       printf "%-6s %10s %10s %10s %10s %10s %10s %6s %6s %4s %8s\n", "#" ilist[x], IT[x, 2], IT[x, 3], IT[x, 4], IT[x, 5], IT[x, 6], IT[x, 7], IR[x], IC[x], IN[x], IM[x]
   }
   print costline
+  printtokens()
   print ""
   print slotline
   if (!slotsnone) {
@@ -398,9 +429,9 @@ function printjson(   out, i, x, num, sl, sep) {
       for (i = 2; i <= 7; i++) out = out (i > 2 ? "," : "") jstr(K[i]) ":" (((num, i) in ihas) ? itime[num, i] : "null")
       out = out "}"
     }
-    out = out ",\"rounds\":" (IR[x] == "-" ? "null" : IR[x]) ",\"checks\":" (IC[x] == "-" ? "null" : IC[x]) ",\"runs\":" IN[x] ",\"cost\":" (IM[x] == "-" ? "null" : money(icost[num])) "}"
+    out = out ",\"rounds\":" (IR[x] == "-" ? "null" : IR[x]) ",\"checks\":" (IC[x] == "-" ? "null" : IC[x]) ",\"runs\":" IN[x] ",\"cost\":" (IM[x] == "-" ? "null" : money(icost[num])) ",\"tokens\":" jissuetokens(num) "}"
   }
-  out = out "],\"cost\":{\"total\":" money(ctotal) ",\"runs\":" cruns ",\"withoutCost\":" cwithout ",\"noIssue\":" money(cnone) "}"
+  out = out "],\"cost\":{\"total\":" money(ctotal) ",\"runs\":" cruns ",\"withoutCost\":" cwithout ",\"noIssue\":" money(cnone) "}" ",\"tokens\":" jtoptokens()
   if (slotsnone) out = out ",\"slots\":null"
   else {
     out = out ",\"slots\":{\"count\":" S ",\"from\":" jstr(sfrom) ",\"utilisation\":" jnum(util) ",\"perSlot\":["
@@ -475,4 +506,229 @@ function printhtml(   title, i, x, sl, T, p) {
   }
   print "</body>"
   print "</html>"
+}
+
+# tokens per issue (iteration 107 decisions 6 and 7): the runs of the window joined to their tokens lines by
+# (driver, step), the launches in driver steps per issue and role. A sum stays unrounded until printed.
+function addrole(r,   y) {
+  if (r in isrole) return
+  isrole[r] = 1; nrole++; rolel[nrole] = r
+  y = nrole - 1
+  while (y >= 1 && rolel[y] > r) { rolel[y + 1] = rolel[y]; y-- }
+  rolel[y + 1] = r
+}
+function tokens(   j, key, f, c, parts, x, num, i, k) {
+  tkruns = 0; tku = 0; tktu = 0; tkhasS = 0; tkhasT = 0; tkl = 0; tkw = 0; tkv = 0; nrole = 0
+  for (f = 8; f <= 11; f++) { tkS[f] = 0; tkT[f] = 0 }
+  for (j = 1; j <= nr; j++) {
+    if (!inwin(rat[j])) continue
+    if (RUN != "" && rrun[j] != RUN) continue
+    key = rrun[j] SUBSEP (rstep[j] + 0)
+    tkruns++
+    if (key in tuhas) { tkhasS = 1; for (f = 8; f <= 11; f++) tkS[f] += tuv[key, f] }
+    else tku++
+    if (key in tm) { tkhasT = 1; for (f = 8; f <= 11; f++) tkT[f] += tmv[key, f] }
+    else tktu++
+    if (rissues[j] == "") continue
+    c = split(rissues[j], parts, ",")
+    for (x = 1; x <= c; x++) {
+      if (parts[x] !~ /^[0-9]+$/) continue
+      num = parts[x] + 0
+      ikr[num]++
+      if (key in tuhas) { ikhs[num] = 1; for (f = 8; f <= 11; f++) iks[num, f] += tuv[key, f] / c }
+      if (key in tm) { ikht[num] = 1; for (f = 8; f <= 11; f++) ikt[num, f] += tmv[key, f] / c }
+      else iktu[num]++
+      if (!(key in tuhas)) iksu[num]++
+    }
+  }
+  if (RUN != "") for (j = 1; j <= nr; j++) if (rrun[j] == RUN && isstamp(rstart[j])) runstart[rstart[j]] = 1
+  for (i = 1; i <= nl; i++) {
+    if (RUN != "") { if (!(lstep[i] in runstart)) continue }
+    else {
+      if (!inwin(lat[i])) continue
+      if (lstep[i] == "") { tkv++; continue }
+    }
+    tkl++
+    if (ltok[i] == "") tkw++
+    if (lissue[i] == "") continue
+    num = lissue[i] + 0
+    if (!(num in isin)) { isin[num] = 1; nis++; ilist[nis] = num }
+    addrole(lrole[i])
+    k = num SUBSEP lrole[i]
+    irn[k]++
+    if (ltok[i] == "") iru[k]++
+    else { irh[k] = 1; irt[k] += ltok[i] }
+  }
+  tknone = (!haveledger || (tkruns == 0 && tkl == 0))
+  if (tku > 0) note(tku " headless runs have no tokens recorded (an older record, or a run that reported none)")
+  if (tkw > 0) note(tkw " launches have no tokens reported; their rows count the others")
+  if (tkv > 0) note(tkv " launches outside a driver step are not counted")
+}
+function whole(x) { return int(x + 0.5) }
+function sum4(a, k,   f, s) { s = 0; for (f = 8; f <= 11; f++) s += a[k, f]; return s }
+function tokline() {
+  if (tknone) return "tokens: none recorded"
+  return "tokens: session " (tkhasS ? whole(tkS[8] + tkS[9] + tkS[10] + tkS[11]) : "?") " in " tkruns " headless runs (" tku \
+    " without tokens); step total " (tkhasT ? whole(tkT[8] + tkT[9] + tkT[10] + tkT[11]) : "?") "; " tkl \
+    " launches of roles in driver steps (" tkw " without tokens)"
+}
+function tokrow(a, b, c, d, e, f, g, h) { printf "%-6s %-16s %5s %10s %10s %10s %10s %10s\n", a, b, c, d, e, f, g, h }
+function toksplit(name, num, has, a,   f) {
+  if (!has) { tokrow("#" num, name, ikr[num], "?", "?", "?", "?", "?"); return }
+  tokrow("#" num, name, ikr[num], whole(a[num, 8]), whole(a[num, 9]), whole(a[num, 10]), whole(a[num, 11]), whole(sum4(a, num)))
+}
+function printtokens(   x, num, i, k) {
+  print tokline()
+  if (tknone) return
+  tokrow("issue", "who", "runs", "input", "output", "cacheRead", "cacheWrite", "total")
+  for (x = 1; x <= nis; x++) {
+    num = ilist[x]
+    if (ikr[num] + 0 > 0) {
+      toksplit("session", num, (num in ikhs), iks)
+      toksplit("step total", num, (num in ikht), ikt)
+    }
+    for (i = 1; i <= nrole; i++) {
+      k = num SUBSEP rolel[i]
+      if (!(k in irn)) continue
+      tokrow("#" num, rolel[i], irn[k], "-", "-", "-", "-", ((k in irh) ? whole(irt[k]) : "?"))
+    }
+  }
+}
+function jsplit(runs, u, has, a, k,   f, s) {
+  s = "{\"runs\":" runs ",\"withoutTokens\":" u
+  if (!has) return s ",\"input\":null,\"output\":null,\"cacheRead\":null,\"cacheWrite\":null,\"total\":null}"
+  return s ",\"input\":" whole(a[k, 8]) ",\"output\":" whole(a[k, 9]) ",\"cacheRead\":" whole(a[k, 10]) ",\"cacheWrite\":" whole(a[k, 11]) ",\"total\":" whole(sum4(a, k)) "}"
+}
+function jissuetokens(num,   s, i, k, sep) {
+  if (ikr[num] + 0 > 0) s = "{\"session\":" jsplit(ikr[num], iksu[num] + 0, (num in ikhs), iks, num) ",\"stepTotal\":" jsplit(ikr[num], iktu[num] + 0, (num in ikht), ikt, num)
+  else s = "{\"session\":null,\"stepTotal\":null"
+  s = s ",\"roles\":["; sep = ""
+  for (i = 1; i <= nrole; i++) {
+    k = num SUBSEP rolel[i]
+    if (!(k in irn)) continue
+    s = s sep "{\"role\":" jstr(rolel[i]) ",\"launches\":" irn[k] ",\"withoutTokens\":" (iru[k] + 0) ",\"tokens\":" ((k in irh) ? whole(irt[k]) : "null") "}"
+    sep = ","
+  }
+  return s "]}"
+}
+function jtoptokens(   s, f) {
+  if (!haveledger) return "{\"session\":null,\"stepTotal\":null,\"launches\":null,\"launchesWithoutTokens\":null,\"launchesNotCounted\":null}"
+  for (f = 8; f <= 11; f++) { TKS[1, f] = tkS[f]; TKT[1, f] = tkT[f] }
+  if (tkruns == 0) s = "{\"session\":null,\"stepTotal\":null"
+  else s = "{\"session\":" jsplit(tkruns, tku, tkhasS, TKS, 1) ",\"stepTotal\":" jsplit(tkruns, tktu, tkhasT, TKT, 1)
+  return s ",\"launches\":" tkl ",\"launchesWithoutTokens\":" tkw ",\"launchesNotCounted\":" tkv "}"
+}
+
+# two periods (iteration 107 decision 9): per issue of each period, its sums over the period's issues divided by their
+# number; the change of b against a in whole percent, rounded half away from zero
+function pctof(a, b,   p) {
+  p = (b - a) / a * 100
+  return (p < 0) ? -int(-p + 0.5) : int(p + 0.5)
+}
+function pcttext(p) { p = sprintf("%d", p); return (p + 0 > 0) ? "+" p "%" : p "%" }
+# cval <period> <what>: sets CVS ("" for a number, "-" or "?") and CVX (the unrounded value)
+function cval(p, w,   f) {
+  CVX = 0; CVS = ""
+  if (pcount[p] == 0) { CVS = "-"; return }
+  if (w ~ /^s[0-9]+$/) { f = substr(w, 2) + 0; CVX = ps[p, f] / pcount[p]; return }
+  if (w == "stot") { CVX = (ps[p, 8] + ps[p, 9] + ps[p, 10] + ps[p, 11]) / pcount[p]; return }
+  if (w == "step") { if (!pht[p]) CVS = "?"; else CVX = pt[p] / pcount[p]; return }
+  w = substr(w, 3)
+  if (!((p, w) in prn)) { CVX = 0; return }
+  if (!((p, w) in prh)) { CVS = "?"; return }
+  CVX = prt[p, w] / pcount[p]
+}
+function cshown(p, w) { cval(p, w); return (CVS != "") ? CVS : whole(CVX) }
+function cjson(p, w) { cval(p, w); return (CVS != "") ? "null" : whole(CVX) }
+function cchange(w,   a, b) {
+  cval(1, w); if (CVS != "") return ""; a = CVX
+  cval(2, w); if (CVS != "") return ""; b = CVX
+  if (a == 0) return ""
+  return pctof(a, b)
+}
+function compare(   p, j, key, c, parts, x, num, f, i, k, both, out, nm, ws, sep, ch) {
+  PF[1] = ENVIRON["H_AF"] + 0; PT[1] = ENVIRON["H_AT"] + 0; PF[2] = ENVIRON["H_BF"] + 0; PT[2] = ENVIRON["H_BT"] + 0
+  if (!haveledger) note("no record yet: " ENVIRON["H_PATHNAME"])
+  nrole = 0; both = 0; cv = 0
+  for (p = 1; p <= 2; p++) {
+    pcount[p] = 0; pu[p] = 0; pt[p] = 0; pht[p] = 0
+    for (f = 8; f <= 11; f++) ps[p, f] = 0
+    # the issues of the period: those of a run with session tokens in it
+    for (j = 1; j <= nr; j++) {
+      if (rat[j] < PF[p] || rat[j] > PT[p]) continue
+      key = rrun[j] SUBSEP (rstep[j] + 0)
+      if (!(key in tuhas)) { pu[p]++; continue }
+      c = split(rissues[j], parts, ",")
+      for (x = 1; x <= c; x++) {
+        if (parts[x] !~ /^[0-9]+$/) continue
+        num = parts[x] + 0
+        if ((p, num) in inset) continue
+        inset[p, num] = 1; pcount[p]++
+        if (p == 2 && ((1, num) in inset)) both++
+      }
+    }
+    for (j = 1; j <= nr; j++) {
+      if (rat[j] < PF[p] || rat[j] > PT[p]) continue
+      key = rrun[j] SUBSEP (rstep[j] + 0)
+      c = split(rissues[j], parts, ",")
+      for (x = 1; x <= c; x++) {
+        if (parts[x] !~ /^[0-9]+$/) continue
+        num = parts[x] + 0
+        if (!((p, num) in inset)) continue
+        if (key in tuhas) for (f = 8; f <= 11; f++) ps[p, f] += tuv[key, f] / c
+        if (key in tm) { pht[p] = 1; for (f = 8; f <= 11; f++) pt[p] += tmv[key, f] / c }
+      }
+    }
+    for (i = 1; i <= nl; i++) {
+      if (lat[i] < PF[p] || lat[i] > PT[p]) continue
+      if (lstep[i] == "") { cv++; continue }
+      if (lissue[i] == "" || !((p, lissue[i] + 0) in inset)) continue
+      addrole(lrole[i])
+      k = p SUBSEP lrole[i]
+      prn[k]++
+      if (ltok[i] != "") { prh[k] = 1; prt[k] += ltok[i] }
+    }
+  }
+  if (pu[1] > 0) note("a: " pu[1] " headless runs have no tokens recorded")
+  if (pu[2] > 0) note("b: " pu[2] " headless runs have no tokens recorded")
+  if (both > 0) note(both " issues have tokens in both periods")
+  if (cv > 0) note(cv " launches outside a driver step are not counted")
+  # the rows: name and what
+  nrow = 0
+  RN[++nrow] = "session"; RW[nrow] = "stot"
+  RN[++nrow] = "session input"; RW[nrow] = "s8"
+  RN[++nrow] = "session output"; RW[nrow] = "s9"
+  RN[++nrow] = "session cacheRead"; RW[nrow] = "s10"
+  RN[++nrow] = "session cacheWrite"; RW[nrow] = "s11"
+  RN[++nrow] = "step total"; RW[nrow] = "step"
+  for (i = 1; i <= nrole; i++) { RN[++nrow] = rolel[i]; RW[nrow] = "r:" rolel[i] }
+  if (MODE == "json") {
+    out = "{\"compare\":["
+    for (p = 1; p <= 2; p++) {
+      out = out (p > 1 ? "," : "") "{\"name\":\"" (p == 1 ? "a" : "b") "\",\"from\":" jstr(stampof(PF[p])) ",\"to\":" jstr(stampof(PT[p])) ",\"issues\":" pcount[p] ",\"perIssue\":"
+      if (pcount[p] == 0) { out = out "{\"session\":null,\"stepTotal\":null,\"roles\":{}}}"; continue }
+      out = out "{\"session\":{\"input\":" cjson(p, "s8") ",\"output\":" cjson(p, "s9") ",\"cacheRead\":" cjson(p, "s10") ",\"cacheWrite\":" cjson(p, "s11") ",\"total\":" cjson(p, "stot") "},\"stepTotal\":" cjson(p, "step") ",\"roles\":{"
+      for (i = 1; i <= nrole; i++) out = out (i > 1 ? "," : "") jstr(rolel[i]) ":" cjson(p, "r:" rolel[i])
+      out = out "}}}"
+    }
+    out = out "],\"change\":{\"session\":{"
+    split("input output cacheRead cacheWrite", nm, " ")
+    for (f = 8; f <= 11; f++) { ch = cchange("s" f); out = out jstr(nm[f - 7]) ":" (ch == "" ? "null" : ch) "," }
+    ch = cchange("stot"); out = out "\"total\":" (ch == "" ? "null" : ch) "}"
+    ch = cchange("step"); out = out ",\"stepTotal\":" (ch == "" ? "null" : ch) ",\"roles\":{"
+    for (i = 1; i <= nrole; i++) { ch = cchange("r:" rolel[i]); out = out (i > 1 ? "," : "") jstr(rolel[i]) ":" (ch == "" ? "null" : ch) }
+    out = out "}},\"notes\":["
+    for (i = 1; i <= nnotes; i++) out = out (i > 1 ? "," : "") jstr(notes[i])
+    print out "]}"
+    return
+  }
+  print "tokens per issue compared"
+  for (p = 1; p <= 2; p++) print (p == 1 ? "a" : "b") ": " stampof(PF[p]) " to " stampof(PT[p]) " (" dur(PT[p] - PF[p]) "), " pcount[p] " issues"
+  print ""
+  printf "%-20s %12s %12s %8s\n", "who", "a", "b", "change"
+  for (i = 1; i <= nrow; i++) {
+    ch = cchange(RW[i])
+    printf "%-20s %12s %12s %8s\n", RN[i], cshown(1, RW[i]), cshown(2, RW[i]), (ch == "" ? "-" : pcttext(ch))
+  }
+  for (i = 1; i <= nnotes; i++) print "note: " notes[i]
 }

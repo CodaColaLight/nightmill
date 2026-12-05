@@ -549,6 +549,24 @@ rgate --role implementer
 want_code 2 "role alone writes nothing"
 no_line "role alone"
 
+echo "== the spend line is the same with tokens and launch lines in the record"
+# iteration 107 (#534): the previous reader of the record skips the kinds tokens and launch; its spend of #21 does not change
+reset_ledger
+gate --issue 21; want_code 0 "spent, before"
+spent_before=$(grep '^gate: spent on #21:' "$c/out.txt")
+[ -n "$spent_before" ] || fail "spent: no spent line: $(cat "$c/out.txt")"
+{
+  printf 'tokens\t2026-11-10T06:30:00Z\t2026-11-10T06:00:00Z\t1\t21\tusage\t\t1000\t200\t30000\t4000\n'
+  printf 'tokens\t2026-11-10T06:30:00Z\t2026-11-10T06:00:00Z\t1\t21\tmodel\tm-big\t1000\t200\t30000\t4000\n'
+  printf 'launch\t2026-11-10T06:20:00Z\t2026-11-10T06:00:10Z\t1\timplementer\tm-big\t10\t3000\t600000\t21\t\n'
+  printf 'launch\t2026-11-10T06:21:00Z\t\t1\tcodeReviewer\tm-big\t\t\t\t21\t\n'
+} >> "$L"
+gate --issue 21; want_code 0 "spent, with tokens and launch lines"
+spent_after=$(grep '^gate: spent on #21:' "$c/out.txt")
+[ "$spent_before" = "$spent_after" ] || fail "spent: [$spent_before] before, [$spent_after] with tokens and launch lines"
+gate --issue 21 --slot 1; want_code 0 "working minutes, with tokens and launch lines"
+reset_ledger
+
 echo "== usage"
 gate --turns 3; want_code 2 "turns without role"
 has "$err" "usage" "turns without role"

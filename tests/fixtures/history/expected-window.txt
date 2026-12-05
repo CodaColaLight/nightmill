@@ -12,9 +12,14 @@ Review              0         -         -        0s
 issue       ready       spec specReview   approved inProgress     review rounds checks runs     cost
 #13             -          -          -          -     30m00s          -      0      0    1    $2.50
 cost: $2.50 in 1 headless runs; $0.00 on no issue; 0 runs without a cost
+tokens: session ? in 1 headless runs (1 without tokens); step total ?; 0 launches of roles in driver steps (0 without tokens)
+issue  who               runs      input     output  cacheRead cacheWrite      total
+#13    session              1          ?          ?          ?          ?          ?
+#13    step total           1          ?          ?          ?          ?          ?
 
 slots: 2 (config), utilisation 33%
   slot  takes      held  share
      1      1    30m00s    67%
      2      0        0s     0%
 note: 1 stays at a status not in board.statuses were not counted
+note: 1 headless runs have no tokens recorded (an older record, or a run that reported none)

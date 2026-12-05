@@ -1,0 +1,16 @@
+tokens per issue compared
+a: 2026-11-20T00:00:00Z to 2026-11-20T23:59:59Z (23h59m), 3 issues
+b: 2026-11-21T00:00:00Z to 2026-11-21T23:59:59Z (23h59m), 2 issues
+
+who                             a            b   change
+session                     16200        12100     -25%
+session input                1000          450     -55%
+session output                200          100     -50%
+session cacheRead           13333        10500     -21%
+session cacheWrite           1667         1050     -37%
+step total                  18267        13300     -27%
+codeReviewer                    ?            0        -
+implementer                  1000         1000       0%
+note: a: 1 headless runs have no tokens recorded
+note: 1 issues have tokens in both periods
+note: 1 launches outside a driver step are not counted
