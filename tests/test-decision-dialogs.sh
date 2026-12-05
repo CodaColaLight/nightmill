@@ -172,5 +172,22 @@ echo "== where the harness has no dialog the question is printed as numbered lin
 need_sec "$W" "$SEC" 'Question: <the question>' '1. <label>: <description>' \
   '<k>. Answer in the chat: say it in your own words.'
 
+echo "== every question of decision 12 is a dialog, the recommendation is where the spec puts it"
+need "$INIT" 'Dialog `Setting`: Keep <the proposed value> for <key>?'
+need "$STORY" 'Dialog `Epic`: Which epic does this story belong to?' 'Dialog `New epic`: Create the epic' \
+  'Dialog `Story draft`: File this story as drafted?'
+gone "$STORY" 'Show the draft to the maintainer and adjust'
+# the first option line after a Dialog line: first_opt <file> <header>
+first_opt() { awk -v h="Dialog \`$2\`" 'index($0, h) { on = 1; next } on && /^[[:space:]]*- option `/ { print; exit }' "$1"; }
+for pair in "$INIT:Setting:Keep (Recommended)" "$INIT:Plan:Apply all (Recommended)" "$W:Extra round:Extra round (Recommended)"; do
+  f=${pair%%:*}; rest=${pair#*:}; hdr=${rest%%:*}; want=${rest#*:}
+  case "$(first_opt "$f" "$hdr")" in
+    *"- option \`${want}\`"*) ;;
+    *) echo "FAIL: $f: the first option of Dialog \`${hdr}\` is not \`${want}\`"; fail=1 ;;
+  esac
+done
+# no recommendation where the skill has none: Duplicate (story, bug), Story or bug, Scope carry no mark
+for f in $STORY $BUG $RETRO; do gone "$f" '(Recommended)'; done
+
 if [ "$fail" -ne 0 ]; then exit 1; fi
 echo "OK"
