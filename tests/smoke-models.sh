@@ -31,12 +31,17 @@ declare -A DOES=(
   [fixer]='fixes a bug'
   [worker]='does mechanical, fully specified jobs'
   [retrospective]='reviews the code or the CI time'
+  [session]='runs the steps of a driver run'
 )
 
 # table <role|model|from|rank|check[|effort]>...: the expected table, with the padding worked out here (an oracle written
 # apart from the script): every column but the last as wide as its widest cell, two spaces between, no trailing space
 table() {
-  local r role model from rank check effort w1=4 w2=4 w3=5 w4=4 w5=4 w6=6
+  local r role model from rank check effort w1=4 w2=4 w3=5 w4=4 w5=4 w6=6 rows=("$@") has_session=
+  # the session row (iteration 108, #535) is the last row; without one given, the session has no model and no effort
+  for r in "$@"; do case "$r" in session\|*) has_session=1 ;; esac; done
+  [ -n "$has_session" ] || rows+=('session|-|-|-|-')
+  set -- "${rows[@]}"
   for r in "$@"; do
     IFS='|' read -r role model from rank check effort <<<"$r"; effort=${effort:-not set}
     (( ${#role} > w1 )) && w1=${#role}
@@ -91,6 +96,7 @@ codeReviewer   reviews implementer and fixer             opus    default  not se
 fixer          fixes a bug                               opus    default  not set  3     -
 worker         does mechanical, fully specified jobs     haiku   default  not set  1     -
 retrospective  reviews the code or the CI time           opus    default  not set  3     -
+session        runs the steps of a driver run            -       -        not set  -     -
 
 ranking: haiku < sonnet < opus < fable (default)
 pairings: ok
@@ -114,6 +120,7 @@ codeReviewer   reviews implementer and fixer             opus    default  not se
 fixer          fixes a bug                               opus    default  not set  3     -
 worker         does mechanical, fully specified jobs     haiku   default  not set  1     -
 retrospective  reviews the code or the CI time           opus    default  not set  3     -
+session        runs the steps of a driver run            -       -        not set  -     -
 
 ranking: haiku < sonnet < opus < fable (default)
 pairings: 1 below, 0 not ranked
@@ -172,6 +179,21 @@ run "effort is not compared (same model)" "$(edit "$(edit "$ex" "$SW" '"specWrit
 run "effort does not save a weak reviewer" "$(edit "$ex" "$CR" '"codeReviewer": { "model": "haiku", "effort": "max" }')" \
   "$(table 'specWriter|opus|config|3|-' 'specReviewer|opus|config|3|ok' 'tester|sonnet|config|2|-' \
   'implementer|opus|config|3|-' 'codeReviewer|haiku|config|1|BELOW implementer, fixer|max (config)' 'fixer|opus|config|3|-' 'worker|haiku|config|1|-' 'retrospective|opus|config|3|-')"$'\n\n'"$RK_CFG"$'\npairings: 2 below, 0 not ranked'
+
+echo "== the session of the driver, the last row (iteration 108, #535)"
+# unattended.session.model and .effort: the model with config when it is a non-empty string, - and - otherwise; the effort
+# by the rule of the roles; the rank of the model; the check always -; never paired, never counted
+with_session() { printf '%s\n' "$ex" | sed "s/^  \"unattended\": .*\$/  \"unattended\": { \"maxMinutes\": 240, \"session\": $1 },/"; }
+run "session from the config" "$(with_session '{ "model": "sonnet", "effort": "low" }')" "$(table "${CFG_ROWS[@]}" 'session|sonnet|config|2|-|low (config)')"$'\n\n'"$RK_CFG"$'\npairings: ok'
+run "session full name ranked" "$(edit "$(with_session '{ "model": "claude-opus-5-5", "effort": "" }')" "$RK" '"ranking": ["haiku", "sonnet", "opus=claude-opus-5-5", "fable"]')" \
+  "$(table "${CFG_ROWS[@]}" 'session|claude-opus-5-5|config|3|-')"$'\n\nranking: haiku < sonnet < opus=claude-opus-5-5 < fable (config)\npairings: ok'
+run "session not ranked" "$(with_session '{ "model": "claude-x-1", "effort": "" }')" "$(table "${CFG_ROWS[@]}" 'session|claude-x-1|config|-|-')"$'\n\n'"$RK_CFG"$'\npairings: ok'
+allhaiku=${bare%\}}',"roles":{"specWriter":{"model":"haiku"},"specReviewer":{"model":"haiku"},"tester":{"model":"haiku"},"implementer":{"model":"haiku"},"codeReviewer":{"model":"haiku"},"fixer":{"model":"haiku"},"worker":{"model":"haiku"},"retrospective":{"model":"haiku"}},"unattended":{"session":{"model":"fable"}}}'
+run "session does not pair" "$allhaiku" "$(table 'specWriter|haiku|config|1|-' 'specReviewer|haiku|config|1|ok' 'tester|haiku|config|1|-' 'implementer|haiku|config|1|-' \
+  'codeReviewer|haiku|config|1|ok' 'fixer|haiku|config|1|-' 'worker|haiku|config|1|-' 'retrospective|haiku|config|1|-' 'session|fable|config|4|-')"$'\n\nranking: haiku < sonnet < opus < fable (default)\npairings: ok'
+run "session invalid" "$(with_session '{ "model": 3, "effort": "huge" }')" "$(table "${CFG_ROWS[@]}" 'session|-|-|-|-|huge (config)')"$'\n\n'"$RK_CFG"$'\npairings: ok'
+only_s=${bare%\}}',"unattended":{"session":{"model":"sonnet","effort":"low"}}}'
+run "session only" "$only_s" "$(table "${DEF_ROWS[@]}" 'session|sonnet|config|2|-|low (config)')"$'\n\nranking: haiku < sonnet < opus < fable (default)\npairings: ok\nNo role model and no ranking in the config: these are the defaults of the schema.'
 
 echo "== usage errors exit 2"
 set +e; err=$(bash "$M" --config "$tmp/does-not-exist.json" 2>&1 >/dev/null); rc=$?; set -e

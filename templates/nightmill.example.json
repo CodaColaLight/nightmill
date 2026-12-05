@@ -93,7 +93,7 @@
       "VITE_PORT={port.client} npm run dev"
     ]
   },
-  "unattended": { "maxMinutes": 240 },
+  "unattended": { "maxMinutes": 240, "session": { "model": "", "effort": "" } },
   "retro": { "afterStories": 10, "ciMinutes": 15 },
   "limits": {
     "paused": false,

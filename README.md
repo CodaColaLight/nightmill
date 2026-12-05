@@ -51,7 +51,7 @@ not a conversation.
 | `/nightmill:bug <description>` | Turns a short description into a bug issue in the sections of the bug form, after it has shown any open or closed issue with a similar title and asked; files it only when the maintainer accepts the draft, with the bug, area and priority labels, in Backlog with its area and priority set. Never decides that a bug is a story. |
 | `/nightmill:triage` | Comments one recommendation on each open Backlog item that has none yet, oldest first, at most 20 per run: duplicate of an older issue, needs information, propose closing, or propose Ready, with the evidence. Changes no status and no label and closes nothing; the maintainer decides. Started only by the maintainer. |
 | `/nightmill:status` | One table of what waits for the maintainer and what is stuck: board items with their PR and CI state, every slot with what its agent is doing (running, stalled), stale states flagged. Read-only. `--json` prints it as JSON. |
-| `/nightmill:models` | One table of each agent role's model, where it comes from (the config or the default), its effort, its rank and whether the reviewer pairings hold. Read-only. |
+| `/nightmill:models` | One table of each agent role's model and, in a last row, the model of the driver's session (`unattended.session`), where it comes from (the config or the default), its effort, its rank and whether the reviewer pairings hold. Read-only. |
 | `/nightmill-slots [off]` | Opens a read-only pane beside the chat with every slot and its agent (running, stalled, unknown), rereading them every `panelRefreshSeconds`; `off` closes it. Needs Claude Code 2.1.287 or later (see "Watching the run beside the chat"). |
 | `/nightmill:control` | One pass of the opt-in load controller: measures the load and, in `apply` mode, raises or lowers the agent limit within the configured bounds; `/loop 5m /nightmill:control` runs it in a session. |
 | `/nightmill:retro [code\|ci\|both]` | A retrospective, started only by the maintainer: asks for the scope unless it is given (a full code review, the CI time, or both), launches the read-only `retrospective` agent under the gate and the kill switch, and files its new, concrete findings as stories under one epic, in Backlog, with `scripts/retro.sh --file` ([Retrospectives](#retrospectives)). |
@@ -546,7 +546,7 @@ The schema documents every key; the short version:
 | `git` | Base branch, branch prefixes, merge flags (with `--auto`, never `--admin`) |
 | `parallel` | Agent cap, hot files, task pairs to avoid, and for `scripts/load.*` the ceiling of its suggestion (`maxSuggestedAgents`, default 4), the memory one agent needs (`memoryPerAgentGB`, default 8) and the measurement window (`loadWindowSeconds`, default 10); and for the room check before each start (`scripts/room.*`) whether it runs (`roomCheck`, default true), the free memory it needs (`roomMinFreeMB`, default 2000), the highest CPU load (`roomMaxCpuPercent`, default 90), the pause between checks (`roomPauseSeconds`, default 60) and the longest wait (`roomMaxWaitMinutes`, default 30); and for the load controller (`scripts/control.*`, `/nightmill:control`) its mode (`controlMode`: `off` by default, `report`, `apply`), its bounds (`controlMinAgents`, default 1; `controlMaxAgents`, default 4), its cooldown (`controlCooldownMinutes`, default 15) and how often it runs (`controlIntervalMinutes`, default 5); and for `/fix all` the most bugs one run starts (`fixAllMaxBugs`, default 0: no limit) |
 | `worktrees` | Slot root, count, port bases, warm-up commands (bash syntax: both `slot.*` and `new-worktree.*` run each in bash), run hints, and `stalledAfterMinutes` (default 30): the minutes without a report after which a busy slot's agent counts as stalled, and `reportRefreshMinutes` (default 5): the minutes between the refreshes of a busy slot's report time while `slot.sh --run-check` runs the check in it, and `dashboardRefreshSeconds` (default 60): how often `scripts/dashboard.*` rewrites the page in the browser, and `panelRefreshSeconds` (default 15): how often the slots pane beside the chat reads the slots again, and specWarmup (default false): run the warm-up when /spec takes a slot, which it otherwise skips |
-| `unattended` | For `scripts/drive.*`: the most minutes one driver run starts steps for (`maxMinutes`, default 240) and the issue its summary is posted on (`summaryIssue`, no default: printed only) |
+| `unattended` | For `scripts/drive.*`: the most minutes one driver run starts steps for (`maxMinutes`, default 240) and the issue its summary is posted on (`summaryIssue`, no default: printed only), and the model and effort of the session it starts for every step (`session.model`: an alias or a full model name starting with `claude-`; `session.effort`: `low` to `max`; default not set: no `--model` or `--effort` is passed and the step runs on Claude Code's default) |
 | `retro` | When a retrospective is due (`scripts/retro.*`): after this many stories have merged since the last one (`afterStories`, default 10, 0 to 1000; 0: never by count), and when the median CI time of the last 10 merged code pull requests is above this many minutes (`ciMinutes`, default 15, 0 to 1440; 0: never by CI time). Read from the base branch only |
 | `limits` | The pause flag (`paused`, default false) and the limits of every run: minutes per issue (`minutesPerIssue`, default 180, 1 to 10080: working minutes; the time after the slot reports `stopped`, `handed-over` or `done` until its next ledger line does not count); with gate.sh --started, a run on no issue (/nightmill:retro) counts the minutes since its start, turns per launch of each role and of a headless session per issue (`turnsPerRole.<role>`, default `session` 200, `specWriter` 150, `specReviewer` 80, `tester` 150, `implementer` 300, `codeReviewer` 80, `fixer` 200, `worker` 40, `retrospective` 300), issues per run (`issuesPerRun`, default 10), cost per issue (`costPerIssueUsd`, default 25). Read from the base branch only ([Limits and the kill switch](#limits-and-the-kill-switch)) |
 
@@ -576,7 +576,7 @@ least as high as each role it reviews. The rank comes from `models.ranking`, the
 strongest; models of the same level share one entry, joined by `=`, for example `"opus=claude-opus-5-5"`. A role's
 model is an alias (`sonnet`, `opus`, `haiku`, `fable`): the Agent tool refuses a full model id at launch, so the
 validator reports one as an error. The validator checks the pairing (see below). A role's `effort` is passed to the Agent call when it is set and left out when it is not; the pairing compares models only, and effort is not compared. `review.maxFixRounds` (default 3) is how
-many fix rounds a producer gets after a review.
+many fix rounds a producer gets after a review. The driver's own session is not a role: its model and effort are `unattended.session` (see [The driver](#the-driver)), `/nightmill:models` lists it in its last row, and it is never compared with a role.
 
 The workflow skill defines how a skill picks a role's model: the configured model, else the default of the schema,
 passed explicitly; a model that cannot be used stops the run and is reported, never replaced. `/next` and `/fix`
@@ -591,7 +591,7 @@ runs only when the maintainer answers `extra round`; a finding that needs a deci
 message names the decision. A run nobody answers ends with the pull request as it was opened. The spec pull request
 has the same Review section as a code pull request, and a blocking finding that is still open keeps auto-merge off and is said on the issue.
 `/nightmill:models` prints the table of every
-role, its model, where the model comes from, its effort (from the config, or not set), its rank and whether its pairing holds; it only reads.
+role, its model, where the model comes from, its effort (from the config, or not set), its rank and whether its pairing holds, and a last row for the driver's session, which is never paired; it only reads.
 
 Before the implementer starts, `/next` has a `tester` subagent on its configured model (`agents/tester.md`) write at
 least one test for every acceptance criterion from the approved spec into the slot, uncommitted, and run them to see
@@ -1188,18 +1188,21 @@ main checkout on its branch and the driver ends before the next step. What it do
 1. It checks the kill switch, the time limit, the pause flag and the limits (`scripts/gate.*`), the issue limit and
    that the main checkout is on the base branch with a clean tree.
 2. It reads the board. With a Ready bug it checks for a free slot and room on the machine and runs
-   `claude -p "/nightmill:fix all" --permission-mode manual --output-format json --max-turns <T> --max-budget-usd <B>`.
+   `claude -p "/nightmill:fix all" --permission-mode manual --output-format json --max-turns <T> --max-budget-usd <B>`,
+   with `--model <m>` and `--effort <e>` added when `unattended.session` sets them.
 3. Otherwise it takes the Approved story with the highest priority, checks the pause of its epic and its cost
    (`gate --issue <N>`) and runs `/nightmill:next <N>` the same way. When two or more Approved stories share the
    highest priority it does not choose: the run ends and the maintainer sets one higher.
 4. Each item is tried at most once per run. The run ends when no Ready bug and no Approved story is left (or every one
-   left was tried), when the time limit is reached, the kill switch is set, a step's `claude` fails, or no slot or no
-   room is there.
+   left was tried), when the time limit is reached, the kill switch is set, a step's `claude` fails, Claude Code refuses the
+   session's model (`unattended.session.model`; the run ends after that step and nothing is started on another model),
+   or no slot or no room is there.
 
 Ready stories are not run: they wait for `/spec`, and the summary lists them. A run that cannot start (another driver,
 the kill switch, `gh` not signed in, no `claude`, a failed fetch, a dirty main checkout, no slot, no room) prints
 `drive: cannot start: <reason>`. Exit codes: 0 the run ended for a reason of the loop (also with nothing to do), 1 it
-could not start, a step's `claude` exited non-zero or the summary could not be posted, 2 a usage error or an unusable
+could not start, a step's `claude` exited non-zero, Claude Code refused the session's model
+(`unattended.session.model`, also when `claude` exited 0 with `is_error` true) or the summary could not be posted, 2 a usage error or an unusable
 configuration, 130 or 143 after Ctrl+C or SIGTERM. The run's files (each step's JSON output and stderr, the summary)
 stay in a temporary folder, named on the last line (`drive: run files in <dir>`).
 

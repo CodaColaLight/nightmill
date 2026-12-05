@@ -221,6 +221,18 @@ check "effort is not compared" "$(edit "$(edit "$ex" "$SW" '"specWriter": { "mod
 check "a weak model with a high effort still ranks below" "$(edit "$ex" "$CR" '"codeReviewer": { "model": "haiku", "effort": "max" }')" 1 "" \
   'error: roles.codeReviewer.model: codeReviewer on "haiku" ranks below fixer on "opus"' 'error: roles.codeReviewer.model: codeReviewer on "haiku" ranks below implementer on "opus"'
 
+echo "== the session of the driver (iteration 108, #535)"
+# with_session <session object text>: the example with its unattended line replaced, whether or not the example holds a session
+with_session() { printf '%s\n' "$ex" | sed "s/^  \"unattended\": .*\$/  \"unattended\": { \"maxMinutes\": 240, \"session\": $1 },/"; }
+for sess in '{ "model": "sonnet", "effort": "low" }' '{ "model": "claude-opus-5-5", "effort": "max" }' '{ "model": "", "effort": "" }'; do
+  check "session model and effort valid ($sess)" "$(with_session "$sess")" 0 "" "0 errors, 0 warnings"
+done
+check "session model not a model" "$(with_session '{ "model": "Sonnet" }')" 1 "" \
+  'error: unattended.session.model: must match the pattern ^(sonnet|opus|haiku|fable|claude-.*)?$, got "Sonnet"'
+check "session effort outside the set" "$(with_session '{ "effort": "huge" }')" 1 "" \
+  'error: unattended.session.effort: must match the pattern ^(low|medium|high|xhigh|max)?$, got "huge"'
+check "session effort not a string" "$(with_session '{ "effort": 3 }')" 1 "" "error: unattended.session.effort: expected string, got integer"
+
 echo "== enum and closed objects, with a schema of their own"
 mini="$tmp/mini.schema.json"
 printf '%s\n' '{"type":"object","additionalProperties":false,"required":["mode"],"properties":{"mode":{"type":"string","enum":["fast","slow"]}}}' > "$mini"

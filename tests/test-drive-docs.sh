@@ -79,6 +79,9 @@ for w in maxMinutes "default 240" summaryIssue; do
   case "$row" in *"$w"*) ;; *) fail "README.md: the configuration table row of unattended lacks '$w'" ;; esac
 done
 
+# iteration 108 (#535): the README names the session key of the driver
+grep -qF 'unattended.session' "$readme" || fail "README.md does not name unattended.session"
+
 # --- Part T ---
 if [ ! -f "$tpl" ]; then
   fail "templates/workflows/nightmill-drive.yml: missing"

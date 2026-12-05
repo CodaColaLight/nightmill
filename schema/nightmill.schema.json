@@ -258,10 +258,18 @@
     },
     "unattended": {
       "type": "object",
-      "description": "The unattended driver (scripts/drive.*, iteration 52). Read by scripts/drive.* only.",
+      "description": "The unattended driver (scripts/drive.*, iteration 52). Read by scripts/drive.* only; unattended.session is also shown by scripts/models.*.",
       "properties": {
         "maxMinutes": { "type": "integer", "minimum": 1, "default": 240, "description": "No step of a driver run starts once this many minutes have passed since the driver started (1 to 1440); the running step is not stopped. Read by scripts/drive.* only; another value stops the driver before anything else." },
-        "summaryIssue": { "type": "integer", "minimum": 1, "description": "The issue the driver's summary is posted on as a comment (a whole number of at least 1). Default: none; when absent the summary is printed only. Read by scripts/drive.* only." }
+        "summaryIssue": { "type": "integer", "minimum": 1, "description": "The issue the driver's summary is posted on as a comment (a whole number of at least 1). Default: none; when absent the summary is printed only. Read by scripts/drive.* only." },
+        "session": {
+          "type": "object",
+          "description": "The model and the reasoning effort of the headless session the driver starts for every step (claude -p), the session that moves the board, runs git and launches the roles. Not a role: the roles keep their own models (roles), and the session is never compared with a role. Read by scripts/drive.* and shown by scripts/models.*; an interactive session is not affected.",
+          "properties": {
+            "model": { "type": "string", "pattern": "^(sonnet|opus|haiku|fable|claude-.*)?$", "default": "", "description": "The model every driver step is started on, passed as claude -p --model: an alias (sonnet, opus, haiku, fable) or a full model name: claude- followed by a lowercase letter or digit, then lowercase letters, digits, . and -, at most 100 characters after claude-. The driver refuses any other value before a step starts; this pattern lets more through, because a schema pattern here cannot hold a character class. Empty or absent: not set, so no --model is passed and the step runs on Claude Code's default model, as before. A model Claude Code cannot use stops the run; the driver never starts a step on another model." },
+            "effort": { "type": "string", "pattern": "^(low|medium|high|xhigh|max)?$", "default": "", "description": "The effort every driver step is started at, passed as claude -p --effort: low, medium, high, xhigh or max. Empty or absent: not set, so no --effort is passed." }
+          }
+        }
       }
     },
     "retro": {

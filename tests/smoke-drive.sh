@@ -74,9 +74,15 @@ GH
 #   usage:I:O:R:W (the result's usage object: input, output, cache read, cache creation)  model:NAME:I:O:R:W (one entry of modelUsage,
 #   repeatable, NAME written into the JSON key as given)  badusage (usage with a string and a fraction)  manymodels:N (N entries of
 #   modelUsage, m1 to mN)  nojson (standard output is not JSON)
+#   modelerr (an is_error result that says the selected model cannot be used, exit 1)  rolestop (an is_error result with the Stopped: line of a role whose model cannot be used, exit 1)
+#   every call with --model <m> has the entry <m> (1:1:1:1) at the head of modelUsage; every call is written to $ARGV_LOG
 cat > "$tmp/bin/claude" <<'CL'
 #!/usr/bin/env bash
 echo "$*" >> "$CLAUDE_LOG"
+# the exact argument vector (iteration 108, #535): the count, then each argument, 037 separated
+{ printf '%s' "$#"; for a in "$@"; do printf '\037%s' "$a"; done; printf '\n'; } >> "$ARGV_LOG"
+model_arg=""; prev=""
+for a in "$@"; do [ "$prev" != "--model" ] || model_arg=$a; prev=$a; done
 echo "left=${NIGHTMILL_ISSUES_LEFT:-} started=${NIGHTMILL_RUN_STARTED:-}" >> "$ENV_LOG"
 k=0
 [ -f "$STEPFILE" ] && k=$(cat "$STEPFILE")
@@ -84,7 +90,9 @@ k=$((k + 1))
 echo "$k" > "$STEPFILE"
 line=$(sed -n "${k}p" "$SCRIPT")
 cost=0.10; turns=3; code=0; stopped=""; long=""; dur=1500; subtype=success
-usage_json=""; models_json=""; nojson=""
+usage_json=""; models_json=""; nojson=""; fakeerr=""
+# a call with --model reports it in modelUsage, before the entries of model: actions
+[ -z "$model_arg" ] || models_json="\"$model_arg\":{\"inputTokens\":1,\"outputTokens\":1,\"cacheReadInputTokens\":1,\"cacheCreationInputTokens\":1,\"costUSD\":0.01}"
 for a in $line; do
   case "$a" in
     status:*) IFS=: read -r _ n s <<<"$a"; awk -F'\t' -v OFS='\t' -v n="$n" -v s="${s//_/ }" '$1 == n { $2 = s } { print }' "$BOARD" > "$BOARD.new"; mv "$BOARD.new" "$BOARD" ;;
@@ -109,12 +117,20 @@ for a in $line; do
         models_json="$models_json${models_json:+,}\"m$mk\":{\"inputTokens\":$mk,\"outputTokens\":1,\"cacheReadInputTokens\":2,\"cacheCreationInputTokens\":3,\"costUSD\":0.01}"
       done ;;
     nojson) nojson=1 ;;
+    modelerr) fakeerr="There's an issue with the selected model ($model_arg). It may not exist or you may not have access to it. Run /model to pick a different model."; code=1 ;;
+    rolestop) fakeerr="Stopped: the tester role cannot run on haiku: There's an issue with the selected model (haiku). It may not exist or you may not have access to it. Nothing was started on another model."; code=1 ;;
     pause)
       awk '{ l[NR] = $0 } END { for (i = 1; i < NR; i++) print l[i]; print "  ,\"limits\": { \"paused\": true }"; print l[NR] }' "$MAIN/.claude/nightmill.json" > "$MAIN/.claude/nightmill.json.new"
       mv "$MAIN/.claude/nightmill.json.new" "$MAIN/.claude/nightmill.json"
       git -C "$MAIN" commit -q -am "pause" && git -C "$MAIN" push -q origin main ;;
   esac
 done
+if [ -n "$fakeerr" ]; then
+  extra="$usage_json"
+  [ -z "$models_json" ] || extra="$extra,\"modelUsage\":{$models_json}"
+  printf '{"type":"result","subtype":"success","is_error":true,"result":"%s","duration_ms":%s,"total_cost_usd":%s,"num_turns":%s%s}\n' "$fakeerr" "$dur" "$cost" "$turns" "$extra"
+  exit "$code"
+fi
 if [ -n "$long" ]; then
   msg=$(head -c 70000 /dev/zero | tr '\0' 'x')
 else
@@ -151,7 +167,7 @@ new_case() {
   git -C "$main" push -q origin main 2>/dev/null
   git -C "$main" remote set-head origin main >/dev/null 2>&1
   git -C "$main" fetch -q origin
-  export BOARD="$c/board.tsv" PRS="$c/prs.tsv" SCRIPT="$c/script.txt" GH_LOG="$c/gh.log" CLAUDE_LOG="$c/claude.log"
+  export BOARD="$c/board.tsv" PRS="$c/prs.tsv" SCRIPT="$c/script.txt" GH_LOG="$c/gh.log" CLAUDE_LOG="$c/claude.log" ARGV_LOG="$c/argv.log"
   export ENV_LOG="$c/env.log" MAIN="$main" EPIC_FILE="$fx/../gate/epic-paused.json" LEDGER="$c/wt/.slots/ledger.tsv"
   export COMMENT="$c/comment.md" STEPFILE="$c/step.n" BGPID="$c/bg.pid" STEPPID="$c/step.pid"
   export NIGHTMILL_CLOCK_FILE="$c/clock" STOPFILE="$main/.git/nightmill-stop"
@@ -789,5 +805,126 @@ drive
 n=$(grep -cF "drive: the token record was not written (" "$c/err.txt" || true)
 [ "$n" = 3 ] || fail "record not writable: the note is printed $n times, once per step (3) expected"
 audit "record not writable"
+
+# ---------- iteration 108 (#535): the headless session runs on the model and effort that unattended.session names ----------
+
+# av <prompt> [extra args]: the expected line of $ARGV_LOG: the count, then each argument, 037 separated
+av() {
+  local args=(-p "$1" --permission-mode manual --output-format json --max-turns 200 --max-budget-usd 25.00); shift
+  args+=("$@")
+  printf '%s' "${#args[@]}"; for a in "${args[@]}"; do printf '\037%s' "$a"; done; printf '\n'
+}
+# loop_argv <extra args>: the three calls of loop_script (the /fix all step and the two /next steps)
+loop_argv() { av "/nightmill:fix all" "$@"; av "/nightmill:next 21" "$@"; av "/nightmill:next 22" "$@"; }
+# argv_is <name> <extra args>: the argument vector of every call of the loop is the ten arguments of today and the extra ones
+argv_is() {
+  local name=$1; shift
+  [ "$(cat "$ARGV_LOG")" = "$(loop_argv "$@")" ] || fail "$name: the argument vectors differ. Got:
+$(tr '\037' ' ' < "$ARGV_LOG")
+Wanted:
+$(loop_argv "$@" | tr '\037' ' ')"
+  ! grep -qF -- '--fallback-model' "$ARGV_LOG" || fail "$name: a call has --fallback-model"
+}
+# after_cost <file>: the line right after the Cost: line
+after_cost() { awk 'f { print; exit } /^Cost: / { f = 1 }' "$1"; }
+SESS_BASE='"summaryIssue": 9, "maxMinutes": 60'
+
+# session model on every step
+new_case "\"unattended\": { $SESS_BASE, \"session\": { \"model\": \"sonnet\", \"effort\": \"low\" } }"; board board-loop.tsv; loop_script; drive
+want_code 0 "session model on every step"
+argv_is "session model on every step" --model sonnet --effort low
+run_dir=$(sed -n 's/^drive: run files in //p' "$c/out.txt")
+for k in 1 2 3; do
+  has "$run_dir/step-$k.json" '"modelUsage":{"sonnet":' "session model on every step: step $k"
+  [ "$(step_tokens $k | awk -F'\t' '$6 == "model" && $7 == "sonnet"' | wc -l | tr -d ' ')" = 1 ] || fail "session model on every step: step $k has no tokens line of the model sonnet"
+done
+[ "$(after_cost "$COMMENT")" = 'Session: every step was started with --model sonnet --effort low (unattended.session).' ] || fail "session model on every step: the line after Cost: is '$(after_cost "$COMMENT")'"
+audit "session model on every step"
+
+# session model only, session effort only
+new_case "\"unattended\": { $SESS_BASE, \"session\": { \"model\": \"opus\" } }"; board board-loop.tsv; loop_script; drive
+want_code 0 "session model only"
+argv_is "session model only" --model opus
+[ "$(after_cost "$COMMENT")" = 'Session: every step was started with --model opus (unattended.session); effort not set.' ] || fail "session model only: the line after Cost: is '$(after_cost "$COMMENT")'"
+new_case "\"unattended\": { $SESS_BASE, \"session\": { \"effort\": \"high\" } }"; board board-loop.tsv; loop_script; drive
+want_code 0 "session effort only"
+argv_is "session effort only" --effort high
+[ "$(after_cost "$COMMENT")" = "Session: every step was started with --effort high (unattended.session); model not set (Claude Code's default)." ] || fail "session effort only: the line after Cost: is '$(after_cost "$COMMENT")'"
+
+# full model name
+new_case "\"unattended\": { $SESS_BASE, \"session\": { \"model\": \"claude-opus-5-5\" } }"; board board-loop.tsv; loop_script; drive
+want_code 0 "full model name"
+argv_is "full model name" --model claude-opus-5-5
+has "$COMMENT" 'Session: every step was started with --model claude-opus-5-5 (unattended.session); effort not set.' "full model name"
+
+# no step, no session line
+new_case "\"unattended\": { $SESS_BASE, \"session\": { \"model\": \"sonnet\", \"effort\": \"low\" } }"; board board-nothing.tsv; drive
+want_code 0 "no step, no session line"
+has "$COMMENT" "Ended: nothing Ready or Approved." "no step, no session line"
+[ "$(calls)" = 0 ] || fail "no step, no session line: claude was called"
+[ ! -s "$ARGV_LOG" ] || fail "no step, no session line: the argument log is not empty"
+hasnt "$COMMENT" "Session:" "no step, no session line"
+
+# session bad value: exit 2, no gh call, no comment, no claude call
+session_bad() { # session_bad <unattended members> <message>
+  bad_limit "$1" "$2"
+  [ "$(calls)" = 0 ] || fail "session bad value ($1): claude was called"
+}
+MODEL_MSG='): not sonnet, opus, haiku, fable or a full model name starting with claude-. Nothing was started on another model.'
+EFFORT_MSG='): not one of low, medium, high, xhigh, max. Nothing was started at another effort.'
+session_bad '"session": { "model": "Sonnet" }' "drive: the session cannot run on \"Sonnet\" (unattended.session.model$MODEL_MSG"
+session_bad '"session": { "model": "claude- x" }' "drive: the session cannot run on \"claude- x\" (unattended.session.model$MODEL_MSG"
+session_bad '"session": { "model": "claude-" }' "drive: the session cannot run on \"claude-\" (unattended.session.model$MODEL_MSG"
+session_bad '"session": { "model": 3 }' "drive: the session cannot run on 3 (unattended.session.model$MODEL_MSG"
+session_bad '"session": { "effort": "huge" }' "drive: the session cannot run at effort \"huge\" (unattended.session.effort$EFFORT_MSG"
+session_bad '"session": { "effort": null }' "drive: the session cannot run at effort null (unattended.session.effort$EFFORT_MSG"
+session_bad '"session": "sonnet"' 'drive: unattended.session must be an object, got "sonnet"'
+
+# session model refused: Claude Code cannot use the model; the run ends after that step, nothing is started on another model
+REFUSED="There's an issue with the selected model (sonnet). It may not exist or you may not have access to it. Run /model to pick a different model."
+new_case "\"unattended\": { $SESS_BASE, \"session\": { \"model\": \"sonnet\" } }"; board board-loop.tsv; script "modelerr" "status:21:Done pr:121:MERGED:21"; drive
+want_code 1 "session model refused"
+[ "$(calls)" = 1 ] || fail "session model refused: $(calls) claude calls, 1 expected"
+grep -qxF "drive: ended: the session cannot run on sonnet (unattended.session.model): $REFUSED Nothing was started on another model" "$c/out.txt" || fail "session model refused: the stop line is wrong: $(grep 'drive: ended' "$c/out.txt")"
+grep -qF "Ended: the session cannot run on sonnet (unattended.session.model): $REFUSED Nothing was started on another model." "$COMMENT" || fail "session model refused: the head of the summary is wrong"
+hasnt "$COMMENT" "model.." "session model refused"
+[ "$(run_lines | wc -l | tr -d ' ')" = 1 ] || fail "session model refused: the ledger has no run line of the step"
+[ -n "$(step_tokens 1)" ] || fail "session model refused: the ledger has no tokens line of the step"
+while IFS= read -r l; do
+  case "$l" in *--model*) ;; *) fail "session model refused: a call without --model: $l" ;; esac
+  case "$l" in *--fallback-model*) fail "session model refused: a call with --fallback-model: $l" ;; esac
+done < "$ARGV_LOG"
+audit "session model refused"
+
+# refused only with the key: without it the step's refusal is today's claude exited line
+new_case; board board-loop.tsv; script "modelerr" "status:21:Done pr:121:MERGED:21"; drive
+want_code 1 "refused only with the key"
+[ "$(calls)" = 1 ] || fail "refused only with the key: $(calls) claude calls, 1 expected"
+has "$c/out.txt" "drive: ended: claude exited 1 in /nightmill:fix all" "refused only with the key"
+has "$COMMENT" "claude exited 1 in /nightmill:fix all" "refused only with the key"
+hasnt "$c/out.txt" "the session cannot run on" "refused only with the key"
+hasnt "$COMMENT" "the session cannot run on" "refused only with the key"
+
+# a role's refusal is not the session's
+new_case "\"unattended\": { $SESS_BASE, \"session\": { \"model\": \"sonnet\" } }"; board board-loop.tsv; script "rolestop"; drive
+want_code 1 "a role's refusal is not the session's"
+has "$c/out.txt" "drive: ended: claude exited 1 in /nightmill:fix all" "a role's refusal is not the session's"
+hasnt "$c/out.txt" "the session cannot run on" "a role's refusal is not the session's"
+hasnt "$COMMENT" "the session cannot run on" "a role's refusal is not the session's"
+
+# no session key: every call is the ten arguments of today
+new_case; board board-loop.tsv; loop_script; drive
+want_code 0 "no session key"
+argv_is "no session key"
+[ "$(sed -n 2p "$ARGV_LOG")" = "$(printf '10\037-p\037/nightmill:next 21\037--permission-mode\037manual\037--output-format\037json\037--max-turns\037200\037--max-budget-usd\03725.00')" ] || fail "no session key: the first /next call is not the ten arguments of today"
+hasnt "$COMMENT" "Session:" "no session key"
+
+# empty session key: the same vectors and no Session: line
+for s in '{ "model": "", "effort": "" }' '{}'; do
+  new_case "\"unattended\": { $SESS_BASE, \"session\": $s }"; board board-loop.tsv; loop_script; drive
+  want_code 0 "empty session key $s"
+  argv_is "empty session key $s"
+  hasnt "$COMMENT" "Session:" "empty session key $s"
+done
 
 echo "smoke-drive.sh: ok"
