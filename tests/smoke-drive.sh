@@ -909,8 +909,7 @@ grep -qxF "drive: ended: the session cannot run on sonnet (unattended.session.mo
 new_case "\"unattended\": { $SESS_BASE, \"session\": { \"model\": \"sonnet\" } }"; board board-loop.tsv; script "modelerrstderr" "status:21:Done pr:121:MERGED:21"; drive
 want_code 1 "session model refused on stderr"
 [ "$(calls)" = 1 ] || fail "session model refused on stderr: $(calls) claude calls, 1 expected"
-grep -qF "drive: ended: the session cannot run on sonnet (unattended.session.model): " "$c/out.txt" || fail "session model refused on stderr: the stop line is wrong: $(grep 'drive: ended' "$c/out.txt")"
-grep 'drive: ended' "$c/out.txt" | grep -qF "There's an issue with the selected model (sonnet). It may not exist or you may not have access to it. Run /model to pick a different model. Nothing was started on another model" || fail "session model refused on stderr: the stop line lacks the refusal text: $(grep 'drive: ended' "$c/out.txt")"
+grep -qxF "drive: ended: the session cannot run on sonnet (unattended.session.model): $REFUSED Nothing was started on another model" "$c/out.txt" || fail "session model refused on stderr: the stop line is wrong: $(grep 'drive: ended' "$c/out.txt")"
 hasnt "$c/out.txt" "claude exited" "session model refused on stderr"
 
 # refused only with the key: without it the step's refusal is today's claude exited line
