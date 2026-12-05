@@ -3,10 +3,12 @@ name: fix
 description: Fix one bug from the board without an iteration - failing test first, smallest fix, one PR. "all" fixes every Ready bug, several at once while slots and room allow.
 argument-hint: [issue-number | all]
 disable-model-invocation: true
-allowed-tools: Bash(git symbolic-ref -q --short refs/remotes/origin/HEAD *), Bash(git for-each-ref --count=1 *), Bash(MSYS_NO_PATHCONV=1 git show origin/*:.claude/nightmill.json *), Bash(echo "NO BASE CONFIG*"), Bash(cat .claude/nightmill.json *)
+allowed-tools: Bash(git symbolic-ref -q --short refs/remotes/origin/HEAD *), Bash(git for-each-ref --count=1 *), Bash(MSYS_NO_PATHCONV=1 git show origin/*:.claude/nightmill.json *), Bash(echo "NO BASE CONFIG*"), Bash(cat .claude/nightmill.json *), AskUserQuestion, Bash(printenv NIGHTMILL_RUN_STARTED)
 ---
 
 Fix one bug from GitHub Issues, without an iteration: $ARGUMENTS (`all` = every Ready bug, in parallel, see "Batch mode")
+
+Every question below is asked as **Asking the maintainer** in the `workflow` skill says.
 
 Project configuration on the base branch (`origin/HEAD:.claude/nightmill.json`; the first line names the base ref; see **The configuration** in the `workflow` skill):
 
@@ -28,8 +30,8 @@ label `blocked`, `Stopped: limit: <reason>. Labelled blocked.`; no status is set
 
 1. **Pick the issue.** If `$ARGUMENTS` has a number, use it; otherwise list the items whose status is
    Ready on the board (`gh project item-list <project> --owner <owner> --limit 200 --format json --jq '.items[] | [.content.number, .content.type, .["<board.statusField, lower case>"], .["<board.priorityField, lower case>"], ((.labels // []) | join(",")), .content.title] | @tsv'`), keep
-   open issues labelled `labels.bug`, take the highest `board.priorityField` and ask the maintainer on a
-   tie. The two keys of the filter are the configured `board.statusField` and `board.priorityField`, lower-cased
+   open issues labelled `labels.bug`, take the highest `board.priorityField`; on a tie ask the `Tie` dialog of the workflow skill
+   (**Picking an issue** rule 2), for the tied bugs. The two keys of the filter are the configured `board.statusField` and `board.priorityField`, lower-cased
    with spaces kept. Escape the name inside the bracket: a `"` becomes `\"` and a `\` becomes `\\`; because the filter sits in a single-quoted shell argument, a `'` is written `'\''` (`Owner's prio` gives `.["owner'\''s prio"]`), and the listing stays one `gh project item-list ... --jq '...'` command with no pipe.
    When the listing returns 200 items, as many as `--limit`, warn visibly that the page is full
    and items past it may be missing. Nothing Ready: say so and stop. Read it with `gh issue view N --json number,title,labels,body`.
@@ -908,7 +910,9 @@ format, the rounds and the pairing rule are in **Findings and fix rounds** in th
    Otherwise the rule of step 6 decides, unchanged. Your final message to the maintainer says whether auto-merge is
    on and, if not, that blocking findings are open, and ends with the verdict line ("The verdict"). With one bug, when the last review of this run has a blocking
    finding, the final message is the one of **When the rounds are used up** in the `workflow` skill: the fixable case
-   with its proposal, or the decision case; it never offers a merge. After an extra round the section also has
+   with its proposal, or the decision case; it never offers a merge. With a person, the `Extra round` dialog or the `Finding <i>`
+   dialogs of that paragraph follow, as **Asking the maintainer** in the `workflow` skill says, their record on the
+   pull request. After an extra round the section also has
    `- Extra rounds used: 1 of 1, accepted by the maintainer` and the `fixed in the extra round:` lines, as the
    `workflow` skill gives them.
 
@@ -917,8 +921,10 @@ A `partial` result is reviewed like a complete one.
 ## The extra review round
 
 One bug only (`/fix all` proposes none). Run only when the maintainer answered `extra round` to the proposal of the
-final message in the same session (**When the rounds are used up** in the `workflow` skill: the rule, the bound of one
-per pull request, the messages). It is fix round `review.maxFixRounds + 1` (`<k>`) and follows "The code review" step 4
+final message in the same session, by the typed answer or the `Extra round` option, or chose a resolution in every
+`Finding <i>` dialog of the decision case (**When the rounds are used up** in the `workflow` skill: the rule, the
+dialogs, the bound of one per pull request, the messages). A finding the maintainer decided goes to the fixer as its
+blocking line followed by `  Decided by the maintainer: <label>: <description>`. It is fix round `review.maxFixRounds + 1` (`<k>`) and follows "The code review" step 4
 for round `<k>` unchanged: the test findings first to the `tester` (report `test-finding-<k>`; a test finding answered
 `stands:` not again), then a fresh fixer (report `fix-round-<k>`) with the code findings, the tester's files guarded by
 rules 3 and 4 of "The tester's files", then one fresh review (report `code-review`; the pairing is not checked again). A

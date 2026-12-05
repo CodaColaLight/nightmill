@@ -3,10 +3,12 @@ name: spec
 description: Write the spec for a Ready story as its own PR and stop at Spec review. Implementing an Approved story is /next.
 argument-hint: [issue-number]
 disable-model-invocation: true
-allowed-tools: Bash(git symbolic-ref -q --short refs/remotes/origin/HEAD *), Bash(git for-each-ref --count=1 *), Bash(MSYS_NO_PATHCONV=1 git show origin/*:.claude/nightmill.json *), Bash(echo "NO BASE CONFIG*"), Bash(cat .claude/nightmill.json *)
+allowed-tools: Bash(git symbolic-ref -q --short refs/remotes/origin/HEAD *), Bash(git for-each-ref --count=1 *), Bash(MSYS_NO_PATHCONV=1 git show origin/*:.claude/nightmill.json *), Bash(echo "NO BASE CONFIG*"), Bash(cat .claude/nightmill.json *), AskUserQuestion, Bash(printenv NIGHTMILL_RUN_STARTED)
 ---
 
 Write the spec for a Ready story: $ARGUMENTS
+
+Every question below is asked as **Asking the maintainer** in the `workflow` skill says.
 
 Project configuration on the base branch (`origin/HEAD:.claude/nightmill.json`; the first line names the base ref; see **The configuration** in the `workflow` skill):
 
@@ -45,11 +47,20 @@ written below.
 - While that line ends with `: OVER BUDGET`, for **every story taken**, picked from the board or named by number (also
   one named to finish its own work), once the story is known and accepted by the rules below and before the `Picking`
   line: if its parent epic is `verification.budgetEpic` (not 0), go on without a question. Otherwise ask the
-  maintainer, exactly:
-  `The check is over its budget. Take #<n> "<title>" anyway, a story outside epic #<budgetEpic>? (yes / no)`;
-  with `budgetEpic` 0 the text after the comma is left out (`... Take #<n> "<title>" anyway? (yes / no)`). `yes`
+  maintainer, as **Asking the maintainer** in the `workflow` skill says:
+
+  ```
+  Dialog `Budget`: The check is over its budget. Take #<n> "<title>" anyway, a story outside epic #<budgetEpic>?
+  - option `Take it`: the run goes on with #<n> while the check stays over its budget. Costs: the check stays slow for this and later runs. Typed: `yes`
+  - option `Do not take it`: nothing is changed and the run stops with the line below. Costs: #<n> waits until the check is under its budget or the maintainer takes it. Typed: `no`
+  ```
+
+  With `budgetEpic` 0 the text after the comma is left out (`... Take #<n> "<title>" anyway?`). `yes` (or `Take it`)
   goes on. `no`, or no answer, changes nothing and prints
   `Stopped: the check is over its budget; #<n> was not taken. Nothing was changed.`
+  The record (point `budget`) goes on the issue (`gh issue comment <n> --body-file <file>`) once the issue is taken,
+  right after the picking line; for `no` it is printed under the line of **Asking the maintainer** for a run that
+  stops.
 - When no person can answer, in a step of the driver (`NIGHTMILL_RUN_STARTED` is set), do not ask: print
   `Going on without asking: no one can answer in a driver step (#<n>).` after the line and go on.
 - The parent epic is
@@ -143,7 +154,10 @@ written below.
    (S1, R1) that finds
    `Auto-merge is not enabled: blocking review findings are still open (see Review).` in its body says
    `PR #<pr> has blocking review findings still open (see its Review section), so auto-merge is off; this run did not hold the review and proposes no extra round.`
-   On the answer `extra round` to a proposal, run "The extra review round" below.
+   On the answer `extra round` to a proposal (typed, or the `Extra round` option), or when every `Finding <i>` dialog
+   of the decision case chose a resolution, run "The extra review round" below; the dialogs, their record on the pull
+   request and the no-person case are those of **When the rounds are used up** and **Asking the maintainer** in the
+   `workflow` skill.
    Before the final message, give the claim back: when `<login>` is an assignee of the issue,
    `gh issue edit <issue> --remove-assignee @me` (**The claim** in the `workflow` skill), so that any login may
    implement the approved spec; a failure prints
@@ -437,8 +451,10 @@ rule are in **Findings and fix rounds** in the `workflow` skill.
 
 ## The extra review round
 
-Run only when the maintainer answered `extra round` to the proposal of step 6 in the same session (**When the rounds
-are used up** in the `workflow` skill: the rule, the bound of one per pull request, the messages). It is fix round
+Run only when the maintainer answered `extra round` to the proposal of step 6 in the same session, by the typed answer
+or the `Extra round` option, or chose a resolution in every `Finding <i>` dialog of the decision case (**When the
+rounds are used up** in the `workflow` skill: the rule, the dialogs, the bound of one per pull request, the
+messages). It is fix round
 `review.maxFixRounds + 1` and runs the same cycle as a fix round of "The spec review" step 4. Without slots it reports
 nothing.
 
@@ -451,8 +467,9 @@ nothing.
    finish with the reason `the checkout is not clean`. Remember the branch you came from.
 2. **The writer.** Count the agents, check the room, then a fresh `specWriter` on its model and its effort (the effort
    that **Which effort** in the `workflow` skill gives the role, passed explicitly only when it is set) with the writer's prompt
-   plus the blocking lines of the last review and "Fix exactly these blocking findings in the spec file and nothing
-   else". The form check of "The spec writer" step 4 runs on its result; a failure: the round does not finish.
+   plus the blocking lines of the last review (a finding the maintainer decided followed by its line
+   `  Decided by the maintainer: <label>: <description>`) and "Fix exactly these blocking findings in the spec file
+   and nothing else". The form check of "The spec writer" step 4 runs on its result; a failure: the round does not finish.
 3. **The review.** One fresh review as "The spec review" steps 2 and 3 (the pairing is not checked again). No valid
    block, or an error: the round does not finish.
 4. **The commit and the push.** The session commits the spec file only: `git add <spec file>`, then

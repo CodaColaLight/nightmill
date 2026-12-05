@@ -60,11 +60,14 @@ done
 echo "== the injection and allowed-tools of the six skills"
 inj='!`git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null || git for-each-ref --count=1 --format="NO origin/HEAD, but %(refname)" refs/remotes/origin; MSYS_NO_PATHCONV=1 git show origin/HEAD:.claude/nightmill.json 2>/dev/null || echo "NO BASE CONFIG: read .claude/nightmill.json of the working tree (cat .claude/nightmill.json); without it, run /nightmill:init first"`'
 allowed='allowed-tools: Bash(git symbolic-ref -q --short refs/remotes/origin/HEAD *), Bash(git for-each-ref --count=1 *), Bash(MSYS_NO_PATHCONV=1 git show origin/*:.claude/nightmill.json *), Bash(echo "NO BASE CONFIG*"), Bash(cat .claude/nightmill.json *)'
+allowed_ask="$allowed, AskUserQuestion, Bash(printenv NIGHTMILL_RUN_STARTED)"
 for name in workflow spec next fix story check; do
   f="$root/skills/$name/SKILL.md"
+  want=$allowed; wantname=allowed
+  case "$name" in spec|next|fix|story) want=$allowed_ask; wantname=allowed_ask ;; esac
   [ -f "$f" ] || { fail "skills/$name/SKILL.md: missing"; continue; }
   grep -qxF -- "$inj" "$f" || fail "skills/$name/SKILL.md: the injection line of the base configuration is not there exactly"
-  grep -qxF -- "$allowed" "$f" || fail "skills/$name/SKILL.md: allowed-tools is not exactly the base configuration's rules"
+  grep -qxF -- "$want" "$f" || fail "skills/$name/SKILL.md: allowed-tools is not exactly the line $wantname (the base configuration's rules$([ "$wantname" = allowed_ask ] && echo ', then AskUserQuestion and Bash(printenv NIGHTMILL_RUN_STARTED)'))"
   if grep -F '!`cat .claude/nightmill.json' "$f" >/dev/null; then fail "skills/$name/SKILL.md: still injects the working tree's config with cat"; fi
 done
 need skills/workflow/SKILL.md 'git remote set-head origin --auto'

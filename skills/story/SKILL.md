@@ -2,10 +2,12 @@
 name: story
 description: Turn the maintainer's one-line idea into a story issue on the board, filed from the story form under the right epic. Use when asked to file, write or create a story.
 argument-hint: <one-line idea>
-allowed-tools: Bash(git symbolic-ref -q --short refs/remotes/origin/HEAD *), Bash(git for-each-ref --count=1 *), Bash(MSYS_NO_PATHCONV=1 git show origin/*:.claude/nightmill.json *), Bash(echo "NO BASE CONFIG*"), Bash(cat .claude/nightmill.json *)
+allowed-tools: Bash(git symbolic-ref -q --short refs/remotes/origin/HEAD *), Bash(git for-each-ref --count=1 *), Bash(MSYS_NO_PATHCONV=1 git show origin/*:.claude/nightmill.json *), Bash(echo "NO BASE CONFIG*"), Bash(cat .claude/nightmill.json *), AskUserQuestion, Bash(printenv NIGHTMILL_RUN_STARTED)
 ---
 
 Turn this one-line idea into a story issue: $ARGUMENTS
+
+Every question below is asked as **Asking the maintainer** in the `workflow` skill says.
 
 Project configuration on the base branch (`origin/HEAD:.claude/nightmill.json`; the first line names the base ref; see **The configuration** in the `workflow` skill):
 
@@ -50,9 +52,16 @@ disagree, the configuration wins.
      `The search hit its limit of 100 issues: older issues may not have been checked.` With no similar issue among
      them, go on as when nothing similar was found: no question is asked and the issue is filed as usual. With similar
      ones, show them and ask as below. This holds for the first and the second search alike.
-   - **The question.** When similar issues are shown, ask:
-     ``Similar issues exist (above). Answer `file anyway`, `use #<n>` or `do not file`.``
-     The whole reply, trimmed and lower-cased:
+   - **The question.** When similar issues are shown, ask (`<n>` the first issue shown):
+
+     ```
+     Dialog `Duplicate`: Is this the same as an issue shown above?
+     - option `File anyway`: the draft is written and the issue filed beside #<n> (at the second search: filed now). Costs: a possible duplicate on the board for the maintainer to close. Typed: `file anyway`
+     - option `Use #<n>`: nothing is created and nothing is changed on #<n>. Costs: the idea is not filed on its own; what it adds to #<n> is the maintainer's to write there. Typed: `use #<n>`
+     - option `Do not file`: nothing is created and the run stops. Costs: the idea is not on the board unless it is filed again later. Typed: `do not file`
+     ```
+
+     The whole reply or the option chosen, trimmed and lower-cased:
      - equals `file anyway`: at the first search, go on with step 2, the draft and the rest; at the second search,
        create the issue now: no third search, no return to the epic or the draft.
      - equals `use #<n>` with a shown number: nothing is created and nothing is changed on #<n>; print
@@ -70,19 +79,44 @@ disagree, the configuration wins.
      With no similar issue, go on as usual.
    - **The epic step is not checked:** proposing a new epic in step 2 gets no search.
 2. **Find the parent epic:** `gh issue list --label <labels.epic> --state open --json number,title`. If it
-   is not clear which epic fits, ask; if none fits, propose a new epic (form: `.github/ISSUE_TEMPLATE/epic.yml`)
-   and ask before creating it.
+   is not clear which epic fits, ask, one option per open epic that could fit, from the listing (more than 3: all of
+   them in the numbered form):
+
+   ```
+   Dialog `Epic`: Which epic does this story belong to?
+   - option `#<k> <title, cut to 4 words>`: the story is filed under epic #<k> (one line per candidate epic, in the listing's order). Costs: the other epics do not get it; moving it later is done by hand. Typed: `#<k>`
+   ```
+
+   If none fits, propose a new epic (form: `.github/ISSUE_TEMPLATE/epic.yml`) and ask before creating it:
+
+   ```
+   Dialog `New epic`: Create the epic "<title>" for this story?
+   - option `Create the epic`: the epic is filed from the epic form and the story goes under it. Costs: one more epic on the board for the maintainer to keep. Typed: `yes`
+   - option `Do not file`: no epic is created and the story is not filed, since a story is filed only under an epic. Costs: the idea is not on the board. Typed: `no`
+   ```
 3. **Fill every field of `.github/ISSUE_TEMPLATE/story.yml`**, in its order and with its `###` headings:
    Area (from `areas`), Epic (`#number`), Context (link specs and decisions, do not repeat them), Goal (one
    sentence a user would understand), Acceptance criteria (testable checkboxes, **no numbers**: numbers go in
    the spec), Invariants (tick the ones that apply), Out of scope, Verification, Agent notes (files likely
-   touched, known gotchas, related issues). Show the draft to the maintainer and adjust.
+   touched, known gotchas, related issues). Show the draft to the maintainer and ask:
+
+   ```
+   Dialog `Story draft`: File this story as drafted?
+   - option `File it`: the run goes on with the gate and step 4, which files the story at Backlog. Costs: nothing more is asked about the text; a later change is an edit of the issue. Typed: `file`, `yes`
+   ```
+
+   A change is given in the chat (`Answer in the chat`): adjust the draft, show it whole again and ask again. Nothing
+   is created before the draft is accepted.
    **The pause and the limits** (the `workflow` skill): right before step 4 run the gate, `bash "${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh"`.
    Exit 0: go on. Exit 1 or 2: stop with
    its `Stopped:` line and create nothing.
 4. **Create it:** first run the second search of step 1 on the accepted draft's title, then
    `gh issue create --title "[Story] <title>" --label <labels.story>,<labels.needsSpec>,<labels.areaPrefix><area>,<labels.priorityPrefix><prio> --body-file <file>`.
-   Priority is one of `board.priorities`, lower-cased for the label.
+   Priority is one of `board.priorities`, lower-cased for the label. Right after it, before step 5, post the run's
+   decision records (each a `Decision record` of **Asking the maintainer** in the `workflow` skill; points `similar issues`, `epic`, `draft`) as
+   one comment, `gh issue comment <n> --body-file <file>`; a failure prints
+   `The decision record could not be posted: <the first line of gh's message>.` and the run goes on. A run that files
+   nothing prints its records under `Not recorded on GitHub: this run works on no issue or pull request.`
 5. **Attach it to the epic as a sub-issue**
    (`gh api graphql -f query='mutation($p:ID!,$c:ID!){ addSubIssue(input:{issueId:$p, subIssueId:$c}){ issue { number } } }' -f p=<epic node id> -f c=<story node id>`,
    node ids from `gh issue view N --json id`), make sure it is on the board with status **Backlog**

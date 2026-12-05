@@ -732,7 +732,10 @@ if [ -f "$rs" ]; then
   rflag=$(awk '/^---[[:space:]]*$/ { n++; next } n == 1 && /^disable-model-invocation:[[:space:]]*true[[:space:]]*$/ { print "yes"; exit } n >= 2 { exit }' "$rs")
   [ "$rflag" = yes ] || { echo "FAIL: skills/retro/SKILL.md: no disable-model-invocation: true (a model must never start a retrospective)"; fail=1; }
   # the scope question and its three answers
-  grep -qF 'Which retrospective? Answer `code` (a full code review), `ci` (the CI time) or `both`.' "$rs" || { echo "FAIL: $rs does not ask 'Which retrospective? Answer \`code\` (a full code review), \`ci\` (the CI time) or \`both\`.'"; fail=1; }
+  grep -qF 'Dialog `Scope`: Which retrospective?' "$rs" || { echo "FAIL: $rs does not ask the scope as a dialog: Dialog \`Scope\`: Which retrospective?"; fail=1; }
+  for w in 'Typed: `code`' 'Typed: `ci`' 'Typed: `both`'; do
+    grep -qF -- "$w" "$rs" || { echo "FAIL: $rs does not ask the scope as a dialog: $w"; fail=1; }
+  done
   grep -qx 'argument-hint: \[code | ci | both\]' "$rs" || { echo "FAIL: $rs: argument-hint is not [code | ci | both]"; fail=1; }
   # the findings form is the same in the skill and the agent file
   [ -n "$(grep -E "$rfmt" "$rs")" ] || { echo "FAIL: $rs has no line of the findings form"; fail=1; }
