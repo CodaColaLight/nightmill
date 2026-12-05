@@ -241,7 +241,7 @@ and no extra round ran on this pull request) and a person can answer:
   ```
   Dialog `Extra round`: Run one extra review round on PR #<pr>?
   - option `Extra round (Recommended)`: the <producer> role on <model> fixes the <b> blocking findings listed above, then the <reviewer> role on <model> reviews again. Costs: one more producer and one more review, the last round this pull request can have. Typed: `extra round`
-  - option `Leave it as it is`: PR #<pr> stays open with auto-merge off and the findings in its Review section, for the maintainer to revise. Costs: nothing now; the pull request does not merge until the findings are fixed. Typed: `leave it as it is`
+  - option `Leave it as it is`: PR #<pr> stays open with auto-merge off and the findings in its Review section, for the maintainer to revise. Costs: nothing now; until the findings are fixed, a revision is the next step, not a merge. Typed: `leave it as it is`
   ```
   `Leave it as it is`, or a reply that chooses no option, prints the decline line of iteration 58 unchanged.
 - **The decision case** asks one question per finding that needs a decision (and per open dispute), all in one call,
@@ -252,7 +252,7 @@ and no extra round ran on this pull request) and a person can answer:
   Dialog `Finding <i>`: <file>:<line> <text>: how is it resolved?
   - option `<a resolution, 1 to 5 words>`: <what the producer changes>. Costs: <what the change gives up or adds>. Typed: `<the label, lower-cased>`
   - option `<a second resolution>`: <what the producer changes>. Costs: <what the change gives up or adds>. Typed: `<the label, lower-cased>` (only when the finding, the issue, the spec or a decision names a second one)
-  - option `Leave it open`: the finding stays open in the Review section, and PR #<pr> waits for the maintainer with auto-merge off. Costs: the pull request does not merge until someone decides. Typed: `leave it open`
+  - option `Leave it open`: the finding stays open in the Review section, and PR #<pr> waits for the maintainer with auto-merge off. Costs: until someone decides, the pull request waits for a decision, not a merge. Typed: `leave it open`
   ```
   `<i>` counts the findings from 1, `<text>` cut to 80 characters in the question (in full in the record). The
   resolutions are at most 2, each one a way the finding's text, the issue, the spec or a decision record names; the
@@ -397,7 +397,9 @@ today). `W` is the workflow skill's section `## Asking the maintainer`; `A` the 
   `/story` still says `Not filed: no one to answer whether #<n> is the same story.`; `/fix` still says
   `proposes no extra round`; `W` still says `Decision needed:` (the message of today).
 - Criterion 9: no label of a `- option `` line under `skills/`, lower-cased, holds `merge`, `ready`, `approve` or
-  `admin`; `W` says `No option leads to setting Ready or Approved`.
+  `admin`; `W` says `No option leads to setting Ready or Approved`; in every `- option `` line under `skills/`, with
+  `auto-merge` and `not a merge` taken out, `merge` does not occur (iteration 58 decision 5), and `W` says
+  `a revision is the next step, not a merge` and `waits for a decision, not a merge`.
 - Criterion 10: `W` holds the numbered form's lines `Question: <the question>`, `1. <label>: <description>` and
   `<k>. Answer in the chat: say it in your own words.`.
 
