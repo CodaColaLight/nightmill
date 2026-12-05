@@ -776,7 +776,8 @@ run_step() {
   token_lines "$k" "$step_issues"
   # stop B of iteration 108 (decision 6): Claude Code refused the session's model; checked before the limits and the exit
   if [ -n "$sess_model" ] && { [ "$rc" != 0 ] || [ "$iserr" = true ]; }; then
-    refused=$(cat "$run/step-$k.result" "$run/step-$k.err" 2>/dev/null | tr -d '\r' \
+    # each file read on its own: the result file has no trailing newline, so cat would fuse its last line with the error file's first
+    refused=$(for f in "$run/step-$k.result" "$run/step-$k.err"; do [ -f "$f" ] && { cat "$f"; echo; }; done 2>/dev/null | tr -d '\r' \
       | LC_ALL=C awk 'tolower($0) ~ /selected model/ && $0 !~ /^[ \t]*Stopped:/ { print substr($0, 1, 200); exit }')
     if [ -n "$refused" ]; then
       ended "the session cannot run on $sess_model (unattended.session.model): ${refused%.}. Nothing was started on another model" 1

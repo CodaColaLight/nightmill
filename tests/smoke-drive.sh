@@ -74,6 +74,7 @@ GH
 #   usage:I:O:R:W (the result's usage object: input, output, cache read, cache creation)  model:NAME:I:O:R:W (one entry of modelUsage,
 #   repeatable, NAME written into the JSON key as given)  badusage (usage with a string and a fraction)  manymodels:N (N entries of
 #   modelUsage, m1 to mN)  nojson (standard output is not JSON)
+#   modelerrstderr (an is_error result without the selected-model text, which is on standard error instead, exit 1)
 #   modelerr (an is_error result that says the selected model cannot be used, exit 1)  rolestop (an is_error result with the Stopped: line of a role whose model cannot be used, exit 1)
 #   every call with --model <m> has the entry <m> (1:1:1:1) at the head of modelUsage; every call is written to $ARGV_LOG
 cat > "$tmp/bin/claude" <<'CL'
@@ -90,7 +91,7 @@ k=$((k + 1))
 echo "$k" > "$STEPFILE"
 line=$(sed -n "${k}p" "$SCRIPT")
 cost=0.10; turns=3; code=0; stopped=""; long=""; dur=1500; subtype=success
-usage_json=""; models_json=""; nojson=""; fakeerr=""
+usage_json=""; models_json=""; nojson=""; fakeerr=""; fakestderr=""
 # a call with --model reports it in modelUsage, before the entries of model: actions
 [ -z "$model_arg" ] || models_json="\"$model_arg\":{\"inputTokens\":1,\"outputTokens\":1,\"cacheReadInputTokens\":1,\"cacheCreationInputTokens\":1,\"costUSD\":0.01}"
 for a in $line; do
@@ -118,6 +119,7 @@ for a in $line; do
       done ;;
     nojson) nojson=1 ;;
     modelerr) fakeerr="There's an issue with the selected model ($model_arg). It may not exist or you may not have access to it. Run /model to pick a different model."; code=1 ;;
+    modelerrstderr) fakeerr="Execution error"; fakestderr="There's an issue with the selected model ($model_arg). It may not exist or you may not have access to it. Run /model to pick a different model."; code=1 ;;
     rolestop) fakeerr="Stopped: the tester role cannot run on haiku: There's an issue with the selected model (haiku). It may not exist or you may not have access to it. Nothing was started on another model."; code=1 ;;
     pause)
       awk '{ l[NR] = $0 } END { for (i = 1; i < NR; i++) print l[i]; print "  ,\"limits\": { \"paused\": true }"; print l[NR] }' "$MAIN/.claude/nightmill.json" > "$MAIN/.claude/nightmill.json.new"
@@ -126,6 +128,7 @@ for a in $line; do
   esac
 done
 if [ -n "$fakeerr" ]; then
+  [ -z "$fakestderr" ] || echo "$fakestderr" >&2
   extra="$usage_json"
   [ -z "$models_json" ] || extra="$extra,\"modelUsage\":{$models_json}"
   printf '{"type":"result","subtype":"success","is_error":true,"result":"%s","duration_ms":%s,"total_cost_usd":%s,"num_turns":%s%s}\n' "$fakeerr" "$dur" "$cost" "$turns" "$extra"
@@ -895,6 +898,20 @@ while IFS= read -r l; do
   case "$l" in *--fallback-model*) fail "session model refused: a call with --fallback-model: $l" ;; esac
 done < "$ARGV_LOG"
 audit "session model refused"
+
+# refused with exit 0: Claude Code can exit 0 with is_error true (decision 6 B), the stop does not depend on the exit code
+new_case "\"unattended\": { $SESS_BASE, \"session\": { \"model\": \"sonnet\" } }"; board board-loop.tsv; script "modelerr exit:0" "status:21:Done pr:121:MERGED:21"; drive
+want_code 1 "session model refused with exit 0"
+[ "$(calls)" = 1 ] || fail "session model refused with exit 0: $(calls) claude calls, 1 expected"
+grep -qxF "drive: ended: the session cannot run on sonnet (unattended.session.model): $REFUSED Nothing was started on another model" "$c/out.txt" || fail "session model refused with exit 0: the stop line is wrong: $(grep 'drive: ended' "$c/out.txt")"
+
+# refused, the text only on standard error: the driver reads step-<k>.err as well as the result
+new_case "\"unattended\": { $SESS_BASE, \"session\": { \"model\": \"sonnet\" } }"; board board-loop.tsv; script "modelerrstderr" "status:21:Done pr:121:MERGED:21"; drive
+want_code 1 "session model refused on stderr"
+[ "$(calls)" = 1 ] || fail "session model refused on stderr: $(calls) claude calls, 1 expected"
+grep -qF "drive: ended: the session cannot run on sonnet (unattended.session.model): " "$c/out.txt" || fail "session model refused on stderr: the stop line is wrong: $(grep 'drive: ended' "$c/out.txt")"
+grep 'drive: ended' "$c/out.txt" | grep -qF "There's an issue with the selected model (sonnet). It may not exist or you may not have access to it. Run /model to pick a different model. Nothing was started on another model" || fail "session model refused on stderr: the stop line lacks the refusal text: $(grep 'drive: ended' "$c/out.txt")"
+hasnt "$c/out.txt" "claude exited" "session model refused on stderr"
 
 # refused only with the key: without it the step's refusal is today's claude exited line
 new_case; board board-loop.tsv; script "modelerr" "status:21:Done pr:121:MERGED:21"; drive
