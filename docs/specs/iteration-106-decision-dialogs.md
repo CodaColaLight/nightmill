@@ -119,10 +119,13 @@ dialogs written in the workflow skill, decision 11 and the `Tie` dialog of decis
 **3. One decision, one question; the decisions of one point together.** Each decision is one question of the call, never
 two decisions in one question and never one decision split over two. *Decisions open at the same point* are those the
 skill knows at the same step before it acts on any of them; they are put in the same call (up to the 4 of decision 2).
-In these skills that is: the findings that need a decision in the decision case (decision 11). Every other question of
-today depends on the answer before it (the draft after the duplicate check, the priority after the area in
-`/nightmill:bug`, each of `/nightmill:init`'s questions on the value before) and stays one question per call, in its
-order. `/nightmill:init` keeps "One question per message" of iteration 1: its questions are asked in sequence, each
+In these skills that is: the findings that need a decision in the decision case (decision 11), and the area and the
+priority of `/nightmill:bug` step 4, which it settles independently of each other: when both are asked they are one
+call of two dialogs, `Area` first; a question step 4 does not ask (exactly one area fits, or the description names a
+priority or states an effect) is not in the call. When either of the two has more than 3 options, both are printed
+together in the numbered form (decision 10), so they stay one point. Every other question of today depends on the
+answer before it (the draft after the duplicate check, each of `/nightmill:init`'s questions on the value before) and
+stays one question per call, in its order. `/nightmill:init` keeps "One question per message" of iteration 1: its questions are asked in sequence, each
 proposing a detected default, not open at the same point.
 
 **4. The form of a question in a skill's text.** Every question is written as one block, so a test can read it:
@@ -162,7 +165,7 @@ Answer: <the label chosen> (<dialog | chat: "<the reply, trimmed, at most 200 ch
 
 one `Question:` block per question of the point, in order, separated by a blank line; the options as shown, the
 recommended one first with its mark. A typed reply that maps to no option is `Answer: none of the options (chat: "<reply>")`.
-`<the point>` names the step: `similar issues`, `story or bug`, `area`, `priority`, `draft`, `epic`, `scope`, `budget`,
+`<the point>` names the step: `similar issues`, `story or bug`, `area and priority`, `draft`, `epic`, `scope`, `budget`,
 `tie`, `extra round`, `decisions of the review`, as the question's skill gives it. Where it goes:
 
 - **a pull request is open in the run** (the extra round and the decision dialogs of `/spec`, `/next`, `/fix`):
@@ -280,7 +283,7 @@ and no extra round ran on this pull request) and a person can answer:
 | `/story` 3 | `Story draft`: `File this story as drafted?` | `File it`: `file`, `yes` | none |
 | `/nightmill:bug` 1 | none: the empty description stays a typed question, it has no options | | |
 | `/nightmill:bug` 3 | `Story or bug`: `This reads as a story, not a bug: <reason>. File it as a bug?` | `File as bug`: `file as bug`; `Do not file`: `do not file` | none |
-| `/nightmill:bug` 4, only where step 4 asks today (no area or several fit; no effect stated) | `Area`: `Which area?` / `Priority`: `Which priority?` | the entries of `areas` / `board.priorities`, each: itself lower-cased; more than 3: the numbered form | none |
+| `/nightmill:bug` 4, only where step 4 asks today (no area or several fit; no priority named and no effect stated); both asked: one call of the two dialogs (decision 3) | `Area`: `Which area?` / `Priority`: `Which priority?` | the entries of `areas` / `board.priorities`, each: itself lower-cased; more than 3 in either: both in the numbered form | none |
 | `/nightmill:bug` 5 | `Bug draft`: `File this bug?` | `File`: `file`, `yes`; `Do not file`: `do not file`, `no` | none |
 | `/nightmill:retro` 4 | `Scope`: `Which retrospective?` | `Code`: `code`; `CI`: `ci`; `Both`: `both` | none |
 | `/spec` 1, `/next` 1 | `Budget`: `The check is over its budget. Take #<n> "<title>" anyway[, a story outside epic #<budgetEpic>]?` | `Take it`: `yes`; `Do not take it`: `no` | none |
@@ -341,7 +344,7 @@ The bound of one extra round per pull request (iteration 58 decision 4), its cyc
 | 1 | Every question a skill asks the maintainer is shown as a dialog with one entry per option | Decisions 1, 2, 4, 12 (Left: more than 3 options) |
 | 2 | Each option says what choosing it leads to and what it costs | Decision 4 (`<leads to>. Costs: <cost>.`), 12 |
 | 3 | The option the skill recommends, if it has one, comes first and is marked as recommended | Decision 4 (the mark and where a skill has one), 12 |
-| 4 | Decisions that are open at the same point are shown together, one dialog per decision | Decisions 2 (calls of 4), 3, 11 |
+| 4 | Decisions that are open at the same point are shown together, one dialog per decision | Decisions 2 (calls of 4), 3, 11, 12 (`/nightmill:bug` step 4) |
 | 5 | Every dialog has an option to answer in the chat instead, and an answer typed as today still works | Decisions 5, 8 |
 | 6 | A finding that needs a decision is asked at that point when a person can answer, and the run goes on with the answer | Decisions 11 (the decision case), 14 |
 | 7 | The decision, its options and the answer are recorded on the pull request or the issue the run works on | Decision 6 |
@@ -376,7 +379,9 @@ today). `W` is the workflow skill's section `## Asking the maintainer`; `A` the 
   ` (Recommended)`, and only inside its label's backticks;
   `W` says ``is the first line and its label ends ` (Recommended)` ``.
 - Criterion 4: `W` says `Each decision is one question of the call`, `Decisions open at the same point` and
-  `all in one call, more than 4 in calls of 4`.
+  `all in one call, more than 4 in calls of 4`; `/nightmill:bug` says ``Dialog `Area`: Which area?``,
+  ``Dialog `Priority`: Which priority?`` and `one call of two dialogs`, and no longer says
+  `Which area? Answer one of:` or `Which priority? Answer one of:`.
 - Criterion 5: `W` says `Answer in the chat` and `Answer with the number or the label, or as before:`; every
   `- option `` line has `Typed: `` ``; the existing pins stay green unchanged: `tests/test-story-dedup.sh`,
   `tests/test-bug-skill.sh`, `tests/test-extra-round.sh`.
@@ -414,8 +419,10 @@ the records land where decision 6 says, and that a driver step asks nothing. Its
    with both questions.
 2. `/nightmill:bug` with a description that reads as a story: the `Story or bug` dialog; choose `Do not file`: nothing
    filed, the record printed under `Not recorded on GitHub: ...`.
-3. `/nightmill:bug` in a project with 5 areas and a description that fits none: the numbered form with
-   `More options than a dialog holds (5): answer in the chat.`; answer `2`: the second area.
+3. `/nightmill:bug` in a project with 3 areas and a description that fits none and states no effect: one call with
+   the `Area` and `Priority` dialogs; the record has one point `area and priority`. With 5 areas: both printed in the
+   numbered form, the area's with `More options than a dialog holds (5): answer in the chat.`; answer `2`: the second
+   area. With a description that fits one area: only the `Priority` dialog.
 4. `/nightmill:retro` with no argument: the `Scope` dialog with `Code`, `CI`, `Both`; type `ci` in the free-text entry:
    the CI scope runs.
 5. `/nightmill:init` in an unconfigured repository: one dialog per question, `Keep (Recommended)` first; answer one
@@ -441,7 +448,8 @@ the records land where decision 6 says, and that a driver step asks nothing. Its
 - `skills/story/SKILL.md`: `allowed-tools`; the pointer line; the blocks `Duplicate`, `Epic`, `New epic`,
   `Story draft`; the record posted after `gh issue create`.
 - `skills/bug/SKILL.md`: `allowed-tools`; the pointer line; the blocks `Duplicate`, `Story or bug`, `Area`,
-  `Priority`, `Bug draft`; the record after `gh issue create`.
+  `Priority`, `Bug draft`; in step 4, `Area` and `Priority` asked as one call of two dialogs when both are asked (a
+  question not asked is not in the call); the record after `gh issue create`.
 - `skills/retro/SKILL.md`: `allowed-tools`; step 4's block `Scope` in place of the sentence; the record on the epic.
 - `skills/init/SKILL.md`: `allowed-tools`; step 2's block per question (still one per message), step 4's `Plan` block;
   the record printed in the report.
@@ -508,8 +516,8 @@ about 12, `/nightmill:init` about 30, `/spec` about 20, `/next` about 20, `/fix`
   skill's own (4 with the chat option). This spec prints such a question in the numbered form, one line per option
   (decision 2); the maintainer may prefer dropping the explicit chat option and counting the harness's own free-text
   entry as it, which would allow 4.
-- **Decisions open at the same point.** Only the review's decision findings are treated as open at the same point
-  (decision 3); `/nightmill:init`'s questions stay one per message because iteration 1 says so. If the maintainer reads
+- **Decisions open at the same point.** Only the review's decision findings and `/nightmill:bug`'s area and priority
+  are treated as open at the same point (decision 3); `/nightmill:init`'s questions stay one per message because iteration 1 says so. If the maintainer reads
   criterion 4 as grouping init's questions, iteration 1's rule changes with it.
 - **The answers start the extra round.** Decision 11 reads "the run goes on with the answer" as the one extra round of
   iteration 58, accepted by the answers, so a pull request still gets at most one; a design where the answers are only
