@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Iteration 107 (#534), part 1: the driver appends after every run line of the slots' record a tokens line with the input, output, cache-read and cache-write tokens the headless run reports and one per model it names (at most 20), and gate.sh --role <role> --model <model> [--tokens <n>] [--ms <n>], which the skills already call right after every launch of a role, appends one launch line with the role, model, turns, tokens and time; a value the harness does not give is left empty, and recording never changes a step's exit code or the gate's exit code and standard output. The run line is unchanged, and the lines of the previous version's readers skip the two new kinds. No config key.
 - Iteration 106 (#561): a question a skill asks the maintainer is a dialog (the harness's AskUserQuestion): one question per decision, each option saying what it leads to and what it costs, the recommended one first and marked, and always "Answer in the chat"; the typed answers of today still work, and without the tool the question is printed as numbered lines. In /spec, /next and /fix a finding that needs a decision is asked when a person is at the session, and the answers go into the one extra review round; the decisions and answers are recorded as a comment on the pull request or the issue. A driver step asks nothing, and a headless run prints the no-one-to-answer lines of /story and /nightmill:bug and ends as before. No new key, no marker change.
 
 ## 1.1.0 (2026-12-04)
