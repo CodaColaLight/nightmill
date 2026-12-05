@@ -24,8 +24,9 @@ agent, hook, schema key, template or README line changes.
 - *A change to the status flow or who sets a status*: no. No question sets a status, and no option may lead to one the
   skill may not set (decision 9). The eight statuses and who sets them stay as `docs/decisions/` 0005 to 0008 leave
   them; only the maintainer sets Ready and Approved.
-- *A new, renamed or removed config key*: no. The limits of a dialog are the harness's (decision 2), and "a person can
-  answer" is read from the environment variable the driver already sets (decision 7); no key is needed (decision 13).
+- *A new, renamed or removed config key*: no. The limits of a dialog are the harness's (decision 2), and "no person
+  can answer" is decided as today: the environment variable the driver already sets, `/fix all`, and the headless run
+  that `/story` and `/nightmill:bug` name today (decision 7); no key and no new variable is needed (decision 13).
 - *A change to the slot marker format*: no. No script changes and no new slot step is reported; the extra round reports
   the step names of iteration 58.
 
@@ -49,9 +50,9 @@ Read on `a3573c0` (branch `spec/106-decision-dialogs`, equal to `main`) on 2026-
   - `/story` step 1, the similar-issue question (``Similar issues exist (above). Answer `file anyway`, `use #<n>` or `do not file`.``), at each of its two searches; step 2, the epic when it is not clear and the new epic before it is created; step 3, the draft ("Show the draft to the maintainer and adjust").
   - `/nightmill:bug` step 1, the empty description; step 2, the similar-issue question; step 3, story or bug (``answer `file as bug`, or `do not file` ``); step 4, the area only when none or several fit and the priority only when the description states no effect (a fitting area and a priority the description gives are proposed without a question); step 5, the acceptance (``File this bug? Answer `file`, `do not file`, or say what to change.``).
   - `/nightmill:retro` step 4, the scope (`Which retrospective? Answer `code` (a full code review), `ci` (the CI time) or `both`.`), pinned word for word by `tests/lint.sh` line 735.
-  - `/spec` and `/next` step 1, the budget question (`... Take #<n> "<title>" anyway, ...? (yes / no)`), with the only
-    rule today that decides that no person can answer: "in a step of the driver (`NIGHTMILL_RUN_STARTED` is set), do not
-    ask: print `Going on without asking: no one can answer in a driver step (#<n>).`".
+  - `/spec` and `/next` step 1, the budget question (`... Take #<n> "<title>" anyway, ...? (yes / no)`), with its rule
+    for no person: "in a step of the driver (`NIGHTMILL_RUN_STARTED` is set), do not ask: print
+    `Going on without asking: no one can answer in a driver step (#<n>).`".
   - `/spec`, `/next` and `/fix` (one bug): the final message of **When the rounds are used up** (workflow skill), the
     fixable case's ``Answer `extra round` to run it now`` and the decision case's `Decision needed:` block, which asks
     nothing and ends the run. `/fix all` "fixes every Ready bug without asking the maintainer anything".
@@ -69,6 +70,21 @@ Read on `a3573c0` (branch `spec/106-decision-dialogs`, equal to `main`) on 2026-
 - **The driver** (`scripts/drive.sh` line 611) starts every step as
   `NIGHTMILL_RUN_STARTED=<s> NIGHTMILL_ISSUES_LEFT=<k> claude -p "<prompt>"` with standard input from `/dev/null`; its
   steps are `/nightmill:next <N>` and `/nightmill:fix all`. Nothing else sets the variable.
+- **How today's skills decide that no one can answer.** Three rules, and only the first reads anything:
+  - `/spec` and `/next` step 1: the driver's variable, as quoted above.
+  - `/story` step 1 (`skills/story/SKILL.md` lines 67 to 70, iteration 37 decision 9) and `/nightmill:bug` (line 20 for
+    steps 3 to 5, lines 82 to 84 for the search; iteration 103 line 127 and lines 189 to 191) name the case: "a headless
+    run such as `claude -p "/story ..."`, or an agent that follows these steps". They run no command and read no
+    variable or key; the session applies the rule before the question, prints
+    `Not filed: no one to answer whether #<n> is the same story. Run /story in a session with the maintainer.`,
+    `Not filed: no one to answer whether #<n> is the same bug. Run /nightmill:bug in a session with the maintainer.` or
+    `Not filed: no one to accept the draft. Run /nightmill:bug in a session with the maintainer.`, and files nothing.
+    The absence of an answer is no signal a skill can wait for: a `claude -p` run ends at the session's final message,
+    so a question printed there gets no reply in that run. Iteration 37's manual step 9 checks exactly this run.
+  - The review rounds detect nothing: a headless run ends with the hand-over and the final message of today as its
+    last output (iteration 58 decision 3, manual step 4). `/fix all` asks nothing by its own rule.
+  The other questions of today (`/story`'s epic and draft, `/nightmill:retro`'s scope, `/nightmill:init`, the tie, the
+  budget question outside a driver step) have no rule for no person: a headless run prints the question and ends.
 - **The harness's question tool** in the installed Claude Code (2.1.337, read from its binary) is `AskUserQuestion`. Its
   schema: `questions` holds 1 to 4 questions, each with `question` (a sentence ending in `?`), `header` (a short chip),
   `options` of 2 to 4 entries, each `label` (1 to 5 words) and `description` ("what will happen if chosen ...
@@ -97,7 +113,8 @@ Read on `a3573c0` (branch `spec/106-decision-dialogs`, equal to `main`) on 2026-
 ## Decisions
 
 **1. One section says how to ask.** The workflow skill gains a section `## Asking the maintainer`, between
-`## Findings and fix rounds` and `## Parallel work`, holding decisions 2 to 3 and 5 to 10. Every skill that asks points
+`## Findings and fix rounds` and `## Parallel work`, holding decisions 2 to 10 (decision 4 as the form a skill
+writes its questions in). Every skill that asks points
 at it once ("Every question below is asked as **Asking the maintainer** in the `workflow` skill says.") and writes each
 of its questions in the form of decision 4. A role (an agent file) still asks nothing, and a skill never hands a
 question to a role.
@@ -182,20 +199,35 @@ A comment that fails prints `The decision record could not be posted: <the first
 goes on: the answer stands. No skill reads a `Decision record` comment back; it is the maintainer's trace. A question
 nobody answered (decision 7) has no record: nothing was decided, and today's hand-over names it.
 
-**7. Who can answer.** A person can answer when both hold, checked once per run before its first question:
+**7. Who can answer.** The rules of today, kept as they are (Facts), checked once per run before its first question.
+No person can answer when any of these holds:
 
-1. `printenv NIGHTMILL_RUN_STARTED` prints nothing (exit non-zero, or an empty line): the run is no driver step;
-2. the run is not `/fix all`, which asks nothing by its own rule.
+1. `printenv NIGHTMILL_RUN_STARTED` prints a value (exit zero, a non-empty line): the run is a driver step;
+2. the run is `/fix all`, which asks nothing by its own rule;
+3. the run is headless, the case `/story` and `/nightmill:bug` name today: a `claude -p` run outside the driver, or an
+   agent that follows the skill's steps. As today nothing is read for it (no command, variable or key; none is added):
+   the session applies the rule from its own run, before the question, because in such a run a printed question ends
+   the run and no reply can come.
 
-A role never asks (decision 1), so no check is needed for it. This detection replaces a rule of iteration 58 (decision 14).
+When none holds, a person can answer. A role never asks (decision 1), so no check is needed for it. Checking these
+rules in the review rounds replaces iteration 58's "no detection" (decision 14); rule 3 is iteration 37 decision 9 and
+iteration 103's no-one-to-answer rule, unchanged and not superseded.
 
-When one does not hold, no dialog and no numbered question is shown: each question does what its skill does today
-when no one answers (`/spec` and `/next`: `Going on without asking: no one can answer in a driver step (#<n>).`;
-`/story` and `/nightmill:bug`: their `No one to answer` lines; the review rounds: today's final messages, which name
-the open decisions). A headless `claude -p` run outside the driver is not told apart by rule 1: its dialog call fails
-or the tool is missing, so the numbered form of decision 10 is printed, the run ends without a reply, and the question
-counts as not answered, which is today's outcome. In every case where a pull request is involved it is opened before
-any question, as iteration 58 decision 3 has it.
+When one holds, each question that has a rule for no person today does what it does today, word for word, with no
+dialog and no numbered form (decision 10):
+
+- `/spec` and `/next` in a driver step: `Going on without asking: no one can answer in a driver step (#<n>).`;
+- `/story` and `/nightmill:bug` (rule 3): their `Not filed: no one to answer ...` and
+  `Not filed: no one to accept the draft. ...` lines of Facts, at the questions their rules cover today; nothing is filed;
+- the review rounds: today's final messages, which name the open decisions (decision 11, last point).
+
+A question that has no rule for no person today (the last line of the Facts bullet on how today's skills decide it),
+reached under rule 3, keeps today's outcome with the narrowest change: no dialog; the question goes out in the
+numbered form, which is its text now, no answer arrives, the run ends, and nothing that needs the answer is done. In
+every case where a pull request is involved it is opened before any question, as iteration 58 decision 3 has it.
+
+**Open for the maintainer: those other questions in a headless run.** The rule above is the narrowest; the other
+choice is a no-one-to-answer line of its own for each of them, which would be new lines and is not added here.
 
 **8. The typed answers of today still work.** A reply typed in the chat, in the harness's free-text entry or after the
 numbered form is trimmed and lower-cased and then, in this order:
@@ -217,9 +249,10 @@ rules unchanged, `--admin`, editing a decision record, or doing a story trigger'
 resolution would need one of these gets only `Leave it open` and the chat option (decision 11). A typed reply that asks
 for one is handled by the Hard rules of the workflow skill, unchanged.
 
-**10. The numbered form.** Where the harness has no dialog (the tool is not in the session's tool list, or its call
-returns an error or is refused), where a decision has more than 3 options (decision 2), and after `Answer in the chat`,
-the question is printed as exactly:
+**10. The numbered form.** Only after decision 7 found that a person can answer (or for a question with no rule for no
+person, its last paragraphs), and so never in place of a `Not filed: no one to answer ...` line: where the harness has
+no dialog (the tool is not in the session's tool list, or its call returns an error or is refused), where a decision
+has more than 3 options (decision 2), and after `Answer in the chat`, the question is printed as exactly:
 
 ```
 Question: <the question>
@@ -271,7 +304,9 @@ and no extra round ran on this pull request) and a person can answer:
   `No extra round: PR #<pr> stays as it was opened, with auto-merge off; the decisions are recorded on it.` and the
   answers given are recorded all the same.
 - After an extra round, in a resumed run and in `/fix all`, nothing is asked: the messages of today.
-- With no person (decision 7), the final messages of today, word for word.
+- With no person (decision 7: a driver step, `/fix all`, or a headless run outside the driver), the final messages of
+  today, word for word: the fixable case keeps ``Answer `extra round` to run it now ...`` as the last output, as
+  iteration 58's manual step 4 shows for a headless run, and no dialog or numbered form is printed.
 
 **12. Every question, in the form of decision 4.** The skills write these blocks (`<…>` as the run gives them):
 
@@ -279,7 +314,7 @@ and no extra round ran on this pull request) and a person can answer:
 |---|---|---|---|
 | `/story` 1, `/nightmill:bug` 2 | `Duplicate`: `Is this the same as an issue shown above?` | `File anyway`: `file anyway`; `Use #<n>` (`<n>` the first shown): `use #<n>`; `Do not file`: `do not file` | none |
 | `/story` 2, epic not clear | `Epic`: `Which epic does this story belong to?` | up to 3 open epics `#<k> <title, cut to 4 words>`: `#<k>`; more than 3: the numbered form | none |
-| `/story` 2, new epic | `New epic`: `Create the epic "<title>" for this story?` | `Create the epic`: `yes`; `Do not file`: `no` | none |
+| `/story` 2, new epic | `New epic`: `Create the epic "<title>" for this story?` | `Create the epic`: `yes`; `Do not file`: `no` (no epic is created and the story is not filed, since `/story` files a story only under an epic: step 3's `Epic` field and step 5) | none |
 | `/story` 3 | `Story draft`: `File this story as drafted?` | `File it`: `file`, `yes` | none |
 | `/nightmill:bug` 1 | none: the empty description stays a typed question, it has no options | | |
 | `/nightmill:bug` 3 | `Story or bug`: `This reads as a story, not a bug: <reason>. File it as a bug?` | `File as bug`: `file as bug`; `Do not file`: `do not file` | none |
@@ -313,7 +348,7 @@ the issue chosen, after that line. A driver step always names its issue and `/fi
 no-person case beyond decision 7's.
 
 **13. No config key.** A project needs no value: the limits are the harness's (a key could not raise them), the
-recommendation is the skill's, and the presence of a person is the driver's variable. A key to turn dialogs off is not
+recommendation is the skill's, and whether a person can answer is decided by today's rules (decision 7). A key to turn dialogs off is not
 asked for; the numbered form is the fallback.
 
 **14. The rules of iteration 58 this replaces.** Criteria 6 and 8 of the story ask for what iteration 58 ruled out, so
@@ -323,7 +358,8 @@ rule of `docs/specs/iteration-58-extra-review-round.md` stays.
 - *No detection of a person.* Iteration 58 decision 3 (line 119, "no rule has to detect whether a person is present"),
   its Not done (line 408, "no detection of whether a person is at the terminal") and `skills/workflow/SKILL.md` line
   406 ("nothing detects whether a person is present"). New rule: decision 7 tells, once per run before its first
-  question, whether a person can answer. The rest of that Not done line stays: no question before the pull request opens.
+  question, whether a person can answer; a headless run still ends with the final message of today, as iteration 58
+  has it. The rest of that Not done line stays: no question before the pull request opens.
 - *Only `extra round` runs the round.* Iteration 58 decision 3 (lines 119 to 120), its Not done (line 401, "No round
   runs without the maintainer's `extra round`"), `skills/workflow/SKILL.md` lines 406 to 407, and the first line of
   "The extra review round" in `skills/spec/SKILL.md` (line 440), `skills/next/SKILL.md` (line 1268) and
@@ -337,6 +373,11 @@ rule of `docs/specs/iteration-58-extra-review-round.md` stays.
 The bound of one extra round per pull request (iteration 58 decision 4), its cycle (6), its `## Review` line (7) and
 `/fix all` (8) are unchanged. The other reading of "the run goes on with the answer" is under Left.
 
+One rule outside iteration 58 ends too: `docs/specs/iteration-100-retrospective.md` lines 315 to 316, the scope is asked
+"exactly" ``Which retrospective? Answer `code` (a full code review), `ci` (the CI time) or `both`.``; it is replaced by
+the `Scope` block (decision 12), its answers and its second-reply rule unchanged. Iteration 37 decision 9 and
+iteration 103's no-one-to-answer rule are not superseded (decision 7, rule 3).
+
 ## Criteria and rules
 
 | # | Acceptance criterion | Rule (decision or section) |
@@ -348,7 +389,7 @@ The bound of one extra round per pull request (iteration 58 decision 4), its cyc
 | 5 | Every dialog has an option to answer in the chat instead, and an answer typed as today still works | Decisions 5, 8 |
 | 6 | A finding that needs a decision is asked at that point when a person can answer, and the run goes on with the answer | Decisions 11 (the decision case), 14 |
 | 7 | The decision, its options and the answer are recorded on the pull request or the issue the run works on | Decision 6 |
-| 8 | When no person can answer, the run behaves as today and names the open decisions | Decisions 7, 11 (last point), 14 |
+| 8 | When no person can answer, the run behaves as today and names the open decisions | Decisions 7 (today's three rules, the headless run included), 10 (never in place of a no-one-to-answer line), 11 (last point), 14 |
 | 9 | No option sets Ready or Approved or merges a pull request the rules withhold from auto-merge | Decision 9, 11 (the extra round's auto-merge step unchanged) |
 | 10 | Where the harness has no dialog, the question is printed with its options as numbered lines | Decision 10 |
 
@@ -392,10 +433,16 @@ today). `W` is the workflow skill's section `## Asking the maintainer`; `A` the 
   `gh issue comment <n> --body-file`, `Not recorded on GitHub: this run works on no issue or pull request.` and
   `The decision record could not be posted:`; `/story`, `/nightmill:bug` and `/nightmill:retro` each say
   `Decision record`.
-- Criterion 8: `W` says `printenv NIGHTMILL_RUN_STARTED`; each of `A` has `Bash(printenv NIGHTMILL_RUN_STARTED)` on its
-  `allowed-tools` line; `/spec` and `/next` still say `Going on without asking: no one can answer in a driver step (#<n>).`;
-  `/story` still says `Not filed: no one to answer whether #<n> is the same story.`; `/fix` still says
-  `proposes no extra round`; `W` still says `Decision needed:` (the message of today).
+- Criterion 8: `W` says `printenv NIGHTMILL_RUN_STARTED`, ``a `claude -p` run outside the driver`` and
+  ``never in place of a `Not filed: no one to answer ...` line``; each of `A` has `Bash(printenv NIGHTMILL_RUN_STARTED)`
+  on its `allowed-tools` line; `/spec` and `/next` still say `Going on without asking: no one can answer in a driver step (#<n>).`;
+  `/story` still says `a headless run such as` and
+  `Not filed: no one to answer whether #<n> is the same story. Run /story in a session with the maintainer.`;
+  `/nightmill:bug` still says `a headless run such as`,
+  `Not filed: no one to answer whether #<n> is the same bug. Run /nightmill:bug in a session with the maintainer.` and
+  `Not filed: no one to accept the draft. Run /nightmill:bug in a session with the maintainer.`; `/fix` still says
+  `proposes no extra round`; `W` still says `Decision needed:` and ``Answer `extra round` to run it now`` (the
+  messages of today).
 - Criterion 9: no label of a `- option `` line under `skills/`, lower-cased, holds `merge`, `ready`, `approve` or
   `admin`; `W` says `No option leads to setting Ready or Approved`; in every `- option `` line under `skills/`, with
   `auto-merge` and `not a merge` taken out, `merge` does not occur (iteration 58 decision 5), and `W` says
@@ -412,7 +459,7 @@ by the skill's name and its failure text names which line was expected. `tests/l
 `tests/test-skill-config-fallback.sh` need no change (Facts).
 
 **Only the manual check can show** that the dialogs appear and read well, that an answer goes on the right way, that
-the records land where decision 6 says, and that a driver step asks nothing. Its steps, in a scratch project with
+the records land where decision 6 says, and that a driver step asks nothing and a headless run prints today's lines. Its steps, in a scratch project with
 `/init` done and a board, started with `claude --plugin-dir <this checkout>`:
 
 1. `/story` with an idea whose title repeats an existing issue: the `Duplicate` dialog with three options and
@@ -440,18 +487,27 @@ the records land where decision 6 says, and that a driver step asks nothing. Its
    on a story whose review ends with a blocking finding: no dialog, the final message of today word for word, the run
    ends by itself.
 9. With the tool denied (`--disallowedTools AskUserQuestion`), `/nightmill:retro`: the numbered form of decision 10.
+10. Headless, outside the driver (`NIGHTMILL_RUN_STARTED` unset):
+    `claude -p --plugin-dir <this checkout> "/nightmill:story <an idea whose title repeats an existing issue>"`:
+    `Not filed: no one to answer whether #<n> is the same story. ...`, no dialog and no numbered form, nothing created
+    (iteration 37's manual step 9, unchanged); the same with `/nightmill:bug` and a description that repeats an issue:
+    `Not filed: no one to answer whether #<n> is the same bug. ...`; and
+    `claude -p "/nightmill:next <N>" --plugin-dir <this checkout> --permission-mode manual` on a story whose review ends
+    with a fixable blocking finding: the fixable message of today, with ``Answer `extra round` to run it now``, as the
+    last output (iteration 58's manual step 4), and the run ends by itself.
 
 ## Files touched
 
-- `skills/workflow/SKILL.md`: the new section `## Asking the maintainer` (decisions 2, 3, 5 to 10, the form of decision
-  4); in **Picking an issue** rule 2, the `Tie` block of decision 12 in place of the tie sentence; in **When the rounds
+- `skills/workflow/SKILL.md`: the new section `## Asking the maintainer` (decisions 2 to 10, decision 4 as the form);
+  in **Picking an issue** rule 2, the `Tie` block of decision 12 in place of the tie sentence; in **When the rounds
   are used up**, decision 11 (the two dialogs, the producer's `Decided by the maintainer:`
   line, the no-extra-round line for the decision case, the record on the pull request).
 - `skills/story/SKILL.md`: `allowed-tools`; the pointer line; the blocks `Duplicate`, `Epic`, `New epic`,
-  `Story draft`; the record posted after `gh issue create`.
+  `Story draft`; the record posted after `gh issue create`; its `No one to answer` rule unchanged.
 - `skills/bug/SKILL.md`: `allowed-tools`; the pointer line; the blocks `Duplicate`, `Story or bug`, `Area`,
   `Priority`, `Bug draft`; in step 4, `Area` and `Priority` asked as one call of two dialogs when both are asked (a
-  question not asked is not in the call); the record after `gh issue create`.
+  question not asked is not in the call); the record after `gh issue create`; its two `No one to answer` rules
+  unchanged.
 - `skills/retro/SKILL.md`: `allowed-tools`; step 4's block `Scope` in place of the sentence; the record on the epic.
 - `skills/init/SKILL.md`: `allowed-tools`; step 2's block per question (still one per message), step 4's `Plan` block;
   the record printed in the report.
@@ -474,8 +530,8 @@ the records land where decision 6 says, and that a driver step asks nothing. Its
     marked, and always "Answer in the chat"; the typed answers of today still work, and without the tool the
     question is printed as numbered lines. In /spec, /next and /fix a finding that needs a decision is asked when a
     person is at the session, and the answers go into the one extra review round; the decisions and answers are
-    recorded as a comment on the pull request or the issue. A driver step asks nothing and ends as before. No new key,
-    no marker change.
+    recorded as a comment on the pull request or the issue. A driver step asks nothing, and a headless run prints the
+    no-one-to-answer lines of /story and /nightmill:bug and ends as before. No new key, no marker change.
   ```
 
 ## Risks
@@ -485,9 +541,10 @@ the records land where decision 6 says, and that a driver step asks nothing. Its
 - **Resolutions are the session's reading.** A resolution the session names for a finding may be wrong or slanted;
   the session recommends none, the maintainer chooses, and the extra round's review checks the fix. `Leave it open`
   and the chat are always there.
-- **A headless run outside the driver** is not detected by the variable (decision 7). It depends on the tool failing
-  without a terminal; if a future harness waits instead, a `claude -p` run would hang until its limits end it. The
-  driver's own steps are safe by rule 1.
+- **A headless run outside the driver** is told by no variable (decision 7, rule 3): as today, the session applies the
+  rule from its own run. If it misses that, at a `/story` or `/nightmill:bug` question the dialog call fails and the
+  numbered form goes out in place of the `Not filed:` line; the run still ends with nothing filed, since nothing is
+  filed before an answer. The driver's own steps are safe by rule 1, which reads the variable.
 - **More comments.** A run with a budget question or decisions adds one comment per point; they begin `Decision
   record`, which no skill reads, so no resume logic is misled.
 - **`/nightmill:triage`'s line.** Iteration 105 gave triage "exactly the allowed-tools line of skills/story/SKILL.md";
@@ -506,7 +563,8 @@ about 12, `/nightmill:init` about 30, `/spec` about 20, `/next` about 20, `/fix`
   the skills ask none today, except the explicit acceptance of `/story`'s draft, which today is "adjust" without a word.
 - No decision on the web page (#518, #528) and no hand-over of the engine's questions (#559).
 - No question inside a role: the agent files do not change.
-- No question in a driver step or in `/fix all`; their final messages stay word for word.
+- No question in a driver step, in `/fix all` or where today's `No one to answer` rules apply; their final messages
+  and lines stay word for word.
 - No second extra round: the decision dialogs feed the one extra round of iteration 58, and none is asked after it.
 - `/nightmill:init` keeps one question per message; its questions are not grouped.
 - No config key, no README change, no change to the findings format or the `## Review` section.
@@ -524,4 +582,6 @@ about 12, `/nightmill:init` about 30, `/spec` about 20, `/next` about 20, `/fix`
 - **The answers start the extra round.** Decision 11 reads "the run goes on with the answer" as the one extra round of
   iteration 58, accepted by the answers, so a pull request still gets at most one; a design where the answers are only
   recorded and a revision waits for the maintainer is the other reading.
+- **The other questions in a headless run** (decision 7, its open choice): the numbered form and no answer, or a
+  no-one-to-answer line of their own.
 - **#559, #528, #518** could not be read from this machine (Facts); the shape here is taken from the story alone.
