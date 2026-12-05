@@ -2,10 +2,12 @@
 name: init
 description: Set a project up for nightmill in one conversation - detect what gh and the repository can tell, ask the rest one question at a time, show one plan, then create the board with its columns view, the labels, the config, the issue forms, the CLAUDE.md snippet and the permission rules. Use when installing nightmill in a repository, when the config is missing, or to complete a half-done setup.
 disable-model-invocation: true
-allowed-tools: Bash(cat .claude/nightmill.json *), Bash(echo "*no .claude/nightmill.json yet*")
+allowed-tools: Bash(cat .claude/nightmill.json *), Bash(echo "*no .claude/nightmill.json yet*"), AskUserQuestion, Bash(printenv NIGHTMILL_RUN_STARTED)
 ---
 
 Set this repository up for the nightmill workflow.
+
+Every question below is asked as **Asking the maintainer** in the `workflow` skill says.
 
 Current configuration, if any:
 
@@ -65,7 +67,16 @@ from the same login is not compared); **admin** when the role read is `true`; **
 ## 2. Ask
 
 One question per message, in this order. Each question proposes the detected value as the default and
-asks only "keep" or "change":
+asks only "keep" or "change", as this block (`<key>` and `<the proposed value>` those of the question):
+
+```
+Dialog `Setting`: Keep <the proposed value> for <key>?
+- option `Keep (Recommended)`: <key> is written with the proposed value. Costs: nothing; it can be changed in the config later. Typed: `keep`
+- option `Change it`: the run asks for the value in the chat and writes that. Costs: one more message to type. Typed: `change`
+- option `Defaults for the rest`: this and every remaining question take their proposed values. Costs: no further question; a later change is an edit of the config. Typed: `defaults`
+```
+
+A typed reply that is not `keep`, `change` or `defaults` is the new value, as before.
 
 1. **maintainer name** (`maintainer.name`)
 2. **check command** (`verification.check`); when nothing was detected, propose one from the build tool found and say that it is a guess
@@ -335,7 +346,14 @@ Build the full list of changes. Mark each line **create**, **change** or **exist
 ## 4. Confirm once
 
 Print the plan as one table (line, action) and ask a single question: apply all, or name the lines to
-skip. The CLAUDE.md edit, the `settings.json` edits (the permissions and the deny rules) and the `.claude/settings.local.json` edits (the edit
+skip (the lines to skip are given in the chat, `Answer in the chat`):
+
+```
+Dialog `Plan`: Apply every line of the plan above?
+- option `Apply all (Recommended)`: every line of the plan is applied as shown. Costs: every change above is written; a line not wanted is undone by hand. Typed: `apply all`, `yes`
+```
+
+ The CLAUDE.md edit, the `settings.json` edits (the permissions and the deny rules) and the `.claude/settings.local.json` edits (the edit
 permission and the **Run permissions**) are shown in the same message as the exact text or diff that will be
 written, so that the one answer covers them. A skipped line is **declined** and is
 not asked about again in this run.
@@ -381,6 +399,10 @@ Every line is idempotent, so re-running is safe: a second run finds each line **
 End with one table: line, result (**created**, **changed**, **already there**, **declined**, **failed**,
 **by hand**). Below it, "Still to do by hand:" with exactly the declined, failed and by-hand lines, or
 "nothing". Do not print instructions for lines that were applied.
+
+Below it, the run's decision records (**Asking the maintainer** in the `workflow` skill: one per question asked in
+steps 2 and 4) are printed under `Not recorded on GitHub: this run works on no issue or pull request.`; a run that
+asked nothing prints none.
 
 Below that, always, with no plan line and nothing asked (the hook comes with the plugin), print the guard line by
 the self-test of step 1. When it said `guard: works`, print

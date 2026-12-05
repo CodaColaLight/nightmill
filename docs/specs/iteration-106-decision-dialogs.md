@@ -1,6 +1,6 @@
 # Iteration 106: a question a skill asks the maintainer is a dialog with its options and their trade-offs
 
-Status: draft, awaiting approval (#561)
+Status: delivered in iteration 106 (PR #563)
 
 Story #561 under epic #163 (closing the gaps to comparable tools). Today a skill that needs the maintainer prints one
 line and waits for a typed word (`file anyway`, `file as bug`, `file`, `extra round`, `code`, `yes`, `keep`), and a

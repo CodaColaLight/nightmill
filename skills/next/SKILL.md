@@ -3,10 +3,12 @@ name: next
 description: Implement the next Approved story from the board - slot, tests, code, check, PR, auto-merge. Writing the spec for a Ready story is /spec.
 argument-hint: [issue-number]
 disable-model-invocation: true
-allowed-tools: Bash(git symbolic-ref -q --short refs/remotes/origin/HEAD *), Bash(git for-each-ref --count=1 *), Bash(MSYS_NO_PATHCONV=1 git show origin/*:.claude/nightmill.json *), Bash(echo "NO BASE CONFIG*"), Bash(cat .claude/nightmill.json *)
+allowed-tools: Bash(git symbolic-ref -q --short refs/remotes/origin/HEAD *), Bash(git for-each-ref --count=1 *), Bash(MSYS_NO_PATHCONV=1 git show origin/*:.claude/nightmill.json *), Bash(echo "NO BASE CONFIG*"), Bash(cat .claude/nightmill.json *), AskUserQuestion, Bash(printenv NIGHTMILL_RUN_STARTED)
 ---
 
 Implement the next Approved story from the board: $ARGUMENTS
+
+Every question below is asked as **Asking the maintainer** in the `workflow` skill says.
 
 Project configuration on the base branch (`origin/HEAD:.claude/nightmill.json`; the first line names the base ref; see **The configuration** in the `workflow` skill):
 
@@ -36,11 +38,20 @@ written below.
 - While that line ends with `: OVER BUDGET`, for **every story taken**, picked from the board or named by number (also
   one named to finish its own work), once the story is known and accepted by the rules below and before the `Picking`
   line: if its parent epic is `verification.budgetEpic` (not 0), go on without a question. Otherwise ask the
-  maintainer, exactly:
-  `The check is over its budget. Take #<n> "<title>" anyway, a story outside epic #<budgetEpic>? (yes / no)`;
-  with `budgetEpic` 0 the text after the comma is left out (`... Take #<n> "<title>" anyway? (yes / no)`). `yes`
+  maintainer, as **Asking the maintainer** in the `workflow` skill says:
+
+  ```
+  Dialog `Budget`: The check is over its budget. Take #<n> "<title>" anyway, a story outside epic #<budgetEpic>?
+  - option `Take it`: the run goes on with #<n> while the check stays over its budget. Costs: the check stays slow for this and later runs. Typed: `yes`
+  - option `Do not take it`: nothing is changed and the run stops with the line below. Costs: #<n> waits until the check is under its budget or the maintainer takes it. Typed: `no`
+  ```
+
+  With `budgetEpic` 0 the text after the comma is left out (`... Take #<n> "<title>" anyway?`). `yes` (or `Take it`)
   goes on. `no`, or no answer, changes nothing and prints
   `Stopped: the check is over its budget; #<n> was not taken. Nothing was changed.`
+  The record (point `budget`) goes on the issue (`gh issue comment <n> --body-file <file>`) once the issue is taken,
+  right after the picking line; for `no` it is printed under the line of **Asking the maintainer** for a run that
+  stops.
 - When no person can answer, in a step of the driver (`NIGHTMILL_RUN_STARTED` is set), do not ask: print
   `Going on without asking: no one can answer in a driver step (#<n>).` after the line and go on.
 - The parent epic is
@@ -1255,7 +1266,9 @@ findings format, the rounds and the pairing rule are in **Findings and fix round
    Otherwise the rule of step 7 decides, unchanged. Your final message to the maintainer says whether auto-merge is
    on and, if not, that blocking findings are open, and ends with the line of "The criteria line". When the last review of this run has a blocking finding, the
    final message is the one of **When the rounds are used up** in the `workflow` skill: the fixable case with its
-   proposal, or the decision case; it never offers a merge. A run resumed at an open pull request (row N1) that finds
+   proposal, or the decision case; it never offers a merge. With a person, the `Extra round` dialog or the `Finding <i>`
+   dialogs of that paragraph follow, as **Asking the maintainer** in the `workflow` skill says, their record on the
+   pull request. A run resumed at an open pull request (row N1) that finds
    blocking findings open in its body says
    `PR #<pr> has blocking review findings still open (see its Review section), so auto-merge is off; this run did not hold the review and proposes no extra round.`
    After an extra round the section also has `- Extra rounds used: 1 of 1, accepted by the maintainer` and the
@@ -1265,8 +1278,11 @@ A `partial` result is reviewed like a complete one.
 
 ## The extra review round
 
-Run only when the maintainer answered `extra round` to the proposal of the final message in the same session (**When
-the rounds are used up** in the `workflow` skill: the rule, the bound of one per pull request, the messages). It is fix
+Run only when the maintainer answered `extra round` to the proposal of the final message in the same session, by the
+typed answer or the `Extra round` option, or chose a resolution in every `Finding <i>` dialog of the decision case
+(**When the rounds are used up** in the `workflow` skill: the rule, the dialogs, the bound of one per pull request, the
+messages). A finding the maintainer decided goes to the implementer as its blocking line followed by
+`  Decided by the maintainer: <label>: <description>`. It is fix
 round `review.maxFixRounds + 1` (`<k>`) and follows "The code review" step 4 for round `<k>` unchanged: the test findings
 first to the `tester` (report `test-finding-<k>`; a test finding answered `stands:` not again), then a fresh implementer
 (report `fix-round-<k>`) with the code findings, the tester's files guarded by rules 3 and 4 of "The tester's files",

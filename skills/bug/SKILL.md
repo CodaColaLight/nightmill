@@ -2,10 +2,12 @@
 name: bug
 description: Turn the maintainer's short description of a defect into a bug issue on the board at Backlog, filed from the bug form. Use when asked to file, write or report a bug.
 argument-hint: <short description>
-allowed-tools: Bash(git symbolic-ref -q --short refs/remotes/origin/HEAD *), Bash(git for-each-ref --count=1 *), Bash(MSYS_NO_PATHCONV=1 git show origin/*:.claude/nightmill.json *), Bash(echo "NO BASE CONFIG*"), Bash(cat .claude/nightmill.json *)
+allowed-tools: Bash(git symbolic-ref -q --short refs/remotes/origin/HEAD *), Bash(git for-each-ref --count=1 *), Bash(MSYS_NO_PATHCONV=1 git show origin/*:.claude/nightmill.json *), Bash(echo "NO BASE CONFIG*"), Bash(cat .claude/nightmill.json *), AskUserQuestion, Bash(printenv NIGHTMILL_RUN_STARTED)
 ---
 
 Turn this description into a bug issue: $ARGUMENTS
+
+Every question below is asked as **Asking the maintainer** in the `workflow` skill says.
 
 Project configuration on the base branch (`origin/HEAD:.claude/nightmill.json`; the first line names the base ref; see **The configuration** in the `workflow` skill):
 
@@ -65,9 +67,16 @@ the search has its own line (step 2).
      `The search hit its limit of 100 issues: older issues may not have been checked.` With no similar issue among
      them, go on as when nothing similar was found: no question is asked and the issue is filed as usual. With similar
      ones, show them and ask as below. This holds for the first and the second search alike.
-   - **The question.** When similar issues are shown, ask:
-     ``Similar issues exist (above). Answer `file anyway`, `use #<n>` or `do not file`.``
-     The whole reply, trimmed and lower-cased:
+   - **The question.** When similar issues are shown, ask (`<n>` the first issue shown):
+
+     ```
+     Dialog `Duplicate`: Is this the same as an issue shown above?
+     - option `File anyway`: the run goes on with step 3 and files the bug beside #<n> (at the second search: filed now). Costs: a possible duplicate on the board for the maintainer to close. Typed: `file anyway`
+     - option `Use #<n>`: nothing is created and nothing is changed on #<n>. Costs: the description is not filed on its own; what it adds to #<n> is the maintainer's to write there. Typed: `use #<n>`
+     - option `Do not file`: nothing is created and the run stops. Costs: the defect is not on the board unless it is filed again later. Typed: `do not file`
+     ```
+
+     The whole reply or the option chosen, trimmed and lower-cased:
      - equals `file anyway`: at the first search, go on with step 3 and the rest; at the second search, create the
        issue now: no third search, no return to the draft.
      - equals `use #<n>` with a shown number: nothing is created and nothing is changed on #<n>; print
@@ -88,9 +97,15 @@ the search has its own line (step 2).
      docs, specs, skill text, messages or tests say it does; or
    - what should happen needs one of `escalation.storyTriggers`.
 
-   Then print, as one line:
-   ``This reads as a story, not a bug: <the reason, one clause>. The maintainer decides: answer `file as bug`, or `do not file` and file it with /nightmill:story.``
-   The whole reply, trimmed and lower-cased: `file as bug` goes on with step 4; `do not file`, or no answer, prints
+   Then ask:
+
+   ```
+   Dialog `Story or bug`: This reads as a story, not a bug: <the reason, one clause>. File it as a bug?
+   - option `File as bug`: the run goes on with step 4 and files it as a bug. Costs: what may be a story is fixed as a bug, with no spec. Typed: `file as bug`
+   - option `Do not file`: nothing is created; the maintainer can file it with /nightmill:story. Costs: it is not on the board until it is filed as a story. Typed: `do not file`
+   ```
+
+   The whole reply or the option chosen, trimmed and lower-cased: `file as bug` goes on with step 4; `do not file`, or no answer, prints
    `Not filed: it reads as a story; the maintainer can file it with /nightmill:story.` and stops; any other reply asks
    once more, and a second such reply counts as `do not file`. Otherwise print nothing for this step. You do not
    decide that a bug is a story: the maintainer does. Never create a story, never add the story or needs-spec label,
@@ -98,14 +113,29 @@ the search has its own line (step 2).
 4. **Area and priority.** One area and one priority per bug.
    - **Area.** An area of `areas` *fits* when the description names it, names a file or folder of the repository whose
      path starts with it, or is about a thing that belongs to it. Exactly one fits: propose it. None or more than one:
-     ask `Which area? Answer one of: <the areas, separated by " | ">.`
+     ask the `Area` dialog below.
    - **Priority.** The order of `board.priorities` is highest first. When the description names one of them as the
      priority (`priority high`, `high priority`, `prio: low`; compared lower-cased), propose that one. Otherwise
      propose by the effect the description states, by position: data loss, a security hole, or a hard rule of the
      workflow skill broken: the first; a skill or script that stops with no workaround: the second (the first when the
      list has fewer than 4 entries); a wrong result with a workaround: the one before the last (the last when the list
      has fewer than 3 entries); wording, layout or a message only, with no wrong result: the last. The description
-     states no effect: ask `Which priority? Answer one of: <board.priorities, separated by " | ">.`
+     states no effect: ask the `Priority` dialog below.
+   - **The questions.** The area and the priority are settled independently of each other, so when both are asked
+     they are one call of two dialogs, `Area` first; a question this step does not ask (exactly one area fits, or the
+     description names a priority or states an effect) is not in the call. When either has more than 3 entries, both
+     are printed together in the numbered form, the line `More options than a dialog holds (<k>): answer in the chat.`
+     above the one that has more, so they stay one point:
+
+     ```
+     Dialog `Area`: Which area?
+     - option `<an entry of areas>`: the bug is filed with this area, its label and its board field (one line per entry of `areas`, in its order). Costs: the other areas do not get it; it can still be changed in the draft. Typed: `<the entry, lower-cased>`
+     ```
+
+     ```
+     Dialog `Priority`: Which priority?
+     - option `<an entry of board.priorities>`: the bug is filed with this priority, its label and its board field (one line per entry, in the order of `board.priorities`). Costs: it ranks on the board where this priority ranks; it can still be changed in the draft. Typed: `<the entry, lower-cased>`
+     ```
    - **The answers.** A reply, trimmed and lower-cased, equal to an entry lower-cased takes that entry. Any other reply
      asks once more; a second such reply, or no answer, prints `Not filed: no area chosen.` or
      `Not filed: no priority chosen.` and stops.
@@ -129,9 +159,15 @@ the search has its own line (step 2).
    - Below the body show
      `Labels: <labels.bug>, <labels.areaPrefix><area>, <labels.priorityPrefix><prio>` and
      `Board: <board.statuses.backlog>, <board.areaField> <area>, <board.priorityField> <priority>`.
-   - **The acceptance.** After the draft, ask:
-     ``File this bug? Answer `file`, `do not file`, or say what to change.``
-     The whole reply, trimmed and lower-cased: `file` or `yes` accepts, and the run goes on with step 6; `do not file`
+   - **The acceptance.** After the draft, ask (what to change is said in the chat, `Answer in the chat`):
+
+     ```
+     Dialog `Bug draft`: File this bug?
+     - option `File`: the run goes on with the gate, the second search and the create, at Backlog. Costs: nothing more is asked about the text; a later change is an edit of the issue. Typed: `file`, `yes`
+     - option `Do not file`: nothing is created and the run stops. Costs: the defect is not on the board. Typed: `do not file`, `no`
+     ```
+
+     The whole reply or the option chosen, trimmed and lower-cased: `file` or `yes` accepts, and the run goes on with step 6; `do not file`
      or `no` prints `Not filed: the maintainer declined the draft.` and stops; any other reply is a change (to the
      text, the area or the priority, which takes only an entry of `areas` or `board.priorities`): change the draft,
      show it whole again and ask again. Nothing is created before `file` or `yes`.
@@ -141,7 +177,12 @@ the search has its own line (step 2).
 8. **Create it:** write the body to a file and run
    `gh issue create --title "[Bug] <title>" --label <labels.bug>,<labels.areaPrefix><area>,<labels.priorityPrefix><prio> --body-file <file>`
    (`<prio>` the chosen entry of `board.priorities`, lower-cased). No other label. A non-zero exit (a missing label
-   included): print `Not filed: gh issue create failed: <gh's message>.` and stop.
+   included): print `Not filed: gh issue create failed: <gh's message>.` and stop. Right after the create, before
+   step 9, post the run's decision records (each a `Decision record` of **Asking the maintainer** in the `workflow` skill; points
+   `similar issues`, `story or bug`, `area and priority`, `draft`) as one comment,
+   `gh issue comment <n> --body-file <file>`; a failure prints
+   `The decision record could not be posted: <the first line of gh's message>.` and the run goes on. A run that files
+   nothing prints its records under `Not recorded on GitHub: this run works on no issue or pull request.`
 9. **The board**, with `<project>` and `<owner>` from `github`:
    1. `gh project item-add <project> --owner <owner> --url <issue url> --format json --jq .id` gives the item id (it
       returns the existing item when board automation already added it).

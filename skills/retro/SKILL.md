@@ -3,10 +3,12 @@ name: retro
 description: Run a retrospective with the maintainer - ask for the scope (a full code review, the CI time, or both), launch the read-only retrospective agent under the gate and the kill switch, and file its new, concrete findings as stories under one epic in Backlog with retro.sh --file. Started only by the maintainer.
 argument-hint: [code | ci | both]
 disable-model-invocation: true
-allowed-tools: Bash(git symbolic-ref -q --short refs/remotes/origin/HEAD *), Bash(git for-each-ref --count=1 *), Bash(MSYS_NO_PATHCONV=1 git show origin/*:.claude/nightmill.json *), Bash(echo "NO BASE CONFIG*"), Bash(cat .claude/nightmill.json *)
+allowed-tools: Bash(git symbolic-ref -q --short refs/remotes/origin/HEAD *), Bash(git for-each-ref --count=1 *), Bash(MSYS_NO_PATHCONV=1 git show origin/*:.claude/nightmill.json *), Bash(echo "NO BASE CONFIG*"), Bash(cat .claude/nightmill.json *), AskUserQuestion, Bash(printenv NIGHTMILL_RUN_STARTED)
 ---
 
 Run a retrospective: $ARGUMENTS
+
+Every question below is asked as **Asking the maintainer** in the `workflow` skill says.
 
 Project configuration on the base branch (`origin/HEAD:.claude/nightmill.json`; the first line names the base ref; see **The configuration** in the `workflow` skill):
 
@@ -58,9 +60,14 @@ Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/retro.sh"` and print its line (`retro: 
   Any other argument stops with `Not run: the scope must be code, ci or both, not "<argument>".`
 - **No argument.** Ask exactly this, and nothing else in that message:
 
-  Which retrospective? Answer `code` (a full code review), `ci` (the CI time) or `both`.
+  ```
+  Dialog `Scope`: Which retrospective?
+  - option `Code`: a full code review of the checkout by the retrospective role. Costs: one agent reads the whole repository, the longest of the three. Typed: `code`
+  - option `CI`: a review of the CI time from the recorded runs. Costs: one agent and the CI data; the code itself is not reviewed. Typed: `ci`
+  - option `Both`: the code review and the CI time in one run. Costs: the most time and tokens of the three. Typed: `both`
+  ```
 
-  A reply that is, trimmed and lower-cased, one of `code`, `ci` or `both` is the scope. Any other reply asks the same
+  A reply that is, trimmed and lower-cased, one of `code`, `ci` or `both` (or the option chosen) is the scope. Any other reply asks the same
   question once more; a second reply that is none of the three ends with `Not run: no scope chosen.`
 
 Nothing is recorded or filed when no scope is chosen.
@@ -134,6 +141,12 @@ epic and one story per finding left as sub-issues, adds them to the board, and r
 - **Exit 0.** Show its lines (`retro: not filed: ...`, `retro: filed #<n> ...`, `retro: recorded ...`), then end with
   `Filed <k> stories under #<epic>; they wait in Backlog for the maintainer.` or, when it printed
   `retro: no new finding; nothing filed`, with `No new finding; nothing filed.`
+
+The record of the scope question (point `scope`, **Asking the maintainer** in the `workflow` skill), when it was
+asked, is posted on the epic of the `Filed <k> stories under #<epic>.` line right after that line,
+`gh issue comment <epic> --body-file <file>`; a failure prints
+`The decision record could not be posted: <the first line of gh's message>.` In every other end (nothing filed, a
+stop) the Decision record is printed under `Not recorded on GitHub: this run works on no issue or pull request.`
 
 Remove the temporary files. Nothing else changes: no status, no label beyond those of the issue forms, no branch, no
 slot.

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Iteration 106 (#561): a question a skill asks the maintainer is a dialog (the harness's AskUserQuestion): one question per decision, each option saying what it leads to and what it costs, the recommended one first and marked, and always "Answer in the chat"; the typed answers of today still work, and without the tool the question is printed as numbered lines. In /spec, /next and /fix a finding that needs a decision is asked when a person is at the session, and the answers go into the one extra review round; the decisions and answers are recorded as a comment on the pull request or the issue. A driver step asks nothing, and a headless run prints the no-one-to-answer lines of /story and /nightmill:bug and ends as before. No new key, no marker change.
+
 ## 1.1.0 (2026-12-04)
 
 - Iteration 105 (#175): /nightmill:triage, started only by the maintainer, comments one recommendation on each open Backlog item that has none yet, oldest first and at most 20 per run: duplicate of an older issue (the search of /story), propose closing (a delivered spec, a changelog entry or a decision named), needs information (a required field of the form empty, no criteria, no open epic, a criterion that cannot be checked) or propose Ready, each with its evidence. The comment begins "Triage recommendation: " and a later run skips an issue holding one from the same login. It changes no status and no label and closes nothing. No config key.
