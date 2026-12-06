@@ -9,7 +9,7 @@
 #
 # Run it from inside any checkout of the project. It reads the base branch's .claude/nightmill.json
 # (scripts/lib/baseconfig.sh; github, board, labels, git.baseBranch, worktrees, unattended.maxMinutes,
-# unattended.summaryIssue, parallel.fixAllMaxBugs and limits), and calls only: gh auth status, gh project item-list,
+# unattended.summaryIssue, unattended.session, parallel.fixAllMaxBugs and limits), and calls only: gh auth status, gh project item-list,
 # gh pr list, gh issue comment (the summary, and the comment of a breached limit), gh api user, gh issue view (the
 # comments of an issue whose limit is breached), gh issue edit <n> --add-label blocked (a breached limit), git rev-parse /
 # fetch origin / symbolic-ref / status, slot.sh --reap, slot.sh --status --porcelain, room.sh, gate.sh (the pause
@@ -18,7 +18,9 @@
 # the summary, docs/specs/iteration-100-retrospective.md decision 7; its gh pr list --state merged; the driver never
 # starts a retrospective) and
 # NIGHTMILL_RUN_STARTED=<s> NIGHTMILL_ISSUES_LEFT=<k> claude -p "<prompt>" --permission-mode manual
-# --output-format json --max-turns <T> --max-budget-usd <B> in the main checkout. After every step it appends one
+# --output-format json --max-turns <T> --max-budget-usd <B> [--model <m>] [--effort <e>] in the main checkout, the last two
+# when unattended.session sets them (docs/specs/iteration-108-session-model.md; never --fallback-model, never a rerun on
+# another model). After every step it appends one
 # run line to <worktrees.root>/.slots/ledger.tsv (lib/ledger.sh), then one tokens line of source usage and one of source model per
 # entry of the result's modelUsage (at most 20), the tokens the headless run reports, an absent value empty
 # (docs/specs/iteration-107-token-records.md decisions 2, 3 and 10; a record that cannot be written is a note only). It sets no board status and adds none. The lock is <git common dir>/nightmill-drive.lock (one driver per repository), the kill
@@ -30,8 +32,8 @@
 # Each step runs as its own process group; whatever is left of it after the step is sent TERM, after 5 seconds KILL.
 # The run's files (each step's .json and .err, summary.md) are kept in a mktemp folder named on the last line.
 # Exit code 0 the run ended for a reason of the loop (nothing to pick, a tie, the time limit, the kill switch after
-# the start, no slot or no room after a step), 1 it could not start, a step's claude exited non-zero, a board read
-# failed or the summary could not be posted, 2 a usage error or an unusable configuration, 130 / 143 after SIGINT /
+# the start, no slot or no room after a step), 1 it could not start, a step's claude exited non-zero, the session's model
+# was refused (unattended.session.model), a board read failed or the summary could not be posted, 2 a usage error or an unusable configuration, 130 / 143 after SIGINT /
 # SIGTERM.
 set -uo pipefail
 usage_text="usage: drive.sh"
@@ -90,6 +92,50 @@ whole() {
 }
 max_minutes=$(whole maxMinutes 1 1440 240) || exit 2
 summary_issue=$(whole summaryIssue 1 "" "") || exit 2
+
+# the session's model and effort (unattended.session, docs/specs/iteration-108-session-model.md decisions 2, 3 and 6 A):
+# sess_args holds --model <m> and --effort <e> when they are set, and is empty otherwise
+shown_of() { # shown_of <kind TAB value>: the value as the stops show it
+  local kind=${1%%$'\t'*} val=${1#*$'\t'}
+  case "$kind" in
+    string) json_quote "$(printf '%b' "$val")" ;;
+    null) printf 'null' ;;
+    object) printf '{...}' ;;
+    array) printf '[...]' ;;
+    *) printf '%s' "$val" ;;
+  esac
+}
+sess_model=""; sess_effort=""; sess_args=()
+r=$(raw_of unattended.session)
+if [ -n "$r" ] && [ "${r%%$'\t'*}" != object ]; then stop2 "unattended.session must be an object, got $(shown_of "$r")"; fi
+r=$(raw_of unattended.session.model)
+if [ -n "$r" ]; then
+  v=$(printf '%b' "${r#*$'\t'}")
+  re='^(sonnet|opus|haiku|fable|claude-[abcdefghijklmnopqrstuvwxyz0123456789][abcdefghijklmnopqrstuvwxyz0123456789.-]{0,99})$'
+  if [ "${r%%$'\t'*}" != string ] || { [ -n "$v" ] && ! [[ "$v" =~ $re ]]; }; then
+    stop2 "the session cannot run on $(shown_of "$r") (unattended.session.model): not sonnet, opus, haiku, fable or a full model name starting with claude-. Nothing was started on another model."
+  fi
+  sess_model=$v
+fi
+r=$(raw_of unattended.session.effort)
+if [ -n "$r" ]; then
+  v=$(printf '%b' "${r#*$'\t'}")
+  case "${r%%$'\t'*}:$v" in
+    string:|string:low|string:medium|string:high|string:xhigh|string:max) sess_effort=$v ;;
+    *) stop2 "the session cannot run at effort $(shown_of "$r") (unattended.session.effort): not one of low, medium, high, xhigh, max. Nothing was started at another effort." ;;
+  esac
+fi
+[ -z "$sess_model" ] || sess_args+=(--model "$sess_model")
+[ -z "$sess_effort" ] || sess_args+=(--effort "$sess_effort")
+if [ -n "$sess_model" ] && [ -n "$sess_effort" ]; then
+  sess_line="Session: every step was started with --model $sess_model --effort $sess_effort (unattended.session)."
+elif [ -n "$sess_model" ]; then
+  sess_line="Session: every step was started with --model $sess_model (unattended.session); effort not set."
+elif [ -n "$sess_effort" ]; then
+  sess_line="Session: every step was started with --effort $sess_effort (unattended.session); model not set (Claude Code's default)."
+else
+  sess_line=""
+fi
 
 owner=$(json_get github.owner); repo=$(json_get github.repo); project=$(json_get github.projectNumber)
 { [ -n "$owner" ] && [ -n "$repo" ] && [ -n "$project" ]; } || stop2 "github.owner, github.repo and github.projectNumber are needed in $base_cfg_from"
@@ -318,6 +364,7 @@ build_summary() { # build_summary <start|end> <reason>
     done
     if [ "$nocost" = 0 ]; then text="${text}Cost: \$$(money "$sum") in all, as Claude Code reports it (total_cost_usd)."$'\n'
     else text="${text}Cost: at least \$$(money "$sum") ($nocost steps without a cost)."$'\n'; fi
+    if [ "$steps" -gt 0 ] && [ -n "$sess_line" ]; then text="$text$sess_line"$'\n'; fi
     text="$text"$'\n'"$(history_item)"$'\n'
     rest=$(LC_ALL=C awk -F '\t' -v r="$st_ready" -v bug=",$lb_bug," -v epic=",$lb_epic," \
       '$2 == "Issue" && $3 == r && index($5, bug) == 0 && index($5, epic) == 0 { printf "%s#%s", (c++ ? ", " : ""), $1 }' "$run/last.tsv" 2>/dev/null)
@@ -680,7 +727,7 @@ slot_room() {
 # run_step <prompt> <issues> <T> <B> <k of the limits>: one headless step in the main checkout, as its own process group;
 # then its run line, and the breach of every item it left undone when a limit inside it ended it
 run_step() {
-  local prompt=$1 k rc left how="" sub="" dur="" cst="" trn="" changed="" n before now limit_kind="" reason
+  local prompt=$1 k rc left how="" sub="" dur="" cst="" trn="" changed="" n before now limit_kind="" reason iserr="" refused
   step_issues=$2
   steps=$((steps + 1)); k=$steps
   step_prompt[$k]=$prompt; step_rc[$k]="?"; step_cost[$k]="?"; step_turns[$k]="?"; step_dur[$k]="0s"
@@ -688,7 +735,7 @@ run_step() {
   ledger_clock; step_t0=$ledger_s
   left=$((lim_issues - started))
   set -m
-  (cd "$main" && NIGHTMILL_RUN_STARTED=$step_t0 NIGHTMILL_ISSUES_LEFT=$left exec claude -p "$prompt" --permission-mode manual --output-format json --max-turns "$3" --max-budget-usd "$4") < /dev/null > "$run/step-$k.json" 2> "$run/step-$k.err" &
+  (cd "$main" && NIGHTMILL_RUN_STARTED=$step_t0 NIGHTMILL_ISSUES_LEFT=$left exec claude -p "$prompt" --permission-mode manual --output-format json --max-turns "$3" --max-budget-usd "$4" ${sess_args[@]+"${sess_args[@]}"}) < /dev/null > "$run/step-$k.json" 2> "$run/step-$k.err" &
   step_pg=$!
   set +m
   rc=0
@@ -699,6 +746,7 @@ run_step() {
   step_rc[$k]=$rc
   if json_load "$run/step-$k.json" 2>/dev/null && [ "$(json_get type)" = result ]; then
     json_get result > "$run/step-$k.result"
+    iserr=$(json_get is_error)
     local c t
     c=$(json_get total_cost_usd); t=$(json_get num_turns); sub=$(json_get subtype); dur=$(json_get duration_ms)
     token_read
@@ -726,6 +774,15 @@ run_step() {
   if [ "$prompt" = "/nightmill:fix all" ]; then step_issues=$changed; fi
   run_line "$k" "$how" "$step_issues" "$dur" "$cst" "$trn"
   token_lines "$k" "$step_issues"
+  # stop B of iteration 108 (decision 6): Claude Code refused the session's model; checked before the limits and the exit
+  if [ -n "$sess_model" ] && { [ "$rc" != 0 ] || [ "$iserr" = true ]; }; then
+    # each file read on its own: the result file has no trailing newline, so cat would fuse its last line with the error file's first
+    refused=$(for f in "$run/step-$k.result" "$run/step-$k.err"; do [ -f "$f" ] && { cat "$f"; echo; }; done 2>/dev/null | tr -d '\r' \
+      | LC_ALL=C awk 'tolower($0) ~ /selected model/ && $0 !~ /^[ \t]*Stopped:/ { print substr($0, 1, 200); exit }')
+    if [ -n "$refused" ]; then
+      ended "the session cannot run on $sess_model (unattended.session.model): ${refused%.}. Nothing was started on another model" 1
+    fi
+  fi
   case "$how" in
     max-turns) limit_kind=turns; reason="the headless run reached its turn limit of $3 (limits.turnsPerRole.session × $5)" ;;
     max-budget) limit_kind=budget; reason="the headless run reached its budget of \$$4 (limits.costPerIssueUsd × $5)" ;;

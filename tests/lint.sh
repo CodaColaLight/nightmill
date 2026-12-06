@@ -508,6 +508,30 @@ for f in agents/*.md; do
   fi
 done
 
+# the session of the driver (iteration 108, #535): unattended.session, an object with a model and an effort, both strings
+# that may be empty, not set by default, optional; the example carries both as the empty string; the README names them
+json_load schema/nightmill.schema.json
+p=properties.unattended.properties.session
+[ "$(json_get "$p.type")" = object ] || { echo "FAIL: schema: unattended.session is not an object"; fail=1; }
+[ -n "$(json_get "$p.description")" ] || { echo "FAIL: schema: unattended.session has no description"; fail=1; }
+if json_has "$p.required"; then echo "FAIL: schema: unattended.session has a required list"; fail=1; fi
+for pair in 'model:^(sonnet|opus|haiku|fable|claude-.*)?$' 'effort:^(low|medium|high|xhigh|max)?$'; do
+  leaf=${pair%%:*}; pat=${pair#*:}; q=$p.properties.$leaf
+  [ "$(json_get "$q.type")" = string ] || { echo "FAIL: schema: unattended.session.$leaf is not a string"; fail=1; }
+  [ "$(json_get "$q.pattern")" = "$pat" ] || { echo "FAIL: schema: unattended.session.$leaf pattern is not $pat"; fail=1; }
+  json_has "$q.default" && [ -z "$(json_get "$q.default")" ] || { echo "FAIL: schema: unattended.session.$leaf default is not the empty string"; fail=1; }
+  [ -n "$(json_get "$q.description")" ] || { echo "FAIL: schema: unattended.session.$leaf has no description"; fail=1; }
+  if json_has "$q.required"; then echo "FAIL: schema: unattended.session.$leaf has a required list"; fail=1; fi
+done
+json_load templates/nightmill.example.json
+for leaf in model effort; do
+  json_has "unattended.session.$leaf" && [ -z "$(json_get "unattended.session.$leaf")" ] || { echo "FAIL: templates/nightmill.example.json: unattended.session.$leaf is not the schema default (the empty string)"; fail=1; }
+done
+unattended_row=$(grep -F '| `unattended` |' README.md || true)
+for w in 'session.model' 'session.effort'; do
+  grep -qF -- "$w" <<<"$unattended_row" || { echo "FAIL: the unattended row of the README table does not name $w"; fail=1; }
+done
+
 echo "== agent roles are defined in the workflow skill"
 # The workflow skill names every role of the schema and the key and schema path a model is resolved from (iteration
 # 11), and the worker agent's own model is the schema default. The wording of the rules is the manual check's.

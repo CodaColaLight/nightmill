@@ -1,10 +1,12 @@
 # scripts/lib/models.awk - the table of scripts/models.sh (use it together with json.awk):
 #   MOD_CONFIG=config.json MOD_SCHEMA=schema.json LC_ALL=C awk -f json.awk -f models.awk
 # Prints one table, one row per agent role (role, what it does, the model it runs on, whether the model comes
-# from the config or from the schema default, its effort, its rank, and whether its pairing holds), then the
-# ranking, the summary of the pairings and, when the config sets nothing, a line that says so. The texts, the columns
-# and the rules are in docs/specs/iteration-16-models-command.md; the effort column in
-# docs/specs/iteration-77-role-effort.md (decision 6).
+# from the config or from the schema default, its effort, its rank, and whether its pairing holds), then a last row
+# for the driver's session (unattended.session: model and from are the value and config, else - and -; never paired,
+# check always -), then the ranking, the summary of the pairings and, when the config sets nothing, a line that says
+# so. The texts, the columns and the rules are in docs/specs/iteration-16-models-command.md; the effort column in
+# docs/specs/iteration-77-role-effort.md (decision 6); the session row in docs/specs/iteration-108-session-model.md
+# (decision 5).
 # The effective model of a role is roles.<role>.model of the config when it is a non-empty string, else the default
 # of the schema; the effective ranking is models.ranking of the config, else the default of the schema. The rank of
 # a model is the 1-based position of the first ranking entry that has it as a part of a "="-joined entry.
@@ -43,6 +45,11 @@ function mresolve(role,   n, d) {
 # value that is not a string, "not set" when it is absent or empty. Effort is never compared.
 function meff(role,   n) {
   n = mch(mch(mch(croot, "roles"), role), "effort")
+  meffcell(role, n)
+}
+
+# the effort cell of a row from its effort node n (0 when absent), by the rule of meff
+function meffcell(role, n) {
   if (!n) meffort[role] = "not set"
   else if (jk[n] != "string") meffort[role] = "invalid (config)"
   else if (jv[n] == "") meffort[role] = "not set"
@@ -131,9 +138,21 @@ BEGIN {
     }
   }
 
+  # the session of the driver (unattended.session), the last row: not a role, never paired, not counted in nconfig
+  nrows = nroles + 1
+  roles[nrows] = "session"
+  does["session"] = "runs the steps of a driver run"
+  sn = mch(mch(croot, "unattended"), "session")
+  n = mch(sn, "model")
+  if (n && jk[n] == "string" && jv[n] != "") { mmodel["session"] = jv[n]; mfrom["session"] = "config" }
+  else { mmodel["session"] = "-"; mfrom["session"] = "-" }
+  meffcell("session", mch(sn, "effort"))
+  rank["session"] = "-"; check["session"] = "-"
+  if (mranked("session")) rank["session"] = vrank[mmodel["session"]]
+
   # the table: every column but the last as wide as its widest cell, two spaces between, no trailing space
   w1 = length("role"); w2 = length("does"); w3 = length("model"); w4 = length("from"); w6 = length("effort"); w5 = length("rank")
-  for (i = 1; i <= nroles; i++) {
+  for (i = 1; i <= nrows; i++) {
     role = roles[i]
     if (length(role) > w1) w1 = length(role)
     if (length(does[role]) > w2) w2 = length(does[role])
@@ -143,7 +162,7 @@ BEGIN {
     if (length(rank[role]) > w5) w5 = length(rank[role])
   }
   print mpad("role", w1) "  " mpad("does", w2) "  " mpad("model", w3) "  " mpad("from", w4) "  " mpad("effort", w6) "  " mpad("rank", w5) "  check"
-  for (i = 1; i <= nroles; i++) {
+  for (i = 1; i <= nrows; i++) {
     role = roles[i]
     print mpad(role, w1) "  " mpad(does[role], w2) "  " mpad(mmodel[role], w3) "  " mpad(mfrom[role], w4) "  " mpad(meffort[role], w6) "  " mpad(rank[role], w5) "  " check[role]
   }
