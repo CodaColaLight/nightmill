@@ -90,7 +90,7 @@ block_of() {
 
 # structure <root>: the checks of decision 7, one FAIL line each, on stdout
 structure() {
-  local root=$1 f h p first g s k name want fname row rowfile rowh names rtext n sk core dir i cnt base
+  local root=$1 f h p first g s k name want fname row rowfile rowh names rtext n core dir cnt base
   local first_row=$tmp/first_row
 
   # 1: the nine files, each with its heading and no frontmatter, no !` line, no $ARGUMENTS
