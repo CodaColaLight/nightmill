@@ -1,6 +1,6 @@
 # Iteration 109: the check in a slot prints only its failures and its summary line, with --quiet
 
-Status: draft, awaiting approval (#536)
+Status: delivered in iteration 109 (PR #570)
 
 Story #536, the third story of epic #533 (reducing the tokens spent), after #534 (iteration 107, the token records)
 and #535 (iteration 108, the session's model). `/next`, `/fix` and their roles run the check in a slot through
