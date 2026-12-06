@@ -8,7 +8,7 @@
 #   slot.sh --capacity [--slot-count N] [--agent-limit M] [--porcelain]   # show or set the numbers for the session
 #   slot.sh --capacity --clear          # back to the configuration's numbers
 #   slot.sh --report <step> --slot N --skill <skill> --role <role>   # record what the slot's agent is doing
-#   slot.sh --run-check --slot N [--affected]   # run verification.check in slot N, its report time kept fresh
+#   slot.sh --run-check --slot N [--affected] [--quiet]   # run verification.check in slot N, its report time kept fresh
 #   slot.sh -h | --help                 # print the usage line on standard output and exit 0, in any position
 # Needs git and (for --release and --reap) gh. Run it from inside the project: any checkout or worktree of
 # it. Configuration comes from .claude/nightmill.json on the base branch (origin/HEAD, then git.baseBranch; lib/baseconfig.sh,
@@ -67,6 +67,14 @@
 # and only while the marker is the one of the start (same branch and since, not a claim, a reported stamp). The
 # refresher looks once a second and stops when the check ends, when slot.sh or the process that started it is gone,
 # or after limits.minutesPerIssue (default 180) minutes; it never outlives slot.sh by more than 1 s.
+# Quiet (--quiet; iteration 109): the same check (--quiet is never passed to it), but its standard output and error
+# go together to <root>/.slots/slot-N.check.log (made empty first; the folder made when missing; never removed), and
+# after it ends scripts/lib/check-quiet.awk prints only the check's first line, the lines of the steps that failed (40
+# per step, 200 in all; for an output without nightmill's step lines, the last 80 lines of a red run), the line
+# "check: the whole output is in <file> (<n> lines)" and the check's last line. So with --quiet slot.sh adds one line
+# of its own (amending iteration 78's "nothing else is printed"). The exit code is the check's. A file that cannot be
+# written gives "slot: cannot write <file>; the check's output follows in full" on standard error and a run as without
+# --quiet; an interrupted run prints only "check: interrupted; the output so far is in <file>".
 # Issue (iteration 79): --take <branch> --issue N --kind story|bug writes the keys "issue" (a JSON number, 1 to
 # 999999999) and "issueKind" ("story" or "bug") into the claim, a claim left behind and the finished marker, directly
 # after since; --report and the refresh of --run-check keep a usable pair as it is and write neither key otherwise.
@@ -79,7 +87,7 @@
 # A count that fails prints "slot: could not count the commits <branch> is behind <base> (<git's first line>)" on
 # standard error and changes nothing else. Nothing is stored: the marker, the claim and the ledger are as before.
 set -euo pipefail
-usage_text="usage: slot.sh --status | --take <branch> [--slot N] [--base <ref>] [--skip-warmup] [--issue N --kind story|bug] | --release N | --abandon N | --reap | --capacity [--slot-count N] [--agent-limit M] [--clear] [--porcelain] | --report <step> --slot N --skill <s> --role <r> | --run-check --slot N [--affected]"
+usage_text="usage: slot.sh --status | --take <branch> [--slot N] [--base <ref>] [--skip-warmup] [--issue N --kind story|bug] | --release N | --abandon N | --reap | --capacity [--slot-count N] [--agent-limit M] [--clear] [--porcelain] | --report <step> --slot N --skill <s> --role <r> | --run-check --slot N [--affected] [--quiet]"
 for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
 
 usage() {
@@ -90,7 +98,7 @@ usage() {
 take=""; release=0; abandon=0; status=0; slot=0; base=""; skip=0; porcelain=0; reap=0
 capacity=0; clear=0; set_slots=""; set_agents=""; has_slots=0; has_agents=0
 report=""; has_report=0; skill=""; has_skill=0; role=""; has_role=0
-run_check=0; affected=0
+run_check=0; affected=0; quiet=0
 issue=""; has_issue=0; issue_kind=""; has_kind=0
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -102,6 +110,7 @@ while [ $# -gt 0 ]; do
     --reap) reap=1 ;;
     --run-check) run_check=1 ;;
     --affected) affected=1 ;;
+    --quiet) quiet=1 ;;
     --capacity) capacity=1 ;;
     --clear) clear=1 ;;
     --slot-count) { [ $# -ge 2 ] && [ "$has_slots" = 0 ]; } || usage; set_slots=$2; has_slots=1; shift ;;
@@ -127,11 +136,11 @@ if [ "$has_issue" = 1 ] || [ "$has_kind" = 1 ]; then
     { [ "$issue_kind" = story ] || [ "$issue_kind" = bug ]; }; } || usage
 fi
 if [ "$run_check" = 1 ]; then
-  # --run-check --slot N [--affected] and nothing else
+  # --run-check --slot N [--affected] [--quiet] and nothing else
   { [ "$slot" -ge 1 ] && [ -z "$take" ] && [ "$release" = 0 ] && [ "$abandon" = 0 ] && [ "$reap" = 0 ] && [ "$status" = 0 ] &&
     [ "$capacity" = 0 ] && [ "$clear" = 0 ] && [ "$has_slots" = 0 ] && [ "$has_agents" = 0 ] && [ "$has_report" = 0 ] &&
     [ "$has_skill" = 0 ] && [ "$has_role" = 0 ] && [ "$porcelain" = 0 ] && [ -z "$base" ] && [ "$skip" = 0 ]; } || usage
-elif [ "$affected" = 1 ]; then
+elif [ "$affected" = 1 ] || [ "$quiet" = 1 ]; then
   usage
 fi
 if [ "$has_report" = 1 ]; then
@@ -540,6 +549,8 @@ rc_refresher() {
 # rc_cleanup: the EXIT trap of --run-check: the refresher is stopped and waited for, its temporary file removed
 rc_cleanup() {
   trap '' INT TERM
+  # a quiet run stopped by INT or TERM: one line, the file named (iteration 109)
+  [ "$rc_intr" = 0 ] || [ -z "$rc_log" ] || echo "check: interrupted; the output so far is in $rc_log"
   if [ -n "$rc_pid" ]; then
     kill -TERM "$rc_pid" 2>/dev/null || true
     wait "$rc_pid" 2>/dev/null || true
@@ -549,7 +560,7 @@ rc_cleanup() {
 }
 
 if [ "$run_check" = 1 ]; then
-  # --run-check --slot N [--affected] (iteration 78): see the header
+  # --run-check --slot N [--affected] [--quiet] (iteration 78, iteration 109): see the header
   # LEDGER_NOTED is read by ledger_clock (lib/ledger.sh): set, the check's output gets no note of the clock
   # shellcheck disable=SC2034
   LEDGER_NOTED=1
@@ -561,7 +572,16 @@ if [ "$run_check" = 1 ]; then
   interval=$(( $(whole_key worktrees.reportRefreshMinutes 1 999999 5) * 60 ))
   cap_s=$(( $(whole_key limits.minutesPerIssue 1 10080 180) * 60 ))
   parent=$PPID
-  rc_pid=""
+  rc_pid=""; rc_log=""; rc_intr=0
+  if [ "$quiet" = 1 ]; then
+    # the whole output goes to this file; one that cannot be written runs the check as without --quiet
+    rc_log="$state/slot-$n.check.log"
+    rc_awk="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/check-quiet.awk"
+    if ! { mkdir -p "$state" && : > "$rc_log"; } 2>/dev/null; then
+      echo "slot: cannot write $rc_log; the check's output follows in full" >&2
+      rc_log=""
+    fi
+  fi
   # the marker of the start: refreshed only when it is a finished marker (an unusable one runs the check unrefreshed)
   rc_branch=""; rc_since=""; rc_state=""; rc_ok=0
   if has_marker "$n" && f=$(marker_fields "$n" 2>/dev/null); then
@@ -569,15 +589,22 @@ if [ "$run_check" = 1 ]; then
     [ -n "$rc_state" ] || rc_ok=1
   fi
   trap rc_cleanup EXIT
-  trap 'exit 130' INT
-  trap 'exit 143' TERM
+  trap 'rc_intr=1; exit 130' INT
+  trap 'rc_intr=1; exit 143' TERM
   if [ "$rc_ok" = 1 ]; then
     ledger_clock
     rc_refresher "$n" "$interval" "$cap_s" "$ledger_s" "$rc_branch" "$rc_since" "$parent" </dev/null >/dev/null 2>&1 &
     rc_pid=$!
   fi
   cd "$dir" || exit 1
-  c=0; bash -c "$check_cmd" || c=$?
+  c=0
+  if [ -n "$rc_log" ]; then
+    bash -c "$check_cmd" > "$rc_log" 2>&1 || c=$?
+    awk -v file="$rc_log" -v code="$c" -f "$rc_awk" "$rc_log" ||
+      echo "slot: the output could not be read; it is in $rc_log" >&2
+  else
+    bash -c "$check_cmd" || c=$?
+  fi
   exit "$c"
 fi
 

@@ -327,7 +327,7 @@ instructions say. A bug you cannot reproduce with a test is reported, never forc
 it fail.
 
 The project's testing rules:
-- the check: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n>` (the quick check: `cd <absolute slot path> && <verification.check> --quick`)
+- the check: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --quiet` (quiet: read the file it names only when it is red) (the quick check: `cd <absolute slot path> && <verification.check> --quick`)
 - the bench rule: <verification.benchRule, or "none">
 - the invariants: <config invariants, one per line>
 
@@ -411,7 +411,7 @@ Do this:
    "check: QUICK"; else run the check), to see where you stand; it is not the check of step 4 and you do not report it as
    `check`. <verification.benchRule, when set>
 3. If the fix changes a rule or number that a spec states, correct that spec's text. Do not add a CHANGELOG entry.
-4. Run the check: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n>`. When it is green, commit the work on the branch
+4. Run the check: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --quiet`. When it is green, commit the work on the branch
    with `git -C <slot path> add ...` and `git -C <slot path> commit -m "<message>"`, a message that names the bug.
    Never commit red.
 
@@ -497,9 +497,9 @@ session never writes the test or the code itself, in either lane.
      reason before you change any file that is not a test. A bug you cannot reproduce with a test is reported as
      `failed`, never forced."
    - Its step 1 becomes "Write the regression test and watch it fail for the reason in the issue".
-   - Its step 4 runs the affected check, `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --affected`
+   - Its step 4 runs the affected check, `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --affected --quiet`
      (it runs `<verification.check> --affected` in the slot). When its first
-     line does not start with `check: AFFECTED`, the agent runs `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n>` instead.
+     line does not start with `check: AFFECTED`, the agent runs `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --quiet` instead.
    - The `Disputes:` line is removed from the result block. After `Manual check:` comes
      `Story trigger: <none | the trigger, as configured, that the fix needs>`, and the sentence on story triggers says
      to stop and name the trigger there.
@@ -745,7 +745,7 @@ Your tests are at: <tester files, one per line>. Change only the files named abo
 test paths.
 
 The project's testing rules:
-- the check: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n>` (the quick check: `cd <absolute slot path> && <verification.check> --quick`)
+- the check: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --quiet` (quiet: read the file it names only when it is red) (the quick check: `cd <absolute slot path> && <verification.check> --quick`)
 - the bench rule: <verification.benchRule, or "none">
 - the invariants: <config invariants, one per line>
 
@@ -879,7 +879,7 @@ format, the rounds and the pairing rule are in **Findings and fix rounds** in th
    <path>: this file is not yours: leave it unchanged; write the missing test in a new file on a test path, or say why none is needed.
 
    The project's testing rules:
-   - the check: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n>` (the quick check: `cd <absolute slot path> && <verification.check> --quick`)
+   - the check: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --quiet` (quiet: read the file it names only when it is red) (the quick check: `cd <absolute slot path> && <verification.check> --quick`)
    - the bench rule: <verification.benchRule, or "none">
    - the invariants: <config invariants, one per line>
 

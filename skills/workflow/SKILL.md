@@ -239,7 +239,8 @@ reported as the manual check. The session does not ask the maintainer and does n
 ## Verify before every commit
 
 Run the check (`/nightmill:check`) before every commit. Never commit red. If CI is red where the local
-run was green, fix the local loop, not just the test.
+run was green, fix the local loop, not just the test. The check in a slot runs with `--quiet` (the check
+skill): its file is read only for a failure.
 
 While code is being written and before the work is done, an agent may run the quick check instead, as often as it
 likes, to see where it stands. The quick check never stands for the check: the check or the affected check runs before

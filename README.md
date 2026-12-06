@@ -60,7 +60,7 @@ not a conversation.
 | `workflow` skill | The process rules. Claude loads it when it touches an issue, a spec, a slot or a PR. |
 | `worker` agent | A cheap subagent for mechanical, fully specified jobs. |
 | `retrospective` agent | Reviews the code or the CI time for `/nightmill:retro` and reports findings in a fixed form; it can only read. |
-| `scripts/slot.sh` | Permanent worktree slots: `--take <branch> [--issue N --kind story\|bug]`, `--release N`, `--abandon N`, `--reap`, `--status`, `--capacity`, `--report <step>`, `--run-check --slot N [--affected]`. |
+| `scripts/slot.sh` | Permanent worktree slots: `--take <branch> [--issue N --kind story\|bug]`, `--release N`, `--abandon N`, `--reap`, `--status`, `--capacity`, `--report <step>`, `--run-check --slot N [--affected] [--quiet]`. |
 | `scripts/stages.sh` | Read-only: the time a story spent in each stage, from the slots' record `ledger.tsv`, for one issue (`--issue N`) or the last N takes (`--last N`). |
 | `scripts/history.sh` | Read-only: how the work went in a window - time per board status, fix rounds and check fix rounds, cost and tokens per issue (or two periods compared, `--compare`), slot utilisation - from `ledger.tsv` and the board's status changes, as text, JSON (`--json`) or one static page (`--html <dir>`). |
 | `scripts/load.sh` | Read-only: measures CPU load and free memory over a short window, shows the agent limit and the slots in use, and suggests an agent limit with the reason. Changes nothing. |
@@ -174,13 +174,13 @@ pull request. So `/init` has a second plan line, **Run permissions**, that adds 
   the tester's files, the two `reset` forms, the rebase and its abort, the merge of the base and its abort, and a push
   with the spec, feature or fix prefix).
 - **Seven scripts** at the plugin's folder, `slot`, `room`, `gate`, `validate-config`, `status`, `parts` and `approval`, in the bash form, and the
-  quick check (`<verification.check> --quick`). The full and the affected check in a slot are written through
-  `slot.sh --run-check` and so fall under the slot script's rule.
+  quick check (`<verification.check> --quick`). The full and the affected check in a slot are written as
+  `bash "<plugin>/scripts/slot.sh" --run-check --slot <n> [--affected] --quiet` and so fall under the slot script's rule.
 
 That makes `27 + 25 × worktrees.slots` rules (77 for 2 slots) and one directory. The skills write each of those
 commands in exactly one form, because a rule matches only the text that is typed: in a slot always
 `git -C <absolute slot path> ...`, the quick check as `cd <absolute slot path> && <verification.check> --quick`, the
-full and the affected check as `bash "<plugin>/scripts/slot.sh" --run-check --slot <n> [--affected]`.
+full and the affected check as `bash "<plugin>/scripts/slot.sh" --run-check --slot <n> [--affected] --quiet`.
 
 - **Why the personal file:** the paths are absolute and differ per machine, and letting an unattended run commit and
   push is the choice of whoever runs it.
@@ -708,6 +708,11 @@ between refreshes), so the agent shows running for as long as the check runs. A 
 and never touches a released slot, a slot taken again, a take's claim or a slot without a report. The refresh stops
 when the check ends, when `slot.sh` or the shell that started it is gone (a closed session, a kill), and at the
 latest after `limits.minutesPerIssue` minutes; it is a subshell of that one command and leaves no process behind.
+With `--quiet` (the form the skills write) the check runs the same, but its whole output goes to
+`<slot root>/.slots/slot-<N>.check.log`, and `slot.sh` prints only the check's first line, the lines of each failing step
+(at most 40 per step and 200 in all; for a check without nightmill's step lines, the last 80 lines of a red run), the
+line `check: the whole output is in <file> (<n> lines)` and the check's summary line, with the check's exit code. The
+file stays until the next quiet run in that slot replaces it; a session reads it only for a failure.
 `/status` and the dashboard flag a busy slot **stale: busy, no open PR** when its agent is stalled or unknown and it
 has no pull request 2 hours after its take; a running slot is not flagged for that, while a merged or closed pull
 request is flagged whatever the agent does.
@@ -1385,7 +1390,8 @@ appends the check's wall time and its five slowest steps to a Markdown file; eac
 job's wall time and its five slowest workflow steps (read from the jobs API by the final job, the one job with
 `actions: read`), and each check's five slowest steps. `tests/check.sh` runs the same steps on every platform (the
 bash tests in Git Bash on Windows) and does not read `verification.platform`; it lists what the machine cannot run as
-`SKIPPED:`.
+`SKIPPED:`. `bash tests/check.sh --quiet` (with any mode) runs the same steps but prints only its mode line, one line per
+failed step and its summary line.
 `bash tests/check.sh --affected` runs the lint and the tests of the paths changed against `origin/<git.baseBranch>`
 (the map in `tests/check.sh`), the tests of a changed script; a change to `scripts/lib/` or the check
 itself, or to a path the map does not know, runs the full check. It is enough before a commit and in a fix round; the

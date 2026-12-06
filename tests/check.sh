@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/check.sh - the local equivalent of CI, in one command (verification.check in .claude/nightmill.json).
-#   tests/check.sh [--quick | --only <step|@group>[,...] | --affected [--within <step|@group>[,...]]] [--jobs <1-16>] [--summary <file>]
+#   tests/check.sh [--quick | --only <step|@group>[,...] | --affected [--within <step|@group>[,...]]] [--jobs <1-16>] [--summary <file>] [--quiet]
 # The steps are the lines of the step list below (between '# steps: begin' and '# steps: end'; tests/lint.sh reads it
 # and fails on a test file that runs nowhere), then the two claude steps:
 #   lint                      tests/lint.sh
@@ -40,6 +40,11 @@
 #   --summary F    appends the check's wall time and its five slowest steps to the Markdown file F, before the
 #                  verdict line, whatever the verdict (iteration 55; CI passes $GITHUB_STEP_SUMMARY); an interrupted
 #                  check writes none
+#   --quiet        (iteration 109) the same steps, the same order and limit, but only the 'check: ' lines before the
+#                  first step (the fallback line and the mode line, not the selection lines of --affected), the result
+#                  line of each failed step, in list order, and the summary line; an interruption prints only
+#                  CHECK INTERRUPTED. The steps' output, the ok lines, the Times: block, the budget line and the
+#                  SKIPPED: and LEFT OUT: lines are not printed; --summary and the time record are written as without it
 # Exit code is non-zero when any step that ran failed (2 for a usage error). Skipped steps are listed at the end. Each
 # result line carries the step's time, and a Times: block after the last step lists every step's time and the total
 # (iteration 41; the total is the wall time from the start to the end of the last step).
@@ -65,20 +70,21 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
 . scripts/lib/ledger.sh
 . scripts/lib/json.sh
 
-USAGE='usage: tests/check.sh [--quick | --only <step|@group>[,...] | --affected [--within <step|@group>[,...]]] [--jobs <1-16>] [--summary <file>]'
+USAGE='usage: tests/check.sh [--quick | --only <step|@group>[,...] | --affected [--within <step|@group>[,...]]] [--jobs <1-16>] [--summary <file>] [--quiet]'
 usage() { echo "$USAGE" >&2; exit 2; }
 whole_1_16() { [[ "$1" =~ ^[1-9][0-9]?$ ]] && [ "$1" -le 16 ]; }
 
-mode=full; only=""; within=""; jobs=""; summary=""; seen=" "
+mode=full; only=""; within=""; jobs=""; summary=""; quiet=0; seen=" "
 while [ $# -gt 0 ]; do
   case $1 in
-    --quick|--only|--affected|--within|--jobs|--summary)
+    --quick|--only|--affected|--within|--jobs|--summary|--quiet)
       case $seen in *" $1 "*) usage ;; esac
       seen="$seen$1 " ;;
   esac
   case $1 in
     --quick) mode=quick; shift ;;
     --affected) mode=affected; shift ;;
+    --quiet) quiet=1; shift ;;
     --only) { [ $# -ge 2 ] && [ -n "$2" ]; } || usage; only=$2; mode=only; shift 2 ;;
     --within) { [ $# -ge 2 ] && [ -n "$2" ]; } || usage; within=$2; shift 2 ;;
     --jobs) [ $# -ge 2 ] || usage; whole_1_16 "$2" || usage; jobs=$2; shift 2 ;;
@@ -601,7 +607,7 @@ case $mode in
     k=0; for ((i = 0; i < n; i++)); do [ "${sel[i]}" = 1 ] && k=$((k + 1)); done
     aff_n=$n; [ -z "$within" ] || aff_n=$wn
     echo "check: AFFECTED, $L at a time ($why): $k of $aff_n steps, changed paths: $aff_c (against $aff_ref); the full check does not run"
-    for l in ${aff_lines[@]+"${aff_lines[@]}"}; do printf '%s\n' "$l"; done ;;
+    [ "$quiet" = 1 ] || for l in ${aff_lines[@]+"${aff_lines[@]}"}; do printf '%s\n' "$l"; done ;;
   quick) echo "check: QUICK, $L at a time ($why): the lint and the bash smoke tests only; the full check does not run" ;;
   only)
     [ "$aff" != full ] || echo "check: AFFECTED: $aff_reason; running every --within step"
@@ -631,7 +637,7 @@ ledger_clock; check_start=$ledger_s; check_end=$ledger_s
 result() {
   local name=${k_name[$1]} d
   d=$(ledger_duration $(($4 - $3)))
-  if [ "$2" = 0 ]; then echo "-- $name: ok ($d)"; else echo "-- $name: FAILED ($d)"; failed+=("$name"); fi
+  if [ "$2" = 0 ]; then [ "$quiet" = 1 ] || echo "-- $name: ok ($d)"; else echo "-- $name: FAILED ($d)"; failed+=("$name"); fi
   [ "$4" -le "$check_end" ] || check_end=$4
   times+=("$(printf '  %-28s %8s' "$name" "$d")")
   t_names+=("$name"); t_secs+=($(($4 - $3)))
@@ -767,7 +773,7 @@ stop_jobs() {
 }
 interrupted() {
   stop_jobs
-  echo
+  [ "$quiet" = 1 ] || echo
   echo "CHECK INTERRUPTED"
   exit 130
 }
@@ -775,9 +781,13 @@ trap interrupted INT TERM
 
 if [ "$L" = 1 ]; then
   for i in ${prints[@]+"${prints[@]}"}; do
-    echo; echo "== ${k_name[i]}"
     ledger_clock; t0=$ledger_s
-    step_cmd "$i" </dev/null; rc=$?
+    if [ "$quiet" = 1 ]; then
+      step_cmd "$i" </dev/null >/dev/null 2>&1; rc=$?
+    else
+      echo; echo "== ${k_name[i]}"
+      step_cmd "$i" </dev/null; rc=$?
+    fi
     ledger_clock
     result "$i" "$rc" "$t0" "$ledger_s"
   done
@@ -818,14 +828,15 @@ else
       i=${prints[p]}; job=${s_job[i]}
       if [ -f "$dir/$i.done" ]; then
         read -r rc t0 t1 < "$dir/$i.done"
-        echo; echo "== ${k_name[i]}"
-        cat "$dir/$i.log"
+        [ "$quiet" = 1 ] || { echo; echo "== ${k_name[i]}"; cat "$dir/$i.log"; }
         result "$i" "$rc" "$t0" "$t1"
       elif [ -n "${j_live[job]:-}" ] && ! kill -0 "${j_pid[job]}" 2>/dev/null && [ ! -f "$dir/$i.done" ]; then
         ledger_clock
-        echo; echo "== ${k_name[i]}"
-        [ ! -f "$dir/$i.log" ] || cat "$dir/$i.log"
-        echo "(the step ended without a result)"
+        if [ "$quiet" = 0 ]; then
+          echo; echo "== ${k_name[i]}"
+          [ ! -f "$dir/$i.log" ] || cat "$dir/$i.log"
+          echo "(the step ended without a result)"
+        fi
         result "$i" 1 "${j_t0[job]}" "$ledger_s"
       else
         break
@@ -837,24 +848,25 @@ else
   wait 2>/dev/null
 fi
 
-times_block
+# with --quiet the Times: block, the budget line, the empty line and the SKIPPED: and LEFT OUT: lines are not printed
+[ "$quiet" = 1 ] || times_block
 if [ "$b_check" -gt 0 ] || [ "$b_step" -gt 0 ]; then
-  budget_line
+  [ "$quiet" = 1 ] || budget_line
   case $mode in full|affected) write_record ;; esac
 fi
-echo
+[ "$quiet" = 1 ] || echo
 # the steps that cannot run, in list order, each text once (the steps --quick leaves out are not listed)
 shown="|"
 for ((i = 0; i < n; i++)); do
   [ "${sel[i]}" = 1 ] && [ -n "${k_skip[i]}" ] || continue
   case $shown in *"|${k_skip[i]}|"*) continue ;; esac
   shown="$shown${k_skip[i]}|"
-  echo "SKIPPED: ${k_skip[i]}"
+  [ "$quiet" = 1 ] || echo "SKIPPED: ${k_skip[i]}"
 done
 # the slow steps a selective --affected run left out, in list order (iteration 62, decision 9)
 for ((i = 0; i < n; i++)); do
   [ "${k_left[i]}" = 1 ] || continue
-  echo "LEFT OUT: ${k_name[i]} (a slow step; the full check and CI on the base branch run it)"
+  [ "$quiet" = 1 ] || echo "LEFT OUT: ${k_name[i]} (a slow step; the full check and CI on the base branch run it)"
 done
 [ -z "$summary" ] || write_summary "$summary"
 case $mode in
