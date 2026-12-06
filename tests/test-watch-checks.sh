@@ -48,7 +48,7 @@ need "$F" '| `session` | `watch-checks` |' 'check-fix-<k>' 'check-review-<k>' 'h
 need "$S" 'Check fix round ' '"docs: iteration <N> spec (#<issue>), check fix round <k>"'
 
 # No skill forces a merge
-for f in skills/*/SKILL.md; do
+for f in skills/*/*.md; do
   flatf=$(flat "$f")
   case "${flatf}" in
     *"gh pr merge --admin"*) echo "FAIL: ${f} forces a merge"; fail=1 ;;
@@ -70,7 +70,7 @@ case "$(flat README.md)" in
 esac
 
 # The command forms: every command has a run permission already
-for f in skills/*/SKILL.md; do
+for f in skills/*/*.md; do
   flatf=$(flat "$f")
   for text in 'gh run view' '--log-failed' '`sleep ' 'git -C <checkout>'; do
     case "${flatf}" in
@@ -81,7 +81,7 @@ done
 need "$W" 'git -C <slot path> push -u origin <branch>' 'git push -u origin <branch>'
 
 # No comment while the checks still run
-for f in skills/*/SKILL.md; do
+for f in skills/*/*.md; do
   flatf=$(flat "$f")
   text='--body "Checks of PR #<pr> were still running'
   case "${flatf}" in

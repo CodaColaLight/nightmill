@@ -66,13 +66,14 @@ region() {
 
 rule=$(join "$(region "$W" '5. **The claim**' "With nothing at the skill's status")")
 picking=$(join "$(cat "$W")")
-spick=$(join "$(region "$S" '## 1. Pick the issue' '## Resuming a story')")
-sresume=$(join "$(region "$S" '## Resuming a story' '## The spec writer')")
+# iteration 110 (#537): "Resuming a story" of /spec and batch mode of /fix are reference files
+spick=$(join "$(region "$S" '## 1. Pick the issue' '## The spec writer')")
+sresume=$(join "$(cat skills/spec/resume.md 2>/dev/null)")
 swriter=$(join "$(region "$S" '1. **The slot, or the branch.**' '2. **Count.**')")
 npick=$(join "$(region "$N" '## 1. Pick the issue' '3. **Have the tests written first')")
 fstep3=$(join "$(region "$F" '3. **' '4. **Have the bug reproduced')")
-fstart=$(join "$(region "$F" '  3. **A start**' '  4. **The board again**')")
-fall=$(join "$(region "$F" '## Batch mode' '## Hard rules')")
+fstart=$(join "$(region skills/fix/batch.md '  3. **A start**' '  4. **The board again**')")
+fall=$(join "$(cat skills/fix/batch.md 2>/dev/null)")
 
 echo "== rule commands"
 V="gh issue view <n> --json assignees --j""q '[.assignees[].login] | join(\",\")'"

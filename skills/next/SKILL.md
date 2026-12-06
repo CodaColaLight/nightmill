@@ -19,6 +19,11 @@ Read the configuration first. Below, *the maintainer* is `maintainer.name`; `<ow
 text and the configuration disagree, the configuration wins. The process rules are in the `workflow`
 skill of this plugin; this skill is the step list.
 
+The steps of rare paths are in reference files beside this one: each is named by a **Rare path:** sentence where its
+path begins, and a run reads it only when it takes that path. A section this text calls "below" or "above" may be in
+one of them. A reference file is read as it is written: where it writes the plugin folder as a variable, use the
+plugin folder of the path that names the file.
+
 **The pause and the limits** (the `workflow` skill) are checked before every step of this list, by the six points
 listed there: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh"`,
 with `--issue <N>` once the story is known, `--slot <n>` once a slot is taken and `--role <role> --model <model>` with the launch's
@@ -69,6 +74,9 @@ written below.
   Ready, Spec `#<n> is at <status>, not Approved, In progress or Review; /spec takes it.`;
   Spec review `#<n> is at Spec review, not Approved, In progress or Review; the maintainer approves its spec first.`;
   Done `#<n> is at Done; nothing is left to do.` An epic or a bug is refused as today.
+  **Rare path:** when the issue named by number is closed (`gh issue view <n> --json state --jq .state` prints
+  `CLOSED`) or its status is Done, read `${CLAUDE_PLUGIN_ROOT}/skills/next/parts.md` ("A story in several pull
+  requests") before the check for an issue closed too early; a run that does not take that path does not read it.
 - Otherwise list the board: `gh project item-list <project> --owner <owner> --limit 200 --format json --jq '.items[] | [.content.number, .content.type, .["<board.statusField, lower case>"], .["<board.priorityField, lower case>"], ((.labels // []) | join(",")), .content.title] | @tsv'`
   and take the highest-priority Approved story that is not an epic and not a bug (bugs go through `/fix`).
   The two keys are the configured `board.statusField` and `board.priorityField`, lower-cased with spaces kept
@@ -149,6 +157,9 @@ written below.
 - At In progress or Review (the edit check above runs as today), step 2.1 reads the status back and finds the spec;
   then find the story's own artefacts and where it resumes ("Resuming a story" below), print the resume line, and go
   on from there; a refusal there changes nothing.
+  **Rare path:** when the story is at In progress or Review, or the check for an issue closed too early sends it to a
+  row of "Resuming a story", read `${CLAUDE_PLUGIN_ROOT}/skills/next/resume.md` ("Resuming a story") before the first
+  step of that path; a run that does not take that path does not read it.
 - **The claim** (rule 5 of **Picking an issue** in the `workflow` skill), after the check for a body edited after the
   spec comment, the approval check and the resume, before step 2.1. A resumed run claims with the status found as `<expected>` (In
   progress, Review, or Done for an open issue of a story in several pull requests, row N2a). `/next` keeps the
@@ -166,6 +177,9 @@ written below.
    with `<m>` from 2 to 9 is a story in several pull requests: work out the part this run makes and print
    `Part <k> of <m> of #<issue>: <what>.` ("A story in several pull requests" below). Exit 1 or 2 stops with
    `Stopped: the spec <path> has a "## Pull requests" section /next cannot read: <its standard error on one line>. The status of #<issue> is In progress; no slot was taken.`
+   **Rare path:** when that command prints `parts <m>` with `<m>` from 2 to 9, read
+   `${CLAUDE_PLUGIN_ROOT}/skills/next/parts.md` ("A story in several pull requests") before the part line; a run that
+   does not take that path does not read it.
 2. Before it, check the room on the machine (**Parallel work** in the `workflow` skill). Take a slot:
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --take <git.featurePrefix><N>-<slug> --issue <n> --kind story`, N the
    iteration number from the spec's file name, so that a resumed run finds the branch, and `<n>` the story's issue
@@ -431,181 +445,6 @@ reports nothing.
 The implementer reports its own steps (the paragraph in its prompt); the session reports the others, the code review
 too, because the code reviewer cannot run a script. A slot whose last step is `done` waits for its merge and shows
 `stalled` once `worktrees.stalledAfterMinutes` has passed, until it is freed.
-
-## Resuming a story
-
-Named by number, `/next` also takes a story at In progress or Review when its own artefacts exist (**Picking an
-issue** in the `workflow` skill). N is the number in the spec's file name, found as step 2.1 finds it.
-
-- **The implementation pull requests**: `gh pr list --state all --search "<issue> in:body" --limit 50 --json number,state,headRefName,body,autoMergeRequest,closingIssuesReferences`,
-  filtered with its own `--jq` (not piped into `jq` or `python`) to those whose `closingIssuesReferences` holds the
-  issue, and the part pull requests of it (a `test()` of the part title in the same `--jq`; "A story in several pull
-  requests" below). The head of an open one is the story's branch whatever its name (a branch named before the iteration number
-  was in it, `<git.featurePrefix><slug>`, is found this way).
-- **The branch**: after `git fetch origin`, `git for-each-ref --format='%(refname:short)' refs/heads/<git.featurePrefix><N>-* refs/remotes/origin/<git.featurePrefix><N>-*`
-  (a local branch and its `origin/` twin are one branch). More than one is refused:
-  `#<n> has more than one branch of iteration <N>: <names, comma-separated>; the maintainer keeps one. Nothing was changed.`
-  For a story in several pull requests the pattern is `<git.featurePrefix><N>-p<k>-*` of the part being made, and more
-  than one is refused with
-  `#<n> has more than one branch of part <k> of iteration <N>: <names, comma-separated>; the maintainer keeps one. Nothing was changed.`
-  A branch only on `origin` is created locally before the take: `git branch --no-track <branch> origin/<branch>`.
-- **The slot**: the busy line of `slot --status --porcelain` whose field 3 is the
-  branch; field 6 is the agent state, field 9 the step, field 10 the report time.
-- **No artefact**: `#<n> is at <status>, but no branch <git.featurePrefix><N>-*, no slot and no pull request of it exists; nothing to continue. The maintainer moves it back to Approved.`
-  Nothing is changed. For a story in several pull requests a merged part pull request is an artefact too.
-
-**A run that is visibly at work is never joined.** Refused, changing nothing, when the slot holding the branch is:
-
-| Slot state (porcelain) | Line |
-|---|---|
-| field 6 `running` | `#<n>: slot <s> (<branch>) is running (last report <field 10>, step <field 9>); another run is working on it. Nothing was changed.` |
-| field 9 `taking` | `#<n>: slot <s> (<branch>) is being taken; another run is working on it. Nothing was changed.` |
-| field 9 `take-died` | `#<n>: slot <s> (<branch>) holds a take that did not finish; free it with slot --abandon <s> and run /next <n> again. Nothing was changed.` |
-
-`stalled` and `unknown` are resumed (the threshold is `worktrees.stalledAfterMinutes`); the resume line names the
-state and the last report.
-
-Right after the picking line print `Resuming #<n> at <step>: <what was found>` (`branch <name>`, with
-`, only on origin` when there is no local one; `slot <s> (<agent state>, last report <time> | no report)`;
-`pull request #<pr> <open | merged>`; `no pull request`), for example
-`Resuming #112 at the code review: branch feat/44-resume-stuck-issues, slot 2 (stalled, last report 2026-11-08T09:14:02), no pull request.`
-For a story in several pull requests the line names the part: `Resuming #<n> at part <k> of <m>: <what was found>`,
-with `part <k-1> merged (PR #<pr>)` among what was found.
-The table is read top to bottom; the first row that matches decides.
-
-| # | Found | Resumes at | Then |
-|---|---|---|---|
-| N1 | an open pull request that closes the issue, or for a split story an open part pull request | `Review`, or for a part that is not the last `the open part` | a part that is not the last: the scan of "A story in several pull requests" (its title and body read by `gh pr view <pr> --json title,body`), then In progress set when it is not, read back, again after a minute, then step 7 and step 9 as for a closing one; a closing one: set Review when it is not, read it back, again after a minute; then **the delivered status line** of step 6 with that pull request's number, `Status: delivered in iteration <N> (PR #<pr>)` (a line already right changes nothing; a line missing, wrong or left uncommitted by a stopped run is written, checked, committed and pushed, with its red-check and rejected-push stops), in the checkout that "The checkout" of step 9 gives a resumed run (the slot that holds the branch, else `--take <branch> --issue <n> --kind story` and the report `resumed`; without slots `git switch <branch>`, the tree clean but for the spec; a take that fails stops with the take's line); a part that is not the last writes no line; step 7 only when its `autoMergeRequest` is empty and its body does not have `Auto-merge is not enabled`, and before it the line of "The criteria line" derived for row N1 (after `git fetch origin`, `git log --reverse --format=%s origin/<git.baseBranch>..origin/<branch>` in the main checkout): when it is not `<n> of <n>`, auto-merge is not enabled, the run prints `Auto-merge is not enabled: not every acceptance criterion is met (see the Criteria met line).` and posts it once with `gh pr comment <pr> --body "<the line>"`, only when no comment of the agent's login on the pull request starts with `Auto-merge is not enabled:` (the body is not rewritten); then step 9 (Watching the checks), with the full `review.watchChecksMinutes` and the check fix rounds the pull request's records leave; report `done` to the slot that holds its branch, if any, when the watch ends green or out of time |
-| N2 | a merged one that closes the issue, none open; for a split story the merged last part | refused: `#<n>: its pull request #<pr> has merged; its Closes sets Done. Nothing was changed.` | |
-| N2a | a split story, the issue open, parts 1 to k-1 merged, none open | `part <k> of <m>` | In progress set when it is not, read back; N3 on part k's pull requests; then the branch of part k: none, step 2.2 (the take of the part's branch) and steps 3 to 9; one, N5 to N9 on it. A merged part above an unmerged one is refused: `#<n>: part <j> of <m> has merged (PR #<pr>) but part <k> has not; the maintainer decides. Nothing was changed.` |
-| N3 | only closed, unmerged ones | refused: `#<n>: its pull request #<pr> was closed without a merge; the maintainer decides. Nothing was changed.` | |
-| N4 | at Review, none of the above | refused: `#<n> is at Review, but no pull request of it is open; the maintainer decides. Nothing was changed.` | (N2a is read first, so a split story at Review with an earlier part merged is resumed there) |
-| N5 | the branch in a slot that is visibly at work (above) | refused (the table above) | |
-| N6 | the branch, in a stalled, unknown or `done` slot, or in no slot | `the slot` | the slot (below), then N7 to N9 on what the branch holds |
-| N7 | the slot's tree not clean | refused: `Stopped: slot <s> (<branch>) of #<n> has uncommitted files from an earlier run: <paths, at most 10, then "and <k> more">. Nothing else was changed; commit, stash or discard them and run /next <n> again.` (report `stopped`) | |
-| N8 | no commit on the branch (`git -C <slot> log origin/<git.baseBranch>..HEAD` empty) | `the tester` | step 3 as today, then steps 4 to 9; with an entry `Tests not yet in a checkpoint of #<issue>` (its whole message, "The checkpoints") in `git -C <slot path> stash list` refused, changing nothing: `#<n> has a stash entry "Tests not yet in a checkpoint of #<issue>" but no commit on its branch; the maintainer pops or drops it. Nothing was changed.` (the tester would write the tests again, so the entry is neither popped nor left beside a second one) |
-| N9 | commits on the branch | `the code review`, or `criterion <k'> of <c>` after a checkpoint | "The checkpoint resume" (below), the tester's files (below), then the criterion launches from `<k'>` when it found one, then "The code review" from step 1 (round 0, the full `review.maxFixRounds`), steps 4 to 9 |
-| N10 | no artefact | refused (no artefact, above) | |
-
-**The slot** (N6). A slot that holds the branch (stalled, unknown or `done`) is reused as it is: no take. Otherwise the
-branch is taken with `--take <branch> --issue <n> --kind story`, `<n>` the story's issue number (the take switches to
-the existing local branch); a `Behind: ` line of that take is passed on as **A take behind the base** in **Parallel
-work** (`workflow` skill) says. Without
-slots, the session's checkout is switched to it (`git switch <branch>`, the tree clean). Right after, report the step
-`resumed` (role `session`) to the slot, so that it shows `running` again; from there every step is reported as today.
-Then post **the claim comment** (step 5 of **The claim** in the `workflow` skill).
-A take that fails because the branch is checked out elsewhere stops with the take's line, as every failed take does.
-
-**The checkpoint resume** (N9), three steps before "The code review", in this order:
-
-1. **The stash.** The entries whose whole message is `Tests not yet in a checkpoint of #<issue>` ("The checkpoints")
-   in `git -C <slot path> stash list`, left by a clean stop or by a launch or session that died between its stash and
-   its pop:
-   - with one entry, pop it, `git -C <slot path> stash pop stash@{<n>}`;
-   - with more than one, refuse, changing nothing:
-     `#<n> has more than one stash entry "Tests not yet in a checkpoint of #<issue>"; the maintainer keeps one. Nothing was changed.`;
-   - when the pop fails, stop with the line of "The checkpoints" (`Stopped: the stash "Tests not yet in a checkpoint of #<issue>" could not be put back: ...`).
-
-   `<tester files>` are the test paths of the branch's diff (as below) plus the popped paths; rule 1 of "The tester's
-   files" records them, round 0. The code review's prompt lists the popped ones as not committed.
-2. **The verdicts.** `git -C <slot path> log --reverse --format=%s origin/<git.baseBranch>..HEAD`: each subject matching
-   `^Iteration <N>: criterion ([1-9][0-9]*) of ([1-9][0-9]*)( not met)?: ` records criterion `<k>` as met or not met,
-   a later subject of the same `<k>` replacing an earlier one. These are the earlier run's results per criterion. A
-   criterion of the run that is met neither there nor by this run makes the run partial (steps 7 and 8), and at step 5
-   the uncommitted tester files are its `unmet:` paths. Without such a subject the run resumes as today.
-3. **Where.** When HEAD's subject matches and the run has a criterion after HEAD's `<k>` in its order, the run resumes
-   at `criterion <k'> of <c>`, the first such criterion, whether `<k>` was met or not: a clean stop comes only after a
-   criterion's last launch. The criterion launches go on from `<k'>`, with `not known (resumed run)` for the tester's
-   `Criteria` lines. Then come "The code review" from step 1 and steps 4 to 9. A HEAD that is not a checkpoint, or
-   whose criterion is the run's last, resumes at the code review as today.
-
-The resume line is then `Resuming #<n> at criterion <k'> of <c>: <what was found>`; for a part it is
-`Resuming #<n> at part <p> of <m>, criterion <k'> of <c>: <what was found>` (`<p>` the part's number). "How verified"
-begins with the block below, with "at the code review" replaced by "at criterion <k'> of <c>", and the line under
-`Closes #<issue>` is
-`Written by the implementer role on <model>, criteria before <k'> in an earlier run that stopped at a checkpoint.`
-
-**The tester's files in a resumed code review** (N9). The dead run's `<tester files>` are not known. Take as
-`<tester files>` every path of `git -C <slot> diff --name-only origin/<git.baseBranch>...HEAD` that is a test path by
-the `Test paths:` line of "The tester", record `<tester blobs>` and `<tester originals>` for them by rule 1 of "The
-tester's files" (round 0), and from there guard them as today. The code review's prompt lists them as committed. "How
-verified" begins, instead of the tester's block, with:
-
-```
-Resumed by /next at the code review; the earlier run's tester result is not known. Tests on the branch:
-- <path>, one per line
-```
-
-and the line under `Closes #<issue>` is `Written by the implementer role in an earlier run that did not finish; resumed by /next at the code review.`,
-followed by `Fix rounds by the implementer role on <model>.` when this run launched the implementer. A stash entry whose
-message is `Unmet tests for #<issue>: <title>` (`git stash list`) is named in the final message and in "How verified" as
-`- set aside by an earlier run: stash "<message>"`; it is not popped.
-
-## A story in several pull requests
-
-A spec may list the pull requests of its story under `## Pull requests` (**Stories and bugs** in the `workflow`
-skill); `scripts/parts.sh --spec` of step 2.1 reads it as `parts <m>` and one `part TAB <k> TAB <list> TAB <what>` per part.
-Without the section the story is one pull request and nothing here applies.
-
-- **A part pull request** of issue `<n>` is one whose title matches
-  `^Iteration [0-9]+, part [1-9] of [1-9]: .+ \(#<n>\)$`; its `<k>` and `<m>` are read from the title. The part this
-  run makes is the smallest `<k>` from 1 to `<m>` that has no merged part pull request (the implementation pull
-  requests of "Resuming a story"); a fresh run from Approved makes part 1. Its branch is
-  `<git.featurePrefix><N>-p<k>-<slug>` (the same `<slug>` for every part) and its title
-  `Iteration <N>, part <k> of <m>: <what> (#<issue>)`, `<what>` from the part line. The part line `<m>` is the
-  **last part**, the one that closes the issue.
-- **The prompts** of the tester, the implementer and the code reviewer take as "the acceptance criteria" only those of
-  the part's `<list>`, verbatim, and add the line
-  `This run makes part <k> of <m> of the story: <what>. The other parts are not yours.` The result blocks have one
-  `Criteria` line per criterion of the part. A part whose list is `none` launches no tester; the implementer's prompt
-  then has the paragraph "The tester could test no acceptance criterion and wrote no test." as today.
-- **The pull request of a part that is not the last** (step 6) has the part title and, where the body of a story of
-  one pull request has `Closes #<issue>`, the line `Part of #<issue> (part <k> of <m>).`; the lines under it are as
-  today. Its title, body and commit messages hold no closing keyword (close, closes, closed, fix, fixes, fixed,
-  resolve, resolves, resolved) next to the issue number: GitHub would close the issue at the merge.
-- **The scan**, for a part that is not the last, after the push of step 5 and before `gh pr create`. The session writes
-  no file for it (no `mktemp`, nothing under `$TMPDIR` or outside the project directory); it runs one command with a
-  quoted here-document holding the title on its first line and the body after it:
-
-  ```
-  bash "${CLAUDE_PLUGIN_ROOT}/scripts/parts.sh" --scan --issue <issue> --pr - --commits <slot path> origin/<git.baseBranch>..HEAD <<'NIGHTMILL_PR_EOF'
-  <title>
-  <body>
-  NIGHTMILL_PR_EOF
-  ```
-
-  (without slots the checkout's absolute path for `<slot path>`). `gh pr create` then gets the same body from a quoted
-  here-document with `--body-file -`. A body with a line equal to `NIGHTMILL_PR_EOF` stops the run as exit 2 below
-  (`the body has a line NIGHTMILL_PR_EOF`). A reused open part pull request (row N1) is scanned before step 7, its
-  title and body read by `gh pr view <pr> --json title,body` and passed the same way. Exit 1 stops the run with the
-  first hit line's `<where>` and `<text>`:
-  `Stopped: part <k> of <m> of #<issue> must not close it, but <where> says "<text>". <Nothing was opened | Auto-merge was not enabled>; the status of #<issue> is In progress and the slot is taken.`
-  (`Nothing was opened` before `gh pr create`, `Auto-merge was not enabled` for a reused one; report `stopped`). Exit 2
-  stops with
-  `Stopped: the closing keywords of part <k> of <m> could not be checked: <its standard error on one line>. <Nothing was opened | Auto-merge was not enabled>; the status of #<issue> is In progress and the slot is taken.`
-  The last part is not scanned. A check fix round of a part that is not the last scans its commits before its push
-  (step 9).
-- **The status of a part that is not the last.** After its pull request opens, the status stays In progress: read it
-  back, and again after a minute; when it reads anything else (board automation), set In progress and read it back.
-  Review is not set. Step 7 (auto-merge, with its rules and its two checks) and step 9 (the watch) run as for any pull
-  request. Step 5 writes the CHANGELOG entry by its rule (only when none for iteration N exists); step 6 changes the
-  spec's status line only in the last part. Step 8 applies only to the last part: a partial earlier part is not
-  auto-merged (step 7), files no new story (the later parts deliver the rest of the open issue), and its final message
-  says `Part <k> of <m> of #<issue> is partial; the maintainer decides before the next part.`
-- **The last part** is opened exactly as a story of one pull request: its part title, `Closes #<issue>`, and it sets
-  Review. A partial last part is handled by step 8 as today.
-- **Closed too early.** Named by number, before the status refusals of step 1, read the issue's state
-  (`gh issue view <n> --json state --jq .state`) and its merged part pull requests:
-  `gh pr list --state merged --search "<n> in:title" --limit 50 --json number,title` with its own `--jq` for the part
-  title. The issue is closed too early when its state is `CLOSED`, at least one part pull request has merged and none
-  whose `<k>` equals its `<m>` has. Then stop, changing nothing (`<k>`, `<m>` and `<pr>` of the merged part with the
-  highest `<k>`):
-  `#<n> is closed, but only part <k> of <m> has merged (PR #<pr>); the rest of the story is not done. Fix: gh issue reopen <n>, then /next <n>. Nothing was changed.`
-  `/next` never reopens the issue, sets a status or takes a slot itself; when the board item was archived, the
-  maintainer restores it on the board first. Any other closed issue is handled as today. An issue still open but at
-  Done (board automation), with a merged part and the last part not merged, is not refused by the Done line: it goes
-  to row N2a, which sets In progress and reads it back before the next part, or to row N1 when a part pull request is
-  open.
 
 ## The tester
 
@@ -956,8 +795,8 @@ and a run after a clean stop give the same answer:
 `git -C <slot path> log --reverse --format=%s origin/<git.baseBranch>..HEAD` (without slots without `-C <slot path>`);
 for row N1, after `git fetch origin`,
 `git log --reverse --format=%s origin/<git.baseBranch>..origin/<branch>` in the main checkout. Each subject that
-matches the pattern of "The checkpoint resume", step 2, records criterion `<k>` as met or not met, and a later subject
-of the same `<k>` replaces an earlier one, as there. A criterion of the run with no matching subject is not met: a
+matches `^Iteration <N>: criterion ([1-9][0-9]*) of ([1-9][0-9]*)( not met)?: ` records criterion `<k>` as met or not met, and a later subject
+of the same `<k>` replaces an earlier one. A criterion of the run with no matching subject is not met: a
 partial launch that committed nothing, or a branch from before the checkpoints resumed at the code review. A `<k>` that
 is not a criterion of the run is ignored. Merge commits and fix-round commits do not match. This is the rule "the run
 is partial when a criterion of the run has no met checkpoint", printed; a fix round that repairs a criterion after its
@@ -1273,38 +1112,12 @@ findings format, the rounds and the pairing rule are in **Findings and fix round
    `PR #<pr> has blocking review findings still open (see its Review section), so auto-merge is off; this run did not hold the review and proposes no extra round.`
    After an extra round the section also has `- Extra rounds used: 1 of 1, accepted by the maintainer` and the
    `fixed in the extra round:` lines, as the `workflow` skill gives them.
+   **Rare path:** when the maintainer answers `extra round` to the proposal of the final message in the same session
+   (typed, or the `Extra round` option), or chooses a resolution in every `Finding <i>` dialog of the decision case,
+   read `${CLAUDE_PLUGIN_ROOT}/skills/next/extra-round.md` ("The extra review round") before the first step of that
+   path; a run that does not take that path does not read it.
 
 A `partial` result is reviewed like a complete one.
-
-## The extra review round
-
-Run only when the maintainer answered `extra round` to the proposal of the final message in the same session, by the
-typed answer or the `Extra round` option, or chose a resolution in every `Finding <i>` dialog of the decision case
-(**When the rounds are used up** in the `workflow` skill: the rule, the dialogs, the bound of one per pull request, the
-messages). A finding the maintainer decided goes to the implementer as its blocking line followed by
-`  Decided by the maintainer: <label>: <description>`. It is fix
-round `review.maxFixRounds + 1` (`<k>`) and follows "The code review" step 4 for round `<k>` unchanged: the test findings
-first to the `tester` (report `test-finding-<k>`; a test finding answered `stands:` not again), then a fresh implementer
-(report `fix-round-<k>`) with the code findings, the tester's files guarded by rules 3 and 4 of "The tester's files",
-then one fresh review (report `code-review`; the pairing is not checked again). A dispute the implementer raises here is
-not sent to the tester (no round is left): it stays open under `## Disputed tests`. The count of agents, the room on the
-machine and the gate apply at every launch and before the push.
-
-1. **The checkout.** The slot that holds the branch (held until the merge). Without slots, the session's checkout on the
-   branch, its tree clean (`git status --porcelain --untracked-files=all` prints nothing), else the round does not
-   finish with the reason `the checkout is not clean`.
-2. **The push**, after the review, whether or not it has a blocking finding: `git -C <slot path> push -u origin <branch>`
-   (in the session's checkout without `-C`), never forced.
-3. **The body.** Build it again as step 6 builds it, from what the run holds, now with the extra round in `## Review`,
-   the `How verified` lines of round `<k>`, `## Disputed tests` as the rules give them and the line of "The criteria
-   line" derived again, write it to a file and set it with `gh pr edit <pr> --body-file <file>`. The blocking-findings line is in the body only when the extra review has a
-   blocking finding.
-4. **Auto-merge.** Step 7 runs again with its rule and its two merge-step checks unchanged. With auto-merge on, watch the
-   checks (step 9) as after the first opening. The manual check is not run again.
-5. **The final message**: one of the after-the-extra-round messages of the `workflow` skill; no new proposal.
-
-A round that does not finish prints the does-not-finish line of the `workflow` skill, reports `stopped` to the slot, and
-reverts nothing; the status stays Review.
 
 ## Hard rules
 

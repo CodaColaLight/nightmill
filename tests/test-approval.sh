@@ -87,7 +87,7 @@ if [ -f "$D" ]; then
 else
   bad "decision record $D does not exist"
 fi
-for f in skills/*/SKILL.md agents/*.md; do
+for f in skills/*/*.md agents/*.md; do
   [ -f "$f" ] || continue
   t=$(join "$(cat "$f")")
   lacks "$f" "$t" '--add-label approved'

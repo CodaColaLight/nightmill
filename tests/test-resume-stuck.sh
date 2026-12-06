@@ -25,11 +25,12 @@ need() {
 echo "== a stuck story is continued"
 need skills/workflow/SKILL.md 'Spec' 'Spec review' 'In progress' 'Review'
 
-need skills/spec/SKILL.md '<git.specPrefix><N>-*' 'Spec for #<issue>.'
+# iteration 110 (#537): the steps of the resume are in the reference files, the lines other steps parse in the cores
+need skills/spec/resume.md '<git.specPrefix><N>-*'
+need skills/spec/SKILL.md 'Spec for #<issue>.'
 
-need skills/next/SKILL.md \
-  '<git.featurePrefix><N>-<slug>' "closingIssuesReferences" "--status --porcelain" \
-  "slot --abandon <s>" '| `session` | `resumed` |'
+need skills/next/resume.md "closingIssuesReferences" "--status --porcelain" "slot --abandon <s>"
+need skills/next/SKILL.md '<git.featurePrefix><N>-<slug>' '| `session` | `resumed` |'
 
 need skills/status/SKILL.md '/spec N' '/next N'
 

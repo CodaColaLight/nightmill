@@ -66,6 +66,7 @@ region() {
 }
 
 next=$(join "$(cat "$N" 2>/dev/null)")
+next_resume=$(join "$(cat skills/next/resume.md 2>/dev/null)")  # iteration 110 (#537): the resume steps are in a reference file
 init=$(join "$(cat "$I" 2>/dev/null)")
 readme=$(join "$(cat "$R" 2>/dev/null)")
 work=$(join "$(cat "$W" 2>/dev/null)")
@@ -159,9 +160,9 @@ has "next" "$next" 'Stopped: checkpoint after criterion <k> of <c> of #<issue>:'
 has "next" "$next" 'Tests not yet in a checkpoint of #<issue>'
 has "next" "$next" '/next <issue> goes on at criterion'
 has "next" "$next" 'once slot <s> reads stalled'
-has "next" "$next" 'Resuming #<n> at criterion <k'"'"'> of <c>'
-has "next" "$next" 'Resuming #<n> at part <p> of <m>, criterion <k'"'"'> of <c>'
-has "next" "$next" 'but no commit on its branch; the maintainer pops or drops it'
+has "next/resume.md" "$next_resume" 'Resuming #<n> at criterion <k'"'"'> of <c>'
+has "next/resume.md" "$next_resume" 'Resuming #<n> at part <p> of <m>, criterion <k'"'"'> of <c>'
+has "next/resume.md" "$next_resume" 'but no commit on its branch; the maintainer pops or drops it'
 has "next" "$next" '^Iteration <N>: criterion ([1-9][0-9]*) of ([1-9][0-9]*)( not met)?: '
 has "next" "$next" 'log --reverse --format=%s origin/<git.baseBranch>..HEAD'
 

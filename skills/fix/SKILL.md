@@ -18,6 +18,11 @@ Read the configuration first. *The maintainer* is `maintainer.name`; `<owner>`, 
 from `github`; status names from `board.statuses`; label names from `labels`. Where this text and the
 configuration disagree, the configuration wins. The process rules are in the `workflow` skill of this plugin.
 
+The steps of rare paths are in reference files beside this one: each is named by a **Rare path:** sentence where its
+path begins, and a run reads it only when it takes that path. A section this text calls "below" or "above" may be in
+one of them. A reference file is read as it is written: where it writes the plugin folder as a variable, use the
+plugin folder of the path that names the file.
+
 A bug is a defect in shipped behaviour (form: `.github/ISSUE_TEMPLATE/bug.yml`). It needs no spec,
 milestone, iteration number or CHANGELOG entry.
 
@@ -27,6 +32,9 @@ with `--issue <N>` once the bug is known, `--slot <n>` once a slot is taken and 
 usage after a launch returns (point 4 there). For `/fix <N>` exit 1, 2 or 4 stops the run with its `Stopped:` line and exit 3 is the breach (comment,
 label `blocked`, `Stopped: limit: <reason>. Labelled blocked.`; no status is set); for `/fix all` see "The gate" in
 "Batch mode".
+
+**Rare path:** when this run's argument is `all`, read `${CLAUDE_PLUGIN_ROOT}/skills/fix/batch.md` ("Batch mode:
+`/fix all`") before step 1; a run that does not take that path does not read it.
 
 1. **Pick the issue.** If `$ARGUMENTS` has a number, use it; otherwise list the items whose status is
    Ready on the board (`gh project item-list <project> --owner <owner> --limit 200 --format json --jq '.items[] | [.content.number, .content.type, .["<board.statusField, lower case>"], .["<board.priorityField, lower case>"], ((.labels // []) | join(",")), .content.title] | @tsv'`), keep
@@ -43,6 +51,9 @@ label `blocked`, `Stopped: limit: <reason>. Labelled blocked.`; no status is set
 2. **Decide whether it is a bug.** If the fix needs one of `escalation.storyTriggers` or a design choice,
    stop: say so and suggest the maintainer files it as a story (`/story`). Then, with `review.fastLane` set, print
    the lane line of "The fast lane", rule 2.
+   **Rare path:** when the base-branch configuration has the key `review.fastLane` (any value), read
+   `${CLAUDE_PLUGIN_ROOT}/skills/fix/fast-lane.md` ("The fast lane") before the lane line; a run that does not take
+   that path does not read it.
 3. **The claim** (rule 5 of **Picking an issue** in the `workflow` skill, `<expected>` Ready) comes first, before
    the status and before the room check. Then **Set the status to In progress** and read it back (`gh project item-list`, `gh project field-list`,
    `gh project item-edit`). Before it, check the room on the machine (**Parallel work** in the `workflow` skill).
@@ -456,121 +467,6 @@ tester's text again, and the commits of that round are back in the working tree,
 changing the tester's files, run the check, commit.
 ```
 
-## The fast lane
-
-A small, low-risk bug is fixed in one pass: one agent in the role `fixer` writes the regression test and the fix and
-runs the affected check, and the pull request opens without the tester and without the code review. After that agent
-returns, the session checks what it changed; a fix that can do damage leaves the lane and goes the long way. The
-session never writes the test or the code itself, in either lane.
-
-1. **The key: `review.fastLane`**, an object with two arrays of strings, for example
-   `"review": { "fastLane": { "priorities": ["Low"], "paths": ["docs", "tests"] } }`.
-   - `priorities`: names from `board.priorities`. Default `[]`. A bug starts in the fast lane when the value of its
-     `board.priorityField` (from step 1's item listing) equals one of these names exactly. A bug without a priority
-     never does. A name that is not in `board.priorities` matches no bug (the safe side: the long way).
-   - `paths`: files or directories, relative to the repository root. Default `[]`. A trailing `/` of an entry is
-     dropped, and an entry that is then empty is ignored. A changed path is **in** an entry when it equals the entry
-     or starts with the entry followed by `/`. The comparison is case-sensitive text with no wildcards: a `*` is a
-     character. An empty `paths` list means every fix leaves the lane. The regression test is a changed path like any
-     other, so a project names its test directory here.
-   - **Absent key**: `/fix` runs exactly as today. No lane line is printed and the pull request has no `Lane:` line.
-     `"fastLane": {}` or empty `priorities` is a set key, and every bug takes the long way with its reason.
-   - **Validation**: the schema types only (an object, arrays of strings), checked by `validate-config` in both
-     shells. Unknown keys inside it are warnings, as everywhere. The skill reads the arrays as they are, and a value
-     that is not an array of strings means the long way, with the reason `review.fastLane is not valid`.
-2. **Entering the lane.** Right after the picking of step 1 and before step 3, with the key set, the run prints one
-   line:
-   - `Lane: fast for #<issue>: priority <p> is in review.fastLane.priorities.`, or
-   - `Lane: long for #<issue>: priority <p | none> is not in review.fastLane.priorities.` (or
-     `Lane: long for #<issue>: review.fastLane is not valid.`).
-
-   Step 2 (is it a bug) still comes first and is unchanged: a bug that already needs a story trigger stops there, in
-   either lane. A bug on the long way runs steps 4 and 5 as they are, with only the lane line of step 6 added.
-3. **The fast lane's one agent.** Step 3 is unchanged. In place of "The tester" and "The fixer", the session records
-   `<lane base>` (`git -C <slot> rev-parse HEAD`), counts the agents, checks the room, reports `fast-fix` (role
-   `fixer`) and launches one fresh agent. It is launched as "The fixer" step 2 says: on `roles.fixer.model`, passed
-   explicitly, and its effort (the effort that **Which effort** in the `workflow` skill gives the role, passed explicitly only when it is set), not a fork. Its prompt is the fixer's prompt with these changes:
-   - The paragraphs from "The tester has written a regression test" to "The session passes the dispute to the
-     tester." are replaced by: "No tester and no code review follow: you write the regression test and the fix. Write
-     the test first. It follows the report's 'How to reproduce' as closely as a test can, expects what the report says
-     should happen, and fails because what the report says happens does happen. Run it and watch it fail for that
-     reason before you change any file that is not a test. A bug you cannot reproduce with a test is reported as
-     `failed`, never forced."
-   - Its step 1 becomes "Write the regression test and watch it fail for the reason in the issue".
-   - Its step 4 runs the affected check, `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --affected --quiet`
-     (it runs `<verification.check> --affected` in the slot). When its first
-     line does not start with `check: AFFECTED`, the agent runs `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --quiet` instead.
-   - The `Disputes:` line is removed from the result block. After `Manual check:` comes
-     `Story trigger: <none | the trigger, as configured, that the fix needs>`, and the sentence on story triggers says
-     to stop and name the trigger there.
-   - The prompt names neither `review.fastLane.paths` nor `parallel.hotFiles`. The agent writes the smallest right
-     fix, and the session judges where it landed, so the fix is not bent to fit the lane.
-
-   The fixer's own step reports (`test`, `code`, `check`, `commit`) are the same. The gate runs after the agent
-   returns, with `--role fixer`, as after every launch.
-4. **Staying or leaving: decided by the session after the agent returns**, in this order. The first rule that holds
-   decides:
-   1. The result block has a `Story trigger:` line that is not `none`, whatever its `Result:`: leave, with the reason
-      `the fix needs a story trigger: <the line's value>`.
-   2. `Result: failed`, no result block, or an error: the stop of "The fixer" step 3, unchanged
-      (`Stopped: the fixer returned failed: <Left>`). This is a stop, not a lane change.
-   3. `Result: partial`: leave, with the reason `the fixer returned partial: <Left>`.
-   4. The branch checks of "The fixer" step 3 (a clean tree, a log that is not empty). When one fails, it is handled
-      as rule 2.
-   5. The changed paths: `git -C <slot> diff --name-only --no-renames origin/<git.baseBranch>...<branch>`, the command
-      of the merge step. When git fails: leave, with the reason
-      `the changed paths could not be listed (<the first line of git's message>)`. Otherwise each path, in sorted
-      order: a path in an entry of `parallel.hotFiles` (the matching rule of rule 1) leaves, with
-      `<path> is in the hot file entry <entry>`. A path in no entry of `review.fastLane.paths` leaves, with
-      `<path> is outside review.fastLane.paths`. A hot file leaves even when it is inside the lane's paths.
-   6. Otherwise the bug **stays** in the fast lane: rule 6.
-
-   The story-trigger rule comes first, before the `failed` stop, so an agent that stops on a story trigger leaves the
-   lane whichever `Result:` it returns.
-5. **Leaving the lane: the long way starts again from the tester, and the work is kept.** The branch goes back to
-   `<lane base>`, and the agent's work is set aside, never deleted. The session runs these steps:
-   1. `git -C <slot> merge-base --is-ancestor <lane base> HEAD`. When it fails:
-      `Stopped: the fixer returned failed: the branch no longer contains <lane base>`.
-   2. `git -C <slot> reset --mixed -q <lane base>`: the agent's commits go back into the working tree.
-   3. When `git -C <slot> status --porcelain --untracked-files=all` lists anything: `git -C <slot> add -A`, then
-      `<lane diff>` is what `git -C <slot> diff --cached` prints (and, when it is longer than 2000 lines, keep the
-      output of `git -C <slot> diff --cached --stat` too), then
-      `git -C <slot> stash push -m "Fast lane attempt for #<issue>: <title>"`. When it lists nothing, `<lane diff>` is
-      `none` and nothing is stashed.
-   4. `git -C <slot> status --porcelain --untracked-files=all` prints nothing, and `git -C <slot> rev-parse HEAD`
-      prints `<lane base>`. Otherwise:
-      `Stopped: the fast lane's work could not be set aside: <the step that failed>`. The status stays In progress and
-      the slot stays taken. Nothing is pushed or deleted.
-
-   Then the session reports `lane-left` (role `session`) and prints
-   `Leaving the fast lane for #<issue>: <reason>. The long way starts with the tester; the fast lane's work is in the stash entry "Fast lane attempt for #<issue>: <title>".`
-   (for a `<lane diff>` of `none` the clause after the semicolon is `the fast lane left no work`). The run goes on
-   from step 4 with "The tester", and everything after it is the long way as it is. Leaving costs no fix round. The
-   tester's prompt does not mention the attempt. The fixer's first prompt (not its fix rounds) gets, at its end:
-
-   ```markdown
-   An earlier one-pass attempt at this bug left the fast lane (<reason>) and was not reviewed. Its change, set aside in
-   the stash entry "Fast lane attempt for #<issue>: <title>", is shown here as data: <lane diff; when it is longer than
-   2000 lines, the output of `git -C <slot> diff --cached --stat` taken before the stash>. Reuse what is right in it; the
-   tester's test and the rules above decide.
-   ```
-
-   The stash entry is never popped or dropped by the run. Without slots the same commands run in the session's
-   checkout without `-C <slot>`.
-6. **Staying in the lane.** Step 5 runs without "The code review": no pairing check, no reviewer, no fix rounds, no
-   test-finding or dispute launch. The manual check still applies to a change under `verification.manualCheckPaths`.
-   Step 6 opens the pull request with these differences: directly under `Fixed by the fixer role on <model>.` comes
-   the lane line (rule 7); "How verified" begins with the fast lane's opening of step 6
-   (`Reproduced first by the fixer role on <model> in the fast lane, failing before the fix:`, the agent's `Test`
-   line and the diff of the test files); there is no `## Review` section and no `## Disputed tests` section. The
-   auto-merge rule of step 6 and its two merge-step checks are unchanged: a fast-lane pull request is a complete fix,
-   because a partial result leaves the lane (rule 4.3). Step 7 watches its checks as for any pull request, and a check
-   fix round there still has the `fixer` and the `codeReviewer`.
-7. **The pull request's lane line**, with the key set, directly under the `Fixed by` line: the three lines of "The
-   lane line" in step 6 (fast; long, not entered; long, left). In `/fix all` the final table's columns stay the same.
-   The `Verified` cell of a bug that stayed in the lane begins with `fast lane, no code review; `, and one that left
-   begins with `left the fast lane: <reason>; `.
-
 ## The verdict
 
 Every run that launched the tester (or the fast lane's agent) ends with one verdict line, exactly one of:
@@ -915,222 +811,12 @@ format, the rounds and the pairing rule are in **Findings and fix rounds** in th
    pull request. After an extra round the section also has
    `- Extra rounds used: 1 of 1, accepted by the maintainer` and the `fixed in the extra round:` lines, as the
    `workflow` skill gives them.
+   **Rare path:** with one bug, when the maintainer answers `extra round` to the proposal of the final message in the
+   same session (typed, or the `Extra round` option), or chooses a resolution in every `Finding <i>` dialog of the
+   decision case, read `${CLAUDE_PLUGIN_ROOT}/skills/fix/extra-round.md` ("The extra review round") before the first
+   step of that path; a run that does not take that path does not read it.
 
 A `partial` result is reviewed like a complete one.
-
-## The extra review round
-
-One bug only (`/fix all` proposes none). Run only when the maintainer answered `extra round` to the proposal of the
-final message in the same session, by the typed answer or the `Extra round` option, or chose a resolution in every
-`Finding <i>` dialog of the decision case (**When the rounds are used up** in the `workflow` skill: the rule, the
-dialogs, the bound of one per pull request, the messages). A finding the maintainer decided goes to the fixer as its
-blocking line followed by `  Decided by the maintainer: <label>: <description>`. It is fix round `review.maxFixRounds + 1` (`<k>`) and follows "The code review" step 4
-for round `<k>` unchanged: the test findings first to the `tester` (report `test-finding-<k>`; a test finding answered
-`stands:` not again), then a fresh fixer (report `fix-round-<k>`) with the code findings, the tester's files guarded by
-rules 3 and 4 of "The tester's files", then one fresh review (report `code-review`; the pairing is not checked again). A
-dispute the fixer raises here is not sent to the tester (no round is left): it stays open under `## Disputed tests`. The
-count of agents, the room on the machine and the gate apply at every launch and before the push.
-
-1. **The checkout.** The slot that holds the branch (held until the merge). Without slots, the session's checkout on the
-   branch, its tree clean (`git status --porcelain --untracked-files=all` prints nothing), else the round does not
-   finish with the reason `the checkout is not clean`.
-2. **The push**, after the review, whether or not it has a blocking finding: `git -C <slot path> push -u origin <branch>`
-   (in the session's checkout without `-C`), never forced.
-3. **The body.** Build it again as step 6 builds it, from what the run holds, now with the extra round in `## Review`,
-   the `How verified` lines of round `<k>`, `## Disputed tests` as the rules give them and the verdict line derived
-   again from the result of round `<k>`'s fixer ("The verdict"), write it to a file and set it
-   with `gh pr edit <pr> --body-file <file>`. The blocking-findings line is in the body only when the extra review has a
-   blocking finding. A round that does not finish leaves the body and its verdict line as they were.
-4. **Auto-merge.** The auto-merge part of step 6 runs again with its rule and its two merge-step checks unchanged. With
-   auto-merge on, watch the checks (step 7) as after the first opening. The manual check is not run again.
-5. **The final message**: one of the after-the-extra-round messages of the `workflow` skill; no new proposal.
-
-A round that does not finish prints the does-not-finish line of the `workflow` skill, reports `stopped` to the slot, and
-reverts nothing; the status stays Review.
-
-## Batch mode: `/fix all`
-
-Fixes every Ready bug without asking the maintainer anything, several at the same time, one per slot, as far as the
-free slots, the live agent limit and the room on the machine allow, and ends only when every Ready bug has a pull
-request, was skipped with a reason, or is listed as not started. Steps 1 to 6 are the same for each bug, with these
-differences (step 7 does not run: `/fix all` watches no pull request):
-
-- **It proposes no extra round.** It asks nothing, so it proposes no extra round (**When the rounds are used up** in
-  the `workflow` skill). The final table's `PR` cell of a pull request whose last review has a blocking finding names
-  the case instead of `auto-merge off: <why>` (the columns and their order do not change):
-  `#<pr>, auto-merge off: blocking review findings are still open, fixable: a revision is the next step` or
-  `#<pr>, auto-merge off: blocking review findings are still open, a decision is needed: <file>:<line> (<the reason>)`
-  (several joined by `; `).
-
-- **In parallel, one slot per bug.** The session holds four lists: **waiting** (in order), **in flight** (bug, slot,
-  next step), **ended** (pull request, skipped, stopped) and **not started**. It runs one pass of the loop below at the
-  start and again after every event: an agent of the run returned, a bug's session step ended, a slot was freed, a
-  take failed. One pass:
-  1. **In flight first.** For each bug in flight whose next step is a launch (tester, fixer, code review, a dispute or
-     fix round), in the order the bugs started, launch it by the bug's own rules: count the agents (the live limit),
-     then the room, then the step report. A launch that the count does not allow waits for the next event.
-  2. **Then new starts**, while all of these hold: the gate allows a start (below); the number of agents running is
-     below the live agent limit; the run limit is not reached; and the last take of this run did not fail with
-     `all <k> slots are busy` since the last event that could free a slot (a slot of this run freed, or a bug of this
-     run ended).
-  3. **A start**, for the first waiting bug that overlaps no bug in flight (see "Overlapping bugs wait"): read it
-     (`gh issue view N --json number,title,labels,body`) and record its named files; step 2 (is it a bug?): a story is
-     skipped as `needs a story`, with no status change and no slot, and the start goes on with the next waiting bug;
-     then **The claim** (rule 5 of **Picking an issue** in the `workflow` skill, `<expected>` Ready): a bug assigned
-     to another login (its step 1), or one that fails its step 2, 3 or 4, is skipped, with no status, no slot and the
-     take-back of its step 4 when it applies; it does not count toward the run limit, and the start goes on with the
-     next waiting bug. Check the room for the take (the take's warm-up is a slot build), then take with the form of step 3,
-     `--take <git.fixPrefix><number>-<slug> --issue <number> --kind bug` (see "One take at a time"). On
-     `Slot <n> is yours` (its `Behind: ` line, if any, passed on to that bug's roles as **A take behind the base** in
-     **Parallel work** says): **the claim comment**, then set In progress and read it back, report
-     `slot-taken`, and go on with "The tester" (count, room, launch). On `all <k> slots are busy`: the bug stays first
-     in waiting, and no start is tried until an event that could free a slot. On any other failure of the take, the
-     run stops (see "The whole run stops"). Then try the next start, from 2.
-  4. **The board again** (see "Order, the run limit and new Ready bugs").
-  5. **Waiting.** When nothing can be launched or started, wait for the next agent of the run to return, and say once
-     what you wait for (for example `waiting for a slot: #<n> and #<m> are in flight`).
-  6. **The end.** The run ends when waiting is empty after the last board read and nothing is in flight. It also ends
-     when nothing of this run is in flight but bugs are still waiting: then the last take failed, and no slot can free
-     in this run. Those bugs are listed as not started, with
-     `no slot frees in this run: <each busy slot and what holds it, from slot --status>`. A bug listed as not started
-     whose assignment this run's claim added (its step 2) has it removed (`gh issue edit <n> --remove-assignee @me`),
-     so that a bug nobody works on shows no assignee. A busy slot therefore never
-     ends the run while a bug of this run is still in flight; it ends the run only when nothing this run does can free
-     one.
-
-  Agents go out without waiting on each other. Launch each agent as a background agent where the Agent tool runs
-  agents in the background and says when one ends; otherwise put the launches that are due at the same moment into one
-  message, so they run at the same time. The session's own work for a bug (the board, the slot commands, the tester's
-  files checks, the manual check, the pull request) is done for one bug at a time, between events.
-
-  **The gate.** Every new start passes one gate first (2 above). It holds the run limit, the count, the room and
-  **The pause and the limits** of the `workflow` skill (the pause flag and the limits): the gate script runs before each start (with `--issue` of the
-  bug) and at every other point that paragraph names. Its first call (without `--issue`, at the start of the run)
-  sets the run limit: the smallest of `parallel.fixAllMaxBugs` (when not 0) and `<k>` of its
-  `gate: issues per run: <k>` line; the reason stays `run limit of <k> reached`, and a bug skipped as `needs a story`
-  still does not count. Exit 1 (the project is paused) or 2 (cannot check) stops the whole run (see "The whole run
-  stops"): no new start, no further step of any bug, agents already running are waited for. Exit 4 (the bug's epic is
-  paused) ends that bug only: not yet started, it is listed as `not started` with
-  `paused: epic #<e> has the label paused`; in flight, it stops where it is and is listed as `stopped` with that
-  reason. Exit 3 (a limit is breached) is the breach for that bug (comment, label `blocked`, no status), a skip with
-  its slot held; the run goes on with the other bugs.
-- **One producer at a time per bug.** A bug keeps its own order: its tester has returned before its fixer is launched,
-  and it never runs two of its agents at once. Each launch is counted (the live agent limit), the room is checked and
-  the step is reported, as "The tester", "The fixer" and "The code review" say; bugs in flight run their agents beside
-  each other within the agent limit.
-- **Order, the run limit and new Ready bugs.** Waiting holds all open `labels.bug` items with status Ready, by
-  `board.priorities` (highest first; no priority ranks last), then by issue number, lowest first; no ties to ask about.
-  Before each start, and once more when waiting is empty, list the Ready bugs again (the query of step 1): every open
-  `labels.bug` issue at Ready that this run has not seen yet joins waiting in its place in the order. Each issue is
-  processed at most once per run: a bug skipped as `needs a story` stays Ready and is not taken again. The run limit is
-  `parallel.fixAllMaxBugs`, read from the configuration once at the start of the run: the most bugs one run starts; 0,
-  absent or `null` is no limit. It is used when it is a JSON number written as a whole number from 0 without sign,
-  fraction or exponent; any other value (`-1`, `2.5`, `"3"`, `true`) stops the run before anything is started with
-  `Stopped: parallel.fixAllMaxBugs must be a whole number of at least 0 (0: no limit), got <the value as JSON>. Nothing was started.`
-  A limit that cannot be read is never taken as no limit. A bug counts when its take succeeds (or, without slots, when
-  its step 3 begins); a bug skipped as `needs a story` before a take does not count. With the limit reached no new
-  start happens: bugs in flight finish, and every bug still waiting (also one that became Ready later) is listed as not
-  started with `run limit of <k> reached`.
-- **One take at a time.** The session runs one take at a time: a take (`slot.sh --take`) only as a
-  foreground shell call, never in the background and never in the same message as another take or an abandon, and the
-  next slot command only after the previous one has exited. So two starts of this run never get the same slot.
-- **Overlapping bugs wait.** Before a bug starts, record its **named files**: each token of the issue's title or body
-  that, with surrounding backticks, quotes, brackets, a trailing `:` `,` `.` `)` and a leading `./` removed, equals a
-  path listed by `git ls-tree -r --name-only origin/<git.baseBranch>`. Two bugs overlap when their named files share a
-  path; when each names a file inside the same entry of `parallel.hotFiles` (an entry is a file or a directory; a path
-  is inside a directory entry when it starts with the entry followed by `/`); or when, by their named files and
-  titles, they are a pair `parallel.doNotPair` describes (a judgement, stated in the final table's reason when it
-  delays a bug). A bug that overlaps a bug started earlier in this run that is still in flight does not start: it waits
-  until that bug has its pull request open or has ended, and bugs after it in the order may start before it. No guess
-  is made about files beyond those the issue names. Each bug has a branch of its own from up-to-date
-  `origin/<git.baseBranch>`, not on top of the previous fix, and nothing waits for a merge. If a bug's PR changes a
-  file an earlier PR of this run changed, say so in its PR ("overlaps #N, will conflict until that merges").
-- **Freeing the slot once the PR is open.** Right after step 6 (PR open, status Review read back, auto-merge decided)
-  and its `done` report, free the bug's slot only when all of these hold, checked in this order:
-  1. no agent of this bug is running (every Agent call of the bug has returned);
-  2. `git -C <slot> status --porcelain --untracked-files=all` prints nothing;
-  3. `git -C <slot> symbolic-ref --short HEAD` prints the bug's branch;
-  4. `git -C <slot> rev-parse HEAD` equals what `gh pr view <pr> --json headRefOid --jq .headRefOid` prints (the
-     branch's last commit is the head of the open PR, so it is pushed).
-
-  Then run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --abandon <n>` and expect exit 0 and the line `Slot <n> is free`; the
-  local branch is kept, and its commits are on the open PR. When any check fails, or the abandon exits non-zero, the
-  slot is **held**: change nothing, the slot keeps its marker and its files, and the final table names the check that
-  failed. A bug that ends without a PR (skipped, or stopped in flight) never has its slot freed, whether its tree is
-  dirty (uncommitted tester files, a round's work) or clean (local commits, not pushed), so `/status` keeps showing it
-  with the step `stopped` for the maintainer. A bug stopped by a rebase conflict holds its slot. Only a slot this run freed is reused by it, through the next take; a slot
-  held by this run is never reused in this run. Nothing more is reported to a freed slot: its number may already
-  belong to the next bug.
-- **A bug that cannot be done is skipped, not stopped on.** Skip it when step 2 says it is a story (report
-  "needs a story", no status change), when the tester cannot reproduce it
-  (`Stopped: the tester could not reproduce bug #`), when the check is still red after three honest attempts, or
-  when the fix grows into one of `escalation.storyTriggers`. Commit what exists to the local branch (do not push).
-  For a bug skipped at the tester, commit nothing: the tester's files stay uncommitted in the bug's slot; in a single
-  checkout without slots set them aside with
-  `git stash push --include-untracked -m "Tester files for #<issue>: <title>" -- <tester files>` before switching
-  back to the base branch. The stops `Stopped: the fixer changed the tester's tests: ...` and
-  `Stopped: the fixer returned failed: nothing committed and the dispute is still open: ...` are skips of that bug too,
-  like a `failed` fixer, and "Commit what exists" does not apply to them: the round's work stays uncommitted in the
-  bug's slot, so the red disputed test is never committed; in a single checkout without slots set those files aside
-  with `git stash push --include-untracked -m "Tester files for #<issue>: <title>" -- <the paths>` before switching
-  back to the base branch. Leave the status as it is (never set Ready), and say why in the report.
-  A `failed` fixer, each `Stopped:` line of "The tester" except a model or an effort that cannot be used, and a code review that
-  could not be had are skips of that bug too. A skip ends that bug only, and the run goes on: its slot stays held (see
-  "Freeing the slot once the PR is open"), and the session reports `stopped` to it.
-- **The whole run stops** if the working tree is dirty at the start, `git` or `gh` fails on authentication
-  or network, or the check is red on a clean base branch (that is not a bug fix: report it). It also stops on a model
-  or an effort that cannot be used (any role; every later bug would fail the same way), a wait for room that runs out, an unusable
-  `parallel.fixAllMaxBugs`, and a take that fails other than with `all <k> slots are busy`. After a stop no new bug
-  starts and no agent is launched; every agent already running is waited for, and its result is read and checked by
-  that bug's rules; a bug whose next step needs no agent, no manual check and no room (only opening the PR after its
-  last review) opens its PR and is freed as above; every other bug in flight stays where it is (status In progress,
-  slot taken, files as they are) and reports `stopped`. Then print one line, the stop's own text followed by the two
-  lists (`<step>` is the bug's last reported step), and then the final table:
-
-  `<the Stopped: line of the cause> Not started: #<n>, #<n> | none. Stopped in flight: #<n> at <step>, #<n> at <step> | none.`
-- **Never** merge any other way than with `git.mergeFlags` on a complete fix, push to the base branch,
-  close an issue by hand (the PR's `Fixes #N` does), or edit an issue's title or body. Never set Ready or Approved.
-- **End with a table:** after the `Stopped:` line when there is one, and after every agent of the run has returned,
-  one table and one count line:
-
-  ```
-  | Bug | Result | PR | Slot | Cause or reason | Verified |
-  |---|---|---|---|---|---|
-  | #<n> <title> | pull request | #<pr>, auto-merge on | <s> freed | <the fixer's Cause line> | check green; manual check done |
-  | #<n> <title> | pull request | #<pr>, auto-merge off: <why> | <s> held: <the check of decision 2 that failed> | <Cause> | <...> |
-  | #<n> <title> | pull request | #<pr>, auto-merge off: blocking review findings are still open, fixable: a revision is the next step | <s> freed | <Cause> | <...> |
-  | #<n> <title> | pull request | #<pr>, auto-merge off: blocking review findings are still open, a decision is needed: <file>:<line> (<the reason>) | <s> freed | <Cause> | <...> |
-  | #<n> <title> | skipped | - | <s> held: uncommitted files | not reproduced: <the reason> | - |
-  | #<n> <title> | skipped | - | <s> held: local commits, not pushed | <why it was skipped> | <...> |
-  | #<n> <title> | skipped | - | - | needs a story | - |
-  | #<n> <title> | skipped | - | - | assigned to <logins> | - |
-  | #<n> <title> | skipped | - | - | claim failed: <the stop line without "Stopped: "> | - |
-  | #<n> <title> | stopped | - | <s> held | stopped at <step> | - |
-  | #<n> <title> | stopped | #<pr>, draft, auto-merge off: rebase conflict | <s> held | rebase conflict in <files> | <...> |
-  | #<n> <title> | not started | - | - | run limit of <k> reached / the run stopped / no slot frees in this run: <...> | - |
-
-  <a> with a pull request, <b> skipped, <c> stopped, <d> not started; local branches kept by freed slots: <branches | none>.
-  ```
-
-  After the table and the count line, the final message ends with one verdict line per bug that launched its tester
-  or its fast lane's agent, in the table's row order, by the rules of "The verdict" (each bug's pull request body has
-  its own line):
-  `#<n> Verdict: reproduced <yes | no>, fixed <verified | partial | failed>`. The table's columns do not change.
-
-  `<title>` is without a leading `[Bug] `. A bug stopped by a rebase conflict has `-` in the PR column for every tail
-  but `draft`, and counts under `<c> stopped`. "The check of decision 2" is the check of "Freeing the slot once the PR is
-  open" that failed. The rows are the started bugs in the order they started, then the skipped `needs a story`,
-`assigned to` and `claim failed` bugs
-  and the not-started bugs in the order of waiting. Verified is `check <green | red>`, then `manual check done`,
-  `manual check not done: <why>` or `manual check not needed`; with `review.fastLane` set, the cell of a bug that
-  stayed in the fast lane begins with `fast lane, no code review; `, and one that left it begins with
-  `left the fast lane: <reason>; ` ("The fast lane", rule 7). A bug delayed by an overlap adds
-  `; waited for #<n> (overlap: <the shared path, the hot file entry, or doNotPair>)` to its Cause or reason.
-
-**Without `worktrees`** (one checkout, no slots) nothing runs in parallel: one bug at a time, as before, each on its
-own branch from up-to-date `origin/<git.baseBranch>`. After a bug's PR is open, switch back to the base branch,
-`git pull --ff-only`, and start the next. The order, the run limit, the board read, the gate, the stops and the table
-are the same.
 
 ## Hard rules
 

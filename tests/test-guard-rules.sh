@@ -158,7 +158,7 @@ matches 'git push --force origin x' "$(unbody 'Bash(git push --force*)')" || bad
 if matches 'git -C /w/slot-1 stash push -m "x push main -f"' "$(unbody 'Bash(git push * main)')"; then
   bad "tests/test-guard-rules.sh: the deny-rule matcher is wrong"
 fi
-spans=$(for f in skills/*/SKILL.md agents/*.md; do
+spans=$(for f in skills/*/*.md agents/*.md; do
   grep -o '`[^`]*`' "$f" | sed -E 's/^`//; s/`$//' | grep -E '^(git|gh) ' | sed "s#^#$f	#"
 done)
 if [ "${#live[@]}" -gt 0 ]; then
@@ -213,7 +213,7 @@ grun "bash -c 'git branch -D x'"
 [ "$gcode" = 2 ] || bad "tests/test-guard-rules.sh: the guard harness is wrong (a wrapped forced delete must be refused)"
 grun 'bash "x/scripts/slot.sh" --status'
 [ "$gcode" = 0 ] || bad "tests/test-guard-rules.sh: the guard harness is wrong (a script call must pass)"
-fences=$(cat skills/*/SKILL.md | grep -c '```graphql' || true)
+fences=$(cat skills/*/*.md | grep -c '```graphql' || true)
 [ "${fences:-0}" -gt 0 ] || bad "skills/*/SKILL.md: no graphql fence found"
 while IFS=$'\t' read -r file span; do
   [ -n "$span" ] || continue
@@ -223,7 +223,7 @@ while IFS=$'\t' read -r file span; do
   [ "$gcode" = 0 ] || bad "$file: $span is refused by the guard: $gerr"
 done <<< "$spans"
 # the spans whose first word is a shell or eval, or that start with $ or "$ (iteration 85)
-spans2=$(for f in skills/*/SKILL.md agents/*.md; do
+spans2=$(for f in skills/*/*.md agents/*.md; do
   grep -o '`[^`]*`' "$f" | sed -E 's/^`//; s/`$//' | grep -E '^(bash|sh|zsh|dash|eval) |^"?\$' | sed "s#^#$f	#"
 done)
 nbash=0
@@ -237,7 +237,7 @@ done <<< "$spans2"
 # the fenced command blocks: one command each, here-document bodies included
 BODY4='`scripts/guard.sh` reads the event from a file.'$'\n''$G pr merge 5 is refused now.'$'\n'"bash -c 'gh pr merge 5' is read now."$'\n'"eval 'git push --force' too."
 nfence=0
-for f in skills/*/SKILL.md agents/*.md; do
+for f in skills/*/*.md agents/*.md; do
   blocks=$(awk '
     /^ *```/ && !on { on = 1; ind = match($0, /[^ ]/) - 1; ln = NR; blk = ""; first = 1; ok = 0
       info = $0; sub(/^ *```/, "", info); sub(/ +$/, "", info); want = (info == "" || info == "sh" || info == "bash" || info == "shell"); next }
@@ -265,11 +265,11 @@ for f in skills/*/SKILL.md agents/*.md; do
   done <<< "$blocks"
 done
 [ "$nfence" -gt 0 ] || bad "skills/*/SKILL.md: no fenced command found"
-# the prose command of skills/next/SKILL.md that has no fence
+# the prose command of skills/next/parts.md that has no fence
 pr="gh pr create --title \"Iteration 85, part 1 of 2: x (#5)\" --body-file - <<'NIGHTMILL_PR_EOF'"$'\n'"Iteration 85, part 1 of 2: x (#5)"$'\n'"$BODY4"$'\n'"NIGHTMILL_PR_EOF"
 grun "$pr"
-[ "$gcode" = 0 ] || bad "skills/next/SKILL.md: the gh pr create command with a body is refused by the guard: $gerr"
-for f in skills/*/SKILL.md; do
+[ "$gcode" = 0 ] || bad "skills/next/parts.md: the gh pr create command with a body is refused by the guard: $gerr"
+for f in skills/*/*.md; do
   docs=$(awk '
     /^ *```graphql/ { on = 1; next }
     on && /^ *```/ { if (d != "") print d; d = ""; on = 0; next }
@@ -297,7 +297,7 @@ if [ -f "$I" ]; then
 fi
 
 echo "== no skill joins gh pr merge with --admin"
-for f in skills/*/SKILL.md; do
+for f in skills/*/*.md; do
   case "$(flat "$f")" in *'gh pr merge --admin'*) bad "$f holds the joined text gh pr merge --admin" ;; esac
 done
 
