@@ -1,0 +1,84 @@
+workflow	-	description: The development process of this project under nightmill - the issue board and its status flow, stories versus bugs, specs, the spec gate, worker slots and parallel work, PRs and auto-merge, verification. Load this before touching an issue, a board status, a spec, a worktree slot or a pull request.
+workflow	+	description: The development process of this project under nightmill - the issue board and its status flow, stories versus bugs, specs, the spec gate, worker slots and parallel work, PRs and auto-merge, verification. Load this before touching an issue, a board status, a spec, a worktree slot or a pull request, and to answer a question about the process; it names the file that holds each part.
+workflow	+	## The section files
+workflow	+	The other rules of the process are in nine files beside this one, one `## ` section each, moved word for word
+workflow	+	(iteration 111). Read a file with the Read tool before the step that needs it, once per session: at the point a
+workflow	+	skill's **Workflow sections** paragraph names, else before the first action its row names under "Read it before". To
+workflow	+	answer a question about the process, read the file whose row names the topic, its section or one of its paragraphs,
+workflow	+	and answer from it. A rule this text or a section file cites by its bold name is in the file whose row lists that
+workflow	+	name; a section a file calls "below" or "above" may be in another file. A section file is read as it is written: where
+workflow	+	it writes the plugin folder as a variable, use the plugin folder of the path that names the file.
+workflow	+	| File | Section | Its paragraphs | Read it before |
+workflow	+	|---|---|---|---|
+workflow	+	| `${CLAUDE_PLUGIN_ROOT}/skills/workflow/stories-and-bugs.md` | Stories and bugs | "Bugs are not iterations", "A story only partly done", "A story in several pull requests", "Spec first" | taking up an issue, filing a story or a bug, or opening a pull request that does not close its issue |
+workflow	+	| `${CLAUDE_PLUGIN_ROOT}/skills/workflow/picking.md` | Picking an issue | "With a number", "Without a number", "Before the first change", "A resumed run", "The claim", "The check before", "The assignment", "The re-read", "The decision", "The claim comment" | picking, resuming or claiming an issue |
+workflow	+	| `${CLAUDE_PLUGIN_ROOT}/skills/workflow/done.md` | Definition of done | - | calling a story or a bug done, or doing or reporting a manual check |
+workflow	+	| `${CLAUDE_PLUGIN_ROOT}/skills/workflow/verify.md` | Verify before every commit | - | a commit, or running the check, the quick check or the affected check |
+workflow	+	| `${CLAUDE_PLUGIN_ROOT}/skills/workflow/roles.md` | Agent roles and models | "Which model", "Which effort", "When the model cannot be used" | launching a role, or choosing a role's model or effort |
+workflow	+	| `${CLAUDE_PLUGIN_ROOT}/skills/workflow/findings.md` | Findings and fix rounds | "Blocking", "Rounds", "The pairing", "A review that cannot be had", "The pull request", "When the rounds are used up", "With a person", "The fixable case", "The decision case", "The run goes on with the answers" | launching a reviewer, sending a finding back, or writing the `## Review` section of a pull request |
+workflow	+	| `${CLAUDE_PLUGIN_ROOT}/skills/workflow/asking.md` | Asking the maintainer | "The tool and its limits", "One decision, one question", "The form", "The chat option", "Typed answers", "Who can answer", "The numbered form", "No option does what the rules withhold", "The record" | asking the maintainer a question |
+workflow	+	| `${CLAUDE_PLUGIN_ROOT}/skills/workflow/parallel.md` | Parallel work | "A take behind the base", "Room on the machine", "The pause and the limits", "A breach" | running the gate, taking, reporting to or freeing a slot, or starting an agent or a build |
+workflow	+	| `${CLAUDE_PLUGIN_ROOT}/skills/workflow/ci.md` | CI and merging | "The merge flags", "The changed paths", "A rebase conflict", "The files", "The abort", "The push", "The scan", "The draft pull request", "The comment", "The label", "The stop", "Watching the checks", "The bound", "Before the watch", "One watch", "Green", "Out of time", "A check fix round", "The hand-over", "Never forced", "The commands" | a rebase on the base branch, or opening, merging or watching a pull request |
+next	+	**Workflow sections.** The rules this skill cites from the `workflow` skill are in its section files. Read each with
+next	+	the Read tool once per run, at the point named here and not earlier; a run that never reaches a point does not read
+next	+	its file, and a run resumed at a later step reads, before that step, each file whose point lies before it:
+next	+	- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/parallel.md` ("Parallel work"): before the first gate call.
+next	+	- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/picking.md` ("Picking an issue"): before step 1.
+next	+	- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/asking.md` ("Asking the maintainer"): before the run's first question.
+next	+	- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/stories-and-bugs.md` ("Stories and bugs"): before the first step of "A story in several pull requests".
+next	+	- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/roles.md` ("Agent roles and models"): before step 3.
+next	+	- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/verify.md` ("Verify before every commit"): before step 3.
+next	+	- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/findings.md` ("Findings and fix rounds"): before the first dispute exchange or step 4, whichever comes first.
+next	+	- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/done.md` ("Definition of done"): before step 4.
+next	+	- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/ci.md` ("CI and merging"): before step 5.
+fix	+	**Workflow sections.** The rules this skill cites from the `workflow` skill are in its section files. Read each with
+fix	+	the Read tool once per run, at the point named here and not earlier; a run that never reaches a point does not read
+fix	+	its file, and a run resumed at a later step reads, before that step, each file whose point lies before it:
+fix	+	- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/parallel.md` ("Parallel work"): before the first gate call.
+fix	+	- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/picking.md` ("Picking an issue"): before step 1.
+fix	+	- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/asking.md` ("Asking the maintainer"): before the run's first question.
+fix	+	- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/roles.md` ("Agent roles and models"): before step 4.
+fix	+	- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/findings.md` ("Findings and fix rounds"): before the first dispute exchange or step 5, whichever comes first.
+fix	+	- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/done.md` ("Definition of done"): before step 5.
+fix	+	- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/ci.md` ("CI and merging"): before step 6.
+spec	+	**Workflow sections.** The rules this skill cites from the `workflow` skill are in its section files. Read each with
+spec	+	the Read tool once per run, at the point named here and not earlier; a run that never reaches a point does not read
+spec	+	its file, and a run resumed at a later step reads, before that step, each file whose point lies before it:
+spec	+	- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/parallel.md` ("Parallel work"): before the first gate call.
+spec	+	- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/picking.md` ("Picking an issue"): before step 1.
+spec	+	- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/asking.md` ("Asking the maintainer"): before the run's first question.
+spec	+	- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/roles.md` ("Agent roles and models"): before step 3.
+spec	+	- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/findings.md` ("Findings and fix rounds"): before the first launch of the spec reviewer.
+spec	+	- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/ci.md` ("CI and merging"): before step 4.
+bug	+	**Workflow sections.** The rules this skill cites from the `workflow` skill are in its section files. Read each with
+bug	+	the Read tool once per run, at the point named here and not earlier; a run that never reaches a point does not read
+bug	+	its file, and a run resumed at a later step reads, before that step, each file whose point lies before it:
+bug	+	- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/asking.md` ("Asking the maintainer"): before the run's first question.
+bug	+	- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/parallel.md` ("Parallel work"): before the first gate call.
+story	+	**Workflow sections.** The rules this skill cites from the `workflow` skill are in its section files. Read each with
+story	+	the Read tool once per run, at the point named here and not earlier; a run that never reaches a point does not read
+story	+	its file, and a run resumed at a later step reads, before that step, each file whose point lies before it:
+story	+	- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/asking.md` ("Asking the maintainer"): before the run's first question.
+story	+	- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/parallel.md` ("Parallel work"): before the first gate call.
+retro	+	**Workflow sections.** The rules this skill cites from the `workflow` skill are in its section files. Read each with
+retro	+	the Read tool once per run, at the point named here and not earlier; a run that never reaches a point does not read
+retro	+	its file, and a run resumed at a later step reads, before that step, each file whose point lies before it:
+retro	+	- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/asking.md` ("Asking the maintainer"): before the run's first question.
+retro	+	- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/parallel.md` ("Parallel work"): before the first gate call.
+retro	+	- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/roles.md` ("Agent roles and models"): before step 6.
+triage	+	**Workflow sections.** The rules this skill cites from the `workflow` skill are in its section files. Read each with
+triage	+	the Read tool once per run, at the point named here and not earlier; a run that never reaches a point does not read
+triage	+	its file, and a run resumed at a later step reads, before that step, each file whose point lies before it:
+triage	+	- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/parallel.md` ("Parallel work"): before step 2.
+check	+	**Workflow sections.** The rules this skill cites from the `workflow` skill are in its section files. Read each with
+check	+	the Read tool once per run, at the point named here and not earlier; a run that never reaches a point does not read
+check	+	its file, and a run resumed at a later step reads, before that step, each file whose point lies before it:
+check	+	- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/parallel.md` ("Parallel work"): before the first gate call.
+control	+	**Workflow sections.** The rules this skill cites from the `workflow` skill are in its section files. Read each with
+control	+	the Read tool once per run, at the point named here and not earlier; a run that never reaches a point does not read
+control	+	its file, and a run resumed at a later step reads, before that step, each file whose point lies before it:
+control	+	- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/parallel.md` ("Parallel work"): before the first gate call.
+init	+	**Workflow sections.** The rules this skill cites from the `workflow` skill are in its section files. Read each with
+init	+	the Read tool once per run, at the point named here and not earlier; a run that never reaches a point does not read
+init	+	its file, and a run resumed at a later step reads, before that step, each file whose point lies before it:
+init	+	- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/asking.md` ("Asking the maintainer"): before the run's first question.

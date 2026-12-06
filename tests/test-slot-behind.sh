@@ -6,7 +6,7 @@
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
 fail=0
-W=skills/workflow/SKILL.md
+W=skills/workflow/parallel.md
 N=skills/next/SKILL.md
 F=skills/fix/SKILL.md
 P=skills/spec/SKILL.md
@@ -34,7 +34,7 @@ region() {
   printf '%s' "$out"
 }
 
-parallel=$(join "$(region "$W" '## Parallel work' '## CI and merging')")
+parallel=$(join "$(cat "$W" 2>/dev/null)")
 has "workflow Parallel work: the line" "$parallel" 'Behind: '
 has "workflow Parallel work: after the take's own line" "$parallel" 'is yours'
 has "workflow Parallel work: repeated in the session's output" "$parallel" 'unchanged'

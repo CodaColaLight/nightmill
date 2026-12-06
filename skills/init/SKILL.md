@@ -18,6 +18,11 @@ key described, with defaults), the example `templates/nightmill.example.json`, t
 `templates/CLAUDE.snippet.md`, the renderer `scripts/render-templates.sh`, the location of nightmill's
 template board `templates/board-template.json` and the check of it `scripts/template-board.sh`.
 
+**Workflow sections.** The rules this skill cites from the `workflow` skill are in its section files. Read each with
+the Read tool once per run, at the point named here and not earlier; a run that never reaches a point does not read
+its file, and a run resumed at a later step reads, before that step, each file whose point lies before it:
+- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/asking.md` ("Asking the maintainer"): before the run's first question.
+
 This is an install chat. The order is fixed: **1 Detect, 2 Ask, 3 Plan, 4 Confirm once, 5 Apply,
 6 Report.** Nothing is written or created before the confirmation in step 4 is answered; steps 1 to 3
 only read. Every step uses `gh`, `git` and the plugin's bash scripts.

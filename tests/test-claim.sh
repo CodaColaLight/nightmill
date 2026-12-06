@@ -5,7 +5,7 @@
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
 fail=0
-W=skills/workflow/SKILL.md
+W=skills/workflow/picking.md
 S=skills/spec/SKILL.md
 N=skills/next/SKILL.md
 F=skills/fix/SKILL.md

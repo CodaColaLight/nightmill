@@ -51,7 +51,7 @@ if [ -f "$lint" ]; then
 fi
 
 echo "== the merge step checks --auto and --admin before it runs"
-for f in skills/workflow/SKILL.md skills/spec/SKILL.md skills/next/SKILL.md skills/fix/SKILL.md; do
+for f in skills/workflow/ci.md skills/spec/SKILL.md skills/next/SKILL.md skills/fix/SKILL.md; do
   need "$f" 'git.mergeFlags'
   need "$f" '--auto'
   need "$f" '--admin='
@@ -86,7 +86,7 @@ need scripts/validate-config.sh '--base'
 
 echo "== a change under .claude/ or .github/ is never auto-merged"
 # the skills list the changed paths with this command and refuse auto-merge for a path under these two folders
-for f in skills/workflow/SKILL.md skills/spec/SKILL.md skills/next/SKILL.md skills/fix/SKILL.md; do
+for f in skills/workflow/ci.md skills/spec/SKILL.md skills/next/SKILL.md skills/fix/SKILL.md; do
   need "$f" 'diff --name-only --no-renames origin/<git.baseBranch>...<branch>'
   need "$f" '.claude/'
   need "$f" '.github/'

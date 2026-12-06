@@ -32,7 +32,7 @@ gone() {
   done
 }
 
-W=skills/workflow/SKILL.md
+W=skills/workflow/findings.md
 N=skills/next/SKILL.md
 F=skills/fix/SKILL.md
 S=skills/spec/SKILL.md

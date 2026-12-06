@@ -124,7 +124,7 @@ has "step 5" "$s5" 'git -C <slot path> merge --no-edit origin/<git.baseBranch>'
 has "step 5" "$s5" 'git -C <slot path> merge --abort'
 has "step 5" "$s5" 'git -C <slot path> commit --no-edit'
 before "rebase stays before the merge" "$s5" 'git -C <slot path> rebase origin/' 'git -C <slot path> merge --no-edit origin/<git.baseBranch>'
-has "workflow rebase conflict" "$(join "$(region "$W" '**A rebase conflict.**' '**Watching the checks.**')")" 'merge --abort'
+has "workflow rebase conflict" "$(join "$(region skills/workflow/ci.md '**A rebase conflict.**' '**Watching the checks.**')")" 'merge --abort'
 for rule in 'Bash(git merge --no-edit origin/<B>)' 'Bash(git merge --abort)' 'Bash(git stash pop *)' \
   'Bash(git -C <S> merge --no-edit origin/<B>)' 'Bash(git -C <S> merge --abort)'; do
   has "init" "$init" "$rule"

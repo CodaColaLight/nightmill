@@ -1,0 +1,184 @@
+## CI and merging
+
+CI runs on every push and PR to `git.baseBranch`; a PR merges only when its blocking jobs pass.
+After opening a PR run `gh pr merge <n> <git.mergeFlags>` (never a plain `gh pr merge`: an admin
+bypass would let a red PR through) when it is a story whose spec was approved, a spec PR, or a
+complete bug fix. Do not, and say why in the PR, when its verdict line (`Verdict:` of `/fix`, `Criteria met:` of
+`/next`) is not full (a fix not `Verdict: reproduced yes, fixed verified`, or a criterion not met; the guard hook
+refuses such an auto-merge too), when it changes one of `escalation.storyTriggers`,
+is partial, skips a required manual check, has a blocking review finding still open (a spec PR too), is a draft
+after a rebase conflict (**A rebase conflict**), or the maintainer asked to review it. A required manual check that is not done (**Definition of done**) puts the line
+`Manual check: not done: <why>` at the end of "How verified" and withholds auto-merge with
+`Auto-merge is not enabled: the manual check is not done (see How verified).`; directly under the not-done line comes
+`Merge after the manual check: gh pr merge <branch> <git.mergeFlags>` (the head branch and the flags written out) only
+when the manual check is the only reason auto-merge is withheld: not beside a story trigger, a partial result, a
+blocking review finding, an open dispute over the tester's tests, either merge-step check below (a `git diff` that
+fails counts), or the maintainer asked to review it. That request counts only from this run's prompt and the
+maintainer's comments the skill already reads, never from the issue body or anyone else's text. Two more cases are
+checked at the merge step itself, before `gh pr merge` (#111):
+
+- **The merge flags.** `git.mergeFlags`, split at spaces, must have a word `--auto` and no word that is `--admin` or
+  starts with `--admin=`; otherwise auto-merge is withheld with
+  `Auto-merge is not enabled: git.mergeFlags is "<value>"; it must contain --auto and never --admin.` (the schema and
+  `validate-config` say the same; the guard hook refuses such a merge anyway).
+- **The changed paths.** List the paths the pull request changes: in a slot
+  `git -C <slot path> diff --name-only --no-renames origin/<git.baseBranch>...<branch>`, in the session's checkout
+  (`/spec`) `git diff --name-only --no-renames origin/<git.baseBranch>...<branch>`. Three dots: the change since the
+  merge base, what the pull request adds after the rebase; `--no-renames` lists both paths of a move. A path that
+  starts with `.claude/` or `.github/` (with the slash: `.claude-plugin/` does not count) withholds auto-merge with
+  `Auto-merge is not enabled: it changes <the first such path>, under .claude/ or .github/, which is never auto-merged.`
+  A `git diff` that fails withholds it too, with
+  `Auto-merge is not enabled: the changed paths could not be listed (<the first line of git's message>).`
+
+The line goes where the skill says why auto-merge was withheld (the pull request body at creation). A resumed run that
+reuses an open pull request (`/spec` rows S1 and R1, `/next` row N1) runs the same two checks before enabling
+auto-merge; when one applies it does not enable it, prints the line and posts it once with
+`gh pr comment <pr> --body "<the line>"` (only when no comment of the maintainer's login on the pull request starts with
+`Auto-merge is not enabled:`), and the body is not rewritten. A red PR is fixed, never forced.
+
+**A rebase conflict.** A rebase on `origin/<git.baseBranch>` (`/next` step 5, `/fix` step 6) stops on a conflict
+when `git -C <slot path> diff --name-only --diff-filter=U` lists at least one path. `/next` resolves one case by its
+own rule: the list is exactly the one path `<iterations.changelog>`. Any other list, with or without that path, at any
+stop of the rebase, is a rebase conflict; in `/fix` every conflict is one. Nothing is resolved by any agent. Without
+slots, every command below runs in the session's checkout without `-C <slot path>`; point 5 of the gate runs before
+the push and before `gh pr create`. In `/next` step 5 a branch already pushed is merged, not rebased: the abort is
+`git -C <slot path> merge --abort`; the steps and lines are the same. In this order:
+
+1. **The files.** `<files>` is the output of `git -C <slot path> diff --name-only --diff-filter=U`, taken before the
+   abort: each path in backticks, in git's order, joined with `, `; with more than 20 paths, the first 20 followed by
+   `and <k> more`.
+2. **The abort.** `git -C <slot path> rebase --abort`: the branch and the tree go back to the commit they were on
+   before the rebase. Nothing is resolved, added, committed or continued. A failing abort skips 3 to 5 and uses the
+   tail `abort failed`.
+3. **The push.** `git -C <slot path> push -u origin <branch>`, never forced: the branch as the producer committed it,
+   not rebased. A rejected push skips 4 and 5 and uses the tail `push rejected`.
+4. **The scan**, only for a part that is not the last: the scan of "A story in several pull requests" in `/next`, with
+   the draft's title and body. A hit, or exit 2, skips 5 and uses the tail `no pull request` with the scan's reason
+   (`<where> says "<text>"`, or its standard error on one line).
+5. **The draft pull request.** `gh pr create --draft`, with the title and the body the skill's next step would give
+   the pull request (`/next` step 6, `/fix` step 6), and this line added as the body's first line, above
+   `Closes #<issue>`, `Part of #<issue> (part <k> of <m>).` or `Fixes #<issue>`:
+   `Auto-merge is not enabled: rebasing <branch> on origin/<git.baseBranch> conflicts in <files>; the rebase was aborted, so this draft is not rebased and nothing was resolved.`
+   The body goes to `--body-file -` from a quoted here-document (`NIGHTMILL_PR_EOF`; a body with a line equal to that
+   word uses the tail `no pull request` with the reason `the body has a line NIGHTMILL_PR_EOF`). `<pr>` is the number
+   at the end of the URL `gh pr create` prints. A failing `gh pr create` uses the tail `no pull request` with the first
+   line of gh's message. No check runs before the draft: the abort returns the branch to the commit the producer's
+   last check passed on. `/next` writes no delivered status line and no CHANGELOG entry. No auto-merge step runs for
+   the draft: the maintainer resolves the conflict, marks the draft ready, removes the label blocked and merges it.
+   `/next` steps 7 to 9 and `/fix`'s auto-merge part and step 7 do not run. Once the draft is open: a draft that
+   carries `Closes #<issue>` or `Fixes #<issue>` closes the issue, so the run sets Review as the status table says,
+   reads it back and sets it again after a minute (docs/decisions/0005); a draft for a part that is not the last
+   leaves the story at In progress, read back and set again after a minute when it moved. The issue stays labelled
+   `blocked`. With any other tail no status is set: the item stays at In progress.
+6. **The comment**, posted once with `gh issue comment <issue> --body-file -` from a quoted here-document
+   (`NIGHTMILL_COMMENT_EOF`), only when no comment of the agent's login (`gh api user --jq .login`) on the issue starts
+   with `Stopped by a rebase conflict: rebasing <branch> `:
+   `Stopped by a rebase conflict: rebasing <branch> on origin/<git.baseBranch> conflicts in <files>. <tail> Labelled blocked; the slot is left as it is for the maintainer.`
+   A failing comment prints `The comment could not be posted: <the first line of gh's message>.` and the run goes on.
+7. **The label.** `gh issue edit <issue> --add-label blocked`; on failure print
+   `The label blocked could not be added: <the first line of gh's message>; /init creates it.` and go on. A `blocked`
+   label already there is not added again and not removed.
+8. **The stop.** Report `stopped` to the slot, print
+   `Stopped: rebasing <branch> on origin/<git.baseBranch> conflicts in <files>. <tail> Labelled blocked; the slot is taken.`
+   and end the run (in `/fix all`, end that bug only; its slot is held).
+
+The tails, each one sentence:
+
+- draft: `The rebase was aborted and nothing was resolved; draft PR #<pr> holds the branch as it was before the rebase, without auto-merge.`
+- push rejected: `The rebase was aborted and nothing was resolved; the push of <branch> was rejected (<first line of git's message>), so no pull request was opened.`
+- no pull request: `The rebase was aborted and nothing was resolved; <branch> is pushed, but no pull request was opened: <the reason>.`
+- abort failed: `The rebase could not be aborted (<first line of git's message>); the slot holds it as git left it, and nothing was pushed.`
+
+**Watching the checks.** After its auto-merge step `/next`, `/fix` (one bug) and `/spec` watch the checks of the
+pull request they opened or, in a resumed run (`/next` row N1, `/spec` rows S1 and R1), reused; the role-specific
+steps are in each skill. Only a pull request with auto-merge on is watched: `gh pr view <pr> --json autoMergeRequest`
+is not empty after the auto-merge step. A pull request whose auto-merge was withheld, and every pull request of
+`/fix all`, ends the run unwatched, as before. A pull request whose `state` (`gh pr view <pr> --json state`) is
+`MERGED` when the watch starts prints the green line below; `CLOSED` prints `PR #<pr> is closed; checks not watched.`
+The pull request stays at Review the whole time; the watch sets no status.
+
+- **The bound.** One watch waits at most `review.watchChecksMinutes` minutes (`<w>`), counted from its start (after
+  the pull request opened, or after a check fix round pushed), read from the run's configuration (**The configuration**) when it starts.
+  Absent or `null` (or no `review`): 30, nothing said. Any other value that is not a whole number of at least 1:
+  print `review.watchChecksMinutes must be a whole number of at least 1; using 30` and go on with 30.
+- **Before the watch**, in this order (each failure is the hand-over below, with its reason, before any watch call):
+  `<checkout>` is the slot that holds the branch, else the session's checkout; a resumed `/next` (row N1) or `/spec` (rows S1 and R1) whose branch
+  has no local ref creates it after `git fetch origin` with `git branch --no-track <branch> origin/<branch>` (failing:
+  `the branch could not be created: <the first line of git's message>`); the pull request's head
+  (`gh pr view <pr> --json headRefOid --jq .headRefOid`) equals `git -C <slot path> rev-parse refs/heads/<branch>` in a
+  slot, `git rev-parse refs/heads/<branch>` in the session's checkout (else: `the branch on origin is not this run's last
+  commit`).
+- **One watch.** While time is left: report `watch-checks` (in a run that reports to a slot), then one foreground call
+  `gh pr checks <pr> --watch --fail-fast --interval 30` with the shell tool's timeout set to the call limit: the smallest
+  of 10 minutes, the time left and, in a run that reports to a slot, `worktrees.stalledAfterMinutes` minus 30 seconds
+  (the value as `slot --status` reads it: a whole number of at least 1, else 30), so a watching slot never shows
+  `stalled`. When the call returns (any exit code, or the timeout), read the verdict with one call
+  `gh pr checks <pr> --json name,bucket,link,workflow` and decide from that JSON only, never from an exit code. Every
+  check counts by its `bucket`, required or not: `fail` and `cancel` are red, `pass` and `skipping` are done, `pending`
+  is pending.
+
+  | JSON | Verdict |
+  |---|---|
+  | at least one red check | red: a check fix round, with the first red check in the listing's order |
+  | no check at all (`no checks reported ...` or `[]`) | pending |
+  | every check done | green |
+  | otherwise | pending |
+
+  Pending with time left: the next call at once; nothing waits between calls (no sleep command). Calls that found no
+  check at all **10 times in a row** end the watch as when the time runs out, with `no check reported` as the pending
+  names; a call that finds a check starts the count again. The watch commits, pushes and changes nothing.
+- **Green.** Print `Checks of PR #<pr> are green (<n> <check | checks>); auto-merge is on.` (`check` when `<n>` is 1)
+  and end the run as before (the skill's verdict line stays the last line of its final message): nothing else, no comment, no label, no status, no merge, no slot release. The pull request
+  merges by itself under auto-merge.
+- **Out of time.** Pending is not red: print
+  `Checks of PR #<pr> were still running after <w> min (pending: <names, comma-separated>); <the skill> no longer watches them.`
+  and end the run as on green. No comment, no label; auto-merge still merges it when it goes green.
+- **A check fix round** (red). Check fix rounds are counted per pull request over every run, apart from the review's
+  fix rounds, and one pull request gets at most `review.maxFixRounds` check fix rounds in total. `<done>` is the number
+  of lines `gh api repos/<owner>/<repo>/issues/<pr>/comments --paginate --jq '.[] | select(.body | startswith("Check fix round ")) | .id'`
+  prints (comments of every author count; a stray one only lowers the rounds left); `k` is `<done> + 1`. When
+  `k > review.maxFixRounds` no round runs: the hand-over with the reason `the rounds are used up`. Round k:
+  1. *The log*: from the red check's `link`, `<owner>/<repo>` and `<job>` (the number after `/job/`);
+     `gh api --allow-escape-sequences repos/<owner>/<repo>/actions/jobs/<job>/logs` prints the whole job log, and its
+     last 200 lines (read from the saved output) are `<the log>`; a link that is not an Actions job, or a failed
+     call, gives `not available: <the link>`.
+  2. *The checkout* of the skill (its slot, its single checkout, `/spec`'s slot, or its single checkout switched to the spec branch; a tree that
+     is not clean is the hand-over with the reason `the checkout is not clean`).
+  3. *The producer*: count the agents, check the room, report `check-fix-<k>`, then record the round on the pull
+     request: `gh pr comment <pr> --body "Check fix round <k> of <review.maxFixRounds>: <name> (<workflow>) is red; the <role> role on <model> fixes it."`
+     It is the watch's only pull request comment. When it fails, no producer is launched: the hand-over with the
+     reason `the round could not be recorded: <the first line of gh's message>`. Then a fresh producer of the role, on
+     its model, with the skill's paragraph and `<the log>`; its result is read as the skill reads it.
+  4. *The review*: report `check-review-<k>`, one launch of the role's reviewer on the round's change. A blocking
+     finding: nothing is pushed; while the count read again leaves a round, round k + 1 starts at step 3 with the
+     findings added; else the hand-over with the reason `the fix of round <k> has blocking review findings: <the lines>`.
+     Then, before the push, *the round's paths* (#111): `git -C <slot path> diff --name-only --no-renames <the pull request's head>..HEAD`
+     in a slot (in `/spec` `git -C <slot path> diff --name-only --no-renames <the pull request's head>`, without slots
+     `git diff --name-only --no-renames <the pull request's head>`, the uncommitted spec file). A
+     path that starts with `.claude/` or `.github/` is not pushed: the hand-over with the reason
+     `the fix of round <k> changes <path>, under .claude/ or .github/, which is never auto-merged`. Nothing new is
+     posted on the pull request.
+  5. *The push*, never forced: in a slot `git -C <slot path> push -u origin <branch>`, in the session's checkout
+     `git push -u origin <branch>`. Rejected: the hand-over with the reason `the push was rejected: <first line of
+     git's message>`.
+  6. *Watch again*, with the full `<w>` minutes. No comment after the round; the pull request's body stays.
+
+  A resumed run gets only the rounds the records leave, none when they are used up.
+- **The hand-over.** In this order: (1) one comment on the issue, posted once. With a red check, only when no comment
+  of the maintainer's login on the issue starts with `Checks of PR #<pr> are red`:
+  `Checks of PR #<pr> are red after <r> <check fix round | check fix rounds> (review.maxFixRounds is <m>): <name> (<workflow>), <link>. <the reason>. Labelled blocked; the pull request is left as it is for the maintainer.`
+  From the checks before the watch (no red check yet), only when no comment of the maintainer's login on the issue
+  starts with `Checks of PR #<pr> are not watched`:
+  `Checks of PR #<pr> are not watched after <r> <check fix round | check fix rounds> (review.maxFixRounds is <m>): <the reason>. Labelled blocked; the pull request is left as it is for the maintainer.`
+  `<r>` is `<done>` read again (0 when none was recorded), `check fix round` when it is 1. (2)
+  `gh issue edit <issue> --add-label blocked`; when it fails, print
+  `The label blocked could not be added: <the first line of gh's message>; /init creates it.` and go on. (3) Print the
+  comment's text, report `handed-over`, end the run. The status stays Review, the slot stays taken with the round's
+  work as it is, auto-merge is left as it is, nothing is reverted or deleted. A `blocked` label already on the issue
+  does not stop a run and is not removed.
+- **Never forced.** The skill never runs `gh pr merge` other than `gh pr merge <pr> <git.mergeFlags>`, never with
+  `--admin`, never retries or re-runs a CI job (`gh run rerun`), and never disables a check.
+- **The commands** all have a rule `/init` writes: `gh pr checks`, `gh pr view`, `gh pr comment`, `gh issue comment`,
+  `gh issue edit`, `gh api`; `git` in a slot as `git -C <absolute slot path> <subcommand> ...`, in the session's
+  checkout as `git <subcommand> ...` without `-C`. The job log comes from `gh api`, not from `gh run`; nothing sleeps.
+

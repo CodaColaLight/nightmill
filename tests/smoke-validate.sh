@@ -324,7 +324,7 @@ case "$out" in *format*) ;; *) fail "the lint did not name the keyword: $out" ;;
 echo "== the lint notices a role the workflow skill does not name"
 cp_dir2="$tmp/repocopy2"; mkdir -p "$cp_dir2"
 ( cd "$here" && tar -cf - --exclude=.git . ) | ( cd "$cp_dir2" && tar -xf - )
-sed 's/fixer/fix-er/g' "$cp_dir2/skills/workflow/SKILL.md" > "$cp_dir2/w.tmp" && mv "$cp_dir2/w.tmp" "$cp_dir2/skills/workflow/SKILL.md"
+sed 's/fixer/fix-er/g' "$cp_dir2/skills/workflow/roles.md" > "$cp_dir2/w.tmp" && mv "$cp_dir2/w.tmp" "$cp_dir2/skills/workflow/roles.md"
 if out=$(cd "$cp_dir2" && bash tests/lint.sh 2>&1); then fail "the lint accepted a workflow skill without the fixer role"; fi
 case "$out" in *fixer*) ;; *) fail "the lint did not name the role: $out" ;; esac
 

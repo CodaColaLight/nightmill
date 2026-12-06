@@ -20,6 +20,13 @@ configuration disagree, the configuration wins. The process rules are in the `wo
 skill is the step list. The rules of a retrospective are in `docs/specs/iteration-100-retrospective.md` of nightmill
 (decisions 13 to 15).
 
+**Workflow sections.** The rules this skill cites from the `workflow` skill are in its section files. Read each with
+the Read tool once per run, at the point named here and not earlier; a run that never reaches a point does not read
+its file, and a run resumed at a later step reads, before that step, each file whose point lies before it:
+- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/asking.md` ("Asking the maintainer"): before the run's first question.
+- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/parallel.md` ("Parallel work"): before the first gate call.
+- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/roles.md` ("Agent roles and models"): before step 6.
+
 A retrospective runs only when the maintainer types `/nightmill:retro`: no driver step, no schedule and no model
 starts it (the flag `disable-model-invocation: true` above). It reviews the base branch as a whole and files what it
 finds as stories in Backlog; it sets no board status, and the stories go through `/nightmill:spec` like any other.

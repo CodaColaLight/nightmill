@@ -1179,7 +1179,7 @@ lint_break mapplugin tests/check.sh '/^shared \.claude-plugin\/plugin\.json$/d' 
 
 # the skills, the agents and the README name the .sh form only (#364): the section of tests/lint.sh, each rule broken once
 lint_break shskill skills/status/SKILL.md 's#bash "\${CLAUDE_PLUGIN_ROOT}/scripts/status.sh"#powershell -NoProfile -ExecutionPolicy Bypass -File "${CLAUDE_PLUGIN_ROOT}/scripts/status.sh"#' 'names the PowerShell form of a script'
-lint_break shflag skills/workflow/SKILL.md 's/--capacity --porcelain/-Capacity -Porcelain/' 'names the PowerShell form of a script (-Capacity'
+lint_break shflag skills/workflow/parallel.md 's/--capacity --porcelain/-Capacity -Porcelain/' 'names the PowerShell form of a script (-Capacity'
 lint_break shreadme README.md 's#bash scripts/load.sh \[--porcelain\]#bash scripts/load.sh -Porcelain#' 'README.md:'
 grep -qF 'names the PowerShell form of a script' <<<"$out" || fail "lint shreadme: no 'names the PowerShell form of a script' in: $out"
 # the init section: init writes no PowerShell allow rule (#364)
