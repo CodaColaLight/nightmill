@@ -6,6 +6,8 @@
 # through <d>/var, so git's spelling holds /private/var/ and the shell's holds /var/. No "run-check quiet" case may fail.
 # SMOKE_SLOT_FILE points it at another copy of the file.
 set -uo pipefail
+# The /private/var spelling is a macOS one, and the whole smoke-slot.sh takes 17 minutes in Git Bash: skip it there.
+case $(uname -s) in MINGW*|MSYS*|CYGWIN*) echo "skip: the /private/var spelling is a macOS one; not run in Git Bash"; exit 0 ;; esac
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 file=${SMOKE_SLOT_FILE:-$here/tests/smoke-slot.sh}
 d=$(mktemp -d "${TMPDIR:-/tmp}/nightmill-private-var.XXXXXX") || exit 1
