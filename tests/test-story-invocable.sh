@@ -19,7 +19,7 @@ if [ "$flag" != yes ]; then
   exit 0
 fi
 
-for f in "$root"/skills/*/SKILL.md; do
+for f in "$root"/skills/*/*.md; do
   [ "$f" = "$story" ] && continue
   rel=${f#"$root"/}
   while IFS= read -r hit; do

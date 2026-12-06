@@ -25,7 +25,7 @@ while IFS= read -r line; do
 done < <(git ls-files -s scripts)
 
 # (b) every quoted call of a plugin script has an interpreter in front
-for f in skills/*/SKILL.md agents/*.md; do
+for f in skills/*/*.md agents/*.md; do
   [ -f "$f" ] || continue
   while IFS= read -r hit; do
     [ -n "$hit" ] || continue

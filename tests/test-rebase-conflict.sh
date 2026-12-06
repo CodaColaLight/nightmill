@@ -79,10 +79,13 @@ if [ -f "$N" ]; then
 fi
 s5=$(join "$s5")
 f6=$(join "$(region "$F" '6. **Push, then open a PR.**' '7. ')")
+# iteration 110 (#537): row N1 of "Resuming a story" is in skills/next/resume.md
 n1=''
-while IFS= read -r line || [ -n "$line" ]; do
-  case "$line" in '| N1 |'*) n1=$(join "$line"); break ;; esac
-done < "$N"
+if [ -f skills/next/resume.md ]; then
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in '| N1 |'*) n1=$(join "$line"); break ;; esac
+  done < skills/next/resume.md
+fi
 
 echo "== rule order"
 before "rule order 1" "$rule" 'diff --name-only --diff-filter=U' 'rebase --abort'

@@ -652,7 +652,10 @@ for w in 'Bash(git push *)' 'Bash(git push:*)' 'Bash(git *)' 'Bash(git:*)' 'Bash
 done
 if grep -qE 'Bash\([^)]*slot-\* ' "$ini"; then echo "FAIL: $ini has a slot-* wildcard inside a Bash( rule"; fail=1; fi
 # the skills' slot git commands each have a B rule
-for f in skills/next/SKILL.md skills/fix/SKILL.md skills/spec/SKILL.md agents/tester.md; do
+for f in skills/next/SKILL.md skills/fix/SKILL.md skills/spec/SKILL.md agents/tester.md \
+           skills/next/resume.md skills/next/parts.md skills/next/extra-round.md \
+           skills/fix/fast-lane.md skills/fix/extra-round.md skills/fix/batch.md \
+           skills/spec/resume.md skills/spec/extra-round.md; do  # iteration 110 (#537): and the reference files
   while IFS= read -r c; do
     sub=${c##* }
     case "$c" in
@@ -668,8 +671,8 @@ for f in skills/next/SKILL.md skills/fix/SKILL.md skills/spec/SKILL.md agents/te
     grep -qF -- "git -C <S> $sub" "$ini" || { echo "FAIL: $f runs git -C <slot> $sub, which no Run permissions rule covers"; fail=1; }
   done < <(grep -oE 'git -C <slot( path)?> (stash [a-z]+|reset (--mixed|-q)|[a-z-]+)' "$f" | sort -u)
 done
-# every script call is the one form the rule matches
-for f in skills/*/SKILL.md; do
+# every script call is the one form the rule matches (iteration 110: in every Markdown file of the skill folders)
+for f in skills/*/*.md; do
   while IFS= read -r m; do
     case "$m" in
       bash\ \"*.sh\") ;;
@@ -961,9 +964,11 @@ if [ -z "$tp_agent" ] || [ "$tp_agent" != "$tp_fix" ]; then
   echo "FAIL: the 'Test paths:' line differs between $ta and $fx"; fail=1
 fi
 for w in 'nightmill:tester' 'roles.tester.model' 'verification.benchRule' 'status --porcelain --untracked-files=all' \
-         'diff --name-only origin/<git.baseBranch>..HEAD' '-m "Tester files for #<issue>: <title>"' 'write-tests'; do
+         'diff --name-only origin/<git.baseBranch>..HEAD' 'write-tests'; do
   grep -qF -- "$w" "$fx" || { echo "FAIL: $fx does not mention the tester item: $w"; fail=1; }
 done
+# iteration 110 (#537): the batch's commit of the tester's files is in skills/fix/batch.md
+grep -qF -- '-m "Tester files for #<issue>: <title>"' skills/fix/batch.md || { echo "FAIL: skills/fix/batch.md does not mention the tester item: -m \"Tester files for #<issue>: <title>\""; fail=1; }
 
 echo "== the tester's tests are guarded"
 # The implementer and the fixer may not change the tester's files (iteration 27): the session records every tester
@@ -1102,7 +1107,10 @@ done
 for w in 'scripts/room.sh' 'Stopped: '; do
   grep -qF -- "$w" skills/workflow/SKILL.md || { echo "FAIL: skills/workflow/SKILL.md does not say: $w"; fail=1; }
 done
-for s in skills/next/SKILL.md skills/fix/SKILL.md skills/spec/SKILL.md; do
+for s in skills/next/SKILL.md skills/fix/SKILL.md skills/spec/SKILL.md \
+           skills/next/resume.md skills/next/parts.md skills/next/extra-round.md \
+           skills/fix/fast-lane.md skills/fix/extra-round.md skills/fix/batch.md \
+           skills/spec/resume.md skills/spec/extra-round.md; do  # iteration 110 (#537): and the reference files
   for w in room.sh roomMin; do
     if grep -qF -- "$w" "$s"; then echo "FAIL: $s names $w (the rule lives in the workflow skill only)"; fail=1; fi
   done
@@ -1646,7 +1654,7 @@ sh_only_report() { # sh_only_report <file> <scan output>
     echo "FAIL: $1:${so_l%%:*} names the PowerShell form of a script (${so_l#*:}); name the .sh form only (#364)"; fail=1
   done <<<"$2"
 }
-for so_f in skills/*/SKILL.md; do sh_only_report "$so_f" "$(sh_only_scan skill "$so_f" '')"; done
+for so_f in skills/*/*.md; do sh_only_report "$so_f" "$(sh_only_scan skill "$so_f" '')"; done
 for so_f in agents/*.md; do [ -f "$so_f" ] && sh_only_report "$so_f" "$(sh_only_scan agent "$so_f" '')"; done
 sh_only_report README.md "$(sh_only_scan user README.md '## Developing nightmill')"
 
@@ -1656,12 +1664,21 @@ echo "== text from issues is data"
 # comments only from the maintainer's login (gh api user --jq .login, no config key); /next compares lastEditedAt with
 # the maintainer's "Waiting for approval." comment. The commands and the line stay; the wording of the rule is the
 # manual check's (iteration 73). Whitespace and line breaks do not matter (the text is joined before it is searched).
-for f in skills/spec/SKILL.md skills/next/SKILL.md skills/fix/SKILL.md; do
+# iteration 110 (#537): the unfiltered-comments forbid runs on the three cores and the eight reference files; the
+# require of a read step only where a read step stands (the cores and three reference files).
+for f in skills/spec/SKILL.md skills/next/SKILL.md skills/fix/SKILL.md \
+         skills/next/resume.md skills/next/parts.md skills/next/extra-round.md \
+         skills/fix/fast-lane.md skills/fix/extra-round.md skills/fix/batch.md \
+         skills/spec/resume.md skills/spec/extra-round.md; do
+  [ -f "$f" ] || { echo "FAIL: $f does not exist"; fail=1; continue; }
   flat=$(tr '\n' ' ' < "$f" | sed -E 's/ +/ /g')
   # the read step no longer hands every comment of the issue to the agent
-  case "$flat" in
-    *'gh issue view'*'--json'*) ;;
-    *) echo "FAIL: $f has no 'gh issue view ... --json' read step"; fail=1 ;;
+  case "$f" in
+    */SKILL.md|skills/next/parts.md|skills/fix/batch.md|skills/spec/resume.md)
+      case "$flat" in
+        *'gh issue view'*'--json'*) ;;
+        *) echo "FAIL: $f has no 'gh issue view ... --json' read step"; fail=1 ;;
+      esac ;;
   esac
   if printf '%s\n' "$flat" | grep -E 'gh issue view [^`]*--json[^`]*comments' >/dev/null; then
     echo "FAIL: $f reads the issue with the unfiltered comments field (every author's comment reaches the agent)"; fail=1
@@ -1845,7 +1862,7 @@ echo "== /fix all runs bugs in parallel"
 # overlapping bugs that wait, the pause flag at each start, the Stopped line with the two lists, and one table at the end.
 # The keys, the flags, the commands and the header of the result table stay (scripts/drive.sh:275 reads its column 6);
 # the wording of the batch is the manual check's (iteration 73).
-fx=skills/fix/SKILL.md
+fx=skills/fix/batch.md  # iteration 110 (#537): batch mode is a reference file of /fix
 for w in 'parallel.fixAllMaxBugs' 'parallel.hotFiles' 'parallel.doNotPair' 'git.mergeFlags' '--abandon' '--json headRefOid' \
          '--untracked-files=all' '| Bug | Result | PR | Slot | Cause or reason | Verified |'; do
   grep -qF -- "$w" "$fx" || { echo "FAIL: $fx does not say the /fix all item: $w"; fail=1; }
@@ -1879,6 +1896,11 @@ echo "== the fast lane of /fix"
 # paths, touches a hot file, needs a story trigger or is partial goes the long way. The checks live in
 # tests/test-fast-lane.sh.
 bash tests/test-fast-lane.sh "$PWD" || fail=1
+
+echo "== rare paths are read only when the run takes them (iteration 110)"
+# Iteration 110 (#537): /next, /fix and /spec keep the steps of their rare paths in reference files beside SKILL.md,
+# each named by a **Rare path:** sentence of its core. The checks live in tests/test-rare-paths.sh.
+bash tests/test-rare-paths.sh "$PWD" || fail=1
 
 echo "== a spec stays within its size limit"
 # Iteration 71 (#347): iterations.maxSpecLines; the checks live in tests/test-spec-size-limit.sh.
@@ -1989,11 +2011,14 @@ pr_bullet() { # pr_bullet <file> <text>: the bullet (a line starting "- " and th
     END { flush(); if (!found) exit 1 }' "$1" | tr '\n' ' ' | sed -E 's/ +/ /g'
 }
 pr_need skills/next/SKILL.md \
-  'parts.sh" --spec' 'Iteration <N>, part <k> of <m>:' '<git.featurePrefix><N>-p<k>-' \
-  'Part of #<issue>' 'parts.sh" --scan' 'must not close it, but' \
-  'the status stays In progress: read it back' 'Closes #<issue>' \
-  'N2a' 'Resuming #<n> at part' \
+  'parts.sh" --spec' '<git.featurePrefix><N>-p<k>-' \
+  'Part of #<issue>' 'parts.sh" --scan' \
+  'the status stays In progress: read it back' 'Closes #<issue>' 'N2a'
+# iteration 110 (#537): the texts of the rare paths are in their reference files
+pr_need skills/next/parts.md \
+  'Iteration <N>, part <k> of <m>:' 'must not close it, but' \
   'is closed, but only part <k> of <m> has merged (PR #<pr>); the rest of the story is not done. Fix: gh issue reopen <n>, then /next <n>.'
+pr_need skills/next/resume.md 'Resuming #<n> at part'
 pr_need skills/spec/SKILL.md '## Pull requests' 'parts.sh" --spec'
 pr_need skills/status/SKILL.md 'stale: closed after part'
 pr_need skills/workflow/SKILL.md \
@@ -2053,7 +2078,12 @@ echo "== the check runs quiet in a slot"
 # iteration 109 (#536): the skills write the check in a slot with --quiet, and the files that carry the rule say it
 for f in skills/check/SKILL.md skills/next/SKILL.md skills/fix/SKILL.md; do
   qocc=$(grep -oE -- '--run-check --slot <n>( --affected)?( --quiet)?' "$f" || true)
-  [ -n "$qocc" ] || { echo "FAIL: $f does not name the check in a slot (--run-check --slot <n>)"; fail=1; continue; }
+  [ -n "$qocc" ] || { echo "FAIL: $f does not name the check in a slot (--run-check --slot <n>)"; fail=1; }
+done
+# iteration 110 (#537): every occurrence in every Markdown file of the three skills, the reference files included
+for f in skills/check/*.md skills/next/*.md skills/fix/*.md; do
+  qocc=$(grep -oE -- '--run-check --slot <n>( --affected)?( --quiet)?' "$f" || true)
+  [ -n "$qocc" ] || continue
   while IFS= read -r c; do
     case "$c" in
       *' --quiet') ;;

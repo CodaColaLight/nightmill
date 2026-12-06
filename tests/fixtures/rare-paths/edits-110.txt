@@ -1,0 +1,49 @@
+next	-	   `^Iteration <N>: criterion ([1-9][0-9]*) of ([1-9][0-9]*)( not met)?: ` records criterion `<k>` as met or not met,
+next	-	matches the pattern of "The checkpoint resume", step 2, records criterion `<k>` as met or not met, and a later subject
+next	-	of the same `<k>` replaces an earlier one, as there. A criterion of the run with no matching subject is not met: a
+next	+	  **Rare path:** when the issue named by number is closed (`gh issue view <n> --json state --jq .state` prints
+next	+	  `CLOSED`) or its status is Done, read `${CLAUDE_PLUGIN_ROOT}/skills/next/parts.md` ("A story in several pull
+next	+	  requests") before the check for an issue closed too early; a run that does not take that path does not read it.
+next	+	  **Rare path:** when the story is at In progress or Review, or the check for an issue closed too early sends it to a
+next	+	  row of "Resuming a story", read `${CLAUDE_PLUGIN_ROOT}/skills/next/resume.md` ("Resuming a story") before the first
+next	+	  step of that path; a run that does not take that path does not read it.
+next	+	   **Rare path:** when that command prints `parts <m>` with `<m>` from 2 to 9, read
+next	+	   `${CLAUDE_PLUGIN_ROOT}/skills/next/parts.md` ("A story in several pull requests") before the part line; a run that
+next	+	   does not take that path does not read it.
+next	+	   **Rare path:** when the maintainer answers `extra round` to the proposal of the final message in the same session
+next	+	   (typed, or the `Extra round` option), or chooses a resolution in every `Finding <i>` dialog of the decision case,
+next	+	   read `${CLAUDE_PLUGIN_ROOT}/skills/next/extra-round.md` ("The extra review round") before the first step of that
+next	+	   path; a run that does not take that path does not read it.
+next	+	The steps of rare paths are in reference files beside this one: each is named by a **Rare path:** sentence where its
+next	+	path begins, and a run reads it only when it takes that path. A section this text calls "below" or "above" may be in
+next	+	one of them. A reference file is read as it is written: where it writes the plugin folder as a variable, use the
+next	+	plugin folder of the path that names the file.
+next	+	   the pattern of "The criteria line" ("How it is derived", in SKILL.md) records criterion `<k>` as met or not met,
+next	+	matches `^Iteration <N>: criterion ([1-9][0-9]*) of ([1-9][0-9]*)( not met)?: ` records criterion `<k>` as met or not met, and a later subject
+next	+	of the same `<k>` replaces an earlier one. A criterion of the run with no matching subject is not met: a
+fix	+	**Rare path:** when this run's argument is `all`, read `${CLAUDE_PLUGIN_ROOT}/skills/fix/batch.md` ("Batch mode:
+fix	+	`/fix all`") before step 1; a run that does not take that path does not read it.
+fix	+	   **Rare path:** when the base-branch configuration has the key `review.fastLane` (any value), read
+fix	+	   `${CLAUDE_PLUGIN_ROOT}/skills/fix/fast-lane.md` ("The fast lane") before the lane line; a run that does not take
+fix	+	   that path does not read it.
+fix	+	   **Rare path:** with one bug, when the maintainer answers `extra round` to the proposal of the final message in the
+fix	+	   same session (typed, or the `Extra round` option), or chooses a resolution in every `Finding <i>` dialog of the
+fix	+	   decision case, read `${CLAUDE_PLUGIN_ROOT}/skills/fix/extra-round.md` ("The extra review round") before the first
+fix	+	   step of that path; a run that does not take that path does not read it.
+fix	+	The steps of rare paths are in reference files beside this one: each is named by a **Rare path:** sentence where its
+fix	+	path begins, and a run reads it only when it takes that path. A section this text calls "below" or "above" may be in
+fix	+	one of them. A reference file is read as it is written: where it writes the plugin folder as a variable, use the
+fix	+	plugin folder of the path that names the file.
+spec	+	  **Rare path:** when the story named by number is at Spec or Spec review, read
+spec	+	  `${CLAUDE_PLUGIN_ROOT}/skills/spec/resume.md` ("Resuming a story") before the first step of that path; a run that
+spec	+	  does not take that path does not read it.
+spec	+	   **Rare path:** when the maintainer answers `extra round` to the proposal of step 6 in the same session (typed, or
+spec	+	   the `Extra round` option), or chooses a resolution in every `Finding <i>` dialog of the decision case, read
+spec	+	   `${CLAUDE_PLUGIN_ROOT}/skills/spec/extra-round.md` ("The extra review round") before the first step of that path; a
+spec	+	   run that does not take that path does not read it.
+spec	+	  The three lines of `/next` are in `${CLAUDE_PLUGIN_ROOT}/skills/next/resume.md`, under "A run that is visibly at
+spec	+	  work is never joined".
+spec	+	The steps of rare paths are in reference files beside this one: each is named by a **Rare path:** sentence where its
+spec	+	path begins, and a run reads it only when it takes that path. A section this text calls "below" or "above" may be in
+spec	+	one of them. A reference file is read as it is written: where it writes the plugin folder as a variable, use the
+spec	+	plugin folder of the path that names the file.

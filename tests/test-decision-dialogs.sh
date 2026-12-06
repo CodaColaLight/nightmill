@@ -91,7 +91,7 @@ need "$INIT" 'Dialog `Plan`:'
 need "$W" 'Dialog `Extra round`:' 'Dialog `Finding <i>`:'
 
 echo "== the blocks: costs, 1 to 3 options, a header of at most 12 characters, the recommendation, no merge"
-for f in skills/*/SKILL.md; do
+for f in skills/*/*.md; do  # iteration 110 (#537): the reference files too
   out=$(awk -v f="$f" '
     function close_block() {
       if (inb && (n < 1 || n > 3)) print "FAIL: " f ": the Dialog line \"" hdr "\" is followed by " n " option lines, not 1 to 3"
@@ -143,7 +143,7 @@ need_sec "$W" "$SEC" 'Answer in the chat' 'Answer with the number or the label, 
 echo "== a finding that needs a decision is asked and the run goes on with the answer"
 need "$W" 'Decided by the maintainer: <label>: <description>' 'the answers are its acceptance' \
   'No extra round: PR #<pr> stays as it was opened, with auto-merge off; the decisions are recorded on it.'
-for f in $S $N $F; do need "$f" 'Decided by the maintainer:'; done
+for f in skills/spec/extra-round.md skills/next/extra-round.md skills/fix/extra-round.md; do need "$f" 'Decided by the maintainer:'; done  # iteration 110 (#537)
 
 echo "== the decision, its options and the answer are recorded"
 need_sec "$W" "$SEC" 'Decision record (/nightmill:<skill>, <the point>)' 'gh pr comment <pr> --body-file' \
@@ -161,7 +161,7 @@ need "$STORY" 'a headless run such as' \
 need "$BUG" 'a headless run such as' \
   'Not filed: no one to answer whether #<n> is the same bug. Run /nightmill:bug in a session with the maintainer.' \
   'Not filed: no one to accept the draft. Run /nightmill:bug in a session with the maintainer.'
-need "$F" 'proposes no extra round'
+need skills/fix/batch.md 'proposes no extra round'  # iteration 110 (#537): batch mode is a reference file
 need "$W" 'Decision needed:' 'Answer `extra round` to run it now'
 
 echo "== no option sets Ready or Approved or merges what the rules withhold"

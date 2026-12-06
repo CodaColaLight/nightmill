@@ -78,9 +78,10 @@ check "validator: fastLane exit code" 1 "${rc}"
 
 # Criteria 2 and 3: the commands of the lane, the result field and the check line /fix parses, the step names it reports
 step "fix: lane"
-need "$F" 'review.fastLane.priorities' 'review.fastLane.paths' 'parallel.hotFiles' \
+# iteration 110 (#537): the lane's steps are in the reference file, the report rows in the core
+need skills/fix/fast-lane.md 'review.fastLane.priorities' 'review.fastLane.paths' 'parallel.hotFiles' \
   '<verification.check> --affected' 'check: AFFECTED' '`Story trigger:`' \
-  'reset --mixed -q <lane base>' 'stash push -m "Fast lane attempt for #<issue>: <title>"' \
-  '`fixer` | `fast-fix` |' '`session` | `lane-left` |'
+  'reset --mixed -q <lane base>' 'stash push -m "Fast lane attempt for #<issue>: <title>"'
+need "$F" '`fixer` | `fast-fix` |' '`session` | `lane-left` |'
 
 [ "${fail}" = 0 ] && echo "FAST LANE OK" || { echo "FAST LANE FAILED"; exit 1; }

@@ -18,9 +18,6 @@ s5='' s6='' s7='' n1=''
 in_region=0 cur=''
 while IFS= read -r line || [ -n "$line" ]; do
   case "$line" in
-    '| N1 |'*) [ -z "$n1" ] && n1=$line ;;
-  esac
-  case "$line" in
     '## 2. Implement the approved story') in_region=1; cur=''; continue ;;
     '## Reporting the steps') in_region=0; cur='' ;;
   esac
@@ -37,6 +34,14 @@ while IFS= read -r line || [ -n "$line" ]; do
     7) s7+="$line"$'\n' ;;
   esac
 done < "$N"
+# iteration 110 (#537): row N1 of "Resuming a story" is in skills/next/resume.md
+if [ -f skills/next/resume.md ]; then
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in
+      '| N1 |'*) [ -z "$n1" ] && n1=$line ;;
+    esac
+  done < skills/next/resume.md
+fi
 s5=$(join "$s5"); s6=$(join "$s6"); s7=$(join "$s7"); n1=$(join "$n1")
 whole=$(join "$(cat "$N")")
 

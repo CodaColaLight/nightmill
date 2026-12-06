@@ -150,7 +150,7 @@ if [ -f "$rt" ]; then
   case "$step4" in *'--model'*) ;; *) fail "skills/retro/SKILL.md: step 4's gate call does not have --model" ;; esac
   case "$step4" in *'without `--turns`'*) ;; *) fail "skills/retro/SKILL.md: step 4 does not run the gate without --turns when the result names no tool_uses" ;; esac
 fi
-for f in "$root"/skills/*/SKILL.md; do
+for f in "$root"/skills/*/*.md; do
   if grep -qF 'ledger.tsv' "$f"; then fail "${f#"$root"/}: names ledger.tsv (no skill writes or mentions the record)"; fi
 done
 ext=ps1
@@ -158,7 +158,13 @@ for sk in next fix spec check story control triage; do
   f="$root/skills/$sk/SKILL.md"
   if [ ! -f "$f" ]; then fail "skills/$sk/SKILL.md: missing"; continue; fi
   grep -qF 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh"' "$f" || fail "skills/$sk/SKILL.md: no call bash \"\${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh\""
-  if grep -qF "gate.$ext" "$f"; then fail "skills/$sk/SKILL.md: still names gate.$ext"; fi
+done
+# iteration 110 (#537): no Markdown file of the skill, the reference files included, names the gone PowerShell gate
+for sk in next fix spec check story control triage; do
+  for g in "$root/skills/$sk"/*.md; do
+    [ -f "$g" ] || continue
+    if grep -qF "gate.$ext" "$g"; then fail "${g#"$root"/}: still names gate.$ext"; fi
+  done
 done
 for sk in status models; do
   if grep -qF 'gate.sh' "$root/skills/$sk/SKILL.md"; then fail "skills/$sk/SKILL.md: contains gate.sh (it does not gate)"; fi

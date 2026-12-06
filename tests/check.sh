@@ -308,6 +308,7 @@ map tests/fixtures/flow/* smoke-flow.sh
 map tests/fixtures/gate/* smoke-gate.sh,smoke-history.sh
 map tests/fixtures/history/* smoke-history.sh
 map tests/fixtures/panel/* smoke-panel.sh
+map tests/fixtures/rare-paths/* lint
 map tests/fixtures/retro/* smoke-retro.sh
 map tests/fixtures/smoke-json-crlf/* lint
 map tests/fixtures/stages/* smoke-stages.sh
