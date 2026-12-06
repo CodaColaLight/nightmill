@@ -1049,7 +1049,7 @@ printf 'one\ntwo\nthree\n' > "$FAKE_OUT"
 FAKE_EXIT=4; rc_start qout --quiet; rm -f "$QLOG"; mkdir -p "$QLOG"; rc_run
 [ "$rc" = 4 ] || fail "run-check quiet: the file is a directory: exit $rc (want the check's 4): $out / $err"
 [ "$out" = "$(cat "$FAKE_OUT")" ] || fail "run-check quiet: the file is a directory: the output is not the check's in full: $out"
-[ "$(printf '%s\n' "$err" | qnorm)" = "slot: cannot write $QLOG; the check's output follows in full" ] || fail "run-check quiet: the file is a directory: the note: $err"
+[ "$(printf '%s\n' "$err" | qnorm)" = "$(printf '%s\n' "slot: cannot write $QLOG; the check's output follows in full" | qnorm)" ] || fail "run-check quiet: the file is a directory: the note: $err"
 rmdir "$QLOG" 2>/dev/null || rm -rf "$QLOG"
 
 echo "-- run-check quiet: exit codes and the last line"
@@ -1084,7 +1084,7 @@ kill -TERM "$pid" 2>/dev/null || true
 sleep 1; : > "$FAKE_GATE"
 set +e; wait "$pid"; rc=$?; set -e
 [ "$rc" = 143 ] || fail "run-check quiet: interrupted: exit $rc (want 143): $(cat "$tmp/rc.out") / $(cat "$tmp/rc.err")"
-[ "$(qnorm < "$tmp/rc.out")" = "check: interrupted; the output so far is in $QLOG" ] || fail "run-check quiet: interrupted: the output: $(cat "$tmp/rc.out")"
+[ "$(qnorm < "$tmp/rc.out")" = "$(printf '%s\n' "check: interrupted; the output so far is in $QLOG" | qnorm)" ] || fail "run-check quiet: interrupted: the output: $(cat "$tmp/rc.out")"
 rc_bg=()
 unset FAKE_OUT FAKE_ERR FAKE_ARGS FAKE_EXIT
 
