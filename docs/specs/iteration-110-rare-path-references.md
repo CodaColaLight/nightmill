@@ -1,6 +1,6 @@
 # Iteration 110: /next, /fix and /spec keep the steps of their rare paths in reference files and read one only when the run takes that path
 
-Status: draft, awaiting approval (#537)
+Status: delivered in iteration 110 (PR #572)
 
 Story #537 of epic #533 (reducing the tokens spent), after #534 (iteration 107, the token records), #535 (iteration
 108, the session's model) and #536 (iteration 109, the quiet check). A run of `/next` loads its whole skill, 1316 lines
