@@ -917,7 +917,9 @@ echo "-- run-check quiet (iteration 109, #536): only the failures and the summar
 # last line; the exit code is the check's. The fake mode qout prints FAKE_OUT on standard output, then FAKE_ERR on standard
 # error, records its arguments in FAKE_ARGS and exits with FAKE_EXIT.
 rc_cfg none
-QLOG="$S1/slot-1.check.log"
+# the path as slot.sh spells it: from git's spelling of the checkout, which may differ from $tmp (a TMPDIR through a
+# symbolic link; /c/Users/.../Temp for /tmp in Git Bash, bug 576)
+QLOG="$(cd "$(dirname "$(git -C "$tmp/work" rev-parse --path-format=absolute --git-common-dir)")/../wt" && pwd)/.slots/slot-1.check.log"
 export FAKE_OUT="$tmp/q-out.txt" FAKE_ERR="$tmp/q-err.txt" FAKE_ARGS="$tmp/q-args.txt" FAKE_EXIT=0
 : > "$FAKE_ERR"
 qblock() { # qblock <name> <ok|FAILED> <body lines>: an empty line, a step block whose body lines read <name>1 ...
