@@ -46,7 +46,6 @@ need_sec() {
   done
 }
 
-W=skills/workflow/SKILL.md
 WA=skills/workflow/asking.md
 WP=skills/workflow/picking.md
 WF=skills/workflow/findings.md
