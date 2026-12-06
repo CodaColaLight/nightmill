@@ -217,7 +217,7 @@ written below.
    entry for iteration N, only when `iterations.changelog` on the branch has no entry for iteration N. Step 5 does not
    read or write the spec: its status line is written in step 6, once the pull request has a number. Check the room on
    the machine (**Parallel work** in the `workflow` skill), then run the check:
-   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n>` (or with `--affected`). It runs also when there
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --quiet` (or `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --affected --quiet`). It runs also when there
    is nothing to commit: it is the check before the pull request. Green: when the CHANGELOG changed,
    `git -C <slot path> add <iterations.changelog>` and `git -C <slot path> commit -m "<message>"` (nothing to commit
    when the entry was there). Red, after the fixing rules of the check skill: nothing is committed or pushed. Stop with
@@ -290,7 +290,7 @@ written below.
       number, a placeholder or the draft line is replaced; the right line is left). When the file then has no change
       against HEAD (`git -C <slot path> status --porcelain -- <the spec>` prints nothing), nothing more happens here.
    3. Otherwise check the room on the machine, then run the check as in step 5:
-      `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n>` (or with `--affected`).
+      `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --quiet` (or `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --affected --quiet`).
    4. Green: `git -C <slot path> add <the spec>`,
       `git -C <slot path> commit -m "docs: iteration <N> delivered in PR #<pr> (#<issue>)"`, then
       `git -C <slot path> push -u origin <branch>`, a fast-forward of the pull request's branch: a new commit, never
@@ -664,7 +664,7 @@ The acceptance criteria of the issue, in order: <the criteria, verbatim>.
 The issue body, in full: <body>.
 
 The project's testing rules:
-- the check: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n>` (the quick check: `cd <absolute slot path> && <verification.check> --quick`)
+- the check: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --quiet` (quiet: read the file it names only when it is red) (the quick check: `cd <absolute slot path> && <verification.check> --quick`)
 - the bench rule: <verification.benchRule, or "none">
 - the invariants: <config invariants, one per line>
 
@@ -754,7 +754,7 @@ Do this:
 2. Implement until the tests pass. While you work you may run the quick check, `cd <absolute slot path> && <verification.check> --quick` (only when its first line starts with
    "check: QUICK"; else run the check), to see where you stand; it is not the check of step 3 and you do not report it as
    `check`. <verification.benchRule, when set>
-3. Run the check: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n>`. When it is green, commit the work on the branch
+3. Run the check: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --quiet`. When it is green, commit the work on the branch
    with `git -C <slot path> add ...` and `git -C <slot path> commit -m "<message>"`, a message that names the story.
    Never commit red.
 
@@ -855,7 +855,7 @@ The paragraph of a criterion launch, with the placeholders filled in:
 ```markdown
 This launch makes criterion <k> of <c> and no other: <the criterion, verbatim>. Its tests: <the tester's Criteria line for it | not known (resumed run): find them among the tester's files that are not committed and name them in your Criteria line>. Criteria <the numbers already committed as met, comma-separated | none> are committed on the branch. In this launch these rules replace steps 1 and 3 of "Do this", the sentences on committing and setting aside the tester's files, and the stash message "Unmet tests for #<issue>: <title>":
 1. Run the tests of this criterion and watch them fail; for a criterion marked `not tested`, or with no test of the tester, write its test first and watch it fail.
-3. Set aside every uncommitted tester file whose tests do not all pass: `git -C <slot path> stash push --include-untracked -m "Tests not yet in a checkpoint of #<issue>" -- <the paths>`, once; with no such file, run neither this stash push nor the pop below. Run the check, `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n>` (or with `--affected`). When it is green, `git -C <slot path> add <each path>` (the files you changed or created, and every tester file whose tests all pass now, whole and unchanged; never `-A`, `.` or a directory), then `git -C <slot path> commit -m "<the met message>"`. When you cannot meet the criterion, commit what you wrote the same way, only on a green check, with `-m "<the not-met message>"`, and list its tester files under Left as `unmet: <path> (criterion <k>)`. Then, when you ran that stash push, pop that entry by its whole message: in `git -C <slot path> stash list` the entry whose message, after `On <branch>: `, is equal to "Tests not yet in a checkpoint of #<issue>" in full (never a substring match: other issues' entries share the stash), then `git -C <slot path> stash pop stash@{<n>}`. Make at most one commit; never commit red.
+3. Set aside every uncommitted tester file whose tests do not all pass: `git -C <slot path> stash push --include-untracked -m "Tests not yet in a checkpoint of #<issue>" -- <the paths>`, once; with no such file, run neither this stash push nor the pop below. Run the check, `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --quiet` (or `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --affected --quiet`). When it is green, `git -C <slot path> add <each path>` (the files you changed or created, and every tester file whose tests all pass now, whole and unchanged; never `-A`, `.` or a directory), then `git -C <slot path> commit -m "<the met message>"`. When you cannot meet the criterion, commit what you wrote the same way, only on a green check, with `-m "<the not-met message>"`, and list its tester files under Left as `unmet: <path> (criterion <k>)`. Then, when you ran that stash push, pop that entry by its whole message: in `git -C <slot path> stash list` the entry whose message, after `On <branch>: `, is equal to "Tests not yet in a checkpoint of #<issue>" in full (never a substring match: other issues' entries share the stash), then `git -C <slot path> stash pop stash@{<n>}`. Make at most one commit; never commit red.
 ```
 
 "Do not push" of the prompt stays. A `Result: complete` launch makes exactly one commit, with the met message.
@@ -1107,7 +1107,7 @@ Your tests are at: <tester files, one per line>. Change only the files named abo
 test paths.
 
 The project's testing rules:
-- the check: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n>` (the quick check: `cd <absolute slot path> && <verification.check> --quick`)
+- the check: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --quiet` (quiet: read the file it names only when it is red) (the quick check: `cd <absolute slot path> && <verification.check> --quick`)
 - the bench rule: <verification.benchRule, or "none">
 - the invariants: <config invariants, one per line>
 
@@ -1235,7 +1235,7 @@ findings format, the rounds and the pairing rule are in **Findings and fix round
    <path>: this file is not yours: leave it unchanged; write the missing test in a new file on a test path, or say why none is needed.
 
    The project's testing rules:
-   - the check: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n>` (the quick check: `cd <absolute slot path> && <verification.check> --quick`)
+   - the check: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --quiet` (quiet: read the file it names only when it is red) (the quick check: `cd <absolute slot path> && <verification.check> --quick`)
    - the bench rule: <verification.benchRule, or "none">
    - the invariants: <config invariants, one per line>
 

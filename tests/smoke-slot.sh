@@ -741,6 +741,10 @@ cat > "$FAKE" <<'EOF'
 # the fake verification.check: FAKE_MODE says what it does with the clock file FAKE_CLOCK and the marker FAKE_MARKER
 . "$FAKE_LIB"
 [ -z "${FAKE_RAN:-}" ] || : > "$FAKE_RAN"
+case "${FAKE_MODE:-}" in
+  qout) cat "$FAKE_OUT"; cat "$FAKE_ERR" >&2; echo "$*" > "$FAKE_ARGS"; exit "${FAKE_EXIT:-0}" ;;
+  qwait) : > "$FAKE_READY"; for i in $(seq 100); do [ -e "$FAKE_GATE" ] && exit 0; sleep 0.1; done; exit 8 ;;
+esac
 echo "fake out [$*]"; echo "fake err" >&2
 B=$FAKE_B
 rep_of() { grep -o '"reported": "[^"]*"' "$FAKE_MARKER" 2>/dev/null | sed 's/^"reported": "//; s/"$//'; }
@@ -906,6 +910,181 @@ refuse "slot 7 has no worktree (" --run-check --slot 7
 sed '/"verification"/d' "$tmp/cfg-rc-base.json" > "$CFG"; pubcfg
 refuse "verification.check is not set" --run-check --slot 1
 rc_cfg 1
+
+echo "-- run-check quiet (iteration 109, #536): only the failures and the summary line; the whole output in a file"
+# slot.sh --run-check --slot N [--affected] --quiet runs the same check, keeps its whole output in <root>/.slots/slot-N.check.log
+# and prints the first line, the lines of the failed steps (40 per step, 200 in all), one line that names the file and the
+# last line; the exit code is the check's. The fake mode qout prints FAKE_OUT on standard output, then FAKE_ERR on standard
+# error, records its arguments in FAKE_ARGS and exits with FAKE_EXIT.
+rc_cfg none
+QLOG="$S1/slot-1.check.log"
+export FAKE_OUT="$tmp/q-out.txt" FAKE_ERR="$tmp/q-err.txt" FAKE_ARGS="$tmp/q-args.txt" FAKE_EXIT=0
+: > "$FAKE_ERR"
+qblock() { # qblock <name> <ok|FAILED> <body lines>: an empty line, a step block whose body lines read <name>1 ...
+  local i; echo; echo "== $1"; for ((i = 1; i <= $3; i++)); do echo "$1$i"; done; echo "-- $1: $2 (0s)"
+}
+qlines() { wc -l < "$1" | tr -d ' '; }
+qfileline() { echo "check: the whole output is in $QLOG ($(awk 'END { print NR }' "$QLOG") lines)"; }
+qtail() { # qtail <name> <from> <to>: the body lines <name><from> to <name><to>
+  local i; for ((i = $2; i <= $3; i++)); do echo "$1$i"; done
+}
+qrun() { # qrun <exit> <args...>: the output of the fake is in $FAKE_OUT; $out, $err, $rc of the run
+  FAKE_EXIT=$1; shift
+  rc_start qout "$@"
+  rc_run
+}
+qnorm() { sed -e 's#/private/tmp/#/tmp/#g' -e 's#/private/var/#/var/#g'; }  # a path through a symbolic link of the system folder reads the same
+qexpect() { # qexpect <name> <expected output>
+  [ "$(printf '%s\n' "$out" | qnorm)" = "$(printf '%s\n' "$2" | qnorm)" ] || fail "run-check quiet ($1): the output is not as expected; got: [$out] wanted: [$2]"
+}
+
+# failing steps: the mode line, the failed step's last 40 body lines, the file line, the summary line
+{
+  echo "check: full, 4 at a time (x)"
+  qblock a ok 5; qblock b FAILED 50; qblock c ok 3
+  echo "Times:"; echo "  b 0s"; echo "  total 0s"; echo "SKIPPED: s"; echo; echo "CHECK FAILED: b"
+} > "$FAKE_OUT"
+qrun 1 --quiet
+[ "$rc" = 1 ] || fail "run-check quiet: failing steps: exit $rc: $out / $err"
+[ -z "$err" ] || fail "run-check quiet: failing steps: standard error is not empty: $err"
+qexpect "failing steps" "$(echo "check: full, 4 at a time (x)"; echo "== b"; echo "... 10 earlier lines of b left out"; qtail b 11 50; echo "-- b: FAILED (0s)"; qfileline; echo "CHECK FAILED: b")"
+[ "$(wc -c < "$QLOG" | tr -d ' ')" = "$(wc -c < "$FAKE_OUT" | tr -d ' ')" ] || fail "run-check quiet: failing steps: the file is not the whole output"
+
+# a step's body may hold lines that look like section and result lines; a == line with no result line begins no block
+{
+  echo "check: full, 4 at a time (x)"
+  echo "== stray"
+  qblock a ok 2
+  echo; echo "== b"; echo "b1"; echo "== part one"; echo "-- part one: ok (0s)"; echo "-- x: FAILED (1s)"; echo "-- b: FAILED (0s)"
+  qblock c ok 1
+  echo; echo "CHECK FAILED: b"
+} > "$FAKE_OUT"
+qrun 1 --quiet
+[ "$rc" = 1 ] || fail "run-check quiet: sections inside a step: exit $rc: $out / $err"
+qexpect "sections inside a step" "$(echo "check: full, 4 at a time (x)"; echo "== b"; echo "b1"; echo "== part one"; echo "-- part one: ok (0s)"; echo "-- x: FAILED (1s)"; echo "-- b: FAILED (0s)"; qfileline; echo "CHECK FAILED: b")"
+
+# the cap of 200 lines in all: five steps print 40, the sixth none of its body
+{
+  echo "check: full, 4 at a time (x)"
+  for qn in a b c d e f; do qblock "$qn" FAILED 50; done
+  echo; echo "CHECK FAILED: a b c d e f"
+} > "$FAKE_OUT"
+qrun 1 --quiet
+qwant=$(
+  echo "check: full, 4 at a time (x)"
+  for qn in a b c d e; do echo "== $qn"; echo "... 10 earlier lines of $qn left out"; qtail "$qn" 11 50; echo "-- $qn: FAILED (0s)"; done
+  echo "== f"; echo "... 50 earlier lines of f left out"; echo "-- f: FAILED (0s)"
+  qfileline; echo "CHECK FAILED: a b c d e f")
+qexpect "the cap of 200" "$qwant"
+
+# green: three lines
+{
+  echo "check: full, 4 at a time (x)"
+  qblock a ok 5; qblock b ok 50; qblock c ok 3
+  echo "Times:"; echo "  total 0s"; echo; echo "ALL CHECKS PASSED"
+} > "$FAKE_OUT"
+qrun 0 --quiet
+[ "$rc" = 0 ] || fail "run-check quiet: green: exit $rc: $out / $err"
+qexpect "green" "$(echo "check: full, 4 at a time (x)"; qfileline; echo "ALL CHECKS PASSED")"
+[ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" = 3 ] || fail "run-check quiet: green: not three lines: $out"
+
+# no steps: the last 80 lines between the first and the last line of a red run, nothing of them for a green run
+seq 1 100 | sed 's/^/line /' > "$FAKE_OUT"
+qrun 3 --quiet
+[ "$rc" = 3 ] || fail "run-check quiet: no steps: exit $rc: $out / $err"
+qexpect "no steps, red" "$(echo "line 1"; echo "... 18 earlier lines left out"; seq 20 99 | sed 's/^/line /'; qfileline; echo "line 100")"
+qrun 0 --quiet
+[ "$rc" = 0 ] || fail "run-check quiet: no steps, green: exit $rc: $out / $err"
+qexpect "no steps, green" "$(echo "line 1"; qfileline; echo "line 100")"
+# steps, but a usage error after the last of them: printed as a check without steps
+{ echo "== a"; echo "a1"; echo "-- a: ok (0s)"; echo; echo "== b"; echo "b1"; echo "-- b: ok (0s)"; echo "usage: fake [x]"; } > "$FAKE_OUT"
+qrun 2 --quiet
+[ "$rc" = 2 ] || fail "run-check quiet: usage error after steps: exit $rc: $out / $err"
+qexpect "usage error after steps" "$(echo "== a"; echo "a1"; echo "-- a: ok (0s)"; echo; echo "== b"; echo "b1"; echo "-- b: ok (0s)"; qfileline; echo "usage: fake [x]")"
+
+# carriage returns: the blocks are found and the printed lines keep them
+cr=$(printf '\r')
+{ printf 'check: full%s\n' "$cr"; printf '== b%s\n' "$cr"; printf 'b1%s\n' "$cr"; printf -- '-- b: FAILED (0s)%s\n' "$cr"; printf 'CHECK FAILED: b%s\n' "$cr"; } > "$FAKE_OUT"
+qrun 1 --quiet
+qexpect "carriage returns" "$(printf 'check: full%s\n' "$cr"; printf '== b%s\n' "$cr"; printf 'b1%s\n' "$cr"; printf -- '-- b: FAILED (0s)%s\n' "$cr"; qfileline; printf 'CHECK FAILED: b%s\n' "$cr")"
+
+echo "-- run-check quiet refusals"
+export FAKE_EXIT=0
+rc_start qout
+refuse usage --quiet
+refuse usage --quiet --status
+refuse usage --quiet --slot 1
+rm -f "$FAKE_RAN"
+rc_start qout --quiet --quiet
+rc_run
+[ "$rc" = 0 ] && [ -e "$FAKE_RAN" ] || fail "run-check quiet: --quiet twice did not run the check: $rc: $out / $err"
+
+echo "-- run-check quiet: the file"
+printf 'one\ntwo\n' > "$FAKE_OUT"; printf 'oops\n' > "$FAKE_ERR"
+rm -rf "$S1"; mkdir -p "$S1"
+rc_start qout --quiet
+rm -f "$QLOG"
+qsp0=$(git -C "$tmp/wt/slot-1" status --porcelain 2>/dev/null || true)
+FAKE_EXIT=1; rc_run
+[ "$rc" = 1 ] || fail "run-check quiet: the file: exit $rc: $out / $err"
+[ -f "$QLOG" ] || fail "run-check quiet: the file $QLOG was not written"
+cat "$FAKE_OUT" "$FAKE_ERR" > "$tmp/q-want.txt"
+cmp -s "$QLOG" "$tmp/q-want.txt" || fail "run-check quiet: the file is not the output and the error output in full: $(cat "$QLOG")"
+qexpect "the file" "$(echo one; echo two; qfileline; echo oops)"
+[ "$err" = "" ] || fail "run-check quiet: the file: standard error: $err"
+[ "$(git -C "$tmp/wt/slot-1" status --porcelain 2>/dev/null || true)" = "$qsp0" ] || fail "run-check quiet: the file is in the worktree: $(git -C "$tmp/wt/slot-1" status --porcelain)"
+# a second run with another output replaces the file
+printf 'three\n' > "$FAKE_OUT"; : > "$FAKE_ERR"
+FAKE_EXIT=0; rc_start qout --quiet; rc_run
+[ "$(cat "$QLOG")" = three ] || fail "run-check quiet: the second run did not replace the file: $(cat "$QLOG")"
+qexpect "second run" "$(qfileline; echo three)"
+# a missing .slots folder is made
+rc_start qout --quiet; rm -rf "$S1"
+rc_run
+[ -f "$QLOG" ] || fail "run-check quiet: a missing .slots folder was not made: $out / $err"
+# a file that cannot be written: the check's output in full, the check's exit code, a note
+printf 'one\ntwo\nthree\n' > "$FAKE_OUT"
+FAKE_EXIT=4; rc_start qout --quiet; rm -f "$QLOG"; mkdir -p "$QLOG"; rc_run
+[ "$rc" = 4 ] || fail "run-check quiet: the file is a directory: exit $rc (want the check's 4): $out / $err"
+[ "$out" = "$(cat "$FAKE_OUT")" ] || fail "run-check quiet: the file is a directory: the output is not the check's in full: $out"
+[ "$(printf '%s\n' "$err" | qnorm)" = "slot: cannot write $QLOG; the check's output follows in full" ] || fail "run-check quiet: the file is a directory: the note: $err"
+rmdir "$QLOG" 2>/dev/null || rm -rf "$QLOG"
+
+echo "-- run-check quiet: exit codes and the last line"
+for qx in 0 1 3 4; do
+  printf 'first\nmiddle\nlast\n\n\n' > "$FAKE_OUT"
+  qrun "$qx" --quiet
+  [ "$rc" = "$qx" ] || fail "run-check quiet: exit $qx of the check became $rc: $out / $err"
+  [ "$(printf '%s\n' "$out" | tail -n 1)" = last ] || fail "run-check quiet: exit $qx: the last line is not the check's last non-empty line: $out"
+  [ "$(printf '%s\n' "$out" | head -n 1)" = first ] || fail "run-check quiet: exit $qx: the first line is not the check's first non-empty line: $out"
+done
+printf 'only\n' > "$FAKE_OUT"
+qrun 0 --quiet
+qexpect "one line" "$(qfileline; echo only)"
+: > "$FAKE_OUT"
+qrun 0 --quiet
+qexpect "no output" "$(qfileline)"
+# --affected reaches the check, --quiet does not
+echo ok > "$FAKE_OUT"
+qrun 0 --affected --quiet
+[ "$(cat "$FAKE_ARGS")" = "--affected" ] || fail "run-check quiet: the check saw [$(cat "$FAKE_ARGS")] (want only --affected)"
+qrun 0 --quiet --affected
+[ "$(cat "$FAKE_ARGS")" = "--affected" ] || fail "run-check quiet: the check saw [$(cat "$FAKE_ARGS")] with the flags the other way round"
+qrun 0 --quiet
+[ "$(cat "$FAKE_ARGS")" = "" ] || fail "run-check quiet: the check saw [$(cat "$FAKE_ARGS")] (want no arguments)"
+
+echo "-- run-check quiet: interrupted"
+rc_start qwait --quiet
+rm -f "$FAKE_READY" "$FAKE_GATE"
+bash "$S" --run-check --slot 1 --quiet >"$tmp/rc.out" 2>"$tmp/rc.err" & pid=$!; rc_bg+=("$pid")
+rc_poll "$FAKE_READY"
+kill -TERM "$pid" 2>/dev/null || true
+sleep 1; : > "$FAKE_GATE"
+set +e; wait "$pid"; rc=$?; set -e
+[ "$rc" = 143 ] || fail "run-check quiet: interrupted: exit $rc (want 143): $(cat "$tmp/rc.out") / $(cat "$tmp/rc.err")"
+[ "$(qnorm < "$tmp/rc.out")" = "check: interrupted; the output so far is in $QLOG" ] || fail "run-check quiet: interrupted: the output: $(cat "$tmp/rc.out")"
+rc_bg=()
+unset FAKE_OUT FAKE_ERR FAKE_ARGS FAKE_EXIT
 
 echo "-- run-check: the refresh interval and the check's arguments (criterion 6)"
 for v in none 0; do

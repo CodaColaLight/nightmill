@@ -11,7 +11,7 @@ trap 'rm -rf "$tmp"' EXIT
 unset UPDATE_STATUS_FIXTURES UPDATE_DASHBOARD_FIXTURES UPDATE_PANEL_FIXTURES NIGHTMILL_CHECK_STEPS
 echo 1794038400 > "$tmp/clock"
 export NIGHTMILL_CLOCK_FILE="$tmp/clock"
-USAGE='usage: tests/check.sh [--quick | --only <step|@group>[,...] | --affected [--within <step|@group>[,...]]] [--jobs <1-16>] [--summary <file>]'
+USAGE='usage: tests/check.sh [--quick | --only <step|@group>[,...] | --affected [--within <step|@group>[,...]]] [--jobs <1-16>] [--summary <file>] [--quiet]'
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 # barrier <file-test>: a loop of at most 300 tries, 0.1 s apart, then exit 9
@@ -944,6 +944,101 @@ grep -q '^check: the time record was not written (.' "$tmp/err.txt" || fail "bud
 [ "$(tb_after_total)" = 'check: OVER BUDGET: the check took 2m07s (budget 2m00s)' ] || fail "budget, unwritable record: the line: $out"
 echo '{ "verification": { "check": "true" } }' > "$nrepo/.claude/nightmill.json"
 echo 1794038400 > "$tmp/clock"
+
+echo "== quiet"
+# --quiet (iteration 109, #536): the check's mode line, one line per failed step and its summary line; the exit code, the
+# first line and the last line are those of the run without --quiet.
+qsteps="$tmp/quiet-steps.txt"
+{
+  printf 'a\techo "out of a"\n'
+  printf 'b\techo "out of b"; echo "more of b"; exit 1\n'
+  printf 'c\techo "out of c"\n'
+  printf 'd\texit 1\n'
+  printf 's\ttrue\tbash\ts cannot run here\n'
+} > "$qsteps"
+qgreen="$tmp/quiet-green.txt"
+{
+  printf 'a\techo "out of a"\n'
+  printf 'c\techo "out of c"\n'
+} > "$qgreen"
+
+echo "-- quiet: one line per failed step"
+for qj in 1 4; do
+  run_check "$qsteps" --jobs "$qj"
+  qmode=$(head -n 1 <<<"$out")
+  run_check "$qsteps" --jobs "$qj" --quiet
+  [ "$rc" = 1 ] || fail "quiet, --jobs $qj: exit $rc: $out"
+  qwant=$(printf '%s\n' "$qmode" '-- b: FAILED (0s)' '-- d: FAILED (0s)' 'CHECK FAILED: b d')
+  [ "$out" = "$qwant" ] || fail "quiet, --jobs $qj: the output is not the mode line, one line per failed step and the summary; got: [$out] wanted: [$qwant]"
+done
+run_check "$qgreen" --jobs 1
+qmode=$(head -n 1 <<<"$out")
+run_check "$qgreen" --jobs 1 --quiet
+[ "$rc" = 0 ] || fail "quiet green: exit $rc: $out"
+[ "$out" = "$(printf '%s\n' "$qmode" 'ALL CHECKS PASSED')" ] || fail "quiet green: not the mode line and ALL CHECKS PASSED: [$out]"
+# --affected prints no selection line
+mk_aff "" "" ""
+aff_run $'templates/t.md\ntests/p2\n' --quiet
+[ "$rc" = 0 ] || fail "quiet affected: exit $rc: $out $err"
+if grep -q '^affected: ' <<<"$out"; then fail "quiet affected: a selection line is printed: $out"; fi
+[ "$(wc -l <<<"$out" | tr -d ' ')" = 2 ] || fail "quiet affected: not two lines: $out"
+[ "$(head -n 1 <<<"$out")" = "$(aff_first 3 2)" ] || fail "quiet affected: the first line: $out"
+[ "$(tail -n 1 <<<"$out")" = "AFFECTED CHECK PASSED (3 of 6 steps, changed paths: 2; the full check has not run)" ] || fail "quiet affected: the last line: $out"
+# --summary writes the same file as without --quiet
+rm -f "$tmp/qsum1.md" "$tmp/qsum2.md"
+run_check "$qsteps" --jobs 1 --summary "$tmp/qsum1.md"
+run_check "$qsteps" --jobs 1 --summary "$tmp/qsum2.md" --quiet
+[ -s "$tmp/qsum1.md" ] && [ -s "$tmp/qsum2.md" ] || fail "quiet summary: a summary file is empty or missing"
+[ "$(cat "$tmp/qsum1.md")" = "$(cat "$tmp/qsum2.md")" ] || fail "quiet summary: the --summary file differs with --quiet"
+# --quiet twice is a usage error
+: > "$qlog"
+run_check "$qsteps" --quiet --quiet
+[ "$rc" = 2 ] || fail "quiet twice: exit $rc: $out"
+grep -qxF -- "$USAGE" <<<"$err" || fail "quiet twice: no new usage line on standard error: $err"
+case "$USAGE" in *'[--quiet]') ;; *) fail "quiet: the USAGE of this script does not end with [--quiet]" ;; esac
+
+echo "-- quiet: the same verdict"
+qsame() { # qsame <name> <the args of both runs>: the exit code, the first and the last line of the run with --quiet are those of the run without
+  local name=$1; shift
+  run_check "$qsteps" "$@"
+  local rc0=$rc out0=$out
+  run_check "$qsteps" "$@" --quiet
+  [ "$rc" = "$rc0" ] || fail "quiet same ($name): exit $rc, without --quiet $rc0: $out"
+  [ "$(head -n 1 <<<"$out")" = "$(head -n 1 <<<"$out0")" ] || fail "quiet same ($name): the first line: [$(head -n 1 <<<"$out")] vs [$(head -n 1 <<<"$out0")]"
+  [ "$(tail -n 1 <<<"$out")" = "$(tail -n 1 <<<"$out0")" ] || fail "quiet same ($name): the last line: [$(tail -n 1 <<<"$out")] vs [$(tail -n 1 <<<"$out0")]"
+}
+qsame "full failing, 1 job" --jobs 1
+qsame "full failing, 4 jobs" --jobs 4
+qsame "only, failing" --only b,c
+qsame "only, green" --only a,c
+mk_quick "true"
+qq="$tmp/quick.txt"
+run_check "$qq" --quick
+q0rc=$rc; q0=$out
+run_check "$qq" --quick --quiet
+[ "$rc" = "$q0rc" ] && [ "$(head -n 1 <<<"$out")" = "$(head -n 1 <<<"$q0")" ] && [ "$(tail -n 1 <<<"$out")" = "$(tail -n 1 <<<"$q0")" ] || fail "quiet same (quick, green): [$out] vs [$q0]"
+mk_quick "exit 1"
+run_check "$qq" --quick
+q0rc=$rc; q0=$out
+run_check "$qq" --quick --quiet
+[ "$rc" = 1 ] && [ "$rc" = "$q0rc" ] && [ "$(head -n 1 <<<"$out")" = "$(head -n 1 <<<"$q0")" ] && [ "$(tail -n 1 <<<"$out")" = "$(tail -n 1 <<<"$q0")" ] || fail "quiet same (quick, failing): [$out] vs [$q0]"
+# a green run with every step ok
+run_check "$qgreen" --jobs 4
+q0rc=$rc; q0=$out
+run_check "$qgreen" --jobs 4 --quiet
+[ "$rc" = 0 ] && [ "$rc" = "$q0rc" ] && [ "$(tail -n 1 <<<"$out")" = "ALL CHECKS PASSED" ] && [ "$(head -n 1 <<<"$out")" = "$(head -n 1 <<<"$q0")" ] || fail "quiet same (full green): [$out] vs [$q0]"
+# --affected, with a selection and with a fallback
+mk_aff "" "" ""
+aff_run $'templates/t.md\ntests/p2\n'
+q0rc=$rc; q0=$out
+aff_run $'templates/t.md\ntests/p2\n' --quiet
+[ "$rc" = "$q0rc" ] && [ "$(head -n 1 <<<"$out")" = "$(head -n 1 <<<"$q0")" ] && [ "$(tail -n 1 <<<"$out")" = "$(tail -n 1 <<<"$q0")" ] || fail "quiet same (affected): [$out] vs [$q0]"
+aff_run $'scripts/lib/x.sh\n'
+q0rc=$rc; q0=$out
+aff_run $'scripts/lib/x.sh\n' --quiet
+[ "$rc" = "$q0rc" ] && [ "$(head -n 1 <<<"$out")" = "$(head -n 1 <<<"$q0")" ] && [ "$(tail -n 1 <<<"$out")" = "$(tail -n 1 <<<"$q0")" ] || fail "quiet same (affected fallback): [$out] vs [$q0]"
+[ "$(head -n 1 <<<"$out")" = "check: AFFECTED: scripts/lib/x.sh is shared by many steps; running the full check" ] || fail "quiet same (affected fallback): the fallback line is not first: $out"
+[ "$(sed -n 2p <<<"$out")" != "" ] && grep -q '^check: full, ' <<<"$(sed -n 2p <<<"$out")" || fail "quiet same (affected fallback): the mode line does not follow the fallback line: $out"
 
 echo "== the lint: the check runs every smoke script"
 # The section of tests/lint.sh is run alone on scratch copies of the files it reads, each broken once.

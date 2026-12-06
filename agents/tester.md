@@ -27,7 +27,8 @@ model: sonnet
 4. **Run the new tests and confirm that they fail because the behaviour is missing**, with the command that runs them
    (the project's check is in your prompt). A test that passes now, or that fails for another reason (a syntax error, a
    wrong path, a missing fixture, a wrong expectation), is fixed; one you cannot fix is reported under `Failing`. Never
-   weaken a test to make it fail or pass.
+   weaken a test to make it fail or pass. The check in your prompt prints only what failed and
+   names a file with its whole output; read the file only when the printed lines do not show why a test fails.
 5. **Do not commit.** Leave the tests in the slot's working tree, uncommitted; the implementer commits them with the
    code once the check is green. Do not stage, stash or commit anything, do not push, do not open or edit a pull
    request, do not touch the board, any issue or any status, do not create or switch branches,

@@ -2049,6 +2049,23 @@ grep -qF 'smoke-strays' tests/check.sh || { echo "FAIL: tests/check.sh does not 
 grep -qE '^map scripts/strays\.\*' tests/check.sh || { echo "FAIL: tests/check.sh has no 'map scripts/strays.*' line"; fail=1; }
 grep -qE '^map scripts/lib/strays\.awk' tests/check.sh || { echo "FAIL: tests/check.sh has no 'map scripts/lib/strays.awk' line"; fail=1; }
 
+echo "== the check runs quiet in a slot"
+# iteration 109 (#536): the skills write the check in a slot with --quiet, and the files that carry the rule say it
+for f in skills/check/SKILL.md skills/next/SKILL.md skills/fix/SKILL.md; do
+  qocc=$(grep -oE -- '--run-check --slot <n>( --affected)?( --quiet)?' "$f" || true)
+  [ -n "$qocc" ] || { echo "FAIL: $f does not name the check in a slot (--run-check --slot <n>)"; fail=1; continue; }
+  while IFS= read -r c; do
+    case "$c" in
+      *' --quiet') ;;
+      *) echo "FAIL: $f runs '$c' without --quiet"; fail=1 ;;
+    esac
+  done <<<"$qocc"
+done
+grep -qF 'check: the whole output is in' skills/check/SKILL.md || { echo "FAIL: skills/check/SKILL.md does not say 'check: the whole output is in'"; fail=1; }
+grep -qF 'its file is read only for a failure' skills/workflow/SKILL.md || { echo "FAIL: skills/workflow/SKILL.md does not say 'its file is read only for a failure'"; fail=1; }
+grep -qF 'names a file with its whole output' agents/tester.md || { echo "FAIL: agents/tester.md does not say 'names a file with its whole output'"; fail=1; }
+grep -qF '[--affected] [--quiet]' README.md || { echo "FAIL: README.md does not name '[--affected] [--quiet]'"; fail=1; }
+
 echo "== shell"
 for f in scripts/*.sh scripts/lib/*.sh tests/*.sh; do
   bash -n "$f" || { echo "FAIL: $f does not parse"; fail=1; }

@@ -15,10 +15,16 @@ with its `Stopped:` line and run nothing. Exit 3: stop with `Stopped: limit: <re
 skill that runs the check (in a run of its own, run nothing more).
 
 Run `verification.check` from the repository root (in a slot worktree:
-`bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n>` for the check and
-`bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --affected` for the affected check, `<n>` the slot number, which runs
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --quiet` for the check and
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --affected --quiet` for the affected check, `<n>` the slot number, which runs
 it in the slot and keeps the slot's report time fresh while it runs; `cd <absolute slot path> && <verification.check> --quick`
 for the quick check), as one command, and wait for it to finish.
+
+In a slot the check runs quiet: it prints the check's first line, the lines of the failing steps, the line
+`check: the whole output is in <file> (<n> lines)` and the check's summary line. Read that file only when the check
+is red and the printed lines do not show the cause, and then only the part you need (the failing step's lines, with
+an offset and a limit, or a search for its name); never after a green check. The check at the repository root runs
+`verification.check` as before.
 
 If anything fails, first tell an environmental failure from a code failure. An environmental failure is not caused by
 the code: no network, a missing tool, a service that is down. Do not change code for it; stop and report what is
