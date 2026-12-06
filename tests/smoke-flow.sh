@@ -471,8 +471,8 @@ echo "== status.sh with another --limit fails the comparison of the calls"
 p=$(broke limit scripts/status.sh 's/--limit 200/--limit 100/')
 must_fail limit "$p" "FAIL: the pass: the gh calls differ from $FIX/expected-gh.txt"
 echo "== a skill whose fragment is reworded fails at the first claim"
-p=$(broke fragment skills/workflow/SKILL.md 's/gh issue edit <n> --add-assignee @me/gh issue edit <n> --assign-me @me/')
-must_fail fragment "$p" "(skill): skills/workflow/SKILL.md does not hold the fragment: gh issue edit <n> --add-assignee @me"
+p=$(broke fragment skills/workflow/picking.md 's/gh issue edit <n> --add-assignee @me/gh issue edit <n> --assign-me @me/')
+must_fail fragment "$p" "(skill): skills/workflow/picking.md does not hold the fragment: gh issue edit <n> --add-assignee @me"
 echo "== a pass whose pull request says a criterion is not met fails at the auto-merge"
 sed "s/'Criteria met: 1 of 1'/'Criteria met: 0 of 1; not met: 1'/" "$FIX/pass.txt" > "$tmp/pass-notmet.txt"
 if cmp -s "$FIX/pass.txt" "$tmp/pass-notmet.txt"; then fail "case notmet: the change of pass.txt did not apply"; fi

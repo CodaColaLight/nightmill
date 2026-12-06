@@ -8,6 +8,11 @@ Project configuration on the base branch (`origin/HEAD:.claude/nightmill.json`; 
 
 !`git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null || git for-each-ref --count=1 --format="NO origin/HEAD, but %(refname)" refs/remotes/origin; MSYS_NO_PATHCONV=1 git show origin/HEAD:.claude/nightmill.json 2>/dev/null || echo "NO BASE CONFIG: read .claude/nightmill.json of the working tree (cat .claude/nightmill.json); without it, run /nightmill:init first"`
 
+**Workflow sections.** The rules this skill cites from the `workflow` skill are in its section files. Read each with
+the Read tool once per run, at the point named here and not earlier; a run that never reaches a point does not read
+its file, and a run resumed at a later step reads, before that step, each file whose point lies before it:
+- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/parallel.md` ("Parallel work"): before the first gate call.
+
 **The pause and the limits** (the `workflow` skill): before each run of the check (at most three, as below) run the
 gate, `bash "${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh"`
 (with `--issue <n>` and `--slot <s>` when the check runs for an issue in a slot). Exit 0: go on. Exit 1, 2 or 4: stop

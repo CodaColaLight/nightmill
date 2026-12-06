@@ -535,7 +535,7 @@ done
 echo "== agent roles are defined in the workflow skill"
 # The workflow skill names every role of the schema and the key and schema path a model is resolved from (iteration
 # 11), and the worker agent's own model is the schema default. The wording of the rules is the manual check's.
-wf=skills/workflow/SKILL.md
+wf=skills/workflow/roles.md
 json_load schema/nightmill.schema.json
 while IFS= read -r r; do
   [ -n "$r" ] || continue
@@ -790,7 +790,7 @@ echo "== a separate code reviewer reviews the change"
 # read-only), the findings block the session parses, the same in the agent file and in the workflow skill, and /next
 # and /fix that launch it by its agent type on its key, after the pairing check of the validator.
 cr=agents/code-reviewer.md
-wf=skills/workflow/SKILL.md
+wf=skills/workflow/findings.md
 fmt='^(Review: findings \| no findings|Blocking: <n>|Advisory: <n>|- blocking <file>:<line> .*|- advisory <file>:<line> .*)$'
 if [ -f "$cr" ]; then
   grep -qx 'name: code-reviewer' "$cr" || { echo "FAIL: $cr has no 'name: code-reviewer'"; fail=1; }
@@ -837,7 +837,7 @@ echo "== capacity is wired"
 f=scripts/slot.sh
 grep -qF 'capacity.json' "$f" || { echo "FAIL: $f does not keep the live values in capacity.json"; fail=1; }
 grep -qF -- '--capacity' scripts/slot.sh || { echo "FAIL: scripts/slot.sh has no --capacity"; fail=1; }
-grep -qF -- '--capacity --porcelain' skills/workflow/SKILL.md || { echo "FAIL: skills/workflow/SKILL.md does not read the agent limit with --capacity --porcelain"; fail=1; }
+grep -qF -- '--capacity --porcelain' skills/workflow/parallel.md || { echo "FAIL: skills/workflow/parallel.md does not read the agent limit with --capacity --porcelain"; fail=1; }
 for f in skills/next/SKILL.md skills/fix/SKILL.md skills/spec/SKILL.md; do
   if ! grep -qF -- '--capacity --porcelain' "$f"; then
     echo "FAIL: $f does not read the agent limit with the capacity command"; fail=1
@@ -1015,8 +1015,8 @@ if [ -f "$sr" ]; then
   if [ -f agents/code-reviewer.md ] && [ "$(grep -E "$sfmt" agents/code-reviewer.md)" != "$(grep -E "$sfmt" "$sr")" ]; then
     echo "FAIL: the format lines of the findings block differ between agents/code-reviewer.md and $sr"; fail=1
   fi
-  if [ "$(grep -E "$sfmt" skills/workflow/SKILL.md)" != "$(grep -E "$sfmt" "$sr")" ]; then
-    echo "FAIL: the format lines of the findings block differ between skills/workflow/SKILL.md and $sr"; fail=1
+  if [ "$(grep -E "$sfmt" skills/workflow/findings.md)" != "$(grep -E "$sfmt" "$sr")" ]; then
+    echo "FAIL: the format lines of the findings block differ between skills/workflow/findings.md and $sr"; fail=1
   fi
 else
   echo "FAIL: $sr is missing"; fail=1
@@ -1105,7 +1105,7 @@ for spec in roomCheck:true roomMinFreeMB:2000 roomMaxCpuPercent:90 roomPauseSeco
 done
 # the workflow skill runs the script and stops with a line whose prefix 'Stopped: ' the driver reads (scripts/drive.sh)
 for w in 'scripts/room.sh' 'Stopped: '; do
-  grep -qF -- "$w" skills/workflow/SKILL.md || { echo "FAIL: skills/workflow/SKILL.md does not say: $w"; fail=1; }
+  grep -qF -- "$w" skills/workflow/parallel.md || { echo "FAIL: skills/workflow/parallel.md does not say: $w"; fail=1; }
 done
 for s in skills/next/SKILL.md skills/fix/SKILL.md skills/spec/SKILL.md \
            skills/next/resume.md skills/next/parts.md skills/next/extra-round.md \
@@ -1902,6 +1902,12 @@ echo "== rare paths are read only when the run takes them (iteration 110)"
 # each named by a **Rare path:** sentence of its core. The checks live in tests/test-rare-paths.sh.
 bash tests/test-rare-paths.sh "$PWD" || fail=1
 
+echo "== the workflow rules are read section by section (iteration 111)"
+# Iteration 111 (#538): the workflow skill keeps the status flow, the hard rules and what lives where, and each other
+# section is a file beside it, named by an index and by the **Workflow sections** paragraph of each skill that cites it.
+# The checks live in tests/test-workflow-sections.sh.
+bash tests/test-workflow-sections.sh "$PWD" || fail=1
+
 echo "== a spec stays within its size limit"
 # Iteration 71 (#347): iterations.maxSpecLines; the checks live in tests/test-spec-size-limit.sh.
 bash tests/test-spec-size-limit.sh "$PWD" || fail=1
@@ -1987,7 +1993,7 @@ json_load templates/nightmill.example.json
 [ "$(json_get worktrees.specWarmup)" = false ] || { echo "FAIL: templates/nightmill.example.json: worktrees.specWarmup is not false"; fail=1; }
 sp_need README.md 'specWarmup' '`/spec` writes and reviews the spec in a slot'
 sp_gone README.md '`/spec` takes no slot'
-sp_need skills/workflow/SKILL.md 'in `/fix all` and in `/spec`'
+sp_need skills/workflow/parallel.md 'in `/fix all` and in `/spec`'
 sp_need skills/init/SKILL.md 'Bash(git -C <S> push -u origin <Sp>*)'
 
 echo "== a story in several pull requests (iteration 82)"
@@ -2022,14 +2028,14 @@ pr_need skills/next/resume.md 'Resuming #<n> at part'
 pr_need skills/spec/SKILL.md '## Pull requests' 'parts.sh" --spec'
 pr_need skills/status/SKILL.md 'stale: closed after part'
 pr_need skills/workflow/SKILL.md \
-  'The PR that closes the issue is open' 'stays here until its last one opens' \
-  'except the earlier pull requests of a story delivered in several' 'docs/decisions/0005'
-pr_b=$(pr_bullet skills/workflow/SKILL.md 'only the last one says' || true)
+  'The PR that closes the issue is open' 'stays here until its last one opens' 'docs/decisions/0005'
+pr_need skills/workflow/stories-and-bugs.md 'except the earlier pull requests of a story delivered in several'
+pr_b=$(pr_bullet skills/workflow/stories-and-bugs.md 'only the last one says' || true)
 if [ -z "$pr_b" ]; then
-  echo "FAIL: skills/workflow/SKILL.md has no bullet with 'only the last one says'"; fail=1
+  echo "FAIL: skills/workflow/stories-and-bugs.md has no bullet with 'only the last one says'"; fail=1
 else
   for t in 'Closes #<issue>' 'Review' 'Part of #<issue>' 'parts.sh --scan' 'a closing keyword stands only next to the issue that pull request closes'; do
-    case "$pr_b" in *"$t"*) ;; *) echo "FAIL: skills/workflow/SKILL.md: the bullet with 'only the last one says' lacks: $t"; fail=1 ;; esac
+    case "$pr_b" in *"$t"*) ;; *) echo "FAIL: skills/workflow/stories-and-bugs.md: the bullet with 'only the last one says' lacks: $t"; fail=1 ;; esac
   done
 fi
 pr_need skills/init/SKILL.md '7 rules' 'the seven scripts of nightmill'
@@ -2067,8 +2073,8 @@ done
 for st_f in scripts/room.sh scripts/status.sh; do
   grep -qF 'strays.sh' "$st_f" || { echo "FAIL: $st_f does not run strays.sh"; fail=1; }
 done
-grep -qF 'room: leftover process' skills/workflow/SKILL.md || { echo "FAIL: skills/workflow/SKILL.md does not say the 'room: leftover process' line"; fail=1; }
-case "$(tr '\n' ' ' < skills/workflow/SKILL.md | tr -s ' ')" in *'a stop is a separate step'*) ;; *) echo "FAIL: skills/workflow/SKILL.md does not say that a stop is a separate step"; fail=1 ;; esac
+grep -qF 'room: leftover process' skills/workflow/parallel.md || { echo "FAIL: skills/workflow/parallel.md does not say the 'room: leftover process' line"; fail=1; }
+case "$(tr '\n' ' ' < skills/workflow/parallel.md | tr -s ' ')" in *'a stop is a separate step'*) ;; *) echo "FAIL: skills/workflow/parallel.md does not say that a stop is a separate step"; fail=1 ;; esac
 grep -qF 'strays.sh' README.md || { echo "FAIL: README.md does not name scripts/strays.sh"; fail=1; }
 grep -qF 'smoke-strays' tests/check.sh || { echo "FAIL: tests/check.sh does not run smoke-strays"; fail=1; }
 grep -qE '^map scripts/strays\.\*' tests/check.sh || { echo "FAIL: tests/check.sh has no 'map scripts/strays.*' line"; fail=1; }
@@ -2092,7 +2098,7 @@ for f in skills/check/*.md skills/next/*.md skills/fix/*.md; do
   done <<<"$qocc"
 done
 grep -qF 'check: the whole output is in' skills/check/SKILL.md || { echo "FAIL: skills/check/SKILL.md does not say 'check: the whole output is in'"; fail=1; }
-grep -qF 'its file is read only for a failure' skills/workflow/SKILL.md || { echo "FAIL: skills/workflow/SKILL.md does not say 'its file is read only for a failure'"; fail=1; }
+grep -qF 'its file is read only for a failure' skills/workflow/verify.md || { echo "FAIL: skills/workflow/verify.md does not say 'its file is read only for a failure'"; fail=1; }
 grep -qF 'names a file with its whole output' agents/tester.md || { echo "FAIL: agents/tester.md does not say 'names a file with its whole output'"; fail=1; }
 grep -qF '[--affected] [--quiet]' README.md || { echo "FAIL: README.md does not name '[--affected] [--quiet]'"; fail=1; }
 

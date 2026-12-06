@@ -10,6 +10,7 @@ set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
 fail=0
 W=skills/workflow/SKILL.md
+CI=skills/workflow/ci.md
 N=skills/next/SKILL.md
 F=skills/fix/SKILL.md
 R=README.md
@@ -61,7 +62,7 @@ fix6=$(join "$(region "$F" '6. **Push, then open a PR.**' '7. **Watch the checks
 next7=$(join "$(region "$N" '7. Enable auto-merge' '## Reporting the steps')")
 n1=$(join "$(region skills/next/resume.md '| N1 |' '| N2 |')")  # iteration 110 (#537): the table of rows is in a reference file
 fixbatch=$(join "$(cat skills/fix/batch.md 2>/dev/null)")
-ci=$(join "$(region "$W" '## CI and merging' '**Watching the checks.**')")
+ci=$(join "$(region "$CI" '## CI and merging' '**Watching the checks.**')")
 hard=$(join "$(region "$W" '## Hard rules' '## ZZZ-no-such-heading')")
 
 echo "== the verdict of /fix"

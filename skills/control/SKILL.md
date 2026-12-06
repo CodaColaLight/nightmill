@@ -6,6 +6,11 @@ description: Run one pass of the opt-in load controller - measure CPU and memory
 Run one pass of the load controller. This skill changes nothing itself: only the script changes the agent limit and
 the slot count, and only when `parallel.controlMode` is `apply`.
 
+**Workflow sections.** The rules this skill cites from the `workflow` skill are in its section files. Read each with
+the Read tool once per run, at the point named here and not earlier; a run that never reaches a point does not read
+its file, and a run resumed at a later step reads, before that step, each file whose point lies before it:
+- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/parallel.md` ("Parallel work"): before the first gate call.
+
 **The pause and the limits** (the `workflow` skill): before the pass run the gate, `bash "${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh"`.
 Exit 0: run the pass. Exit 1 or 2: print its
 `Stopped:` line and run no pass (a loop goes on with its next pass, which checks again).

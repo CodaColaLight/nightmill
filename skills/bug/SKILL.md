@@ -17,6 +17,12 @@ Read the configuration first. *The maintainer* is `maintainer.name`; `<owner>`, 
 from `github`; label names from `labels`; areas from `areas`. Where this text and the configuration
 disagree, the configuration wins.
 
+**Workflow sections.** The rules this skill cites from the `workflow` skill are in its section files. Read each with
+the Read tool once per run, at the point named here and not earlier; a run that never reaches a point does not read
+its file, and a run resumed at a later step reads, before that step, each file whose point lies before it:
+- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/asking.md` ("Asking the maintainer"): before the run's first question.
+- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/parallel.md` ("Parallel work"): before the first gate call.
+
 This skill is `/nightmill:bug`: bare `/bug` is Claude Code's own command. Follow the steps in this order.
 
 **No one to answer.** Every question below goes to the maintainer. When no person can answer the question of step 3,

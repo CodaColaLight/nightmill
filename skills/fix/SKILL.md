@@ -23,6 +23,17 @@ path begins, and a run reads it only when it takes that path. A section this tex
 one of them. A reference file is read as it is written: where it writes the plugin folder as a variable, use the
 plugin folder of the path that names the file.
 
+**Workflow sections.** The rules this skill cites from the `workflow` skill are in its section files. Read each with
+the Read tool once per run, at the point named here and not earlier; a run that never reaches a point does not read
+its file, and a run resumed at a later step reads, before that step, each file whose point lies before it:
+- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/parallel.md` ("Parallel work"): before the first gate call.
+- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/picking.md` ("Picking an issue"): before step 1.
+- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/asking.md` ("Asking the maintainer"): before the run's first question.
+- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/roles.md` ("Agent roles and models"): before step 4.
+- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/findings.md` ("Findings and fix rounds"): before the first dispute exchange or step 5, whichever comes first.
+- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/done.md` ("Definition of done"): before step 5.
+- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/ci.md` ("CI and merging"): before step 6.
+
 A bug is a defect in shipped behaviour (form: `.github/ISSUE_TEMPLATE/bug.yml`). It needs no spec,
 milestone, iteration number or CHANGELOG entry.
 

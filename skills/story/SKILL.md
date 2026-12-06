@@ -17,6 +17,12 @@ Read the configuration first. *The maintainer* is `maintainer.name`; `<owner>`, 
 from `github`; label names from `labels`; areas from `areas`. Where this text and the configuration
 disagree, the configuration wins.
 
+**Workflow sections.** The rules this skill cites from the `workflow` skill are in its section files. Read each with
+the Read tool once per run, at the point named here and not earlier; a run that never reaches a point does not read
+its file, and a run resumed at a later step reads, before that step, each file whose point lies before it:
+- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/asking.md` ("Asking the maintainer"): before the run's first question.
+- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/parallel.md` ("Parallel work"): before the first gate call.
+
 1. **Look for an existing issue first.** Do this before anything else: before the epic is looked for and before a
    draft is written, so no work is done for a duplicate.
    - **Two searches.** The first runs now, on the idea. The second runs in step 4, right before the issue is created, on

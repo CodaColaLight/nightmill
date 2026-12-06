@@ -1,6 +1,6 @@
 # Iteration 111: the workflow skill keeps the status flow, the hard rules and what lives where, and a run reads each other section from a file of its own before the step that needs it
 
-Status: draft, awaiting approval (#538)
+Status: delivered in iteration 111 (PR #574)
 
 Story #538 of epic #533 (reducing the tokens spent), after #537 (iteration 110, the rare-path reference files). Every
 session that touches an issue, a slot or a pull request loads the whole `workflow` skill, 964 lines and 84078 bytes,

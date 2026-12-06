@@ -24,6 +24,19 @@ path begins, and a run reads it only when it takes that path. A section this tex
 one of them. A reference file is read as it is written: where it writes the plugin folder as a variable, use the
 plugin folder of the path that names the file.
 
+**Workflow sections.** The rules this skill cites from the `workflow` skill are in its section files. Read each with
+the Read tool once per run, at the point named here and not earlier; a run that never reaches a point does not read
+its file, and a run resumed at a later step reads, before that step, each file whose point lies before it:
+- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/parallel.md` ("Parallel work"): before the first gate call.
+- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/picking.md` ("Picking an issue"): before step 1.
+- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/asking.md` ("Asking the maintainer"): before the run's first question.
+- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/stories-and-bugs.md` ("Stories and bugs"): before the first step of "A story in several pull requests".
+- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/roles.md` ("Agent roles and models"): before step 3.
+- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/verify.md` ("Verify before every commit"): before step 3.
+- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/findings.md` ("Findings and fix rounds"): before the first dispute exchange or step 4, whichever comes first.
+- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/done.md` ("Definition of done"): before step 4.
+- `${CLAUDE_PLUGIN_ROOT}/skills/workflow/ci.md` ("CI and merging"): before step 5.
+
 **The pause and the limits** (the `workflow` skill) are checked before every step of this list, by the six points
 listed there: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh"`,
 with `--issue <N>` once the story is known, `--slot <n>` once a slot is taken and `--role <role> --model <model>` with the launch's

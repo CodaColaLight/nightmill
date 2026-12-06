@@ -42,6 +42,7 @@ done
 # The three listing skills and the workflow skill name both keys.
 for s in spec next fix triage workflow; do
   f=skills/$s/SKILL.md
+  [ "$s" != workflow ] || f=skills/workflow/picking.md  # iteration 111 (#538): the workflow rules moved into section files
   if ! grep -F 'board.statusField' "$f" >/dev/null || ! grep -F 'board.priorityField' "$f" >/dev/null; then
     echo "FAIL: $f does not name board.statusField and board.priorityField"; fail=1
   fi

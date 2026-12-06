@@ -8,7 +8,8 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
 fail=0
 N=skills/next/SKILL.md
 F=skills/fix/SKILL.md
-W=skills/workflow/SKILL.md
+WD=skills/workflow/done.md
+WC=skills/workflow/ci.md
 
 bad() { echo "FAIL: $1"; fail=1; }
 
@@ -49,8 +50,8 @@ n4=$s_4 n6=$s_6 n7=$s_7
 steps "$F" '' '5 6'
 # shellcheck disable=SC2154 # s_<n> are set by steps() through printf -v
 f5=$s_5 f6=$s_6
-dod=$(section "$W" '## Definition of done')
-ci=$(section "$W" '## CI and merging')
+dod=$(section "$WD" '## Definition of done')
+ci=$(section "$WC" '## CI and merging')
 
 [ -n "$n4" ] || bad "/next step 4 not found"
 [ -n "$n6" ] || bad "/next step 6 not found"
@@ -107,7 +108,7 @@ has "fix step 6" "$f6" "this run's prompt only"
 has "CI and merging" "$ci" "this run's prompt"
 
 echo "== no manualCheckCommand"
-for f in schema/nightmill.schema.json templates/nightmill.example.json README.md "$N" "$F" "$W"; do
+for f in schema/nightmill.schema.json templates/nightmill.example.json README.md "$N" "$F" skills/workflow/*.md; do
   [ -f "$f" ] || { bad "no manualCheckCommand: $f missing"; continue; }
   hasnot "$f" "$(join "$(cat "$f")")" 'manualCheckCommand'
 done

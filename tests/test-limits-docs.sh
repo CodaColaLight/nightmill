@@ -122,21 +122,21 @@ else
 fi
 
 # --- Part G ---
-wf="$root/skills/workflow/SKILL.md"
+wf="$root/skills/workflow/parallel.md"
 if [ ! -f "$wf" ]; then
-  fail "skills/workflow/SKILL.md: missing"
+  fail "skills/workflow/parallel.md: missing"
 else
   # 'Stopped by a limit: ' starts the comment the driver looks for (scripts/drive.sh); tool_uses is the field of an
   # agent's result the skill passes as --turns
   for w in 'scripts/gate.sh' 'Stopped by a limit: ' '--add-label blocked' 'tool_uses'; do
-    grep -qF -- "$w" "$wf" || fail "skills/workflow/SKILL.md: does not contain '$w'"
+    grep -qF -- "$w" "$wf" || fail "skills/workflow/parallel.md: does not contain '$w'"
   done
 fi
 # iteration 107 (#534): the gate call after a launch passes the model and the usage the harness reports, and a launch whose
 # result names no tool_uses is still recorded
 if [ -f "$wf" ]; then
   for w in '--model' 'total_tokens' 'duration_ms'; do
-    grep -qF -- "$w" "$wf" || fail "skills/workflow/SKILL.md: does not contain '$w' (the launch's usage the gate records)"
+    grep -qF -- "$w" "$wf" || fail "skills/workflow/parallel.md: does not contain '$w' (the launch's usage the gate records)"
   done
 fi
 for sk in next fix spec; do
