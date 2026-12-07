@@ -164,6 +164,7 @@ add bash test-evals.sh
 add bash test-fake-gh.sh
 add bash test-fix-pick.sh
 add bash test-gh-bounded.sh
+add bash test-gh-call-keeps-caller-tmp.sh
 add bash test-gh-timeout-case9-diagnostics.sh
 add bash test-gh-timeout-slack.sh
 add bash test-gh-timeout-slow-teardown.sh

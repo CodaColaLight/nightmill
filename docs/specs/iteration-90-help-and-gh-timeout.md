@@ -145,6 +145,12 @@ Read and run on `b98cef9` ("chore: raise the check budget to 360 s ..."), the ba
      would never fire, and a failed headless step would go unreported. The watchdog's own variables `s`, `fired` and
      `stop` are set only inside the background subshell, so they never reach `gh_call` or its caller and need no
      `local`.
+   - **One subshell around the rest (bug #531).** After the `local` line, the whole body (gh, the watchdog, the waits
+     and the message) runs in one foreground subshell `( ... )`, which ends with `exit` where the body returned. Why: a
+     child that bash forks still holds the caller's traps for a moment, until it resets them; the TERM that `gh_call`
+     sends to the watchdog as soon as gh has answered could arrive in that moment and run the caller's EXIT trap (or
+     TERM trap) in the watchdog, so `status.sh`'s `rm -rf "$tmp"` removed its folder mid-run. The subshell has reset
+     the caller's traps before it forks gh and the watchdog, and nothing signals the subshell itself.
    - **The watchdog**, step by step. It inherits `set -euo pipefail` from the caller, so every command that can
      return non-zero is written so that it cannot stop the watchdog, and every variable the trap reads is set before
      the trap is installed:
