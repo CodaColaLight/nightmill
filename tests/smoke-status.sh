@@ -118,6 +118,21 @@ expect() { # expect <name> <expected file>: the last output equals the file
   fi
 }
 
+# SMOKE_STATUS_BAD_RECORD_ONLY (#464, tests/test-status-tmp-slash.sh): only the check-time case 'bad record', which is the
+# one that depends on the scratch folder's spelling; the rest of the file does not, and a second full run costs minutes
+if [ -n "${SMOKE_STATUS_BAD_RECORD_ONLY:-}" ]; then
+  rec="$tmp/work/.git/nightmill-check.tsv"
+  stamp=2026-11-07T08:02:07Z
+  sed 's/"worktrees": {/"verification": { "checkBudgetSeconds": 120, "stepBudgetSeconds": 60 },\n  "worktrees": {/' "$tmp/with-slots.json" > "$tmp/work/.claude/nightmill.json"
+  markers a
+  printf '%s\tfull\tpassed\t127\ttwo\n' "$stamp" > "$rec"
+  run_in "$tmp/work" a
+  want="check time: the record $rec is not readable (budget 2m00s per check, 1m00s per step)"
+  [ "$(tail -n 1 "$tmp/out.txt")" = "$want" ] || fail "check time, bad record: want [$want] got [$(tail -n 1 "$tmp/out.txt")]"
+  echo "ok: smoke-status.sh (bad record only)"
+  exit 0
+fi
+
 echo "== the table (full board, two busy slots)"
 markers a
 run_in "$tmp/work" a
