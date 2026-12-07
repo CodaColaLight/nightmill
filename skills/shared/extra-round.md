@@ -1,14 +1,16 @@
 ## The extra review round
 
+[[implementer: || fixer: One bug only (`/fix all` proposes none).]]
+
 Run only when the maintainer answered `extra round` to the proposal of the final message in the same session, by the
 typed answer or the `Extra round` option, or chose a resolution in every `Finding <i>` dialog of the decision case
 (**When the rounds are used up** in the `workflow` skill: the rule, the dialogs, the bound of one per pull request, the
-messages). A finding the maintainer decided goes to the implementer as its blocking line followed by
+messages). A finding the maintainer decided goes to the <producer> as its blocking line followed by
 `  Decided by the maintainer: <label>: <description>`. It is fix
 round `review.maxFixRounds + 1` (`<k>`) and follows "The code review" step 4 for round `<k>` unchanged: the test findings
-first to the `tester` (report `test-finding-<k>`; a test finding answered `stands:` not again), then a fresh implementer
+first to the `tester` (report `test-finding-<k>`; a test finding answered `stands:` not again), then a fresh <producer>
 (report `fix-round-<k>`) with the code findings, the tester's files guarded by rules 3 and 4 of "The tester's files",
-then one fresh review (report `code-review`; the pairing is not checked again). A dispute the implementer raises here is
+then one fresh review (report `code-review`; the pairing is not checked again). A dispute the <producer> raises here is
 not sent to the tester (no round is left): it stays open under `## Disputed tests`. The count of agents, the room on the
 machine and the gate apply at every launch and before the push.
 
@@ -18,13 +20,17 @@ machine and the gate apply at every launch and before the push.
 2. **The push**, after the review, whether or not it has a blocking finding: `git -C <slot path> push -u origin <branch>`
    (in the session's checkout without `-C`), never forced.
 3. **The body.** Build it again as step 6 builds it, from what the run holds, now with the extra round in `## Review`,
-   the `How verified` lines of round `<k>`, `## Disputed tests` as the rules give them and the line of "The criteria
-   line" derived again, write it to a file and set it with `gh pr edit <pr> --body-file <file>`. The blocking-findings line is in the body only when the extra review has a
-   blocking finding.
-4. **Auto-merge.** Step 7 runs again with its rule and its two merge-step checks unchanged. With auto-merge on, watch the
-   checks (step 9) as after the first opening. The manual check is not run again.
+   the `How verified` lines of round `<k>`, `## Disputed tests` as the rules give them and the [[implementer: || fixer:
+   verdict]] line [[implementer: of "The criteria
+   line" || fixer:]] derived [[implementer: again, || fixer: again from the result of round `<k>`'s <producer> ("The
+   verdict"),]] write it to a file and set it with `gh pr edit <pr> --body-file <file>`. The blocking-findings line is
+   in the body only when the extra review has a
+   blocking finding. [[implementer: || fixer: A round that does not finish leaves the body and its verdict line as they
+   were.]]
+4. **Auto-merge.** [[implementer: Step 7 || fixer: The auto-merge part of step 6]] runs again with its rule and its two
+   merge-step checks unchanged. With auto-merge on, watch the
+   checks (step [[implementer: 9) || fixer: 7)]] as after the first opening. The manual check is not run again.
 5. **The final message**: one of the after-the-extra-round messages of the `workflow` skill; no new proposal.
 
 A round that does not finish prints the does-not-finish line of the `workflow` skill, reports `stopped` to the slot, and
 reverts nothing; the status stays Review.
-

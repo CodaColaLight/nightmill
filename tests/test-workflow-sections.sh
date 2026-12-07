@@ -209,11 +209,18 @@ $fname
   for dir in "$root"/skills/*/; do
     s=$(basename "$dir")
     [ "$s" != workflow ] || continue
+    [ -f "$dir/SKILL.md" ] || continue  # iteration 112 (#539): a folder of skills/ without SKILL.md (shared) is no skill
     : > "$tmp/cited"
-    for g in "$dir"*.md; do
-      [ -f "$g" ] || continue
-      cites_of "$g"
-    done | LC_ALL=C sort -u > "$tmp/cited_names"
+    {
+      for g in "$dir"*.md; do
+        [ -f "$g" ] || continue
+        cites_of "$g"
+      done
+      # iteration 112 (#539): what the shared files cite counts as cited by /next and by /fix
+      case "$s" in
+        next|fix) for g in "$root"/skills/shared/*.md; do [ -f "$g" ] || continue; cites_of "$g"; done ;;
+      esac
+    } | LC_ALL=C sort -u > "$tmp/cited_names"
     while IFS= read -r name; do
       [ -n "$name" ] || continue
       fname=$(printf '%s\n' "$LIST" | awk -F'|' -v h="$name" '$2 == h { print $1; exit }')
