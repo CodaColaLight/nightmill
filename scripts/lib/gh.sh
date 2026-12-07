@@ -13,7 +13,9 @@
 # Pure bash: a background watchdog (sleep and kill), no timeout command, the same on Linux, macOS and Git Bash. The
 # marker of a timeout is the watchdog's exit code (1); no file is written. The watchdog sleeps in steps of 1 s (and
 # stops as soon as gh is gone), so a kill that is lost (Git Bash, bash before 5.1) leaves a sleep of at most 1 s,
-# not one of GH_SECONDS (#473); SECONDS keeps slow steps from stretching the limit.
+# not one of GH_SECONDS (#473); SECONDS keeps slow steps from stretching the limit. The body runs in one subshell, so
+# the watchdog is forked from a shell without the caller's traps: a TERM that reaches a fresh child before it has reset
+# them would run the caller's EXIT trap there (status.sh's rm -rf of its temporary folder, #531).
 
 gh_timeout_set() {
   local v=${1:-} cap=${2:-}
@@ -31,32 +33,34 @@ gh_timeout_set() {
 
 gh_call() {
   local gp wp rc wrc
-  GH_PROMPT_DISABLED=1 gh "$@" < /dev/null &
-  gp=$!
   (
-    fired=0; s=; stop=0; n=0; t0=$SECONDS; trap '' INT
-    trap 'stop=1; [ -z "$s" ] || { kill "$s" 2>/dev/null || true; exit "$fired"; }' TERM
-    while [ "$stop" = 0 ] && [ "$n" -lt "${GH_SECONDS:-60}" ] && [ $((SECONDS - t0)) -le "${GH_SECONDS:-60}" ] &&
-      kill -0 "$gp" 2>/dev/null; do
-      sleep 1 & s=$!; [ "$stop" = 0 ] || { kill "$s" 2>/dev/null || true; exit "$fired"; }; wait "$s" || true
+    GH_PROMPT_DISABLED=1 gh "$@" < /dev/null &
+    gp=$!
+    (
+      fired=0; s=; stop=0; n=0; t0=$SECONDS; trap '' INT
+      trap 'stop=1; [ -z "$s" ] || { kill "$s" 2>/dev/null || true; exit "$fired"; }' TERM
+      while [ "$stop" = 0 ] && [ "$n" -lt "${GH_SECONDS:-60}" ] && [ $((SECONDS - t0)) -le "${GH_SECONDS:-60}" ] &&
+        kill -0 "$gp" 2>/dev/null; do
+        sleep 1 & s=$!; [ "$stop" = 0 ] || { kill "$s" 2>/dev/null || true; exit "$fired"; }; wait "$s" || true
+        s=
+        n=$((n + 1))
+      done
+      { [ "$stop" = 0 ] && kill -0 "$gp" 2>/dev/null; } || exit "$fired"
+      fired=1
+      kill -TERM "$gp" 2>/dev/null || true
+      sleep 2 & s=$!; [ "$stop" = 0 ] || { kill "$s" 2>/dev/null || true; exit "$fired"; }; wait "$s" || true
       s=
-      n=$((n + 1))
-    done
-    { [ "$stop" = 0 ] && kill -0 "$gp" 2>/dev/null; } || exit "$fired"
-    fired=1
-    kill -TERM "$gp" 2>/dev/null || true
-    sleep 2 & s=$!; [ "$stop" = 0 ] || { kill "$s" 2>/dev/null || true; exit "$fired"; }; wait "$s" || true
-    s=
-    kill -KILL "$gp" 2>/dev/null || true
-    exit "$fired"
-  ) > /dev/null 2>&1 &
-  wp=$!
-  rc=0; wait "$gp" 2>/dev/null || rc=$?
-  kill -TERM "$wp" 2>/dev/null || true
-  wrc=0; wait "$wp" 2>/dev/null || wrc=$?
-  if [ "$wrc" = 1 ] && { [ "$rc" = 143 ] || [ "$rc" = 137 ]; }; then
-    printf 'no answer from gh %s within %s s (github.ghTimeoutSeconds)\n' "${1:-} ${2:-}" "${GH_SECONDS:-60}" >&2
-    return 124
-  fi
-  return "$rc"
+      kill -KILL "$gp" 2>/dev/null || true
+      exit "$fired"
+    ) > /dev/null 2>&1 &
+    wp=$!
+    rc=0; wait "$gp" 2>/dev/null || rc=$?
+    kill -TERM "$wp" 2>/dev/null || true
+    wrc=0; wait "$wp" 2>/dev/null || wrc=$?
+    if [ "$wrc" = 1 ] && { [ "$rc" = 143 ] || [ "$rc" = 137 ]; }; then
+      printf 'no answer from gh %s within %s s (github.ghTimeoutSeconds)\n' "${1:-} ${2:-}" "${GH_SECONDS:-60}" >&2
+      exit 124
+    fi
+    exit "$rc"
+  )
 }
