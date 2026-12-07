@@ -1,0 +1,50 @@
+next	-	The steps of rare paths are in reference files beside this one: each is named by a **Rare path:** sentence where its
+next	+	**Shared steps.** "Reporting the steps", "The tester", "The tester's files", "The code review" and "The extra review
+next	+	round" are steps `/next` and `/fix` both take, each written once in a file of `${CLAUDE_PLUGIN_ROOT}/skills/shared/`.
+next	+	Under each of the first four headings below, a **Shared step:** sentence names its file and the point before which a
+next	+	run reads it with the Read tool, once per run; the file of the extra review round is named by its **Rare path:**
+next	+	sentence under "The code review". A run that never reaches a point does not read its file, and a run resumed at a
+next	+	later step reads, before that step, each file whose point lies before it. Follow a shared file as if it stood under
+next	+	its heading here, in the role of this skill: read `<producer>` as `implementer` and, of each
+next	+	`[[implementer: ... || fixer: ...]]`, only the text after `implementer: `; a prompt from a shared file goes to its
+next	+	agent with both already applied. A shared file is read as it is written: where it writes the plugin folder as a
+next	+	variable, use the plugin folder of the path that names the file.
+next	+	**Shared step:** read `${CLAUDE_PLUGIN_ROOT}/skills/shared/reporting.md` ("Reporting the steps") before the first
+next	+	report.
+next	+	**Shared step:** read `${CLAUDE_PLUGIN_ROOT}/skills/shared/tester.md` ("The tester") before the agents are counted
+next	+	for the tester's first launch.
+next	+	**Shared step:** read `${CLAUDE_PLUGIN_ROOT}/skills/shared/testers-files.md` ("The tester's files") before the
+next	+	tester's first result is read.
+next	+	**Shared step:** read `${CLAUDE_PLUGIN_ROOT}/skills/shared/code-review.md` ("The code review") before the first undo
+next	+	or dispute of "The tester's files" or the pairing check of the code review, whichever comes first.
+next	+	**Rare path:** when the maintainer answers `extra round` to the proposal of the final message in the same session
+next	+	(typed, or the `Extra round` option), or chooses a resolution in every `Finding <i>` dialog of the decision case,
+next	+	read `${CLAUDE_PLUGIN_ROOT}/skills/shared/extra-round.md` ("The extra review round") before the first step of that
+next	+	path; a run that does not take that path does not read it.
+next	+	The steps of rare paths are in reference files beside this one or, for the extra review round, in
+next	+	`skills/shared/extra-round.md` (see **Shared steps** below): each is named by a **Rare path:** sentence where its
+fix	-	The steps of rare paths are in reference files beside this one: each is named by a **Rare path:** sentence where its
+fix	+	**Shared steps.** "Reporting the steps", "The tester", "The tester's files", "The code review" and "The extra review
+fix	+	round" are steps `/next` and `/fix` both take, each written once in a file of `${CLAUDE_PLUGIN_ROOT}/skills/shared/`.
+fix	+	Under each of the first four headings below, a **Shared step:** sentence names its file and the point before which a
+fix	+	run reads it with the Read tool, once per run; the file of the extra review round is named by its **Rare path:**
+fix	+	sentence under "The code review". A run that never reaches a point does not read its file, and a run resumed at a
+fix	+	later step reads, before that step, each file whose point lies before it. Follow a shared file as if it stood under
+fix	+	its heading here, in the role of this skill: read `<producer>` as `fixer` and, of each
+fix	+	`[[implementer: ... || fixer: ...]]`, only the text after `fixer: `; a prompt from a shared file goes to its
+fix	+	agent with both already applied. A shared file is read as it is written: where it writes the plugin folder as a
+fix	+	variable, use the plugin folder of the path that names the file.
+fix	+	**Shared step:** read `${CLAUDE_PLUGIN_ROOT}/skills/shared/reporting.md` ("Reporting the steps") before the first
+fix	+	report.
+fix	+	**Shared step:** read `${CLAUDE_PLUGIN_ROOT}/skills/shared/tester.md` ("The tester") before the agents are counted
+fix	+	for the tester's first launch.
+fix	+	**Shared step:** read `${CLAUDE_PLUGIN_ROOT}/skills/shared/testers-files.md` ("The tester's files") before the
+fix	+	tester's first result is read.
+fix	+	**Shared step:** read `${CLAUDE_PLUGIN_ROOT}/skills/shared/code-review.md` ("The code review") before the first undo
+fix	+	or dispute of "The tester's files" or the pairing check of the code review, whichever comes first.
+fix	+	**Rare path:** with one bug, when the maintainer answers `extra round` to the proposal of the final message in the
+fix	+	same session (typed, or the `Extra round` option), or chooses a resolution in every `Finding <i>` dialog of the
+fix	+	decision case, read `${CLAUDE_PLUGIN_ROOT}/skills/shared/extra-round.md` ("The extra review round") before the first
+fix	+	step of that path; a run that does not take that path does not read it.
+fix	+	The steps of rare paths are in reference files beside this one or, for the extra review round, in
+fix	+	`skills/shared/extra-round.md` (see **Shared steps** below): each is named by a **Rare path:** sentence where its

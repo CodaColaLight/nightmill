@@ -16,21 +16,25 @@
 set -uo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
-# the eight reference files of decision 1: skill|file|heading (the first line of the file without "## ")
+# the reference files of decision 1 of iteration 110, in the folder of their skill: skill|file|heading (the first line of the
+# file without "## "). Iteration 112 (#539): the extra review round of /next and /fix is one file in another folder
+# (SHARED_REF), a reference file of both.
 LIST='next|resume.md|Resuming a story
 next|parts.md|A story in several pull requests
-next|extra-round.md|The extra review round
 fix|fast-lane.md|The fast lane
-fix|extra-round.md|The extra review round
 fix|batch.md|Batch mode: `/fix all`
 spec|resume.md|Resuming a story
 spec|extra-round.md|The extra review round'
+SHARED_REF='skills/shared/extra-round.md|The extra review round'
+SHARED_SKILLS=' next fix '
 SKILLS='next fix spec'
 BT='`'
 VAR='${CLAUDE_PLUGIN_ROOT}'
 MARK='**Rare path:** '
 END='does not read it.'
 PARA1='The steps of rare paths are in reference files beside this one: each is named by a **Rare path:** sentence where its path begins, and a run reads it only when it takes that path.'
+# iteration 112 (#539): in /next and /fix the paragraph's first sentence names the shared file of the extra review round
+PARA1_SHARED='The steps of rare paths are in reference files beside this one or, for the extra review round, in `skills/shared/extra-round.md` (see **Shared steps** below): each is named by a **Rare path:** sentence where its path begins, and a run reads it only when it takes that path.'
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/nightmill-rare-paths.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
@@ -41,6 +45,21 @@ flat() { tr '\n' ' ' < "$1" | sed -E 's/ +/ /g'; }
 # files_of <skill>: the file names of the list that belong to <skill>
 files_of() { printf '%s\n' "$LIST" | awk -F'|' -v s="$1" '$1 == s { print $2 }'; }
 heading_of() { printf '%s\n' "$LIST" | awk -F'|' -v s="$1" -v f="$2" '$1 == s && $2 == f { print $3 }'; }
+# paths_of <skill>: the paths of the reference files <skill> names, one per line (the shared one for /next and /fix)
+paths_of() {
+  files_of "$1" | sed "s#^#skills/$1/#"
+  case "$SHARED_SKILLS" in *" $1 "*) printf '%s\n' "${SHARED_REF%%|*}" ;; esac
+}
+# ref_shape <root> <path> <heading>: checks 1 and 3 on one reference file
+ref_shape() {
+  local root=$1 p=$2 h=$3 first
+  if [ ! -f "$root/$p" ]; then echo "FAIL: $p does not exist"; return; fi
+  first=$(sed -n '1p' "$root/$p" | tr -d '\r')
+  [ "$first" = "## $h" ] || echo "FAIL: $p: the first line is not \"## $h\" (it is \"$first\")"
+  [ "$first" != '---' ] || echo "FAIL: $p: has a frontmatter"
+  if grep -qE '^[[:space:]]*!`' "$root/$p"; then echo "FAIL: $p: has a !\` line"; fi
+  if grep -qF '$ARGUMENTS' "$root/$p"; then echo "FAIL: $p: has \$ARGUMENTS"; fi
+}
 
 # sentences <file>: every **Rare path:** sentence of the file, joined, one per line, without the marker and without
 # the closing "does not read it."
@@ -75,14 +94,7 @@ structure() {
   # 1 and 3: the files exist and have the shape of a reference file
   for s in $SKILLS; do
     for f in $(files_of "$s"); do
-      p=skills/$s/$f
-      if [ ! -f "$root/$p" ]; then echo "FAIL: $p does not exist"; continue; fi
-      h=$(heading_of "$s" "$f")
-      first=$(sed -n '1p' "$root/$p" | tr -d '\r')
-      [ "$first" = "## $h" ] || echo "FAIL: $p: the first line is not \"## $h\" (it is \"$first\")"
-      [ "$first" != '---' ] || echo "FAIL: $p: has a frontmatter"
-      if grep -qE '^[[:space:]]*!`' "$root/$p"; then echo "FAIL: $p: has a !\` line"; fi
-      if grep -qF '$ARGUMENTS' "$root/$p"; then echo "FAIL: $p: has \$ARGUMENTS"; fi
+      ref_shape "$root" "skills/$s/$f" "$(heading_of "$s" "$f")"
     done
     # 2: an orphan
     for g in "$root/skills/$s"/*; do
@@ -96,6 +108,8 @@ $f
 "*) ;; *) echo "FAIL: skills/$s/$f is no reference file of decision 1 (iteration 110)" ;; esac
     done
   done
+  # 1 and 3 on the shared reference file, once (iteration 112)
+  ref_shape "$root" "${SHARED_REF%%|*}" "${SHARED_REF#*|}"
   # 4, 5, 7 and 9: what each core says
   for s in $SKILLS; do
     core=skills/$s/SKILL.md
@@ -123,7 +137,7 @@ $f
         *) echo "FAIL: $core: the **Rare path:** sentence for $pt does not end \"; a run that does not take that path does not read it.\"" ;;
       esac
       case "
-$(files_of "$s" | sed "s#^#skills/$s/#")
+$(paths_of "$s")
 " in
         *"
 $pt
@@ -136,16 +150,24 @@ $pt
         [ "$line" = "## $sh" ] || echo "FAIL: $core names $pt as \"$sh\", but its first line is \"$line\""
       fi
     done < <(sentences "$root/$core")
-    for f in $(files_of "$s"); do
-      case "$named" in *"|skills/$s/$f|"*) ;; *) echo "FAIL: skills/$s/$f is named by no **Rare path:** sentence of $core" ;; esac
+    for f in $(paths_of "$s"); do
+      case "$named" in *"|$f|"*) ;; *) echo "FAIL: $f is named by no **Rare path:** sentence of $core" ;; esac
     done
     # 7: a core names a reference file only inside a sentence
     t=$(plain "$root/$core")
     for f in $(files_of "$s"); do
       case "$t" in *"$f"*) echo "FAIL: $core names skills/$s/$f outside a **Rare path:** sentence" ;; esac
     done
-    # 9: the paragraph on reference files
-    case "$(flat "$root/$core")" in *"$PARA1"*) ;; *) echo "FAIL: $core lacks the paragraph on reference files" ;; esac
+    # iteration 112: the shared file's path may stand in the paragraph on reference files and in a sentence only
+    case "$SHARED_SKILLS" in
+      *" $s "*)
+        t=${t//"${PARA1_SHARED%%"$MARK"*}"/}  # the part of the paragraph before its **Rare path:** marker
+        case "$t" in *"${SHARED_REF%%|*}"*) echo "FAIL: $core names ${SHARED_REF%%|*} outside a **Rare path:** sentence" ;; esac ;;
+    esac
+    # 9: the paragraph on reference files (iteration 112: /next and /fix name the shared file of the extra round in it)
+    want9=$PARA1
+    case "$SHARED_SKILLS" in *" $s "*) want9=$PARA1_SHARED ;; esac
+    case "$(flat "$root/$core")" in *"$want9"*) ;; *) echo "FAIL: $core lacks the paragraph on reference files" ;; esac
   done
   # 6: a path of a skill file that does not exist
   for g in "$root"/skills/*/*.md; do
@@ -255,10 +277,10 @@ new_copy() { n=$((n + 1)); copy=$tmp/copy$n; mkdir -p "$copy"; cp -R "$root/skil
 # a sentence removed from the /next core (4)
 new_copy
 awk '
-  /\*\*Rare path:\*\*/ && !buf { buf = 1; blk = "" }
-  buf { blk = blk $0 "\n"; if ($0 ~ /does not read it\./) { if (blk !~ /skills\/next\/extra-round\.md/) printf "%s", blk; buf = 0; blk = "" } ; next }
+  /^[[:space:]]*\*\*Rare path:\*\*/ && !buf { buf = 1; blk = "" }
+  buf { blk = blk $0 "\n"; if ($0 ~ /does not read it\./) { if (blk !~ /skills\/shared\/extra-round\.md/) printf "%s", blk; buf = 0; blk = "" } ; next }
   { print }' "$copy/skills/next/SKILL.md" > "$copy/x" && mv "$copy/x" "$copy/skills/next/SKILL.md"
-check_break "a sentence removed" 'skills/next/extra-round.md is named by no **Rare path:** sentence of skills/next/SKILL.md'
+check_break "a sentence removed" 'skills/shared/extra-round.md is named by no **Rare path:** sentence of skills/next/SKILL.md'
 
 # a new file in a skill folder (2)
 new_copy

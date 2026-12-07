@@ -653,9 +653,10 @@ done
 if grep -qE 'Bash\([^)]*slot-\* ' "$ini"; then echo "FAIL: $ini has a slot-* wildcard inside a Bash( rule"; fail=1; fi
 # the skills' slot git commands each have a B rule
 for f in skills/next/SKILL.md skills/fix/SKILL.md skills/spec/SKILL.md agents/tester.md \
-           skills/next/resume.md skills/next/parts.md skills/next/extra-round.md \
-           skills/fix/fast-lane.md skills/fix/extra-round.md skills/fix/batch.md \
-           skills/spec/resume.md skills/spec/extra-round.md; do  # iteration 110 (#537): and the reference files
+           skills/next/resume.md skills/next/parts.md skills/fix/fast-lane.md skills/fix/batch.md \
+           skills/spec/resume.md skills/spec/extra-round.md \
+           skills/shared/reporting.md skills/shared/tester.md skills/shared/testers-files.md \
+           skills/shared/code-review.md skills/shared/extra-round.md; do  # iterations 110 (#537) and 112 (#539): and the reference and shared files
   while IFS= read -r c; do
     sub=${c##* }
     case "$c" in
@@ -807,10 +808,9 @@ fi
 for w in 'review.maxFixRounds' 'validate-config'; do
   grep -qF -- "$w" "$wf" || { echo "FAIL: $wf does not mention the code review item: $w"; fail=1; }
 done
-for f in skills/next/SKILL.md skills/fix/SKILL.md; do
-  for w in 'nightmill:code-reviewer' 'roles.codeReviewer.model' 'validate-config'; do
-    grep -qF -- "$w" "$f" || { echo "FAIL: $f does not mention the code review item: $w"; fail=1; }
-  done
+# iteration 112 (#539): the code review is one file both skills read
+for w in 'nightmill:code-reviewer' 'roles.codeReviewer.model' 'validate-config'; do
+  grep -qF -- "$w" skills/shared/code-review.md || { echo "FAIL: skills/shared/code-review.md does not mention the code review item: $w"; fail=1; }
 done
 
 echo "== the review is recorded in the pull request"
@@ -936,16 +936,19 @@ else
 fi
 # the test path rule is one line, the same in the agent file and in the skill
 tp_re='^[[:space:]]*`?Test paths:'
-for f in "$ta" "$nx"; do
+for f in "$ta" skills/shared/tester.md; do  # iteration 112 (#539): the tester's step is one file both skills read
   n_tp=$(grep -cE "$tp_re" "$f" 2>/dev/null || true)
   [ "$n_tp" = 1 ] || { echo "FAIL: $f has ${n_tp:-no} lines starting with 'Test paths:' (exactly one expected)"; fail=1; }
 done
 tp_agent=$(grep -E "$tp_re" "$ta" 2>/dev/null | head -1 | sed -E 's/^[[:space:]`]+//; s/[[:space:]`]+$//' || true)
-tp_next=$(grep -E "$tp_re" "$nx" | head -1 | sed -E 's/^[[:space:]`]+//; s/[[:space:]`]+$//' || true)
+tp_next=$(grep -E "$tp_re" skills/shared/tester.md 2>/dev/null | head -1 | sed -E 's/^[[:space:]`]+//; s/[[:space:]`]+$//' || true)
 if [ -z "$tp_agent" ] || [ "$tp_agent" != "$tp_next" ]; then
-  echo "FAIL: the 'Test paths:' line differs between $ta and $nx"; fail=1
+  echo "FAIL: the 'Test paths:' line differs between $ta and skills/shared/tester.md"; fail=1
 fi
-for w in 'nightmill:tester' 'roles.tester.model' 'verification.benchRule' 'status --porcelain --untracked-files=all' \
+for w in 'nightmill:tester' 'roles.tester.model'; do
+  grep -qF -- "$w" skills/shared/tester.md || { echo "FAIL: skills/shared/tester.md does not mention the tester item: $w"; fail=1; }
+done
+for w in 'verification.benchRule' 'status --porcelain --untracked-files=all' \
          'stash list' 'stash pop stash@{<n>}' 'git -C <slot> log origin/<git.baseBranch>..HEAD' \
          '-m "Unmet tests for #<issue>: <title>"' 'unmet: <path> (criterion <n>)'; do
   grep -qF -- "$w" "$nx" || { echo "FAIL: $nx does not mention the tester item: $w"; fail=1; }
@@ -957,13 +960,8 @@ echo "== a tester reproduces the bug before /fix"
 # path rule as the agent, the launch by agent type on its key, the git commands that check and set aside its files and
 # the step name it reports. The wording of the prompts is the manual check's.
 fx=skills/fix/SKILL.md
-n_tp=$(grep -cE "$tp_re" "$fx" 2>/dev/null || true)
-[ "$n_tp" = 1 ] || { echo "FAIL: $fx has ${n_tp:-no} lines starting with 'Test paths:' (exactly one expected)"; fail=1; }
-tp_fix=$(grep -E "$tp_re" "$fx" 2>/dev/null | head -1 | sed -E 's/^[[:space:]`]+//; s/[[:space:]`]+$//' || true)
-if [ -z "$tp_agent" ] || [ "$tp_agent" != "$tp_fix" ]; then
-  echo "FAIL: the 'Test paths:' line differs between $ta and $fx"; fail=1
-fi
-for w in 'nightmill:tester' 'roles.tester.model' 'verification.benchRule' 'status --porcelain --untracked-files=all' \
+# iteration 112 (#539): the Test paths line and the two agent items are checked once, in skills/shared/tester.md
+for w in 'verification.benchRule' 'status --porcelain --untracked-files=all' \
          'diff --name-only origin/<git.baseBranch>..HEAD' 'write-tests'; do
   grep -qF -- "$w" "$fx" || { echo "FAIL: $fx does not mention the tester item: $w"; fail=1; }
 done
@@ -978,10 +976,14 @@ echo "== the tester's tests are guarded"
 for w in 'revised:' 'stands:' 'Answers:'; do
   grep -qF -- "$w" "$ta" || { echo "FAIL: $ta does not say the dispute item: $w"; fail=1; }
 done
+# iteration 112 (#539): the git commands of the guard are in skills/shared/testers-files.md
+for w in 'diff --no-index -- /dev/null <path>' 'hash-object -w -- <path>' 'rev-parse -q --verify HEAD:<path>' \
+         'merge-base --is-ancestor <round base> HEAD' 'reset --mixed -q <round base>' \
+         'update-index --add --cacheinfo <mode>,<blob>,<path>' 'checkout-index -f --'; do
+  grep -qF -- "$w" skills/shared/testers-files.md || { echo "FAIL: skills/shared/testers-files.md does not mention the guard item: $w"; fail=1; }
+done
 for f in "$nx" "$fx"; do
-  for w in 'diff --no-index -- /dev/null <path>' 'hash-object -w -- <path>' 'rev-parse -q --verify HEAD:<path>' \
-           'merge-base --is-ancestor <round base> HEAD' 'reset --mixed -q <round base>' \
-           'update-index --add --cacheinfo <mode>,<blob>,<path>' 'checkout-index -f --' 'dispute-<k>' 'Disputes:'; do
+  for w in 'dispute-<k>' 'Disputes:'; do
     grep -qF -- "$w" "$f" || { echo "FAIL: $f does not mention the guard item: $w"; fail=1; }
   done
 done
@@ -991,7 +993,7 @@ echo "== the code reviewer reviews the tests"
 # The code reviewer judges the tests (iteration 29): a finding whose fix belongs in the tester's tests begins with
 # "test: ", which /next and /fix parse to send it to the tester, and its files are named test-finding-<k>.
 cr=agents/code-reviewer.md
-for f in "$cr" "$nx" "$fx"; do
+for f in "$cr" skills/shared/code-review.md; do  # iteration 112 (#539)
   grep -qF -- '`test: `' "$f" || { echo "FAIL: $f does not mention the test review item: \`test: \`"; fail=1; }
 done
 for f in "$nx" "$fx"; do
@@ -1108,9 +1110,10 @@ for w in 'scripts/room.sh' 'Stopped: '; do
   grep -qF -- "$w" skills/workflow/parallel.md || { echo "FAIL: skills/workflow/parallel.md does not say: $w"; fail=1; }
 done
 for s in skills/next/SKILL.md skills/fix/SKILL.md skills/spec/SKILL.md \
-           skills/next/resume.md skills/next/parts.md skills/next/extra-round.md \
-           skills/fix/fast-lane.md skills/fix/extra-round.md skills/fix/batch.md \
-           skills/spec/resume.md skills/spec/extra-round.md; do  # iteration 110 (#537): and the reference files
+           skills/next/resume.md skills/next/parts.md skills/fix/fast-lane.md skills/fix/batch.md \
+           skills/spec/resume.md skills/spec/extra-round.md \
+           skills/shared/reporting.md skills/shared/tester.md skills/shared/testers-files.md \
+           skills/shared/code-review.md skills/shared/extra-round.md; do  # iterations 110 (#537) and 112 (#539): and the reference and shared files
   for w in room.sh roomMin; do
     if grep -qF -- "$w" "$s"; then echo "FAIL: $s names $w (the rule lives in the workflow skill only)"; fail=1; fi
   done
@@ -1667,9 +1670,10 @@ echo "== text from issues is data"
 # iteration 110 (#537): the unfiltered-comments forbid runs on the three cores and the eight reference files; the
 # require of a read step only where a read step stands (the cores and three reference files).
 for f in skills/spec/SKILL.md skills/next/SKILL.md skills/fix/SKILL.md \
-         skills/next/resume.md skills/next/parts.md skills/next/extra-round.md \
-         skills/fix/fast-lane.md skills/fix/extra-round.md skills/fix/batch.md \
-         skills/spec/resume.md skills/spec/extra-round.md; do
+         skills/next/resume.md skills/next/parts.md skills/fix/fast-lane.md skills/fix/batch.md \
+         skills/spec/resume.md skills/spec/extra-round.md \
+         skills/shared/reporting.md skills/shared/tester.md skills/shared/testers-files.md \
+         skills/shared/code-review.md skills/shared/extra-round.md; do  # iteration 112 (#539): the shared files
   [ -f "$f" ] || { echo "FAIL: $f does not exist"; fail=1; continue; }
   flat=$(tr '\n' ' ' < "$f" | sed -E 's/ +/ /g')
   # the read step no longer hands every comment of the issue to the agent
@@ -1907,6 +1911,12 @@ echo "== the workflow rules are read section by section (iteration 111)"
 # section is a file beside it, named by an index and by the **Workflow sections** paragraph of each skill that cites it.
 # The checks live in tests/test-workflow-sections.sh.
 bash tests/test-workflow-sections.sh "$PWD" || fail=1
+
+echo "== the steps /next and /fix share are written once (iteration 112)"
+# Iteration 112 (#539): "Reporting the steps", "The tester", "The tester's files", "The code review" and "The extra
+# review round" are one file each in skills/shared/, with the role as their only variable; each skill names the file in
+# a **Shared step:** sentence. The checks live in tests/test-shared-steps.sh.
+bash tests/test-shared-steps.sh "$PWD" || fail=1
 
 echo "== a spec stays within its size limit"
 # Iteration 71 (#347): iterations.maxSpecLines; the checks live in tests/test-spec-size-limit.sh.
