@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Iteration 112 (#539): the steps /next and /fix share are written once, in skills/shared/ (reporting.md, tester.md, testers-files.md, code-review.md, extra-round.md), with the role as their only variable: <producer> is the implementer or the fixer, and a text only one role has is written [[implementer: ... || fixer: ...]]. Each skill keeps the heading with a "Shared step:" sentence that names the file and the point before which a run reads it, says once in a "Shared steps" paragraph how to read a shared file in its role, and keeps its own table of report steps and the "Rare path:" sentence of the extra review round. No rule changes. tests/test-shared-steps.sh checks the files and the sentences, fails when a shared step is written again in /next or /fix, and proves the move word for word.
+
 ## 1.2.0 (2026-12-06)
 
 - Iteration 111 (#538): the workflow skill keeps its configuration, What lives where, the status flow and the hard rules in SKILL.md and moves each other section, word for word, into a file beside it (stories-and-bugs, picking, done, verify, roles, findings, asking, parallel, ci); an index in SKILL.md names each file, its paragraphs and when it is read. Each skill that cites a section names its files in a "Workflow sections" paragraph with the point before which a run reads each. No rule changes. tests/test-workflow-sections.sh checks that every cited section exists and every file is named, and proves the move line by line.
