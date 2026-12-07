@@ -25,7 +25,7 @@ tokens() { printf '%s\n' "$1" | tr -c 'A-Za-z0-9-' '\n'; }
 has_token() { grep -qxF -- "$2" <<<"$1"; }
 
 skills=()
-for d in "$root"/skills/*/; do [ -d "$d" ] && skills+=("$(basename "$d")"); done
+for d in "$root"/skills/*/; do [ -d "$d" ] && [ -f "$d/SKILL.md" ] && skills+=("$(basename "$d")"); done  # iteration 112 (#539): a skill is a folder with SKILL.md
 scripts=()
 for f in "$root"/scripts/*.sh; do [ -f "$f" ] && scripts+=("$(basename "$f" .sh)"); done
 

@@ -72,9 +72,9 @@ for name in workflow spec next fix story check; do
 done
 need skills/workflow/SKILL.md 'git remote set-head origin --auto'
 need skills/workflow/SKILL.md 'git show origin/<git.baseBranch>:.claude/nightmill.json'
-for name in spec next fix; do
-  need "skills/$name/SKILL.md" 'validate-config.sh" --base'
-done
+need skills/spec/SKILL.md 'validate-config.sh" --base'
+# iteration 112 (#539): the pairing check of /next and /fix is in the code review, one file both read
+need skills/shared/code-review.md 'validate-config.sh" --base'
 # init keeps writing and validating the working tree's file
 [ -f "$root/skills/init/SKILL.md" ] && { need skills/init/SKILL.md '!`cat .claude/nightmill.json'; }
 

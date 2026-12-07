@@ -67,6 +67,9 @@ region() {
 
 next=$(join "$(cat "$N" 2>/dev/null)")
 next_resume=$(join "$(cat skills/next/resume.md 2>/dev/null)")  # iteration 110 (#537): the resume steps are in a reference file
+# iteration 112 (#539): "The tester's files" is one file both skills read; the text only /next has is the file with the
+# role implementer applied (the alternatives of the other role dropped)
+next_shared=$(join "$(bash tests/shared-step.sh skills/shared/testers-files.md implementer 2>/dev/null)")
 init=$(join "$(cat "$I" 2>/dev/null)")
 readme=$(join "$(cat "$R" 2>/dev/null)")
 work=$(join "$(cat "$W" 2>/dev/null)")
@@ -98,8 +101,8 @@ has "next" "$next" 'scripts/slot.sh" --run-check --slot <n>'
 has "next" "$next" 'git -C <slot path> push -u origin <branch>'
 has "next" "$next" 'run neither this stash push nor the pop below'
 has "next" "$next" 'from an earlier run is still there; the maintainer pops or drops it'
-has "next" "$next" 'The code review runs after the result of the last criterion launch'
-has "next" "$next" 'is not one of these rounds'
+has "next's tester's files" "$next_shared" 'The code review runs after the result of the last criterion launch'
+has "next's tester's files" "$next_shared" 'is not one of these rounds'
 has "checkpoints section" "$cp" 'This launch makes criterion <k> of <c> and no other'
 before "paragraph before the gate" "$cp" 'This launch makes criterion <k> of <c> and no other' 'point 5'
 before "gate before the push" "$cp" 'point 5' 'git -C <slot path> push -u origin <branch>'
@@ -114,9 +117,10 @@ lacks "no bare grep -F of the stash message" "$cp" "grep -F 'Tests not yet in a 
 hasany "recovery stashes only when no entry exists" "$next" 'only when no entry' 'only if no entry' 'only when there is no entry' 'second entry' 'no second entry'
 
 echo "== the push never takes back a pushed commit"
-has "next" "$next" 'git -C <slot path> merge-base --is-ancestor refs/remotes/origin/<branch> <round base>'
-has "next" "$next" 'undoing the round would take back pushed commits of <branch>'
+has "next's tester's files" "$next_shared" 'git -C <slot path> merge-base --is-ancestor refs/remotes/origin/<branch> <round base>'
+has "next's tester's files" "$next_shared" 'undoing the round would take back pushed commits of <branch>'
 lacks "next" "$next" 'nothing was pushed yet'
+lacks "next's tester's files" "$next_shared" 'nothing was pushed yet'
 
 echo "== step 5 merges a pushed branch"
 has "step 5" "$s5" 'rev-parse -q --verify refs/remotes/origin/<branch>'

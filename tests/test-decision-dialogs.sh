@@ -145,7 +145,7 @@ need_sec "$WA" "$SEC" 'Answer in the chat' 'Answer with the number or the label,
 echo "== a finding that needs a decision is asked and the run goes on with the answer"
 need "$WF" 'Decided by the maintainer: <label>: <description>' 'the answers are its acceptance' \
   'No extra round: PR #<pr> stays as it was opened, with auto-merge off; the decisions are recorded on it.'
-for f in skills/spec/extra-round.md skills/next/extra-round.md skills/fix/extra-round.md; do need "$f" 'Decided by the maintainer:'; done  # iteration 110 (#537)
+for f in skills/spec/extra-round.md skills/shared/extra-round.md; do need "$f" 'Decided by the maintainer:'; done  # iteration 110 (#537)
 
 echo "== the decision, its options and the answer are recorded"
 need_sec "$WA" "$SEC" 'Decision record (/nightmill:<skill>, <the point>)' 'gh pr comment <pr> --body-file' \

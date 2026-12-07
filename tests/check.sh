@@ -290,6 +290,7 @@ map skills/check/* smoke-check.sh
 map skills/fix/* test-fix-pick.sh,test-watch-checks.sh,test-manual-check-line.sh,test-rebase-conflict.sh,test-claim.sh,test-slot-behind.sh,test-verdict-lines.sh,test-decision-dialogs.sh
 map skills/init/* smoke-check.sh,test-skill-config-fallback.sh,test-guard-rules.sh,test-rebase-conflict.sh,test-approval.sh,test-checkpoints.sh,test-decision-dialogs.sh
 map skills/next/* test-resume-stuck.sh,test-watch-checks.sh,test-next-status-line.sh,test-manual-check-line.sh,test-rebase-conflict.sh,test-claim.sh,test-slot-behind.sh,test-approval.sh,test-checkpoints.sh,test-verdict-lines.sh,test-decision-dialogs.sh
+map skills/shared/* test-resume-stuck.sh,test-watch-checks.sh,test-next-status-line.sh,test-manual-check-line.sh,test-rebase-conflict.sh,test-claim.sh,test-slot-behind.sh,test-approval.sh,test-checkpoints.sh,test-verdict-lines.sh,test-decision-dialogs.sh,test-fix-pick.sh
 map skills/retro/* test-decision-dialogs.sh
 map skills/spec/* test-resume-stuck.sh,test-spec-template.sh,test-watch-checks.sh,test-guard-rules.sh,test-claim.sh,test-slot-behind.sh,test-approval.sh,test-decision-dialogs.sh
 map skills/status/* test-resume-stuck.sh
@@ -303,6 +304,7 @@ map templates/spec.md test-spec-template.sh
 map tests/*.sh test-lint-pipefail.sh,test-mktemp-template.sh,test-restricted-path-git.sh
 map tests/ci-jobs-summary.sh test-ci-summary.sh
 map tests/fake-gh.sh smoke-status.sh,smoke-template-board.sh,test-fake-gh.sh,smoke-flow.sh,smoke-approval.sh
+map tests/shared-step.sh test-checkpoints.sh
 map tests/fixtures/approval/* smoke-approval.sh
 map tests/fixtures/ci-summary/* test-ci-summary.sh
 map tests/fixtures/dashboard/* smoke-dashboard.sh
@@ -313,6 +315,7 @@ map tests/fixtures/history/* smoke-history.sh
 map tests/fixtures/panel/* smoke-panel.sh
 map tests/fixtures/rare-paths/* lint
 map tests/fixtures/workflow-sections/* lint
+map tests/fixtures/shared-steps/* lint
 map tests/fixtures/retro/* smoke-retro.sh
 map tests/fixtures/smoke-json-crlf/* lint
 map tests/fixtures/stages/* smoke-stages.sh
