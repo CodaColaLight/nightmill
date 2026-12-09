@@ -24,7 +24,6 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 BT='`'
 VAR='${CLAUDE_PLUGIN_ROOT}'
 TAB=$(printf '\t')
-SEP=$(printf '\001')
 
 # the five shared files of decision 1: file|heading (the first line of the file without "## ")
 LIST="reporting.md|Reporting the steps
@@ -104,9 +103,9 @@ outside_words() {
   }'
 }
 
-# sentences_of <file>: for every "**Shared step:** read" sentence of a .md file, "<heading><byte 1><sentence>", one per line
+# sentences_of <file>: for every "**Shared step:** read" sentence of a .md file, "<heading><tab><sentence>", one per line
 # (the sentence joined, from its marker to the first ". " or to the end of the text under its heading; the two fields
-# are separated by the byte 1)
+# are separated by the first tab: split with ${line%%TAB*}, since read with byte 1 in IFS does not split under bash 3.2)
 sentences_of() {
   tr -d '\r' < "$1" | awk '
     function flush(   buf, p, rest, e) {
@@ -114,8 +113,8 @@ sentences_of() {
       while ((p = index(buf, "**Shared step:** read")) > 0) {
         rest = substr(buf, p)
         e = index(rest, ". ")
-        if (e == 0) { sub(/ +$/, "", rest); print cur "\001" rest; break }
-        print cur "\001" substr(rest, 1, e)
+        if (e == 0) { sub(/ +$/, "", rest); print cur "\t" rest; break }
+        print cur "\t" substr(rest, 1, e)
         buf = substr(rest, e + 2)
       }
       text = ""
@@ -228,7 +227,8 @@ EOF
   for g in "$root"/skills/*/*.md; do
     [ -f "$g" ] || continue
     p=${g#"$root"/}
-    sentences_of "$g" | while IFS="$SEP" read -r h sh; do
+    sentences_of "$g" | while IFS= read -r line; do
+      h=${line%%"$TAB"*}; sh=${line#*"$TAB"}
       case "$p" in
         skills/next/SKILL.md|skills/fix/SKILL.md)
           if awk -F'\t' -v h="$h" -v s="$sh" '$1 == h && $3 == s { f = 1 } END { exit f ? 0 : 1 }' "$tmp/want"; then continue; fi ;;
