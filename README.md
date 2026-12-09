@@ -978,8 +978,8 @@ ledger, that uses 10% of a core or more with no run behind it, or that runs long
 line gives the process id, the slot (or none), how long it has run, its CPU and memory use, the reason and the command;
 at most five are shown, `bash scripts/strays.sh` lists them all. The lines never hold a start, and nothing is ever
 stopped: the skill says them before it starts an agent, and the maintainer decides; a stop is a separate step the
-maintainer asks for by process id. Linux and Git Bash read `/proc`; macOS needs `ps` and `lsof`; another system says
-`not checked: unavailable`. Git Bash sees only the processes it started, and a process Claude Code started shows the
+maintainer asks for by process id. Linux and Git Bash read `/proc`; macOS needs `ps` and `lsof`, and `ps -E` showing
+process environments; another system, or a macOS whose `ps -E` shows none, says `not checked: unavailable`. Git Bash sees only the processes it started, and a process Claude Code started shows the
 parent 1 there, so its list can name a busy process whose session is alive (it says so in a note).
 
 ### Adjusting the limit to the load

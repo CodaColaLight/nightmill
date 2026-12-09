@@ -18,7 +18,8 @@
 # per leftover and a closing line, or 'stray: none (<k> processes of this project looked at)'. --porcelain:
 # 'checked TAB <k>', then per leftover 'stray TAB pid TAB slot TAB age s TAB cpu TAB MB or - TAB reason key TAB command'.
 # When the system cannot give the data: 'stray: not checked: unavailable (<reason>)' ('unavailable TAB <reason>').
-# Readers: Linux and Git Bash read /proc, macOS ps and lsof; another system is unavailable.
+# Readers: Linux and Git Bash read /proc, macOS ps and lsof (unavailable when ps -E shows no environment, not even
+# this script's own); another system is unavailable.
 # It only reads: it stops, signals or renices nothing, and calls only slot.sh --status --porcelain (with worktrees).
 # NIGHTMILL_PROCS_FIXTURE names a file of process records read instead of the system (the tests); NIGHTMILL_CLOCK_FILE
 # fixes the clock (lib/ledger.sh).
@@ -184,6 +185,9 @@ read_ps() {
   if command -v lsof >/dev/null 2>&1; then lsof -a -d cwd -F pn > "$tmp/cwd" 2>/dev/null || true; fi
   [ -s "$tmp/cwd" ] || { why="lsof gave no working directories"; return 1; }
   ps -E -ww -A -o pid= -o command= > "$tmp/env" 2>/dev/null || : > "$tmp/env"
+  # the probe: this script's own environment (it has PATH); when ps -E does not show it, no mark can be read
+  LC_ALL=C awk -v me="$$" '{ sub(/^ +/, "") } $1 == me { for (i = 2; i <= NF; i++) if ($i ~ /^PATH=/) f = 1 } END { exit !f }' \
+    "$tmp/env" || { why="ps -E shows no process environment, so the CLAUDECODE=1 mark cannot be read"; return 1; }
   LC_ALL=C awk -v now="$now" -v P1="$tmp/ps1" -v CW="$tmp/cwd" -v EN="$tmp/env" '
     function secs(s,   d, n, i, a, t) {
       d = 0; if (index(s, "-")) { d = substr(s, 1, index(s, "-") - 1) + 0; s = substr(s, index(s, "-") + 1) }

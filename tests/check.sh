@@ -206,6 +206,7 @@ add bash test-spec-template.sh first
 add bash test-status-controls.sh
 add bash test-status-tmp-slash.sh
 add bash test-story-dedup.sh
+add bash test-strays-no-ps-env.sh
 add bash test-triage-skill.sh
 add bash test-verdict-lines.sh
 add bash test-watch-checks.sh
