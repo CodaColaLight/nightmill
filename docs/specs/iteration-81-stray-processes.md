@@ -131,9 +131,11 @@ Read and run on `be4e489` (branch `spec/81-stray-processes`, equal to `main`) on
    - **macOS** (`Darwin`): `ps -A -o pid= -o ppid= -o state= -o etime= -o time= -o rss= -o command=` twice, the start
      as `date +%s` − elapsed; the working directories from one `lsof -a -d cwd -F pn` call; the mark from one
      `ps -E -ww -o pid= -o command=` call (a word exactly `CLAUDECODE=1` after the command; a process it does not show:
-     no mark). Δ wall 1 s.
+     no mark; when it does not show the script's own environment, a `PATH=` word, no mark can be read: unavailable,
+     #588). Δ wall 1 s.
    - **Unavailable**, with the reason: `/proc cannot be read` (Linux, Git Bash: no `btime` or no `/proc/self/stat`),
-     `ps gave no process list`, `lsof gave no working directories` (macOS: missing or failing), `no reading for this
+     `ps gave no process list`, `lsof gave no working directories` (macOS: missing or failing), `ps -E shows no process
+     environment, so the CLAUDECODE=1 mark cannot be read` (macOS), `no reading for this
      system (<uname -s>)` (another system). Then nothing is listed and the script says so (exit 1).
    - **Git Bash sees less**, and the script says so: only processes Git Bash knows are seen, and a process started by
      Claude Code (a native Windows program) has the parent 1 and carries the mark, so in `M` it counts as orphaned and
