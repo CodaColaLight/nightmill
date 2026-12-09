@@ -191,6 +191,7 @@ add bash test-schema-described.sh
 add bash test-script-help.sh
 add bash test-script-modes.sh
 add bash test-sed-portable.sh
+add bash test-shared-steps-sentences.sh
 add bash test-skill-config-fallback.sh
 add bash test-slot-behind.sh
 add bash test-slot-issue-claim.sh
