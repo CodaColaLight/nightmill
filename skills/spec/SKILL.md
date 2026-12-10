@@ -36,7 +36,8 @@ its file, and a run resumed at a later step reads, before that step, each file w
 
 **The pause and the limits** (the `workflow` skill) are checked before every step of this list, by the seven points
 listed there: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh"` (in a step call, **The step call** there, where it
-reports a launch, the manual check, the pull request or a watch call, or sets a status),
+reports a launch, the manual check or the pull request, or sets a status; before a watch call, inside the watch
+call, **The watch call** in **CI and merging**),
 with `--issue <N>` once the story is known, `--slot <n>` once a slot is taken, and `--role <role> --model <model>` with
 the launch's usage after a launch returns (point 4 there). Exit 1, 2 or 4
 stops the run with its `Stopped:` line (and the clean-up of "The spec writer" step 5); exit 3 is the breach (comment,
@@ -159,7 +160,9 @@ written below.
    `Blocking review findings are still open (<b> blocking, <a> advisory): auto-merge is off, see the Review section of the pull request.`
    Remove the label `labels.needsSpec` that `/story` set, when the issue has it
    (`gh issue edit <issue> --remove-label <labels.needsSpec>`): the spec is written.
-   Then watch the checks (**Watching the checks** in the `workflow` skill; "The checks of the spec pull request" below).
+   Then watch the checks (**Watching the checks** in the `workflow` skill; "The checks of the spec pull request" below)
+   with watch calls,
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/watch-checks.sh" --pr <pr> --issue <issue> --skill spec [--slot <s>]`.
 6. **Stop.** Show the spec to the maintainer with the `Decisions` and `Left` lines of the result block. Only the
    maintainer sets Approved. Setting Approved on the board is enough when the maintainer is an admin; the label
    `approved` or an approving review of the spec pull request from another login than its author is the fallback
@@ -398,10 +401,12 @@ rule are in **Findings and fix rounds** in the `workflow` skill.
 
 ## The checks of the spec pull request
 
-Step 5 watches the checks (**Watching the checks** in the `workflow` skill) only when the spec pull request has
+Step 5 watches the checks (**Watching the checks** in the `workflow` skill) with watch calls,
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/watch-checks.sh" --pr <pr> --issue <issue> --skill spec [--slot <s>]`
+(**The watch call** there), only when the spec pull request has
 auto-merge on (`gh pr view <pr> --json autoMergeRequest` is not empty); one whose auto-merge step 4 withheld (a
 blocking review finding still open) is not watched. With slots the run holds its slot through the watch, so a check
-fix round has its checkout and the slot shows `watch-checks` while the run waits (report it before each watch call).
+fix round has its checkout and the slot shows `watch-checks` while the run waits (the watch call reports it).
 Green or out of time: step 6. The round's roles are the `specWriter` and the `specReviewer`. A check fix
 round k:
 
@@ -420,7 +425,7 @@ round k:
 
    ```markdown
    The pull request #<pr> is open and its check <name> (<workflow>) is red (check fix round <k> of
-   <review.maxFixRounds>). The last 200 lines of its job's log:
+   <review.maxFixRounds>). The end of its job's log (at most 200 lines):
    <the log>
    Fix the cause in the spec file and run the check; do not commit, the session commits. The local check may skip the
    step that failed in CI (it runs what the machine can run); say so under Left when it did. If the failure is not
@@ -458,12 +463,13 @@ an end of the run: the commit is made in the slot and the slot is freed ("Freein
 
 With slots, the slot records what its agent is doing, so `/status`, the dashboard page and the panel show it
 `running` or `stalled`. A report is one call, with n the slot number the take printed (`Slot n is yours`). A report
-just before a launch of a role, of the manual check, of the pull request and of each watch call is the step call
+just before a launch of a role, of the manual check and of the pull request is the step call
 (**The step call** in **Parallel work**), made right after the room check where one is made:
 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/step.sh" --issue <n> --slot <n> --skill spec --role <role> --step <step>`; every
 other report is one call of `slot.sh --report`:
-`bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --report <step> --slot <n> --skill spec --role <role>`. The session
-makes every report; the writer's prompt has no report paragraph. A report that fails never stops the run: go on, and
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --report <step> --slot <n> --skill spec --role <role>`. The report `watch-checks`
+is neither: the watch call makes it itself (**The watch call** in **CI and merging**), so the session makes no report
+before a watch call. The session makes every other report; the writer's prompt has no report paragraph. A report that fails never stops the run: go on, and
 name a failed report once in the final message (a step call names it in its line). A report is not a board status. Without slots nothing is reported.
 Nothing is reported to a freed slot: its number may already belong to another run.
 
@@ -475,7 +481,7 @@ Nothing is reported to a freed slot: its number may already belong to another ru
 | just before each launch of the spec reviewer | `specReviewer` | `spec-review` |
 | just before the writer's launch for fix round k ("The spec review" step 4; in the extra round k is `review.maxFixRounds + 1`) | `specWriter` | `fix-round-<k>` |
 | the commit, the push and the pull request (step 4) | `session` | `pull-request` |
-| before each watch call (step 5) | `session` | `watch-checks` |
+| before each watch call (step 5) (made by the watch call) | `session` | `watch-checks` |
 | just before the writer's launch of check fix round k | `specWriter` | `check-fix-<k>` |
 | just before the reviewer's launch of check fix round k | `specReviewer` | `check-review-<k>` |
 | after a hand-over | `session` | `handed-over` |

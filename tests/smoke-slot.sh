@@ -1111,6 +1111,112 @@ rc_start quick
 rc_run
 [ "$(NIGHTMILL_NOW=$((B + 1801)) bash "$S" --status --porcelain | sed -n 1p)" = "$before" ] || fail "run-check: a check that ends at once changed what --status shows"
 
+echo "== keep-fresh (iteration 115, #542): the refresher of --run-check, callable on its own"
+# slot.sh --keep-fresh --slot N runs rc_refresher in the foreground, with its parent process as the one to watch, and prints
+# nothing: it rewrites the reported time of the slot's marker every worktrees.reportRefreshMinutes (no ledger line) and stops
+# on TERM or INT (exit 0, no temporary file), when its parent is gone, or at limits.minutesPerIssue. A missing marker or a
+# claim ends it at once with exit 0 and nothing written. scripts/watch-checks.sh starts it while it waits for the checks.
+# The clock is the fake check's: NIGHTMILL_CLOCK_FILE; the only waits are the refresher's 1-second ticks and polls of at
+# most 6 s.
+kf_bg=()
+kf_stop() { local p; for p in ${kf_bg[@]+"${kf_bg[@]}"}; do kill -KILL "$p" 2>/dev/null || true; done; kf_bg=(); }
+fail() { rc_stop; kf_stop; echo "FAIL: $*" >&2; exit 1; }
+kf_start() { # kf_start: slot.sh --keep-fresh --slot 1 in the background ($kfp), given 2 s to read the clock
+  bash "$S" --keep-fresh --slot 1 >"$tmp/kf.out" 2>"$tmp/kf.err" & kfp=$!; kf_bg+=("$kfp"); sleep 2
+}
+kf_want() { # kf_want <epoch>: poll until the reported time is the stamp of that second
+  local st i; st=$(stamp78 "$1")
+  for i in $(seq 60); do [ "$(mget 1 reported)" = "$st" ] && return 0; sleep 0.1; done
+  fail "keep-fresh: reported is $(mget 1 reported), $st expected"
+}
+kf_gone() { # kf_gone <pid> <label>: the process has ended within 6 s
+  local i
+  for i in $(seq 60); do kill -0 "$1" 2>/dev/null || return 0; sleep 0.1; done
+  fail "keep-fresh ($2): the process is still running 6 s later"
+}
+kf_quiet() { [ ! -s "$tmp/kf.out" ] && [ ! -s "$tmp/kf.err" ] || fail "keep-fresh ($1): it printed: $(cat "$tmp/kf.out" "$tmp/kf.err")"; }
+echo "-- keep-fresh refreshes and stops on TERM"
+rc_cfg 1
+rc_start refresh
+l0=$(ledger_lines)
+kf_start
+echo $((B + 60)) > "$FAKE_CLOCK"
+kf_want $((B + 60))
+want=$(printf '{\n  "slot": 1,\n  "branch": "feat/r1",\n  "since": "2026-11-05T09:00:00",\n  "skill": "next",\n  "role": "implementer",\n  "step": "check",\n  "reported": "%s"\n}' "$(stamp78 $((B + 60)))")
+[ "$(mtext 1)" = "$want" ] || fail "keep-fresh: only reported may change: $(mtext 1)"
+[ "$(ledger_lines)" = "$l0" ] || fail "keep-fresh: the ledger got a line"
+echo $((B + 120)) > "$FAKE_CLOCK"
+kf_want $((B + 120))
+kill -0 "$kfp" 2>/dev/null || fail "keep-fresh: it stopped by itself"
+kill -TERM "$kfp"
+kf_rc=0; wait "$kfp" || kf_rc=$?
+[ "$kf_rc" = 0 ] || fail "keep-fresh: TERM ended it with exit $kf_rc (want 0)"
+kf_quiet "TERM"
+no_tmp "keep-fresh TERM"
+m1=$(mtext 1)
+echo $((B + 600)) > "$FAKE_CLOCK"; sleep 1.5
+[ "$(mtext 1)" = "$m1" ] || fail "keep-fresh: the marker changed after TERM: $(mtext 1)"
+echo "-- keep-fresh stops when its parent is gone"
+rc_start refresh
+rm -f "$tmp/kf.pid"
+bash -c 'bash "$1" --keep-fresh --slot 1 >/dev/null 2>&1 & echo $! > "$2"; wait' x "$S" "$tmp/kf.pid" & kfparent=$!; kf_bg+=("$kfparent")
+for i in $(seq 50); do [ -s "$tmp/kf.pid" ] && break; sleep 0.1; done
+[ -s "$tmp/kf.pid" ] || fail "keep-fresh: the parent shell did not start it"
+kfp=$(cat "$tmp/kf.pid"); kf_bg+=("$kfp")
+sleep 2
+m2=$(mtext 1)
+kill -KILL "$kfparent"; wait "$kfparent" 2>/dev/null || true
+echo $((B + 600)) > "$FAKE_CLOCK"
+kf_gone "$kfp" "parent killed"
+[ "$(mtext 1)" = "$m2" ] || fail "keep-fresh: the parent was killed and the marker changed: $(mtext 1)"
+no_tmp "keep-fresh parent killed"
+echo "-- keep-fresh stops at limits.minutesPerIssue"
+rc_cfg 1 2
+rc_start refresh
+kf_start
+echo $((B + 60)) > "$FAKE_CLOCK"
+kf_want $((B + 60))
+m3=$(mtext 1)
+echo $((B + 120)) > "$FAKE_CLOCK"
+kf_gone "$kfp" "cap"
+kf_rc=0; wait "$kfp" || kf_rc=$?
+[ "$kf_rc" = 0 ] || fail "keep-fresh cap: exit $kf_rc (want 0)"
+[ "$(mtext 1)" = "$m3" ] || fail "keep-fresh cap: a refresh was written at minutesPerIssue: $(mtext 1)"
+no_tmp "keep-fresh cap"
+rc_cfg 1
+echo "-- keep-fresh with a claim or no marker: exit 0 at once, nothing written"
+kf_at_once() { # kf_at_once <label> <expected marker text, or ABSENT>
+  local after
+  rm -f "$tmp/kf.out" "$tmp/kf.err"
+  bash "$S" --keep-fresh --slot 1 >"$tmp/kf.out" 2>"$tmp/kf.err" & kfp=$!; kf_bg+=("$kfp")
+  echo $((B + 600)) > "$FAKE_CLOCK"
+  kf_gone "$kfp" "$1"
+  kf_rc=0; wait "$kfp" || kf_rc=$?
+  [ "$kf_rc" = 0 ] || fail "keep-fresh ($1): exit $kf_rc (want 0)"
+  kf_quiet "$1"
+  after=$( [ -f "$(marker 1)" ] && cat "$(marker 1)" || echo ABSENT )
+  [ "$after" = "$2" ] || fail "keep-fresh ($1): the marker is not as expected: [$after]"
+  no_tmp "keep-fresh $1"
+}
+printf '{\n  "slot": 1,\n  "branch": "feat/r1",\n  "since": "2026-11-05T09:00:00",\n  "state": "taking",\n  "skill": "next",\n  "role": "implementer",\n  "step": "check",\n  "reported": "%s"\n}\n' "$(stamp78 $B)" > "$tmp/kf-claim.json"
+rc_start refresh
+cp "$tmp/kf-claim.json" "$(marker 1)"
+kf_at_once claim "$(cat "$tmp/kf-claim.json")"
+rc_start refresh
+rm -f "$(marker 1)"
+kf_at_once "no marker" ABSENT
+echo "-- keep-fresh refusals: exit 1 and the usage line"
+rc_start refresh
+refuse usage --keep-fresh
+refuse usage --keep-fresh --slot 0
+refuse usage --keep-fresh --slot 1 --affected
+refuse usage --keep-fresh --slot 1 --report check --skill next --role implementer
+refuse usage --keep-fresh --slot 1 --run-check
+rep --bogus
+case "$err" in *"| --keep-fresh --slot N"*) ;; *) fail "keep-fresh: the usage line does not name --keep-fresh --slot N: $err" ;; esac
+kf_stop
+fail() { rc_stop; echo "FAIL: $*" >&2; exit 1; }
+
 rc_stop
 unset NIGHTMILL_CLOCK_FILE FAKE_MODE FAKE_PRE FAKE_LIB FAKE_CLOCK FAKE_MARKER FAKE_B FAKE_GATE FAKE_READY FAKE_DONE FAKE_RAN
 rm -f "$(marker 1)"

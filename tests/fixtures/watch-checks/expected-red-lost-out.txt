@@ -1,0 +1,2 @@
+Checks of PR #12: smoke (CI) is red, https://github.com/acme/widgets/actions/runs/9/job/123.
+Log: not available: https://github.com/acme/widgets/actions/runs/9/job/123

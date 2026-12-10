@@ -1,0 +1,14 @@
+[
+  {
+    "name": "lint",
+    "bucket": "pass",
+    "link": "https://github.com/acme/widgets/actions/runs/9/job/121",
+    "workflow": "CI"
+  },
+  {
+    "name": "ci/external",
+    "bucket": "fail",
+    "link": "https://status.example.invalid/builds/77",
+    "workflow": "External"
+  }
+]

@@ -42,7 +42,7 @@
 #  - /next step 5: git fetch origin, git -C <slot path> rebase origin/main, the CHANGELOG entry and its commit, and
 #    slot.sh --run-check --slot 1; only the push is replayed. Step 6's delivered status line (report, edit, --run-check,
 #    commit, push), and step 8.
-#  - watching the checks: gh pr view <pr> --json autoMergeRequest, --json state and gh pr checks <pr> --watch.
+#  - watching the checks: gh pr view <pr> --json autoMergeRequest, and the watch call (scripts/watch-checks.sh).
 #  - /spec's freeing of the slot: git -C <slot path> status --porcelain --untracked-files=all and symbolic-ref --short HEAD
 #    before slot.sh --abandon 1.
 #  - /story: the searches (gh issue list --state all --search ...), the epic list, the sub-issue link (gh issue view N

@@ -1,0 +1,6 @@
+api graphql -f "query=query { repository(owner: \"acme\", name: \"widgets\") { issue(number: 7) { parent { number labels(first: 100) { nodes { name } } } } } }"
+pr view 12 --json state --jq .state
+pr checks 12 --watch --fail-fast --interval 30
+pr checks 12 --json name,bucket,link,workflow
+pr checks 12 --watch --fail-fast --interval 30
+pr checks 12 --json name,bucket,link,workflow

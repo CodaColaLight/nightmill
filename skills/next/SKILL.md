@@ -51,7 +51,8 @@ variable, use the plugin folder of the path that names the file.
 
 **The pause and the limits** (the `workflow` skill) are checked before every step of this list, by the seven points
 listed there: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh"` (in a step call, **The step call** there, where it
-reports a launch, the manual check, the pull request or a watch call, or sets a status),
+reports a launch, the manual check or the pull request, or sets a status; before a watch call, inside the watch
+call, **The watch call** in **CI and merging**),
 with `--issue <N>` once the story is known, `--slot <n>` once a slot is taken and `--role <role> --model <model>` with the launch's
 usage after a launch returns (point 4 there). Exit 1, 2 or 4 stops the run with its `Stopped:` line; exit 3 is the breach (comment, label `blocked`,
 `Stopped: limit: <reason>. Labelled blocked.`; no status is set).
@@ -373,7 +374,9 @@ written below.
    When tests of unmet criteria were set aside in step 5, the new story's body lists their paths, the stash's message
    `Unmet tests for #<issue>: <title>` and the text copied in step 5, so the tests are not lost; a disputed test also
    carries the producer's reason and the tester's last answer.
-9. **Watch the checks** (**Watching the checks** in the `workflow` skill), after step 8, only when the pull request
+9. **Watch the checks** (**Watching the checks** in the `workflow` skill) with watch calls,
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/watch-checks.sh" --pr <pr> --issue <issue> --skill next [--slot <s>]`
+   (**The watch call** there), after step 8, only when the pull request
    has auto-merge on (`gh pr view <pr> --json autoMergeRequest` is not empty); a pull request whose auto-merge step 7
    withheld ends the run as before, unwatched. The watch, its bound, its verdict, green, the time running out, the
    count of the check fix rounds and the hand-over are there; the round's roles here are the `implementer` and the
@@ -403,7 +406,7 @@ written below.
 
      ```markdown
      The pull request #<pr> is open and its check <name> (<workflow>) is red (check fix round <k> of
-     <review.maxFixRounds>). The last 200 lines of its job's log:
+     <review.maxFixRounds>). The end of its job's log (at most 200 lines):
      <the log>
      Fix the cause in this change, run the check, commit. The local check may skip the step that failed in CI (it runs
      what the machine can run); say so under Left when it did. If the failure is not caused by this change (the base
@@ -455,7 +458,7 @@ report.
 | the CHANGELOG entry and the rebase (step 5) | `session` | `changelog` |
 | opening the pull request (step 6) | `session` | `pull-request` |
 | the delivered status line (step 6) | `session` | `status-line` |
-| before each watch call (step 9) | `session` | `watch-checks` |
+| before each watch call (step 9) (made by the watch call) | `session` | `watch-checks` |
 | just before the producer's launch of check fix round k (step 9) | `implementer` | `check-fix-<k>` |
 | just before the reviewer's launch of check fix round k (step 9) | `codeReviewer` | `check-review-<k>` |
 | after the hand-over (step 9) | `session` | `handed-over` |

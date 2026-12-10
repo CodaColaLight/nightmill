@@ -74,6 +74,7 @@ not a conversation.
 | `scripts/gate.sh` | Checks the pause flag and the limits before a step: exit 0 go, 1 paused, 2 cannot check, 3 a limit is breached, 4 the epic is paused. Changes nothing on GitHub; with `--role` and `--model` it appends the launch's line to the slots' record. |
 | `scripts/step.sh` | The bookkeeping of a step in one call: the gate, the slot's report, the board status change and its read-back, in that order, stopping at the first that fails; refuses Ready and Approved before any call. |
 | `scripts/pick.sh` | The pick and the claim of an issue in one call each: lists the board once, applies the picking rules and the gate's point 2, and prints the picking line, a tie or why there is none; the claim assigns, reads back and takes the assignment back when another run claimed the issue. Text from the board is printed without control characters. |
+| `scripts/watch-checks.sh` | Watches a pull request's checks in one call: the gate and the slot's report first, then `gh pr checks` until green, red, its own limit (call again with the start it printed) or the bound `review.watchChecksMinutes`; a red check comes with the failing job and the end of its log (at most 200 lines, 16000 bytes, control characters removed); a rate limit or a failed call is said as such. Keeps the slot's report time fresh while it waits. |
 | `scripts/status.sh` | Read-only: the table behind `/nightmill:status`, also as `--porcelain` or `--json`. |
 | `scripts/models.sh` | Read-only: the table behind `/nightmill:models`. |
 | `scripts/parts.sh` | Read-only: `--spec <file>` lists the pull requests of a story delivered in several (the spec's `## Pull requests`); `--scan --issue N` finds a closing keyword next to #N in a pull request's title, body and commit messages. No network, no file written. |
@@ -175,11 +176,11 @@ pull request. So `/init` has a second plan line, **Run permissions**, that adds 
   subcommands `/next`, `/fix` and their agents run there (status, diff, log, add, commit, stash, the plumbing for
   the tester's files, the two `reset` forms, the rebase and its abort, the merge of the base and its abort, and a push
   with the spec, feature or fix prefix).
-- **Nine scripts** at the plugin's folder, `slot`, `room`, `gate`, `validate-config`, `status`, `parts`, `approval`, `step` and `pick`, in the bash form, and the
+- **Ten scripts** at the plugin's folder, `slot`, `room`, `gate`, `validate-config`, `status`, `parts`, `approval`, `step`, `pick` and `watch-checks`, in the bash form, and the
   quick check (`<verification.check> --quick`). The full and the affected check in a slot are written as
   `bash "<plugin>/scripts/slot.sh" --run-check --slot <n> [--affected] --quiet` and so fall under the slot script's rule.
 
-That makes `29 + 25 × worktrees.slots` rules (79 for 2 slots) and one directory. The skills write each of those
+That makes `30 + 25 × worktrees.slots` rules (80 for 2 slots) and one directory. The skills write each of those
 commands in exactly one form, because a rule matches only the text that is typed: in a slot always
 `git -C <absolute slot path> ...`, the quick check as `cd <absolute slot path> && <verification.check> --quick`, the
 full and the affected check as `bash "<plugin>/scripts/slot.sh" --run-check --slot <n> [--affected] --quiet`.
@@ -197,7 +198,10 @@ full and the affected check as `bash "<plugin>/scripts/slot.sh" --run-check --sl
   every step call of `/spec`, `/next` and `/fix` prompts in an interactive session and is denied in a headless run,
   where the skill stops with the gate's `Stopped:` line. Until `/init` runs again after the upgrade to the version of
   iteration 114, every pick call prompts in an interactive session and is denied in a headless run, where the skill
-  stops with `Stopped: pick.sh could not run: ...` before any change.
+  stops with `Stopped: pick.sh could not run: ...` before any change. Until `/init` runs again after the upgrade to the
+  version of iteration 115, every watch call prompts in an interactive session and is denied in a headless run, where
+  the skill ends the watch with `... watch-checks.sh could not run: ...; <the skill> no longer watches them.` and
+  auto-merge still merges a green pull request.
 - **Taking it back:** delete the entries from `.claude/settings.local.json`.
 - **Headless runs:** how to start a run without a terminal is in [Running unattended](#running-unattended) (#160).
 
@@ -714,6 +718,8 @@ between refreshes), so the agent shows running for as long as the check runs. A 
 and never touches a released slot, a slot taken again, a take's claim or a slot without a report. The refresh stops
 when the check ends, when `slot.sh` or the shell that started it is gone (a closed session, a kill), and at the
 latest after `limits.minutesPerIssue` minutes; it is a subshell of that one command and leaves no process behind.
+`slot.sh --keep-fresh --slot N` is the same refresh for the watch of a pull request's checks
+(`scripts/watch-checks.sh`); it lasts as long as one watch call.
 With `--quiet` (the form the skills write) the check runs the same, but its whole output goes to
 `<slot root>/.slots/slot-<N>.check.log`, and `slot.sh` prints only the check's first line, the lines of each failing step
 (at most 40 per step and 200 in all; for a check without nightmill's step lines, the last 80 lines of a red run), the
@@ -1368,6 +1374,7 @@ bash tests/smoke-drive.sh   # drive.sh against a fake claude, a fake gh and thro
 bash tests/smoke-gate.sh    # gate.sh: the pause flag and the limits against a throwaway repository
 bash tests/smoke-step.sh   # step.sh: the gate, the report and the status change of a step against a fake gh
 bash tests/smoke-pick.sh   # pick.sh: the pick and the claim of an issue against a fake gh
+bash tests/smoke-watch-checks.sh   # watch-checks.sh: the watch of a pull request's checks against a fake gh
 bash tests/smoke-history.sh # history.sh: metrics from a fixture ledger and a fake gh
 bash tests/smoke-retro.sh  # retro.sh against fixtures, a fixture ledger and a fake gh
 bash tests/smoke-flow.sh   # one pass through the eight statuses: the skills' gh commands, the guard, gate, slot and status against a fake board

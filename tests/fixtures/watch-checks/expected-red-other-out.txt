@@ -1,0 +1,2 @@
+Checks of PR #12: ci/external (External) is red, https://status.example.invalid/builds/77.
+Log: not available: https://status.example.invalid/builds/77
