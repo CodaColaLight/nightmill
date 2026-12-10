@@ -94,7 +94,6 @@ newtmp() {
 }
 
 # --- the configuration (only with --status: the status names, the board) ---
-cfg_ok=""
 cfg_stop=""
 read_config() {
   local gitdir main err
@@ -118,7 +117,6 @@ read_config() {
   project=$(json_get github.projectNumber)
   timeout_value=$(json_get github.ghTimeoutSeconds)
   cfg_from=$base_cfg_from
-  cfg_ok=1
   return 0
 }
 st_ready=Ready; st_approved=Approved
@@ -163,6 +161,7 @@ gate_cannot() {
   echo "Stopped: the gate could not check the pause and the limits: $1. Nothing more was started."
   exit 2
 }
+gout=""; gerr=""
 newtmp gout || gate_cannot "cannot make a temporary file"
 newtmp gerr || gate_cannot "cannot make a temporary file"
 gargs=(--issue "$issue")
@@ -215,6 +214,7 @@ stop5() { echo "Stopped: the status of #$issue could not be set to $status: $1."
 { [ -n "$owner" ] && [ -n "$project" ]; } || stop5 "github.owner and github.projectNumber are needed in $cfg_from"
 gh_timeout_set "$timeout_value"
 key=$(lower "$field")
+ans=""; aerr=""; raw=""
 newtmp ans || stop5 "cannot make a temporary file"
 newtmp aerr || stop5 "cannot make a temporary file"
 newtmp raw || stop5 "cannot make a temporary file"
