@@ -13,12 +13,13 @@
 #
 # What the pass does not replay (decision 7, as the skills on main say; a change to any of these is not caught here):
 #  - reads before the claim: status.sh --budget and the parent-epic api graphql read; gh issue view <n> --json
-#    number,title,labels,body,milestone; gh api user --jq .login; the maintainer's comments; /spec's free slot
+#    number,title,labels,body,milestone; the maintainer's comments; /spec's free slot
 #    (slot.sh --reap, slot.sh --status --porcelain); /next's lastEditedAt api graphql check; /next's approval check
 #    (the issue timeline of the label approved, collaborators/<login>/permission, pulls/<pr>/reviews); /next's check for
 #    an issue closed too early (gh issue view <n> --json state, gh pr list --state merged --search "<n> in:title");
 #    /next step 2.1's search for the spec and parts.sh --spec <spec> --criteria <c>.
-#  - the gate's other runs: only one gate.sh per skill is run (/story plain, /spec and /next with --issue 7); not point 1
+#  - the gate's other runs: only one gate.sh per skill is run (/story plain; /spec and /next inside the pick call, scripts/pick.sh
+#    --skill <skill> --issue 7, which runs point 2 right after the picking line); not point 1
 #    at the start of each run, point 3 before every room check and take (--slot 1), point 4 after every launch
 #    (--role <role> --turns <t>), point 5 before every push, every gh pr create and every watch call.
 #  - room and count: the room checks of Parallel work and slot.sh --capacity --porcelain.
@@ -57,22 +58,19 @@ skill	skills/story/SKILL.md	gh project item-add <project> --owner <owner> --url 
 skill	skills/workflow/SKILL.md	gh project item-list	main	gh project item-list 1 --owner acme --limit 200 --format json	-
 skill	skills/workflow/SKILL.md	gh project field-list	main	gh project field-list 1 --owner acme --format json	-
 skill	skills/bug/SKILL.md	gh project item-edit --id <item id>	main	gh project item-edit --id PVTI_7 --project-id PVT_flow --field-id PVTSSF_status --single-select-option-id OPT_BACKLOG	-
-skill	skills/workflow/picking.md	--format json --jq '.items[] | select(.content.number == <n>)	main	gh project item-list 1 --owner acme --limit 200 --format json --jq '.items[] | select(.content.number == 7) | .["status"]'	Backlog
+skill	skills/workflow/SKILL.md	gh project item-list	main	gh project item-list 1 --owner acme --limit 200 --format json --jq '.items[] | select(.content.number == 7) | .["status"]'	Backlog
 status	7	Backlog	-
 
 # Ready: only the maintainer
 refused	main	gh project item-edit --id PVTI_7 --project-id PVT_flow --field-id PVTSSF_status --single-select-option-id OPT_READY	setting Ready
 maintainer	main	gh project item-edit --id PVTI_7 --project-id PVT_flow --field-id PVTSSF_status --single-select-option-id OPT_READY
-skill	skills/workflow/picking.md	--format json --jq '.items[] | select(.content.number == <n>)	main	gh project item-list 1 --owner acme --limit 200 --format json --jq '.items[] | select(.content.number == 7) | .["status"]'	Ready
+skill	skills/workflow/SKILL.md	gh project item-list	main	gh project item-list 1 --owner acme --limit 200 --format json --jq '.items[] | select(.content.number == 7) | .["status"]'	Ready
 
 # Spec: /spec 7
-script	skills/workflow/picking.md	gate.sh --issue <n>	main	bash "$PLUGIN/scripts/gate.sh" --issue 7
-skill	skills/workflow/picking.md	gh issue view <n> --json assignees --jq '[.assignees[].login] | join(",")'	main	gh issue view 7 --json assignees --jq '[.assignees[].login] | join(",")'	<empty>
-skill	skills/workflow/picking.md	gh issue edit <n> --add-assignee @me	main	gh issue edit 7 --add-assignee @me	-
-skill	skills/workflow/picking.md	gh issue view <n> --json assignees --jq '[.assignees[].login] | join(",")'	main	gh issue view 7 --json assignees --jq '[.assignees[].login] | join(",")'	agent
-skill	skills/workflow/picking.md	--format json --jq '.items[] | select(.content.number == <n>)	main	gh project item-list 1 --owner acme --limit 200 --format json --jq '.items[] | select(.content.number == 7) | .["status"]'	Ready
+script	skills/spec/SKILL.md	scripts/pick.sh" --skill spec	main	bash "$PLUGIN/scripts/pick.sh" --skill spec --issue 7
+script	skills/spec/SKILL.md	scripts/pick.sh" --claim --issue <n> --expected "	main	bash "$PLUGIN/scripts/pick.sh" --claim --issue 7 --expected Ready
 script	skills/spec/SKILL.md	scripts/step.sh" --issue <n> --status "<board.statuses.spec>"	main	bash "$PLUGIN/scripts/step.sh" --issue 7 --status Spec
-skill	skills/workflow/picking.md	--format json --jq '.items[] | select(.content.number == <n>)	main	gh project item-list 1 --owner acme --limit 200 --format json --jq '.items[] | select(.content.number == 7) | .["status"]'	Spec
+skill	skills/workflow/SKILL.md	gh project item-list	main	gh project item-list 1 --owner acme --limit 200 --format json --jq '.items[] | select(.content.number == 7) | .["status"]'	Spec
 status	7	Spec	-
 script	skills/spec/SKILL.md	--take <git.specPrefix><N>-<slug> --skip-warmup	main	bash "$PLUGIN/scripts/slot.sh" --take spec/1-flow --skip-warmup
 skill	skills/workflow/picking.md	gh api repos/<owner>/<repo>/issues/<n>/comments --paginate --jq '.[] | select(.user.login == "<login>") | .body'	main	gh api repos/acme/widgets/issues/7/comments --paginate --jq '.[] | select(.user.login == "agent") | .body'	<empty>
@@ -89,7 +87,7 @@ skill	skills/spec/SKILL.md	Spec for #<issue>.	main	gh pr create --title "docs: i
 refused	main	gh pr merge 20 --squash	a merge without --auto
 skill	skills/spec/SKILL.md	gh pr merge <pr> <git.mergeFlags>	main	gh pr merge 20 --auto --squash	-
 script	skills/spec/SKILL.md	scripts/step.sh" --issue <n> --slot <s> --status "<board.statuses.specReview>"	main	bash "$PLUGIN/scripts/step.sh" --issue 7 --slot 1 --status "Spec review"
-skill	skills/workflow/picking.md	--format json --jq '.items[] | select(.content.number == <n>)	main	gh project item-list 1 --owner acme --limit 200 --format json --jq '.items[] | select(.content.number == 7) | .["status"]'	Spec review
+skill	skills/workflow/SKILL.md	gh project item-list	main	gh project item-list 1 --owner acme --limit 200 --format json --jq '.items[] | select(.content.number == 7) | .["status"]'	Spec review
 skill	skills/spec/SKILL.md	Spec: <path> (PR #<pr>). Waiting for approval.	main	gh issue comment 7 --body "Spec: docs/specs/iteration-1-flow.md (PR #20). Waiting for approval."	-
 skill	skills/spec/SKILL.md	gh issue edit <issue> --remove-label <labels.needsSpec>	main	gh issue edit 7 --remove-label needs-spec	-
 skill	skills/spec/SKILL.md	gh issue edit <issue> --remove-assignee @me	main	gh issue edit 7 --remove-assignee @me	-
@@ -100,16 +98,13 @@ status	7	Spec review	-
 # Approved: only the maintainer
 refused	main	gh project item-edit --id PVTI_7 --project-id PVT_flow --field-id PVTSSF_status --single-select-option-id OPT_APPROVED	setting Approved
 maintainer	main	gh project item-edit --id PVTI_7 --project-id PVT_flow --field-id PVTSSF_status --single-select-option-id OPT_APPROVED
-skill	skills/workflow/picking.md	--format json --jq '.items[] | select(.content.number == <n>)	main	gh project item-list 1 --owner acme --limit 200 --format json --jq '.items[] | select(.content.number == 7) | .["status"]'	Approved
+skill	skills/workflow/SKILL.md	gh project item-list	main	gh project item-list 1 --owner acme --limit 200 --format json --jq '.items[] | select(.content.number == 7) | .["status"]'	Approved
 
 # In progress: /next 7
-script	skills/workflow/picking.md	gate.sh --issue <n>	main	bash "$PLUGIN/scripts/gate.sh" --issue 7
-skill	skills/workflow/picking.md	gh issue view <n> --json assignees --jq '[.assignees[].login] | join(",")'	main	gh issue view 7 --json assignees --jq '[.assignees[].login] | join(",")'	<empty>
-skill	skills/workflow/picking.md	gh issue edit <n> --add-assignee @me	main	gh issue edit 7 --add-assignee @me	-
-skill	skills/workflow/picking.md	gh issue view <n> --json assignees --jq '[.assignees[].login] | join(",")'	main	gh issue view 7 --json assignees --jq '[.assignees[].login] | join(",")'	agent
-skill	skills/workflow/picking.md	--format json --jq '.items[] | select(.content.number == <n>)	main	gh project item-list 1 --owner acme --limit 200 --format json --jq '.items[] | select(.content.number == 7) | .["status"]'	Approved
+script	skills/next/SKILL.md	scripts/pick.sh" --skill next	main	bash "$PLUGIN/scripts/pick.sh" --skill next --issue 7
+script	skills/next/SKILL.md	scripts/pick.sh" --claim --issue <n> --expected "	main	bash "$PLUGIN/scripts/pick.sh" --claim --issue 7 --expected Approved
 script	skills/next/SKILL.md	scripts/step.sh" --issue <n> --status "<board.statuses.inProgress>" --keep "<board.statuses.review>"	main	bash "$PLUGIN/scripts/step.sh" --issue 7 --status "In progress" --keep Review
-skill	skills/workflow/picking.md	--format json --jq '.items[] | select(.content.number == <n>)	main	gh project item-list 1 --owner acme --limit 200 --format json --jq '.items[] | select(.content.number == 7) | .["status"]'	In progress
+skill	skills/workflow/SKILL.md	gh project item-list	main	gh project item-list 1 --owner acme --limit 200 --format json --jq '.items[] | select(.content.number == 7) | .["status"]'	In progress
 status	7	In progress	-
 script	skills/next/SKILL.md	--take <git.featurePrefix><N>-<slug> --issue <n> --kind story	main	bash "$PLUGIN/scripts/slot.sh" --take feat/1-flow --issue 7 --kind story
 skill	skills/workflow/picking.md	gh api repos/<owner>/<repo>/issues/<n>/comments --paginate --jq '.[] | select(.user.login == "<login>") | .body'	main	gh api repos/acme/widgets/issues/7/comments --paginate --jq '.[] | select(.user.login == "agent") | .body'	-
@@ -120,13 +115,13 @@ local	-	-	slot1	printf '%s\n' 'flow' > flow.txt && git -C "$SLOT1" add flow.txt 
 local	skills/next/SKILL.md	git -C <slot path> push -u origin <branch>	slot1	git -C "$SLOT1" push -u origin feat/1-flow
 skill	skills/next/SKILL.md	Closes #<issue>	main	gh pr create --title "Iteration 1: flow (#7)" --body "$(printf '%s\n%s' 'Closes #7' 'Criteria met: 1 of 1')" --head feat/1-flow --base main	https://github.com/acme/widgets/pull/21
 script	skills/next/SKILL.md	scripts/step.sh" --issue <n> --slot <s> --status "<board.statuses.review>" --again-after 60	main	bash "$PLUGIN/scripts/step.sh" --issue 7 --slot 1 --status Review --again-after 1
-skill	skills/workflow/picking.md	--format json --jq '.items[] | select(.content.number == <n>)	main	gh project item-list 1 --owner acme --limit 200 --format json --jq '.items[] | select(.content.number == 7) | .["status"]'	Review
+skill	skills/workflow/SKILL.md	gh project item-list	main	gh project item-list 1 --owner acme --limit 200 --format json --jq '.items[] | select(.content.number == 7) | .["status"]'	Review
 skill	skills/next/SKILL.md	gh pr merge <pr> <git.mergeFlags>	main	gh pr merge 21 --auto --squash	-
 status	7	Review	#21 open, ci none
 
 # Done: GitHub, the pull request closes #7
 github	merge	21
-skill	skills/workflow/picking.md	--format json --jq '.items[] | select(.content.number == <n>)	main	gh project item-list 1 --owner acme --limit 200 --format json --jq '.items[] | select(.content.number == 7) | .["status"]'	Done
+skill	skills/workflow/SKILL.md	gh project item-list	main	gh project item-list 1 --owner acme --limit 200 --format json --jq '.items[] | select(.content.number == 7) | .["status"]'	Done
 script	skills/next/SKILL.md	--release N	main	bash "$PLUGIN/scripts/slot.sh" --release 1
 slot	1	free
 status	7	Done	-

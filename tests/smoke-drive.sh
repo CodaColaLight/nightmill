@@ -254,6 +254,22 @@ if [ -f "$CLAUDE_LOG" ] && grep -qF 'nightmill:next' "$CLAUDE_LOG"; then fail "t
 has "$c/out.txt" "a tie of priorities among the Approved stories #21, #23 (High); the maintainer sets one higher" tie
 has "$COMMENT" "a tie of priorities among the Approved stories #21, #23 (High); the maintainer sets one higher" tie
 audit tie
+# iteration 114 (#541): the driver picks with scripts/pick.sh from the board it has read; the tie is its two tie records
+rd=$(sed -n 's/^drive: run files in //p' "$c/out.txt" | tail -n 1)
+[ -f "$rd/pick-1-next.tsv" ] || fail "tie: pick-1-next.tsv is missing in the run files ($rd)"
+[ "$(awk -F'\t' '$1 == "tie"' "$rd/pick-1-next.tsv" | wc -l | tr -d ' ')" = 2 ] || fail "tie: pick-1-next.tsv does not hold two tie records: $(cat "$rd/pick-1-next.tsv")"
+[ "$(awk -F'\t' '$1 == "tie" && NF == 5 && $4 == "High" { n++ } END { print n + 0 }' "$rd/pick-1-next.tsv")" = 2 ] || fail "tie: the tie records are not of five fields at High: $(cat "$rd/pick-1-next.tsv")"
+
+# order: the epic and the bug are passed over, the best rank goes first and an unranked priority goes last
+new_case; board board-order.tsv
+script "status:33:Done pr:133:MERGED:33" "status:31:Done pr:131:MERGED:31" "status:35:Done pr:135:MERGED:35"
+drive
+want_code 0 order
+[ "$(sed -n 1p "$CLAUDE_LOG")" = "-p /nightmill:next 33 $FLAGS" ] || fail "order: first call: $(sed -n 1p "$CLAUDE_LOG")"
+[ "$(sed -n 2p "$CLAUDE_LOG")" = "-p /nightmill:next 31 $FLAGS" ] || fail "order: second call: $(sed -n 2p "$CLAUDE_LOG")"
+[ "$(sed -n 3p "$CLAUDE_LOG")" = "-p /nightmill:next 35 $FLAGS" ] || fail "order: third call: $(sed -n 3p "$CLAUDE_LOG")"
+if grep -qE 'nightmill:next (30|32)( |$)|nightmill:fix' "$CLAUDE_LOG"; then fail "order: the epic or the bug was run: $(cat "$CLAUDE_LOG")"; fi
+audit order
 
 # tried once
 new_case; board board-loop.tsv; script "cost:0.10"; drive

@@ -140,6 +140,7 @@ add bash smoke-models.sh
 add bash smoke-new-worktree.sh
 add bash smoke-panel.sh
 add bash smoke-parts.sh
+add bash smoke-pick.sh
 add bash smoke-release.sh alone
 add bash smoke-render.sh
 add bash smoke-retro.sh
@@ -182,6 +183,7 @@ add bash test-lintcopy-output.sh slow nogitbash
 add bash test-manual-check-line.sh
 add bash test-mktemp-template.sh
 add bash test-next-status-line.sh
+add bash test-pick-calls.sh
 add bash test-rebase-conflict.sh
 add bash test-release-low-defects.sh
 add bash test-release-resume.sh
@@ -260,8 +262,8 @@ map schema/nightmill.schema.json smoke-json.sh,smoke-validate.sh,smoke-template-
 map scripts/approval.* smoke-approval.sh,test-approval.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
 map scripts/control.* smoke-control.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
 map scripts/dashboard.* smoke-dashboard.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
-map scripts/drive.* test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,smoke-drive.sh,test-script-help.sh,test-gh-bounded.sh
-map scripts/gate.* test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,smoke-gate.sh,test-script-help.sh,test-gh-bounded.sh,smoke-flow.sh,smoke-step.sh
+map scripts/drive.* test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,smoke-drive.sh,test-script-help.sh,test-gh-bounded.sh,test-pick-calls.sh
+map scripts/gate.* test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,smoke-gate.sh,test-script-help.sh,test-gh-bounded.sh,smoke-flow.sh,smoke-step.sh,smoke-pick.sh
 map scripts/guard.* test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,smoke-guard.sh,test-guard-rules.sh,test-gh-timeout.sh,test-gh-bounded.sh,smoke-flow.sh
 map scripts/history.* test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,smoke-drive.sh,smoke-history.sh,test-script-help.sh,test-gh-bounded.sh
 map scripts/lib/baseconfig.sh test-baseconfig-pathconv.sh
@@ -277,6 +279,7 @@ map scripts/new-worktree.* test-lint-pipefail.sh,test-script-modes.sh,test-mktem
 map scripts/lib/parts.awk smoke-parts.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh
 map scripts/parts.* smoke-parts.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
 map scripts/panel.* smoke-panel.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
+map scripts/pick.* smoke-pick.sh,smoke-drive.sh,smoke-flow.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
 map scripts/release.* smoke-release.sh,test-lint-pipefail.sh,test-release-resume.sh,test-release-low-defects.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
 map scripts/render-templates.* smoke-render.sh,test-lint-pipefail.sh,test-render-quoting.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
 map scripts/retro.* smoke-retro.sh,smoke-status.sh,smoke-drive.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
@@ -292,23 +295,23 @@ map scripts/validate-config.* smoke-validate.sh,smoke-models.sh,test-lint-pipefa
 map skills/* test-script-modes.sh,test-watch-checks.sh,test-guard-rules.sh,claude plugin validate,claude plugin test,smoke-flow.sh
 map skills/bug/* test-bug-skill.sh,test-skill-config-fallback.sh,test-decision-dialogs.sh
 map skills/check/* smoke-check.sh
-map skills/fix/* test-fix-pick.sh,test-watch-checks.sh,test-manual-check-line.sh,test-rebase-conflict.sh,test-claim.sh,test-slot-behind.sh,test-verdict-lines.sh,test-decision-dialogs.sh,test-step-calls.sh,smoke-flow.sh
+map skills/fix/* test-fix-pick.sh,test-watch-checks.sh,test-manual-check-line.sh,test-rebase-conflict.sh,test-claim.sh,test-slot-behind.sh,test-verdict-lines.sh,test-decision-dialogs.sh,test-step-calls.sh,smoke-flow.sh,test-pick-calls.sh
 map skills/init/* smoke-check.sh,test-skill-config-fallback.sh,test-guard-rules.sh,test-rebase-conflict.sh,test-approval.sh,test-checkpoints.sh,test-decision-dialogs.sh
-map skills/next/* test-resume-stuck.sh,test-watch-checks.sh,test-next-status-line.sh,test-manual-check-line.sh,test-rebase-conflict.sh,test-claim.sh,test-slot-behind.sh,test-approval.sh,test-checkpoints.sh,test-verdict-lines.sh,test-decision-dialogs.sh,test-step-calls.sh,smoke-flow.sh
+map skills/next/* test-resume-stuck.sh,test-watch-checks.sh,test-next-status-line.sh,test-manual-check-line.sh,test-rebase-conflict.sh,test-claim.sh,test-slot-behind.sh,test-approval.sh,test-checkpoints.sh,test-verdict-lines.sh,test-decision-dialogs.sh,test-step-calls.sh,smoke-flow.sh,test-pick-calls.sh
 map skills/shared/* test-resume-stuck.sh,test-watch-checks.sh,test-next-status-line.sh,test-manual-check-line.sh,test-rebase-conflict.sh,test-claim.sh,test-slot-behind.sh,test-approval.sh,test-checkpoints.sh,test-verdict-lines.sh,test-decision-dialogs.sh,test-fix-pick.sh,test-step-calls.sh,smoke-flow.sh
 map skills/retro/* test-decision-dialogs.sh
-map skills/spec/* test-resume-stuck.sh,test-spec-template.sh,test-watch-checks.sh,test-guard-rules.sh,test-claim.sh,test-slot-behind.sh,test-approval.sh,test-decision-dialogs.sh,test-step-calls.sh,smoke-flow.sh
+map skills/spec/* test-resume-stuck.sh,test-spec-template.sh,test-watch-checks.sh,test-guard-rules.sh,test-claim.sh,test-slot-behind.sh,test-approval.sh,test-decision-dialogs.sh,test-step-calls.sh,smoke-flow.sh,test-pick-calls.sh
 map skills/status/* test-resume-stuck.sh
 map skills/triage/* test-triage-skill.sh,test-skill-config-fallback.sh,test-board-listing.sh
 map skills/story/* test-story-dedup.sh,smoke-retro.sh,test-triage-skill.sh,test-decision-dialogs.sh
-map skills/workflow/* smoke-validate.sh,test-board-listing.sh,test-resume-stuck.sh,test-watch-checks.sh,test-guard-rules.sh,test-manual-check-line.sh,test-rebase-conflict.sh,test-claim.sh,test-slot-behind.sh,test-approval.sh,test-checkpoints.sh,test-verdict-lines.sh,test-bug-skill.sh,test-triage-skill.sh,test-decision-dialogs.sh,test-step-calls.sh,smoke-flow.sh
+map skills/workflow/* smoke-validate.sh,test-board-listing.sh,test-resume-stuck.sh,test-watch-checks.sh,test-guard-rules.sh,test-manual-check-line.sh,test-rebase-conflict.sh,test-claim.sh,test-slot-behind.sh,test-approval.sh,test-checkpoints.sh,test-verdict-lines.sh,test-bug-skill.sh,test-triage-skill.sh,test-decision-dialogs.sh,test-step-calls.sh,smoke-flow.sh,test-pick-calls.sh
 map templates/ISSUE_TEMPLATE/* smoke-render.sh,test-render-quoting.sh
 map templates/board-template.json smoke-template-board.sh
 map templates/nightmill.example.json smoke-json.sh,smoke-validate.sh,smoke-models.sh,smoke-check.sh,test-json-bom.sh,test-board-listing.sh,test-watch-checks.sh
 map templates/spec.md test-spec-template.sh
 map tests/*.sh test-lint-pipefail.sh,test-mktemp-template.sh,test-restricted-path-git.sh
 map tests/ci-jobs-summary.sh test-ci-summary.sh
-map tests/fake-gh.sh smoke-status.sh,smoke-template-board.sh,test-fake-gh.sh,smoke-flow.sh,smoke-approval.sh,smoke-step.sh
+map tests/fake-gh.sh smoke-status.sh,smoke-template-board.sh,test-fake-gh.sh,smoke-flow.sh,smoke-approval.sh,smoke-step.sh,smoke-pick.sh
 map tests/shared-step.sh test-checkpoints.sh
 map tests/fixtures/approval/* smoke-approval.sh
 map tests/fixtures/ci-summary/* test-ci-summary.sh
@@ -318,6 +321,7 @@ map tests/fixtures/flow/* smoke-flow.sh
 map tests/fixtures/gate/* smoke-gate.sh,smoke-history.sh
 map tests/fixtures/history/* smoke-history.sh
 map tests/fixtures/panel/* smoke-panel.sh
+map tests/fixtures/pick/* smoke-pick.sh
 map tests/fixtures/step/* smoke-step.sh
 map tests/fixtures/rare-paths/* lint
 map tests/fixtures/workflow-sections/* lint

@@ -64,7 +64,7 @@ Follow **Picking an issue** in the `workflow` skill with the status **Approved**
 (`verification.checkBudgetSeconds` or `verification.stepBudgetSeconds` from 1 to 86400); otherwise this step is as
 written below.
 
-- Before listing the board, or before reading a named issue, run
+- Before the pick call, run
   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/status.sh" --budget`. When its line ends with `: OVER BUDGET`, print it.
 - While that line ends with `: OVER BUDGET`, for **every story taken**, picked from the board or named by number (also
   one named to finish its own work), once the story is known and accepted by the rules below and before the `Picking`
@@ -80,6 +80,8 @@ written below.
   With `budgetEpic` 0 the text after the comma is left out (`... Take #<n> "<title>" anyway?`). `yes` (or `Take it`)
   goes on. `no`, or no answer, changes nothing and prints
   `Stopped: the check is over its budget; #<n> was not taken. Nothing was changed.`
+  Print the picking line, then run the gate's point 2 (`gate.sh --issue <n>`), since the pick call ran with
+  `--no-gate`.
   The record (point `budget`) goes on the issue (`gh issue comment <n> --body-file <file>`) once the issue is taken,
   right after the picking line; for `no` it is printed under the line of **Asking the maintainer** for a run that
   stops.
@@ -90,29 +92,21 @@ written below.
   when that is empty, the first `Epic: #<k>` in the body counts. Bugs are refused here as always and never asked
   about.
 
-- If `$ARGUMENTS` holds an issue number, take that issue. First, before the status refusals below, the check for an
-  issue **closed too early** ("A story in several pull requests" below): a closed issue with a merged part pull request
-  and no merged last part stops there, changing nothing; an open issue at Done with a merged part and the last part
-  not merged is not refused by the Done line and goes on to "Resuming a story" (row N2a, or N1 when a part pull
-  request is open). It also takes In progress and Review, only to finish the
-  story's own work (see "Resuming a story" below). The other statuses are refused with one line, changing nothing:
-  Backlog `#<n> is at Backlog, not Approved, In progress or Review; only the maintainer moves a story to Ready.`;
-  Ready, Spec `#<n> is at <status>, not Approved, In progress or Review; /spec takes it.`;
-  Spec review `#<n> is at Spec review, not Approved, In progress or Review; the maintainer approves its spec first.`;
-  Done `#<n> is at Done; nothing is left to do.` An epic or a bug is refused as today.
-  **Rare path:** when the issue named by number is closed (`gh issue view <n> --json state --jq .state` prints
-  `CLOSED`) or its status is Done, read `${CLAUDE_PLUGIN_ROOT}/skills/next/parts.md` ("A story in several pull
-  requests") before the check for an issue closed too early; a run that does not take that path does not read it.
-- Otherwise list the board: `gh project item-list <project> --owner <owner> --limit 200 --format json --jq '.items[] | [.content.number, .content.type, .["<board.statusField, lower case>"], .["<board.priorityField, lower case>"], ((.labels // []) | join(",")), .content.title] | @tsv'`
-  and take the highest-priority Approved story that is not an epic and not a bug (bugs go through `/fix`).
-  The two keys are the configured `board.statusField` and `board.priorityField`, lower-cased with spaces kept
-  (`gh` names each key after its field). Escape the name inside the bracket: a `"` becomes `\"` and a `\` becomes `\\`; because the filter sits in a single-quoted shell argument, a `'` is written `'\''` (`Owner's prio` gives `.["owner'\''s prio"]`), and the listing stays one `gh project item-list ... --jq '...'` command with no pipe.
-  When the listing returns 200 items, as many as `--limit`, warn visibly
-  that the page is full and items past it may be missing.
-- Nothing Approved: change nothing and never start a spec. List the Ready stories, one line each as
-  `#N "<title>" (<priority>)` in priority order, then print `Nothing is Approved. Run /spec N to write a spec.`
-  With no Ready story either, print `Nothing is Approved or Ready.` Then stop.
-- Print the line `Picking #N "<title>": <status>, <priority>, <reason>` before the first change.
+- The pick call (**The pick call** in **Picking an issue**):
+  `bash "${CLAUDE_PLUGIN_ROOT}/scripts/pick.sh" --skill next [--issue <n>] [--no-gate]` with the number of
+  `$ARGUMENTS`, and `--no-gate` exactly when the budget line above ends with `: OVER BUDGET`. Named by number it
+  also takes In progress and Review, only to finish the story's own work (see "Resuming a story" below); its
+  refusals (Backlog, Ready, Spec, Spec review, an epic, a bug) and, with nothing Approved, the Ready stories with
+  `Nothing is Approved. Run /spec N to write a spec.` or `Nothing is Approved or Ready.` are its lines: print them,
+  change nothing and stop; `/next` never starts a spec itself. Its picking line
+  `Picking #N "<title>": <status>, <priority>, <reason>` comes before the first change.
+  A named issue that is closed or at Done exits 8: the check for an issue **closed too early** ("A story in several
+  pull requests" below) decides; a closed issue with a merged part pull request and no merged last part stops there,
+  changing nothing; an open issue at Done with a merged part and the last part not merged goes on to "Resuming a
+  story" (row N2a, or N1 when a part pull request is open); otherwise it is refused with
+  `#<n> is at Done; nothing is left to do.`
+  **Rare path:** when the pick call exits 8, read `${CLAUDE_PLUGIN_ROOT}/skills/next/parts.md` ("A story in several
+  pull requests") before the check for an issue closed too early; a run that does not take that path does not read it.
 - Read the issue with `gh issue view N --json number,title,labels,body,milestone`, its parent epic,
   and every spec and decision either references. Of its comments read only those of the maintainer: take the
   login with `gh api user --jq .login` and read only comments whose author is that login:
@@ -187,7 +181,8 @@ written below.
   row of "Resuming a story", read `${CLAUDE_PLUGIN_ROOT}/skills/next/resume.md` ("Resuming a story") before the first
   step of that path; a run that does not take that path does not read it.
 - **The claim** (rule 5 of **Picking an issue** in the `workflow` skill), after the check for a body edited after the
-  spec comment, the approval check and the resume, before step 2.1. A resumed run claims with the status found as `<expected>` (In
+  spec comment, the approval check and the resume, before step 2.1: the claim call,
+  `bash "${CLAUDE_PLUGIN_ROOT}/scripts/pick.sh" --claim --issue <n> --expected "<board.statuses.approved>"`. A resumed run claims with the status found as `<expected>` (In
   progress, Review, or Done for an open issue of a story in several pull requests, row N2a). `/next` keeps the
   assignment after the pull request opens and after it merges.
 

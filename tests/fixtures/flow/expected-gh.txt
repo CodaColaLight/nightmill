@@ -12,7 +12,9 @@ api graphql -f "query=query($id: ID!, $after: String) { node(id: $id) { ... on P
 project field-list 1 --owner acme --format json -q ".fields[] | select(.name == \"Status\") | .options[]? | select(.name == \"Ready\" or .name == \"Approved\") | \"\\(.name)\\t\\(.id)\""
 project item-edit --id PVTI_7 --project-id PVT_flow --field-id PVTSSF_status --single-select-option-id OPT_READY
 project item-list 1 --owner acme --limit 200 --format json --jq ".items[] | select(.content.number == 7) | .[\"status\"]"
+project item-list 1 --owner acme --limit 200 --format json
 api graphql -f "query=query { repository(owner: \"acme\", name: \"widgets\") { issue(number: 7) { parent { number labels(first: 100) { nodes { name } } } } } }"
+api user --jq .login
 issue view 7 --json assignees --jq "[.assignees[].login] | join(\",\")"
 issue edit 7 --add-assignee @me
 issue view 7 --json assignees --jq "[.assignees[].login] | join(\",\")"
@@ -55,7 +57,10 @@ api graphql -f "query=query($id: ID!, $after: String) { node(id: $id) { ... on P
 project field-list 1 --owner acme --format json -q ".fields[] | select(.name == \"Status\") | .options[]? | select(.name == \"Ready\" or .name == \"Approved\") | \"\\(.name)\\t\\(.id)\""
 project item-edit --id PVTI_7 --project-id PVT_flow --field-id PVTSSF_status --single-select-option-id OPT_APPROVED
 project item-list 1 --owner acme --limit 200 --format json --jq ".items[] | select(.content.number == 7) | .[\"status\"]"
+project item-list 1 --owner acme --limit 200 --format json
+issue view 7 --json state --jq .state
 api graphql -f "query=query { repository(owner: \"acme\", name: \"widgets\") { issue(number: 7) { parent { number labels(first: 100) { nodes { name } } } } } }"
+api user --jq .login
 issue view 7 --json assignees --jq "[.assignees[].login] | join(\",\")"
 issue edit 7 --add-assignee @me
 issue view 7 --json assignees --jq "[.assignees[].login] | join(\",\")"

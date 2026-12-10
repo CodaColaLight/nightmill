@@ -26,8 +26,10 @@ differences (step 7 does not run: `/fix all` watches no pull request):
   3. **A start**, for the first waiting bug that overlaps no bug in flight (see "Overlapping bugs wait"): read it
      (`gh issue view N --json number,title,labels,body`) and record its named files; step 2 (is it a bug?): a story is
      skipped as `needs a story`, with no status change and no slot, and the start goes on with the next waiting bug;
-     then **The claim** (rule 5 of **Picking an issue** in the `workflow` skill, `<expected>` Ready): a bug assigned
-     to another login (its step 1), or one that fails its step 2, 3 or 4, is skipped, with no status, no slot and the
+     then **The claim** (rule 5 of **Picking an issue** in the `workflow` skill, `<expected>` Ready), the claim call
+     `bash "${CLAUDE_PLUGIN_ROOT}/scripts/pick.sh" --claim --issue <n> --expected "<board.statuses.ready>"`: a bug
+     assigned to another login (exit 5, its step 1) is skipped as `assigned to <logins>`, one that fails its step 2, 3
+     or 4 (exit 7 or 2) as `claim failed: <the last line without "Stopped: ">`, with no status, no slot and the
      take-back of its step 4 when it applies; it does not count toward the run limit, and the start goes on with the
      next waiting bug. Check the room for the take (the take's warm-up is a slot build), then take with the form of step 3,
      `--take <git.fixPrefix><number>-<slug> --issue <number> --kind bug` (see "One take at a time"). On
@@ -45,7 +47,7 @@ differences (step 7 does not run: `/fix all` watches no pull request):
      when nothing of this run is in flight but bugs are still waiting: then the last take failed, and no slot can free
      in this run. Those bugs are listed as not started, with
      `no slot frees in this run: <each busy slot and what holds it, from slot --status>`. A bug listed as not started
-     whose assignment this run's claim added (its step 2) has it removed (`gh issue edit <n> --remove-assignee @me`),
+     whose assignment this run's claim added (its claim line said `assigned now`) has it removed (`gh issue edit <n> --remove-assignee @me`),
      so that a bug nobody works on shows no assignee. A busy slot therefore never
      ends the run while a bug of this run is still in flight; it ends the run only when nothing this run does can free
      one.
@@ -71,10 +73,11 @@ differences (step 7 does not run: `/fix all` watches no pull request):
   and it never runs two of its agents at once. Each launch is counted (the live agent limit), the room is checked and
   the step is reported, as "The tester", "The fixer" and "The code review" say; bugs in flight run their agents beside
   each other within the agent limit.
-- **Order, the run limit and new Ready bugs.** Waiting holds all open `labels.bug` items with status Ready, by
-  `board.priorities` (highest first; no priority ranks last), then by issue number, lowest first; no ties to ask about.
-  Before each start, and once more when waiting is empty, list the Ready bugs again (the query of step 1): every open
-  `labels.bug` issue at Ready that this run has not seen yet joins waiting in its place in the order. Each issue is
+- **Order, the run limit and new Ready bugs.** Waiting holds all `labels.bug` items with status Ready, by
+  `board.priorities` (highest first; no priority ranks last), then by issue number, lowest first; no ties to ask about:
+  the lines of `bash "${CLAUDE_PLUGIN_ROOT}/scripts/pick.sh" --skill fix --all` (`#<n> "<title>": <status>, <priority>`,
+  in that order; exit 5 `No bug is Ready.`), run at the start. Before each start, and once more when waiting is empty,
+  run it again: every `labels.bug` issue at Ready that this run has not seen yet joins waiting in its place in the order. Each issue is
   processed at most once per run: a bug skipped as `needs a story` stays Ready and is not taken again. The run limit is
   `parallel.fixAllMaxBugs`, read from the configuration once at the start of the run: the most bugs one run starts; 0,
   absent or `null` is no limit. It is used when it is a JSON number written as a whole number from 0 without sign,

@@ -1,0 +1,2 @@
+project item-list 1 --owner acme --limit 200 --format json
+api graphql -f "query=query { repository(owner: \"acme\", name: \"widgets\") { issue(number: 11) { parent { number labels(first: 100) { nodes { name } } } } } }"

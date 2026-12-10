@@ -58,7 +58,7 @@ Follow **Picking an issue** in the `workflow` skill with the status **Ready** (`
 (`verification.checkBudgetSeconds` or `verification.stepBudgetSeconds` from 1 to 86400); otherwise this step is as
 written below.
 
-- Before listing the board, or before reading a named issue, run
+- Before the pick call, run
   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/status.sh" --budget`. When its line ends with `: OVER BUDGET`, print it.
 - While that line ends with `: OVER BUDGET`, for **every story taken**, picked from the board or named by number (also
   one named to finish its own work), once the story is known and accepted by the rules below and before the `Picking`
@@ -74,6 +74,8 @@ written below.
   With `budgetEpic` 0 the text after the comma is left out (`... Take #<n> "<title>" anyway?`). `yes` (or `Take it`)
   goes on. `no`, or no answer, changes nothing and prints
   `Stopped: the check is over its budget; #<n> was not taken. Nothing was changed.`
+  Print the picking line, then run the gate's point 2 (`gate.sh --issue <n>`), since the pick call ran with
+  `--no-gate`.
   The record (point `budget`) goes on the issue (`gh issue comment <n> --body-file <file>`) once the issue is taken,
   right after the picking line; for `no` it is printed under the line of **Asking the maintainer** for a run that
   stops.
@@ -84,20 +86,13 @@ written below.
   when that is empty, the first `Epic: #<k>` in the body counts. Bugs are refused here as always and never asked
   about.
 
-- If `$ARGUMENTS` holds an issue number, take that issue. It also takes Spec and Spec review, only to finish the
-  story's own work (see "Resuming a story" below). The other statuses are refused with one line, changing nothing:
-  Backlog `#<n> is at Backlog, not Ready, Spec or Spec review; only the maintainer moves a story to Ready.`;
-  Approved, In progress, Review `#<n> is at <status>, not Ready, Spec or Spec review; /next takes it.`;
-  Done `#<n> is at Done; nothing is left to do.` An epic or a bug is refused as today.
-- Otherwise list the board: `gh project item-list <project> --owner <owner> --limit 200 --format json --jq '.items[] | [.content.number, .content.type, .["<board.statusField, lower case>"], .["<board.priorityField, lower case>"], ((.labels // []) | join(",")), .content.title] | @tsv'`
-  and take the highest-priority Ready story that is not an epic and not a bug (bugs go through `/fix`).
-  The two keys are the configured `board.statusField` and `board.priorityField`, lower-cased with spaces kept
-  (`gh` names each key after its field). Escape the name inside the bracket: a `"` becomes `\"` and a `\` becomes `\\`; because the filter sits in a single-quoted shell argument, a `'` is written `'\''` (`Owner's prio` gives `.["owner'\''s prio"]`), and the listing stays one `gh project item-list ... --jq '...'` command with no pipe.
-  When the listing returns 200 items, as many as `--limit`, warn visibly
-  that the page is full and items past it may be missing.
-- Nothing Ready: print `Nothing is Ready.`, add `Approved: #N ... Run /next to implement.` when Approved
-  stories exist, change nothing and stop.
-- Print the line `Picking #N "<title>": <status>, <priority>, <reason>` before the first change.
+- The pick call (**The pick call** in **Picking an issue**):
+  `bash "${CLAUDE_PLUGIN_ROOT}/scripts/pick.sh" --skill spec [--issue <n>] [--no-gate]` with the number of
+  `$ARGUMENTS`, and `--no-gate` exactly when the budget line above ends with `: OVER BUDGET`. Named by number it
+  also takes Spec and Spec review, only to finish the story's own work (see "Resuming a story" below); its refusals
+  (Backlog, Approved, In progress, Review, Done, an epic, a bug) and `Nothing is Ready.` (with
+  `Approved: #N ... Run /next to implement.`) are its lines: print them, change nothing and stop. Its picking line
+  `Picking #N "<title>": <status>, <priority>, <reason>` comes before the first change.
 - Read the issue with `gh issue view N --json number,title,labels,body,milestone`, its parent epic,
   and every spec and decision either references. Of its comments read only those of the maintainer: take the
   login with `gh api user --jq .login` and read only comments whose author is that login:
@@ -115,7 +110,8 @@ written below.
   (`<k>` is the number of busy lines whose field 5 is not `retiring`). `/spec` does not wait for a slot: the driver or
   the maintainer runs it again later. A resumed run whose branch a slot already holds skips this check. `/spec`
   never falls back to the main checkout when slots exist.
-- **The claim** (rule 5 of **Picking an issue** in the `workflow` skill), after "A free slot" and before step 2.1. A resumed run claims with the status found as `<expected>`, once its resume row is decided; when R1 or R2 finds nothing to do ("Resuming a story"), no claim is made, and only a leftover assignment of `<login>` is removed.
+- **The claim** (rule 5 of **Picking an issue** in the `workflow` skill), after "A free slot" and before step 2.1:
+  the claim call, `bash "${CLAUDE_PLUGIN_ROOT}/scripts/pick.sh" --claim --issue <n> --expected "<board.statuses.ready>"`. A resumed run claims with the status found as `<expected>`, once its resume row is decided; when R1 or R2 finds nothing to do ("Resuming a story"), no claim is made, and only a leftover assignment of `<login>` is removed.
 
 ## 2. Write the spec, then stop
 

@@ -60,18 +60,16 @@ label `blocked`, `Stopped: limit: <reason>. Labelled blocked.`; no status is set
 **Rare path:** when this run's argument is `all`, read `${CLAUDE_PLUGIN_ROOT}/skills/fix/batch.md` ("Batch mode:
 `/fix all`") before step 1; a run that does not take that path does not read it.
 
-1. **Pick the issue.** If `$ARGUMENTS` has a number, use it; otherwise list the items whose status is
-   Ready on the board (`gh project item-list <project> --owner <owner> --limit 200 --format json --jq '.items[] | [.content.number, .content.type, .["<board.statusField, lower case>"], .["<board.priorityField, lower case>"], ((.labels // []) | join(",")), .content.title] | @tsv'`), keep
-   open issues labelled `labels.bug`, take the highest `board.priorityField`; on a tie ask the `Tie` dialog of the workflow skill
-   (**Picking an issue** rule 2), for the tied bugs. The two keys of the filter are the configured `board.statusField` and `board.priorityField`, lower-cased
-   with spaces kept. Escape the name inside the bracket: a `"` becomes `\"` and a `\` becomes `\\`; because the filter sits in a single-quoted shell argument, a `'` is written `'\''` (`Owner's prio` gives `.["owner'\''s prio"]`), and the listing stays one `gh project item-list ... --jq '...'` command with no pipe.
-   When the listing returns 200 items, as many as `--limit`, warn visibly that the page is full
-   and items past it may be missing. Nothing Ready: say so and stop. Read it with `gh issue view N --json number,title,labels,body`.
-   With a number, read its labels there and its board status from the item list above. An issue whose status
-   is not Ready is refused with one line that names the status found and the skill that takes it, for example
-   `#12 is at Backlog, not Ready; /fix only takes Ready bugs.`; an issue without the `labels.bug` label (a story
-   or an epic) is refused the same way, pointing to `/spec` or `/next`. Nothing is changed: the refusal comes
-   before step 2 and before any status change, slot or agent.
+1. **Pick the issue** with the pick call (**The pick call** in **Picking an issue** of the workflow skill):
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/pick.sh" --skill fix [--issue <n>]` with the number of `$ARGUMENTS`. It takes
+   a Ready bug (status Ready, label `labels.bug`) of the highest `board.priorityField`; on a tie (exit 6) ask the
+   `Tie` dialog of the workflow skill (**Picking an issue** rule 2), for the tied bugs, then run the gate's point 2
+   for the chosen one. Its picking line comes before the first change. Nothing Ready (`No bug is Ready.`) and its
+   refusals of a named issue (a status other than Ready, for example
+   `#12 is at Backlog, not Ready; /fix only takes Ready bugs.`, or an issue without the `labels.bug` label, a story
+   or an epic, pointing to `/spec` or `/next`) are its lines: print them and stop. Nothing is changed: the refusal
+   comes before step 2 and before any status change, slot or agent. Read the issue with
+   `gh issue view N --json number,title,labels,body`.
 2. **Decide whether it is a bug.** If the fix needs one of `escalation.storyTriggers` or a design choice,
    stop: say so and suggest the maintainer files it as a story (`/story`). Then, with `review.fastLane` set, print
    the lane line of "The fast lane", rule 2.
@@ -79,7 +77,8 @@ label `blocked`, `Stopped: limit: <reason>. Labelled blocked.`; no status is set
    `${CLAUDE_PLUGIN_ROOT}/skills/fix/fast-lane.md` ("The fast lane") before the lane line; a run that does not take
    that path does not read it.
 3. **The claim** (rule 5 of **Picking an issue** in the `workflow` skill, `<expected>` Ready) comes first, before
-   the status and before the room check. Then **Set the status to In progress** and read it back with the step call (**The step call** in **Parallel
+   the status and before the room check: the claim call,
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/pick.sh" --claim --issue <n> --expected "<board.statuses.ready>"`. Then **Set the status to In progress** and read it back with the step call (**The step call** in **Parallel
    work**): `bash "${CLAUDE_PLUGIN_ROOT}/scripts/step.sh" --issue <n> --status "<board.statuses.inProgress>"`. Before it, check the room on the machine (**Parallel work** in the `workflow` skill).
    Work in a slot: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --take <git.fixPrefix><number>-<slug> --issue <number> --kind bug`
    (the bug's issue number twice: in the branch, and in the slot's marker so that the slot shows the bug); `--release N` after the

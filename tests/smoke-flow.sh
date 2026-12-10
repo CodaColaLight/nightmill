@@ -9,7 +9,7 @@
 # does not replay. Every gh call of the pass is logged through tests/fake-gh.sh and compared, at the end, with
 # tests/fixtures/flow/expected-gh.txt (UPDATE_GH_CALLS_FIXTURES=1 rewrites it; read the diff before committing).
 # Four cases break one thing each and must fail: the guard without its Ready check, status.sh with another --limit, a
-# skill whose command fragment is reworded, and (iteration 102, #167) a pass whose PR 21 body says a criterion is not met,
+# skill whose command fragment is reworded (iteration 114: the claim call of /spec), and (iteration 102, #167) a pass whose PR 21 body says a criterion is not met,
 # so that the guard refuses the auto-merge of the skill's gh pr merge. The guard reads each auto-merged pull request's
 # body with gh pr view; the fake board stores the body of every pull request it opens.
 # Needs bash, git and awk. bash 3.2 and Git Bash: no associative arrays, no printf %q, plain diff and cmp.
@@ -147,10 +147,16 @@ case "${1:-} ${2:-}" in
     ;;
   "issue view")
     n=$3
-    [ "$hasj" = 1 ] && [ "$(flag --json "$@")" = assignees ] && [ -f "$S/i$n.title" ] || bad "$@"
-    out=""; sep=""
-    while IFS= read -r l; do [ -n "$l" ] || continue; out="$out$sep$l"; sep=","; done < "$S/i$n.assignees"
-    printf '%s\n' "$out"
+    [ "$hasj" = 1 ] && [ -f "$S/i$n.title" ] || bad "$@"
+    case "$(flag --json "$@")" in
+      assignees)
+        out=""; sep=""
+        while IFS= read -r l; do [ -n "$l" ] || continue; out="$out$sep$l"; sep=","; done < "$S/i$n.assignees"
+        printf '%s\n' "$out" ;;
+      state)  # iteration 114 (#541): the pick call of /next reads the state of a named issue
+        if [ "$(cat "$S/i$n.status")" = Done ]; then echo CLOSED; else echo OPEN; fi ;;
+      *) bad "$@" ;;
+    esac
     ;;
   "issue edit")
     n=$3
@@ -471,8 +477,9 @@ echo "== status.sh with another --limit fails the comparison of the calls"
 p=$(broke limit scripts/status.sh 's/--limit 200/--limit 100/')
 must_fail limit "$p" "FAIL: the pass: the gh calls differ from $FIX/expected-gh.txt"
 echo "== a skill whose fragment is reworded fails at the first claim"
-p=$(broke fragment skills/workflow/picking.md 's/gh issue edit <n> --add-assignee @me/gh issue edit <n> --assign-me @me/')
-must_fail fragment "$p" "(skill): skills/workflow/picking.md does not hold the fragment: gh issue edit <n> --add-assignee @me"
+# iteration 114 (#541): the claim is the call of scripts/pick.sh --claim, written in the skill
+p=$(broke fragment skills/spec/SKILL.md 's#scripts/pick\.sh" --claim#scripts/pick.sh" --take#g')
+must_fail fragment "$p" '(script): skills/spec/SKILL.md does not hold the fragment: scripts/pick.sh" --claim'
 echo "== a pass whose pull request says a criterion is not met fails at the auto-merge"
 sed "s/'Criteria met: 1 of 1'/'Criteria met: 0 of 1; not met: 1'/" "$FIX/pass.txt" > "$tmp/pass-notmet.txt"
 if cmp -s "$FIX/pass.txt" "$tmp/pass-notmet.txt"; then fail "case notmet: the change of pass.txt did not apply"; fi
