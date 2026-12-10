@@ -1,0 +1,5 @@
+api user --jq .login
+issue view 11 --json assignees --jq "[.assignees[].login] | join(\",\")"
+issue edit 11 --add-assignee @me
+issue view 11 --json assignees --jq "[.assignees[].login] | join(\",\")"
+project item-list 1 --owner acme --limit 200 --format json --jq ".items[] | select(.content.number == 11) | .[\"status\"]"

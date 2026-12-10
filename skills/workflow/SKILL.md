@@ -110,7 +110,7 @@ it writes the plugin folder as a variable, use the plugin folder of the path tha
 | File | Section | Its paragraphs | Read it before |
 |---|---|---|---|
 | `${CLAUDE_PLUGIN_ROOT}/skills/workflow/stories-and-bugs.md` | Stories and bugs | "Bugs are not iterations", "A story only partly done", "A story in several pull requests", "Spec first" | taking up an issue, filing a story or a bug, or opening a pull request that does not close its issue |
-| `${CLAUDE_PLUGIN_ROOT}/skills/workflow/picking.md` | Picking an issue | "With a number", "Without a number", "Before the first change", "A resumed run", "The claim", "The check before", "The assignment", "The re-read", "The decision", "The claim comment" | picking, resuming or claiming an issue |
+| `${CLAUDE_PLUGIN_ROOT}/skills/workflow/picking.md` | Picking an issue | "With a number", "Without a number", "Before the first change", "A resumed run", "The claim", "The check before", "The assignment", "The re-read", "The decision", "The claim comment", "The pick call" | picking, resuming or claiming an issue |
 | `${CLAUDE_PLUGIN_ROOT}/skills/workflow/done.md` | Definition of done | - | calling a story or a bug done, or doing or reporting a manual check |
 | `${CLAUDE_PLUGIN_ROOT}/skills/workflow/verify.md` | Verify before every commit | - | a commit, or running the check, the quick check or the affected check |
 | `${CLAUDE_PLUGIN_ROOT}/skills/workflow/roles.md` | Agent roles and models | "Which model", "Which effort", "When the model cannot be used" | launching a role, or choosing a role's model or effort |

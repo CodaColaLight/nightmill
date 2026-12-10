@@ -75,20 +75,19 @@ fstep3=$(join "$(region "$F" '3. **' '4. **Have the bug reproduced')")
 fstart=$(join "$(region skills/fix/batch.md '  3. **A start**' '  4. **The board again**')")
 fall=$(join "$(cat skills/fix/batch.md 2>/dev/null)")
 
-echo "== rule commands"
-V="gh issue view <n> --json assignees --j""q '[.assignees[].login] | join(\",\")'"
-has "rule" "$rule" "$V"
-has "rule" "$rule" 'gh issue edit <n> --add-assignee @me'
-has "rule" "$rule" 'select(.content.number == <n>)'
-has "rule" "$rule" 'gh issue edit <n> --remove-assignee @me'
-has "rule" "$rule" 'gh api user --j'""'q .login'
-before "rule order 1" "$rule" 'gh issue view <n> --json assignees' '--add-assignee @me'
-before "rule order 2" "$rule" '--add-assignee @me' 'select(.content.number == <n>)'
-
-echo "== rule stops"
-has "stops" "$rule" 'Stopped: #<n> could not be assigned to <login>:'
-has "stops" "$rule" 'Stopped: #<n> could not be read back after the assignment:'
-has "stops" "$rule" 'Stopped: #<n> was claimed meanwhile: assignees '
+echo "== rule 5 names the claim call and its four steps"
+# iteration 114 (#541): the commands and the stop lines of steps 1 to 4 are scripts/pick.sh --claim, tested by
+# tests/smoke-pick.sh (the claim); the rule keeps the call and the bold names other text refers to
+has "rule" "$rule" 'the claim call'
+has "rule" "$rule" '**The check before'
+has "rule" "$rule" '**The assignment'
+has "rule" "$rule" '**The re-read'
+has "rule" "$rule" '**The decision'
+before "rule order 1" "$rule" '**The check before' '**The assignment'
+before "rule order 2" "$rule" '**The assignment' '**The re-read'
+before "rule order 3" "$rule" '**The re-read' '**The decision'
+lacks "rule" "$rule" 'gh issue edit <n> --add-assignee @me'
+lacks "rule" "$rule" 'gh api user --j'""'q .login'
 
 echo "== first change"
 has "rule 3" "$picking" 'The first change is **The claim** (rule 5).'
@@ -113,7 +112,7 @@ has "comment" "$rule" 'gh issue comment <n> --body "claimed by <session> in slot
 has "comment" "$rule" 'select(.user.login == "<login>") | .body'
 has "comment" "$rule" 'is not one word of only hex digits and hyphens'
 count_of "session id" "$rule" '${CLAUDE_SESSION_ID}' 1
-before "comment order" "$rule" '--add-assignee @me' 'gh issue comment <n>'
+before "comment order" "$rule" 'the claim call' 'gh issue comment <n>'
 
 echo "== comment placed"
 before "spec writer" "$swriter" 'Slot <n> is yours' '**the claim comment**'
@@ -124,8 +123,6 @@ before "fix start 2" "$fstart" '**the claim comment**' 'set In progress'
 lacks "fix start" "$fstart" 'once the claim protocol exists'
 
 echo "== refusal"
-has "refusal" "$rule" '#<n> is assigned to '
-has "refusal" "$rule" 'not to <login>;'
 has "fix all" "$fall" '| skipped | - | - | assigned to <logins> | - |'
 has "fix all" "$fall" '| skipped | - | - | claim failed: '
 

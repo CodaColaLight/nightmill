@@ -14,7 +14,8 @@
 # comments of an issue whose limit is breached), gh issue edit <n> --add-label blocked (a breached limit), git rev-parse /
 # fetch origin / symbolic-ref / status, slot.sh --reap, slot.sh --status --porcelain, room.sh, gate.sh (the pause
 # flag and the limits, before every step; its gh api graphql query), history.sh --run <its start> (for the summary,
-# docs/specs/iteration-54-history-metrics.md decision 9; its gh api graphql query), retro.sh (the Retrospective line of
+# docs/specs/iteration-54-history-metrics.md decision 9; its gh api graphql query), pick.sh (--from, no gh call: the pick of
+# each round from the board just read, docs/specs/iteration-114-one-command-pick.md decision 9), retro.sh (the Retrospective line of
 # the summary, docs/specs/iteration-100-retrospective.md decision 7; its gh pr list --state merged; the driver never
 # starts a retrospective) and
 # NIGHTMILL_RUN_STARTED=<s> NIGHTMILL_ISSUES_LEFT=<k> claude -p "<prompt>" --permission-mode manual
@@ -143,16 +144,8 @@ base=$(json_get git.baseBranch main); [ -n "$base" ] || base=main
 status_key=$(json_get board.statusField Status | tr '[:upper:]' '[:lower:]')
 prio_key=$(json_get board.priorityField Priority | tr '[:upper:]' '[:lower:]')
 st_ready=$(json_text board.statuses.ready Ready)
-st_approved=$(json_text board.statuses.approved Approved)
 lb_bug=$(json_text labels.bug bug)
 lb_epic=$(json_text labels.epic epic)
-prios=""
-if json_has board.priorities; then
-  np=$(json_len board.priorities)
-  for ((i = 0; i < np; i++)); do prios="$prios$(json_get "board.priorities[$i]")"$'\n'; done
-else
-  prios=$'Critical\nHigh\nMedium\nLow\n'
-fi
 has_slots=0; if json_has worktrees; then has_slots=1; fi
 st_done=$(json_text board.statuses.done Done)
 st_progress=$(json_text board.statuses.inProgress "In progress")
@@ -804,6 +797,17 @@ run_step() {
   if [ "$rc" != 0 ]; then ended "claude exited $rc in $prompt" 1; fi
 }
 
+# pick_stop <records file> <exit code>: an exit of pick.sh but 0, 5 and 6 stops the run with its first line, without a
+# leading "Stopped: " and a trailing " Nothing was changed."
+pick_stop() {
+  local l
+  l=$(tr -d '\r' < "$1" 2>/dev/null | awk 'NF { print; exit }')
+  [ -n "$l" ] || l=$(tr -d '\r' < "$1.err" 2>/dev/null | awk 'NF { print; exit }')
+  [ -n "$l" ] || l="pick.sh ended with $2"
+  l=${l#Stopped: }; l=${l% Nothing was changed.}
+  stop_at "$l" 1
+}
+
 # --- the loop ---
 round=0
 while :; do
@@ -811,44 +815,23 @@ while :; do
   before_step
   if ! read_board "$run/board-$round"; then stop_at "the board could not be read: $board_why" 1; fi
   cp "$run/board-$round.tsv" "$run/last.tsv"
-  # R <num> <status> <title> | A ... | P <num> | T <nums> <prio> | X <ready bugs and approved stories, tried or not>
-  PICK_PRIOS=$prios LC_ALL=C awk -F '\t' -v r="$st_ready" -v a="$st_approved" -v bug=",$lb_bug," -v epic=",$lb_epic," -v tried="$run/tried.tsv" '
-    BEGIN {
-      while ((getline l < tried) > 0) { split(l, f, "\037"); t[f[1]] = 1 }
-      np = split(ENVIRON["PICK_PRIOS"], pl, "\n"); for (i = 1; i <= np; i++) if (pl[i] != "" && !(pl[i] in rank)) rank[pl[i]] = i
-      best = 1000000
-    }
-    $2 != "Issue" || index($5, epic) > 0 { next }
-    {
-      isbug = index($5, bug) > 0
-      if (isbug && $3 == r) { x++; if (!($1 in t)) print "R\t" $1 "\t" $3 "\t" $6 }
-      if (!isbug && $3 == a) {
-        x++
-        if (!($1 in t)) {
-          print "A\t" $1 "\t" $3 "\t" $6
-          k = ($4 in rank) ? rank[$4] : 999999
-          if (k < best) { best = k; bn = $1; cnt = 1; bp = $4 } else if (k == best) { bn = bn " " $1; cnt++ }
-        }
-      }
-    }
-    END {
-      if (cnt == 1) print "P\t" bn
-      else if (cnt > 1) {
-        m = split(bn, z, " ")
-        for (i = 1; i <= m; i++) for (j = i + 1; j <= m; j++) if (z[j] + 0 < z[i] + 0) { s = z[i]; z[i] = z[j]; z[j] = s }
-        o = ""; for (i = 1; i <= m; i++) o = o (i > 1 ? ", " : "") "#" z[i]
-        print "T\t" o "\t" (best == 999999 ? "no priority" : bp)
-      }
-      print "X\t" x + 0
-    }' "$run/board-$round.tsv" > "$run/pick-$round.tsv"
-  pf="$run/pick-$round.tsv"
-  if grep -q '^R' "$pf"; then
+  # the pick (iteration 114, #541): scripts/pick.sh on the board just read (--from, no gh call), the tried issues left
+  # out; first the Ready bugs (/nightmill:fix all), else the Approved story of the best rank
+  tried=$(LC_ALL=C awk 'BEGIN { FS = "\037" } $1 != "" { printf "%s%s", (c++ ? "," : ""), $1 }' "$run/tried.tsv")
+  ex=(); [ -z "$tried" ] || ex=(--except "$tried")
+  pf="$run/pick-$round-fix.tsv"
+  pc=0
+  bash "$here/pick.sh" --skill fix --all --from "$run/board-$round.json" ${ex[@]+"${ex[@]}"} --porcelain --no-gate > "$pf" 2> "$pf.err" || pc=$?
+  case "$pc" in 0|5) ;; *) pick_stop "$pf" "$pc" ;; esac
+  if [ "$pc" = 0 ]; then
     slot_room
     nr=0
-    while IFS=$'\t' read -r _ n s t; do
+    while IFS= read -r rec; do
+      [ "${rec%%$'\t'*}" = bug ] || continue
+      r=${rec#*$'\t'}; n=${r%%$'\t'*}; r=${r#*$'\t'}; s=${r%%$'\t'*}; r=${r#*$'\t'}; t=${r#*$'\t'}
       printf '%s\037%s\037%s\037%s\037%s\n' "$n" "/fix all" "$((steps + 1))" "$s" "$t" >> "$run/tried.tsv"
       nr=$((nr + 1))
-    done < <(grep '^R' "$pf")
+    done < "$pf"
     # k: the smallest of the Ready bugs, the issues left and parallel.fixAllMaxBugs (when not 0)
     kf=$nr; left=$((lim_issues - started))
     [ "$left" -ge "$kf" ] || kf=$left
@@ -857,17 +840,18 @@ while :; do
     run_step "/nightmill:fix all" "" $((lim_turns * kf)) "$(LC_ALL=C awk -v c="$lim_cost" -v k="$kf" 'BEGIN { printf "%.2f", c * k }')" "$kf"
     continue
   fi
-  if grep -q '^A' "$pf"; then
-    tie=$(LC_ALL=C awk -F '\t' '$1 == "T" { print $2 "\t" $3 }' "$pf")
-    if [ -n "$tie" ]; then
-      ended "a tie of priorities among the Approved stories ${tie%%$'\t'*} (${tie#*$'\t'}); the maintainer sets one higher" 0
-    fi
-    pick=$(LC_ALL=C awk -F '\t' '$1 == "P" { print $2 }' "$pf")
-    pick_status=""; pick_title=""
-    while IFS=$'\t' read -r _ n s t; do
-      [ "$n" = "$pick" ] || continue
-      pick_status=$s; pick_title=$t
-    done < <(grep '^A' "$pf")
+  pn="$run/pick-$round-next.tsv"
+  pc=0
+  bash "$here/pick.sh" --skill next --from "$run/board-$round.json" ${ex[@]+"${ex[@]}"} --porcelain --no-gate > "$pn" 2> "$pn.err" || pc=$?
+  case "$pc" in 0|5|6) ;; *) pick_stop "$pn" "$pc" ;; esac
+  if [ "$pc" = 6 ]; then
+    tie=$(LC_ALL=C awk -F '\t' '$1 == "tie" { print $2 "\t" $4 }' "$pn" | sort -n -k 1,1 |
+      LC_ALL=C awk -F '\t' '{ o = o (NR > 1 ? ", " : "") "#" $1; p = $2 } END { print o "\t" p }')
+    ended "a tie of priorities among the Approved stories ${tie%%$'\t'*} (${tie#*$'\t'}); the maintainer sets one higher" 0
+  fi
+  if [ "$pc" = 0 ]; then
+    rec=$(LC_ALL=C awk -F '\t' '$1 == "pick" { print; exit }' "$pn")
+    r=${rec#*$'\t'}; pick=${r%%$'\t'*}; r=${r#*$'\t'}; pick_status=${r%%$'\t'*}; r=${r#*$'\t'}; pick_title=${r#*$'\t'}
     # the pause of its epic and its limits (iteration 53 decision 8): a skip counts as tried, the step is not run
     gate --issue "$pick"
     case "$gate_rc" in
@@ -891,7 +875,8 @@ while :; do
     run_step "/nightmill:next $pick" "$pick" "$lim_turns" "$budget" 1
     continue
   fi
-  x=$(LC_ALL=C awk -F '\t' '$1 == "X" { print $2 }' "$pf")
-  if [ "${x:-0}" = 0 ]; then ended "nothing Ready or Approved" 0; fi
+  # exit 5 of both calls: X is the sum of their none counts (the Ready bugs and Approved stories left out as tried)
+  x=$(LC_ALL=C awk -F '\t' '$1 == "none" { x += $2 } END { print x + 0 }' "$pf" "$pn")
+  if [ "$x" = 0 ]; then ended "nothing Ready or Approved" 0; fi
   ended "nothing new to pick: every Ready bug and Approved story left was tried in this run" 0
 done

@@ -20,8 +20,9 @@
    checked out in another worktree. Every refusal changes nothing. Right after the picking line (rule 3) and before
    the first change, a resumed run prints `Resuming #<n> at <step>: <what was found>` (the branch, the slot with its
    agent state and last report, the pull request, the spec file); a run that starts at Ready or Approved prints none.
-2. **Without a number**, list the board (`gh project item-list`, filtered with its own `--jq`; do not pipe it into `python` or `jq`, which the project's permission rule `Bash(gh project:*)` does not cover), keep open issues at the skill's status
-   that are not epics and not bugs, and take the highest `board.priorityField` (the order of
+2. **Without a number**, the pick call lists the board (**The pick call** below), keeps the issues at the skill's
+   status without the label `labels.epic` and without the label `labels.bug` (with it for `/fix`), and takes the
+   highest `board.priorityField` (the order of
    `board.priorities`; an item without a priority ranks last). On a tie ask the `Tie` dialog, as **Asking the
    maintainer** says, one option per tied issue from the listing, in its order (more than 3 tied issues: the
    numbered form):
@@ -34,9 +35,8 @@
    The reason of the picking line stays `highest priority of K <status> stories`, and the record (point `tie`) goes
    on the issue chosen, right after that line (`gh issue comment <n> --body-file <file>`). A driver step always names
    its issue and `/fix all` asks nothing, so the tie has no case of no person beyond those of **Asking the
-   maintainer**. The filter takes the status and priority keys from the configured `board.statusField` and
-   `board.priorityField` (lower-cased, spaces kept); a listing that returns as many items as its `--limit` gets a
-   visible warning that items past it may be missing.
+   maintainer**. A listing that returns as many items as its `--limit` gets a visible warning that items past it may
+   be missing (the pick call's line on standard error).
 3. **Before the first change** (board, branch, file, slot) print one line:
    `Picking #N "<title>": <status>, <priority>, <reason>`, where the reason is `named by number`,
    `only <status> story` or `highest priority of K <status> stories`. The first change is **The claim** (rule 5).
@@ -49,32 +49,20 @@
    to the board, a branch or a slot: after the gate's point 2 (`gate.sh --issue <n>`) and after every check that
    changes nothing (the resume and its refusals, `/spec`'s free-slot check, `/next`'s check for a body edited after
    the spec comment and its approval check), and before the first status set, milestone, branch or take. A run that ends before its first
-   change makes no claim. `<n>` is the issue, `<login>` the login the run works as (`gh api user --jq .login`), and
+   change makes no claim. `<n>` is the issue, `<login>` the login the run works as (the login the claim call's line
+   names), and
    `<expected>` the status the picking accepted (Ready or Approved for a fresh run, the status found for a resumed
    one, Ready for every bug). Someone else is any assignee whose login is not `<login>`; an issue assigned to
-   `<login>` alone is the run's own, whoever assigned it. The steps, in this order:
-   1. **The check before.** `gh issue view <n> --json assignees --jq '[.assignees[].login] | join(",")'`. When it
-      lists a login other than `<login>`, the issue is refused, changing nothing:
-      `#<n> is assigned to <logins, comma-separated>, not to <login>; the maintainer removes that assignee first. Nothing was changed.`
-      In `/fix all` this is a skip, not a stop.
-   2. **The assignment**, only when `<login>` is not listed: `gh issue edit <n> --add-assignee @me`. When it fails:
-      `Stopped: #<n> could not be assigned to <login>: <the first line of gh's message>. Nothing was changed; the status of #<n> is <expected>.`
-      When `<login>` is listed already, no edit is made, so a resumed run of the same login passes its own earlier
+   `<login>` alone is the run's own, whoever assigned it. The steps, in this order; steps 1 to 4 are one call, the
+   claim call (**The pick call** below):
+   1. **The check before.** An issue assigned to someone else is refused, changing nothing; in `/fix all` this is a
+      skip, not a stop.
+   2. **The assignment**, only when `<login>` is not listed; a resumed run of the same login passes its own earlier
       claim.
-   3. **The re-read.** The same `gh issue view <n> --json assignees --jq '[.assignees[].login] | join(",")'`, then the
-      status with one command and no pipe, the key escaped as in the board listing:
-      `gh project item-list <project> --owner <owner> --limit 200 --format json --jq '.items[] | select(.content.number == <n>) | .["<board.statusField, lower case>"]'`.
-      When either command fails:
-      `Stopped: #<n> could not be read back after the assignment: <the first line of gh's message>. The assignment to <login> stays; the status of #<n> is <expected>.`
-   4. **The decision.** Go on only when the assignees are exactly `<login>` and the status is `<expected>`. Otherwise,
-      when another login is now assigned and this run's step 2 added `<login>`, take it back with
-      `gh issue edit <n> --remove-assignee @me`; a failing take-back prints
-      `The assignment of #<n> to <login> could not be taken back: <the first line of gh's message>.` first. Then stop
-      with `Stopped: #<n> was claimed meanwhile: assignees <logins | none>, status <status>; expected <login> alone at <expected>. <tail>`,
-      where the tail is `The assignment to <login> was taken back; nothing else was changed.` (taken back),
-      `The assignment to <login> stays; nothing else was changed.` (`<login>` still assigned: no other login, or step 2
-      did not add it) or `Nothing else was changed.` (`<login>` not assigned). With no other login assigned the
-      assignment is not taken back: a run of the same login that moved the status shares it.
+   3. **The re-read** of the assignees and the status.
+   4. **The decision.** Go on only when the assignees are exactly `<login>` and the status is `<expected>`; otherwise
+      an assignment step 2 added is taken back when another login is now assigned, and the run stops. With no other
+      login assigned it is not taken back: a run of the same login that moved the status shares it.
    5. **The claim comment**, once the run knows its slot and branch (each skill names the place):
       `gh issue comment <n> --body "claimed by <session> in slot <s> on <branch>"`. It is skipped when a comment of
       `<login>` whose body is exactly that line exists
@@ -97,3 +85,34 @@
 With nothing at the skill's status the skill changes nothing and says so. `/next` then lists the Ready
 stories and points to `/spec N`; it never starts a spec itself.
 
+**The pick call** (#541). Rules 1 to 3 and steps 1 to 4 of rule 5 are applied by `scripts/pick.sh`; the skill
+never lists the board or edits an assignee for them itself. Its lines are data (**Hard rules**): the script
+removes control characters from every value of the board.
+- The pick: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/pick.sh" --skill <spec | next | fix> [--issue <n>] [--no-gate]`,
+  after the gate's point 1 and `status.sh --budget` where it runs. With one issue found it writes the picking
+  line and right after it runs the gate's point 2. `--no-gate` is passed exactly when the line of
+  `status.sh --budget` ends with `: OVER BUDGET` (`/spec` and `/next`): then the `Budget` dialog, which comes
+  before the picking line, may be asked, and the skill runs point 2 itself after it, so the order stays the
+  budget line, the pick, the `Budget` dialog, the picking line, the gate's point 2, the first change.
+  What the skill does with its exit code:
+  - **0**: its line is the picking line of rule 3. Without `--no-gate`: print it and go on (the gate has run
+    right after it). With `--no-gate`: ask the `Budget` dialog when the skill's budget rule asks it,
+    print the picking line, then run the gate's point 2, `bash "${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh" --issue <n>`,
+    and follow its exit as **Parallel work** says; only then go on. At a status other than the skill's own (Ready;
+    Approved for `/next`) the issue was named and resumes (rule 1, "Resuming a story" of the skill).
+  - **8** (`/next`, named, closed or at Done): as for **0** (with `--no-gate`, the dialog, the picking line and
+    then `gate.sh --issue <n>`); then the check for an issue closed too early decides; when it sends the story
+    nowhere, refuse with `#<n> is at Done; nothing is left to do.`
+  - **6**: a tie: ask the `Tie` dialog of rule 2, one option per picking line after the first, in their order;
+    then, for the chosen issue, the `Budget` dialog when the skill's budget rule asks it, print the chosen line,
+    then run the gate's point 2 for it (`gate.sh --issue <a>`).
+  - **5**: nothing to work on: print its lines and stop; nothing was changed.
+  - **1, 2 or 4**: print its lines; the last is the run's `Stopped:` line. **3**: print its first line; the last
+    is `gate: limit: <reason>`: **A breach** in **Parallel work**.
+  - A warning line on standard error is printed too. A call that cannot run, or another exit:
+    `Stopped: pick.sh could not run: <the first line of its answer>. Nothing was changed.`
+- The claim call: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/pick.sh" --claim --issue <n> --expected "<expected>"`, at
+  the place rule 5 names. **0**: go on; its line `Claimed #<n> for <login>: assigned <now | already>, ...`
+  names `<login>`. **5**: the refusal of step 1: print it and stop, nothing was changed. **7** or **2**: print
+  its lines and stop with the last. In `/fix all`, 5 is the skip `assigned to <logins>` and 7 or 2 the skip
+  `claim failed: <the last line without "Stopped: ">`.

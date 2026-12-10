@@ -1,17 +1,26 @@
 #!/usr/bin/env bash
 # Regression test for #125 and #242: the board listing hard-coded the field names. Only the contracts are checked: the
-# listing of /spec, /next and /fix is one gh project item-list <project> command with its own --jq filter and no pipe,
+# listing of /triage is one gh project item-list <project> command with its own --jq filter and no pipe,
 # the filter indexes the item by the <board.statusField ...> and <board.priorityField ...> placeholders and names no
 # literal .status or .priority key, the three skills and the workflow skill name both keys, and a field name with a
 # quote or a backslash is either refused by validate-config or escaped (the escapes of the command's argument) in the
-# three skills. The sentences around the listing (the lower-cased key, the warning on a full page) are the reviewers'
-# (iteration 76).
+# listing skill. The sentences around the listing (the lower-cased key, the warning on a full page) are the reviewers'
+# (iteration 76). Iteration 114 (#541): /spec, /next and /fix list no board of their own: they call scripts/pick.sh, which
+# lists it and reads the configured keys (the escaping of a field name with a quote or a backslash is step 13 k of
+# tests/smoke-pick.sh), so for them this test checks the call and that no listing is left.
 set -u
 cd "$(dirname "$0")/.." || exit 1
 fail=0
+listing_skills="triage"   # the skills that keep a board listing of their own
 opt="--j""q"   # the option text, built so the word is not spelled out (lint: bash files do not use it)
 
-for s in spec next fix triage; do
+for s in spec next fix; do
+  f=skills/$s/SKILL.md
+  if ! grep -F "scripts/pick.sh\" --skill $s" "$f" >/dev/null; then echo "FAIL: $f does not call scripts/pick.sh --skill $s"; fail=1; fi
+  if grep -F 'gh project item-list <project>' "$f" >/dev/null; then echo "FAIL: $f still holds a board listing of its own"; fail=1; fi
+done
+
+for s in $listing_skills; do
   f=skills/$s/SKILL.md
   line=$(grep -F 'gh project item-list <project>' "$f" | head -n 1)
   if [ -z "$line" ]; then echo "FAIL: $f holds no board listing"; fail=1; continue; fi
@@ -39,23 +48,22 @@ for s in spec next fix triage; do
   fi
 done
 
-# The three listing skills and the workflow skill name both keys.
-for s in spec next fix triage workflow; do
+# The listing skill names both keys.
+for s in $listing_skills; do
   f=skills/$s/SKILL.md
-  [ "$s" != workflow ] || f=skills/workflow/picking.md  # iteration 111 (#538): the workflow rules moved into section files
   if ! grep -F 'board.statusField' "$f" >/dev/null || ! grep -F 'board.priorityField' "$f" >/dev/null; then
     echo "FAIL: $f does not name board.statusField and board.priorityField"; fail=1
   fi
 done
 
 # A field name with a quote or a backslash (#242): the filter sits inside a single-quoted argument, so
-# the repository must give a working answer. Either (a) all three listing skills hold the escapes, or (b) validate-config refuses such a name for
+# the repository must give a working answer. Either (a) the listing skill holds the escapes, or (b) validate-config refuses such a name for
 # board.statusField and for board.priorityField. The test passes when (a) or (b) holds completely.
 (
   # (a) every listing skill holds all three escapes, each as a fixed string:
   # \" (double quote), \\ (backslash) and '\'' (single quote inside the single-quoted argument)
   esc_ok=1
-  for s in spec next fix triage; do
+  for s in $listing_skills; do
     f=skills/$s/SKILL.md
     if ! grep -F -e '\"' "$f" >/dev/null \
        || ! grep -F -e '\\' "$f" >/dev/null \

@@ -70,7 +70,7 @@ rewritten.
 
 When R1 or R2 finds nothing to do, print `#<n>: every step of /spec is done; the spec waits for approval (PR #<pr>, <open | merged>).`
 and change nothing else: no **The claim** runs and no claim comment is posted. When `<login>` is still an assignee of #<n> (the leftover of an earlier /spec that did not reach step 6), remove it with `gh issue edit <n> --remove-assignee <login>`; a failure prints `The assignment of #<n> to <login> could not be removed: <the first line of gh's message>.` When `<login>` is not an assignee, nothing is changed. The run ends there without step 6.
-The assignees are read with the command of step 1 of **The claim**, `gh issue view <n> --json assignees --jq '[.assignees[].login] | join(",")'`; another login's assignment is never removed.
+The assignees are read with `gh issue view <n> --json assignees --jq '[.assignees[].login] | join(",")'`; another login's assignment is never removed.
 
 A writer launched in the run writes the line `Written by the specWriter role on <model>.` as today. In S4 no writer is
 launched; the line is `Written by the specWriter role in an earlier run that did not finish; resumed by /spec at the spec review.`
