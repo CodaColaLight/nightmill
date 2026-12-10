@@ -72,6 +72,7 @@ not a conversation.
 | `scripts/control.sh` | One controller pass: measures like the load command and changes the live agent limit (and slot count) only through `slot --capacity`, only in `apply` mode. Stops nothing. |
 | `scripts/drive.sh` | Runs `/nightmill:fix all` and `/nightmill:next <N>` headless in a loop until nothing is Ready or Approved, the time limit is reached or the kill switch is set, then posts one summary. Sets no status. |
 | `scripts/gate.sh` | Checks the pause flag and the limits before a step: exit 0 go, 1 paused, 2 cannot check, 3 a limit is breached, 4 the epic is paused. Changes nothing on GitHub; with `--role` and `--model` it appends the launch's line to the slots' record. |
+| `scripts/step.sh` | The bookkeeping of a step in one call: the gate, the slot's report, the board status change and its read-back, in that order, stopping at the first that fails; refuses Ready and Approved before any call. |
 | `scripts/status.sh` | Read-only: the table behind `/nightmill:status`, also as `--porcelain` or `--json`. |
 | `scripts/models.sh` | Read-only: the table behind `/nightmill:models`. |
 | `scripts/parts.sh` | Read-only: `--spec <file>` lists the pull requests of a story delivered in several (the spec's `## Pull requests`); `--scan --issue N` finds a closing keyword next to #N in a pull request's title, body and commit messages. No network, no file written. |
@@ -173,11 +174,11 @@ pull request. So `/init` has a second plan line, **Run permissions**, that adds 
   subcommands `/next`, `/fix` and their agents run there (status, diff, log, add, commit, stash, the plumbing for
   the tester's files, the two `reset` forms, the rebase and its abort, the merge of the base and its abort, and a push
   with the spec, feature or fix prefix).
-- **Seven scripts** at the plugin's folder, `slot`, `room`, `gate`, `validate-config`, `status`, `parts` and `approval`, in the bash form, and the
+- **Eight scripts** at the plugin's folder, `slot`, `room`, `gate`, `validate-config`, `status`, `parts`, `approval` and `step`, in the bash form, and the
   quick check (`<verification.check> --quick`). The full and the affected check in a slot are written as
   `bash "<plugin>/scripts/slot.sh" --run-check --slot <n> [--affected] --quiet` and so fall under the slot script's rule.
 
-That makes `27 + 25 × worktrees.slots` rules (77 for 2 slots) and one directory. The skills write each of those
+That makes `28 + 25 × worktrees.slots` rules (78 for 2 slots) and one directory. The skills write each of those
 commands in exactly one form, because a rule matches only the text that is typed: in a slot always
 `git -C <absolute slot path> ...`, the quick check as `cd <absolute slot path> && <verification.check> --quick`, the
 full and the affected check as `bash "<plugin>/scripts/slot.sh" --run-check --slot <n> [--affected] --quiet`.
@@ -191,7 +192,9 @@ full and the affected check as `bash "<plugin>/scripts/slot.sh" --run-check --sl
   which holds its version. Run `/init` again after an upgrade or after any of those changes; it adds the missing
   rules and keeps the old ones. A second run with nothing changed reports the line as exists. Until `/init` runs again
   after the upgrade to the version of iteration 101, `/next`'s call of `scripts/approval.sh` prompts in an interactive session and is
-  denied in a headless run, where `/next` says the script did not run and checks the label and the review.
+  denied in a headless run, where `/next` says the script did not run and checks the label and the review. Until `/init` runs again after the upgrade to the version of iteration 113,
+  every step call of `/spec`, `/next` and `/fix` prompts in an interactive session and is denied in a headless run,
+  where the skill stops with the gate's `Stopped:` line.
 - **Taking it back:** delete the entries from `.claude/settings.local.json`.
 - **Headless runs:** how to start a run without a terminal is in [Running unattended](#running-unattended) (#160).
 
@@ -404,7 +407,7 @@ The guard script's refusals are shown by its smoke test (`tests/smoke-guard.sh`)
 | Only the agent's own login's comments are read; `/next` stops on a body edited after the spec comment | enforced by `tests/lint.sh` for the skills' text only; no mechanism checks it at run time | [#108](https://github.com/CodaColaLight/nightmill/issues/108) |
 | Control characters in issue titles are removed from what `/nightmill:status` prints | enforced by `scripts/status.sh` | [#134](https://github.com/CodaColaLight/nightmill/issues/134) |
 | Each skill's config injection has a fallback and `allowed-tools` | enforced by the skills' frontmatter, pinned by `tests/lint.sh` | [#127](https://github.com/CodaColaLight/nightmill/issues/127) |
-| An agent cannot set Ready or Approved | enforced by the guard hook, where it runs | [#110](https://github.com/CodaColaLight/nightmill/issues/110) |
+| An agent cannot set Ready or Approved | enforced by the guard hook, where it runs, and by `scripts/step.sh`, which refuses them before any call | [#110](https://github.com/CodaColaLight/nightmill/issues/110) |
 | A merge without `--auto`, with `--admin` or through `gh api` is refused | enforced by the guard hook, where it runs; `--admin` also by a deny rule | [#110](https://github.com/CodaColaLight/nightmill/issues/110) |
 | Deleting an issue, a board or the repository, and a REST `DELETE`, are refused | enforced by `/init`'s deny rules, when the line was applied | [#110](https://github.com/CodaColaLight/nightmill/issues/110) |
 | A force push and a push to the base branch are refused | enforced by the deny rules (`git push ...`) and the guard (every `git` form); the ruleset, where the project sets it | [#110](https://github.com/CodaColaLight/nightmill/issues/110) |
@@ -1360,6 +1363,7 @@ bash tests/smoke-check.sh   # tests/check.sh: the parallel steps, the order, the
 bash tests/smoke-guard.sh   # guard.sh: what the PreToolUse guard refuses
 bash tests/smoke-drive.sh   # drive.sh against a fake claude, a fake gh and throwaway slots
 bash tests/smoke-gate.sh    # gate.sh: the pause flag and the limits against a throwaway repository
+bash tests/smoke-step.sh   # step.sh: the gate, the report and the status change of a step against a fake gh
 bash tests/smoke-history.sh # history.sh: metrics from a fixture ledger and a fake gh
 bash tests/smoke-retro.sh  # retro.sh against fixtures, a fixture ledger and a fake gh
 bash tests/smoke-flow.sh   # one pass through the eight statuses: the skills' gh commands, the guard, gate, slot and status against a fake board

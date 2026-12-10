@@ -302,13 +302,13 @@ Build the full list of changes. Mark each line **create**, **change** or **exist
   - **C. Edits in the slots**, one rule: `Edit(//<R as POSIX path, without its leading slash>/slot-*/**)`, for
     example `Edit(//Users/a/work/app-wt/slot-*/**)` or, on Windows, `Edit(//c/Users/a/work/app-wt/slot-*/**)`.
     `slot-*` is one path segment, so `<R>/.slots/` (markers, ledger, capacity) is not covered and still prompts.
-  - **D. The scripts**, 7 rules, for `<name>` in `slot`, `room`, `gate`, `validate-config`, `status`, `parts`, `approval`:
+  - **D. The scripts**, 8 rules, for `<name>` in `slot`, `room`, `gate`, `validate-config`, `status`, `parts`, `approval`, `step`:
     `Bash(bash "<P>/scripts/<name>.sh" *)`. Other scripts get no rule. The folder holds the version, so after an upgrade the next run finds these missing and adds the new ones;
     rules of another plugin folder already in the file are kept, and the plan says
     `kept: <k> script rules for another plugin folder`.
   - **E. The directory**: `<R>` once in `permissions.additionalDirectories` (the array is created when missing),
     so files in the slots are read without a prompt and a `cd` into a slot is read-only.
-  - **Count.** `27 + 25 × worktrees.slots` rules and one directory: 77 rules for 2 slots, 127 for 4.
+  - **Count.** `28 + 25 × worktrees.slots` rules and one directory: 78 rules for 2 slots, 128 for 4.
   - **Never broader.** Each rule names its subcommand before the first `*`. No bare `git push` rule, no wildcard
     for git as a whole or for `git -C` in any directory, no hard reset, no `git stash drop`, `git branch -D`,
     `git clean` or `git checkout`. Refusing the forbidden actions is the job of **Deny rules** and the plugin's guard hook (#110), not this line's.
@@ -325,7 +325,7 @@ Build the full list of changes. Mark each line **create**, **change** or **exist
     by rule, C, D, then `permissions.additionalDirectories`); for a present file the diff (the missing rules
     appended at the end of `permissions.allow` in that order, `<R>` appended to `additionalDirectories`, every other
     byte unchanged). Above it one sentence: it grants the skills' git commands in the main checkout and in the
-    slots, edits in the slots, the seven scripts of nightmill `<version>` and the quick check; it does not grant
+    slots, edits in the slots, the eight scripts of nightmill `<version>` and the quick check; it does not grant
     other git commands, other directories or other scripts; the plugin's scripts change folder with each version.
   - **Git.** The `git check-ignore` line of **Edit permission** covers this file too; it is said once.
   - **Apply** with the other settings changes, after **Edit permission**, merging without removing or reordering

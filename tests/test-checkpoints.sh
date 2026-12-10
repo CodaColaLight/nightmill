@@ -133,8 +133,8 @@ for rule in 'Bash(git merge --no-edit origin/<B>)' 'Bash(git merge --abort)' 'Ba
   'Bash(git -C <S> merge --no-edit origin/<B>)' 'Bash(git -C <S> merge --abort)'; do
   has "init" "$init" "$rule"
 done
-has "init" "$init" '27 + 25 × worktrees.slots'
-has "readme" "$readme" '27 + 25 × worktrees.slots'
+has "init" "$init" '28 + 25 × worktrees.slots'
+has "readme" "$readme" '28 + 25 × worktrees.slots'
 lacks "init" "$init" '26 + 25 × worktrees.slots'
 lacks "readme" "$readme" '26 + 25 × worktrees.slots'
 has "next" "$next" 'Never merge a pull request any other way than'

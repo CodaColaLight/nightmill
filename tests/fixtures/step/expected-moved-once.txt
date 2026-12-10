@@ -1,0 +1,8 @@
+api graphql -f "query=query { repository(owner: \"acme\", name: \"widgets\") { issue(number: 7) { parent { number labels(first: 100) { nodes { name } } } } } }"
+project item-list 1 --owner acme --limit 200 --format json
+project field-list 1 --owner acme --format json
+project view 1 --owner acme --format json
+project item-edit --id PVTI_7 --project-id PVT_step --field-id PVTSSF_status --single-select-option-id OPT_IN_PROGRESS
+project item-list 1 --owner acme --limit 200 --format json
+project item-edit --id PVTI_7 --project-id PVT_step --field-id PVTSSF_status --single-select-option-id OPT_IN_PROGRESS
+project item-list 1 --owner acme --limit 200 --format json

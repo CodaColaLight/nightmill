@@ -81,7 +81,7 @@ verifies the record before its claim (**The approval** in step 1 of `/next`) and
 admin made it. A story found at In progress, Review or Done is not checked again. Why: `docs/decisions/0006-an-approval-is-recorded-by-an-admin.md`.
 
 The board must show the real state at every moment. Set a status the moment the state changes, then
-**read it back** (`gh project item-list`) before telling anyone a status. Never set Ready or Approved.
+**read it back** (`gh project item-list`) before telling anyone a status (the skills do both with **The step call** in Parallel work). Never set Ready or Approved.
 Board automation may overwrite a status seconds after a PR is linked; after opening a PR that closes the issue set
 Review again once the link has registered, and after opening an earlier part of a story in several pull requests read
 In progress back and set it again when it moved (docs/decisions/0005). Look option ids up at runtime (`gh project field-list`); never
@@ -116,7 +116,7 @@ it writes the plugin folder as a variable, use the plugin folder of the path tha
 | `${CLAUDE_PLUGIN_ROOT}/skills/workflow/roles.md` | Agent roles and models | "Which model", "Which effort", "When the model cannot be used" | launching a role, or choosing a role's model or effort |
 | `${CLAUDE_PLUGIN_ROOT}/skills/workflow/findings.md` | Findings and fix rounds | "Blocking", "Rounds", "The pairing", "A review that cannot be had", "The pull request", "When the rounds are used up", "With a person", "The fixable case", "The decision case", "The run goes on with the answers" | launching a reviewer, sending a finding back, or writing the `## Review` section of a pull request |
 | `${CLAUDE_PLUGIN_ROOT}/skills/workflow/asking.md` | Asking the maintainer | "The tool and its limits", "One decision, one question", "The form", "The chat option", "Typed answers", "Who can answer", "The numbered form", "No option does what the rules withhold", "The record" | asking the maintainer a question |
-| `${CLAUDE_PLUGIN_ROOT}/skills/workflow/parallel.md` | Parallel work | "A take behind the base", "Room on the machine", "The pause and the limits", "A breach" | running the gate, taking, reporting to or freeing a slot, or starting an agent or a build |
+| `${CLAUDE_PLUGIN_ROOT}/skills/workflow/parallel.md` | Parallel work | "A take behind the base", "Room on the machine", "The pause and the limits", "A breach", "The step call" | running the gate, setting a status, taking, reporting to or freeing a slot, or starting an agent or a build |
 | `${CLAUDE_PLUGIN_ROOT}/skills/workflow/ci.md` | CI and merging | "The merge flags", "The changed paths", "A rebase conflict", "The files", "The abort", "The push", "The scan", "The draft pull request", "The comment", "The label", "The stop", "Watching the checks", "The bound", "Before the watch", "One watch", "Green", "Out of time", "A check fix round", "The hand-over", "Never forced", "The commands" | a rebase on the base branch, or opening, merging or watching a pull request |
 
 ## Hard rules
@@ -125,8 +125,8 @@ Never set Ready or Approved. Never add the label `approved` and never submit an 
 the base branch. Never merge a pull request any other way than with `git.mergeFlags` (`/next` step 5's `git merge` of the base into a
 branch already pushed merges no pull request). Part of this is enforced: `/init`'s
 deny rules refuse a merge with `--admin`, deleting an issue, a board or the repository, an API `DELETE`, a force push
-and a push to the base branch, and the plugin's guard hook refuses a status edit to Ready or Approved, any merge
-without `--auto` and an auto-merge of a pull request whose verdict line is not full, and a force push or a push to the
+and a push to the base branch, and the plugin's guard hook refuses a status edit to Ready or Approved, `scripts/step.sh` refuses to set
+them, any merge without `--auto` and an auto-merge of a pull request whose verdict line is not full, and a force push or a push to the
 base branch in any `git` form. A refused command is final: report
 it and never try it in another form.
 
