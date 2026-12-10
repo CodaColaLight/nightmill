@@ -14,12 +14,14 @@ nothing.
    with the reason `the checkout is not clean`. The round frees the slot at its end ("Freeing the slot" below).
    Without slots: switch to the spec branch (`git switch <branch>`); the tree must be clean, else the round does not
    finish with the reason `the checkout is not clean`. Remember the branch you came from.
-2. **The writer.** Count the agents, check the room, then a fresh `specWriter` on its model and its effort (the effort
+2. **The writer.** Count the agents, check the room, report `fix-round-<k>` (with slots the step call of "Reporting
+   the steps", which is also the gate of that launch), then a fresh `specWriter` on its model and its effort (the effort
    that **Which effort** in the `workflow` skill gives the role, passed explicitly only when it is set) with the writer's prompt
    plus the blocking lines of the last review (a finding the maintainer decided followed by its line
    `  Decided by the maintainer: <label>: <description>`) and "Fix exactly these blocking findings in the spec file
    and nothing else". The form check of "The spec writer" step 4 runs on its result; a failure: the round does not finish.
-3. **The review.** One fresh review as "The spec review" steps 2 and 3 (the pairing is not checked again). No valid
+3. **The review.** One fresh review as "The spec review" steps 2 and 3 (the pairing is not checked again; its
+   report `spec-review` is the step call there too). No valid
    block, or an error: the round does not finish.
 4. **The commit and the push.** The session commits the spec file only: `git add <spec file>`, then
    `git commit -m "docs: iteration <N> spec (#<issue>), extra review round"`, pushes with `git push -u origin <branch>`,

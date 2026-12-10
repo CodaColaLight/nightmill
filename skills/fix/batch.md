@@ -18,7 +18,7 @@ differences (step 7 does not run: `/fix all` watches no pull request):
   take failed. One pass:
   1. **In flight first.** For each bug in flight whose next step is a launch (tester, fixer, code review, a dispute or
      fix round), in the order the bugs started, launch it by the bug's own rules: count the agents (the live limit),
-     then the room, then the step report. A launch that the count does not allow waits for the next event.
+     then the room, then the step report (the step call, which is also the gate of that launch). A launch that the count does not allow waits for the next event.
   2. **Then new starts**, while all of these hold: the gate allows a start (below); the number of agents running is
      below the live agent limit; the run limit is not reached; and the last take of this run did not fail with
      `all <k> slots are busy` since the last event that could free a slot (a slot of this run freed, or a bug of this
@@ -32,8 +32,10 @@ differences (step 7 does not run: `/fix all` watches no pull request):
      next waiting bug. Check the room for the take (the take's warm-up is a slot build), then take with the form of step 3,
      `--take <git.fixPrefix><number>-<slug> --issue <number> --kind bug` (see "One take at a time"). On
      `Slot <n> is yours` (its `Behind: ` line, if any, passed on to that bug's roles as **A take behind the base** in
-     **Parallel work** says): **the claim comment**, then set In progress and read it back, report
-     `slot-taken`, and go on with "The tester" (count, room, launch). On `all <k> slots are busy`: the bug stays first
+     **Parallel work** says): **the claim comment**, then set In progress and read it back and report
+     `slot-taken` with one step call,
+     `bash "${CLAUDE_PLUGIN_ROOT}/scripts/step.sh" --issue <n> --slot <s> --skill fix --role session --step slot-taken --status "<board.statuses.inProgress>"`,
+     and go on with "The tester" (count, room, launch). On `all <k> slots are busy`: the bug stays first
      in waiting, and no start is tried until an event that could free a slot. On any other failure of the take, the
      run stops (see "The whole run stops"). Then try the next start, from 2.
   4. **The board again** (see "Order, the run limit and new Ready bugs").
@@ -59,7 +61,8 @@ differences (step 7 does not run: `/fix all` watches no pull request):
   sets the run limit: the smallest of `parallel.fixAllMaxBugs` (when not 0) and `<k>` of its
   `gate: issues per run: <k>` line; the reason stays `run limit of <k> reached`, and a bug skipped as `needs a story`
   still does not count. Exit 1 (the project is paused) or 2 (cannot check) stops the whole run (see "The whole run
-  stops"): no new start, no further step of any bug, agents already running are waited for. Exit 4 (the bug's epic is
+  stops"): no new start, no further step of any bug, agents already running are waited for. A step call of a bug (**The step call** in **Parallel work**): its 1 and 2 stop the whole run as above, its 3 is the
+  breach below, and its 4, 5 and 6 end that bug only, listed as `stopped` with the line's reason. Exit 4 (the bug's epic is
   paused) ends that bug only: not yet started, it is listed as `not started` with
   `paused: epic #<e> has the label paused`; in flight, it stops where it is and is listed as `stopped` with that
   reason. Exit 3 (a limit is breached) is the breach for that bug (comment, label `blocked`, no status), a skip with

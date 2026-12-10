@@ -1,6 +1,6 @@
 # Iteration 113: one command, scripts/step.sh, runs the gate, the slot's report, the status change and its read-back of a step
 
-Status: draft, awaiting approval (#540)
+Status: delivered in iteration 113 (PR #591)
 
 Story #540 of epic #533 (reducing the tokens spent), after #539 (iteration 112, the shared steps). Around a step a
 skill makes up to six tool calls of bookkeeping today: the gate, the slot's report, `gh project item-list`,

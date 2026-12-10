@@ -49,8 +49,9 @@ its heading here, in the role of this skill: read `<producer>` as `implementer` 
 agent with both already applied. A shared file is read as it is written: where it writes the plugin folder as a
 variable, use the plugin folder of the path that names the file.
 
-**The pause and the limits** (the `workflow` skill) are checked before every step of this list, by the six points
-listed there: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh"`,
+**The pause and the limits** (the `workflow` skill) are checked before every step of this list, by the seven points
+listed there: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh"` (in a step call, **The step call** there, where it
+reports a launch, the manual check, the pull request or a watch call, or sets a status),
 with `--issue <N>` once the story is known, `--slot <n>` once a slot is taken and `--role <role> --model <model>` with the launch's
 usage after a launch returns (point 4 there). Exit 1, 2 or 4 stops the run with its `Stopped:` line; exit 3 is the breach (comment, label `blocked`,
 `Stopped: limit: <reason>. Labelled blocked.`; no status is set).
@@ -192,9 +193,9 @@ written below.
 
 ## 2. Implement the approved story
 
-1. Set the status to **In progress** and read it back (a status already at In progress or Review is not set again; it is read back;
-   `gh project item-list` for the item id,
-   `gh project field-list` for the field and option ids, then `gh project item-edit`). Find the spec: the
+1. Set the status to **In progress** and read it back (a status already at In progress or Review is not set again; it is read back)
+   with the step call (**The step call** in **Parallel work**):
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/step.sh" --issue <n> --status "<board.statuses.inProgress>" --keep "<board.statuses.review>"`. Find the spec: the
    issue comment `/spec` left (`Spec: <path> (PR #<pr>)`), else the milestone's spec in
    `iterations.specDir`. Read it completely; the spec is the contract. The iteration number N is the one
    in the spec's file name. Then read its parts: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/parts.sh" --spec <the spec> --criteria <c>`
@@ -268,7 +269,8 @@ written below.
    passed with `-m "<message>"`, never through a command substitution or a heredoc. For a part that is not the last,
    after the push and before `gh pr create`, the keyword scan of "A story in several pull requests" runs on the pull
    request's title, body and commits.
-6. Open a PR with `gh pr create`, only when no open pull request has the branch as its head (an open one is reused and its body is not
+6. Open a PR (with slots the step call of the report `pull-request`, "Reporting the steps", is the gate before it opens)
+   with `gh pr create`, only when no open pull request has the branch as its head (an open one is reused and its body is not
    rewritten), titled `Iteration <N>: <what> (#<issue>)` with `Closes #<issue>` (a part of a story in several pull
    requests: the title and the `Part of #<issue>` line of "A story in several pull requests"), directly under it the line
    `Written by the implementer role on <model>.` (`<model>` is the exact string passed as `model` in the
@@ -343,9 +345,11 @@ written below.
       `<verification.check>` (or with ` --affected`).
 
    Then set the status to **Review**, read it back, and check it
-   again after a minute (board automation may have changed it). For a part that is not the last, Review is not set:
+   again after a minute (board automation may have changed it), with the step call
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/step.sh" --issue <n> --slot <s> --status "<board.statuses.review>" --again-after 60` (without slots no
+   `--slot`). For a part that is not the last, Review is not set:
    the status stays In progress: read it back, and again after a minute; when it reads anything else, set In progress
-   and read it back.
+   and read it back (one step call, "A story in several pull requests").
 7. Enable auto-merge, **the criteria line first**: auto-merge is enabled only when the criteria line of step 6 reads
    `<n> of <n>` (with or without the part's words, and with no `; not met:`). Otherwise `gh pr merge` is not run, and
    the body says `Auto-merge is not enabled: not every acceptance criterion is met (see the Criteria met line).` where it says why auto-merge was withheld. The

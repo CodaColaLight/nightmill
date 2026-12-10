@@ -1,0 +1,12 @@
+{
+  "items": [
+    {
+      "id": "PVTI_7",
+      "content": {"number": 7, "title": "Step", "type": "Issue", "repository": "acme/widgets", "url": "https://github.com/acme/widgets/issues/7"},
+      "labels": ["story"],
+      "status": "@STATUS@",
+      "title": "Step"
+    }
+  ],
+  "totalCount": 1
+}

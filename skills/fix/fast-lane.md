@@ -30,7 +30,7 @@ session never writes the test or the code itself, in either lane.
    either lane. A bug on the long way runs steps 4 and 5 as they are, with only the lane line of step 6 added.
 3. **The fast lane's one agent.** Step 3 is unchanged. In place of "The tester" and "The fixer", the session records
    `<lane base>` (`git -C <slot> rev-parse HEAD`), counts the agents, checks the room, reports `fast-fix` (role
-   `fixer`) and launches one fresh agent. It is launched as "The fixer" step 2 says: on `roles.fixer.model`, passed
+   `fixer`; the step call of "Reporting the steps", which is also the gate of that launch) and launches one fresh agent. It is launched as "The fixer" step 2 says: on `roles.fixer.model`, passed
    explicitly, and its effort (the effort that **Which effort** in the `workflow` skill gives the role, passed explicitly only when it is set), not a fork. Its prompt is the fixer's prompt with these changes:
    - The paragraphs from "The tester has written a regression test" to "The session passes the dispute to the
      tester." are replaced by: "No tester and no code review follow: you write the regression test and the fix. Write

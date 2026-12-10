@@ -49,8 +49,9 @@ variable, use the plugin folder of the path that names the file.
 A bug is a defect in shipped behaviour (form: `.github/ISSUE_TEMPLATE/bug.yml`). It needs no spec,
 milestone, iteration number or CHANGELOG entry.
 
-**The pause and the limits** (the `workflow` skill) are checked before every step of this list, by the six points
-listed there: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh"`,
+**The pause and the limits** (the `workflow` skill) are checked before every step of this list, by the seven points
+listed there: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh"` (in a step call, **The step call** there, where it
+reports a launch, the manual check, the pull request or a watch call, or sets a status),
 with `--issue <N>` once the bug is known, `--slot <n>` once a slot is taken and `--role <role> --model <model>` with the launch's
 usage after a launch returns (point 4 there). For `/fix <N>` exit 1, 2 or 4 stops the run with its `Stopped:` line and exit 3 is the breach (comment,
 label `blocked`, `Stopped: limit: <reason>. Labelled blocked.`; no status is set); for `/fix all` see "The gate" in
@@ -78,8 +79,8 @@ label `blocked`, `Stopped: limit: <reason>. Labelled blocked.`; no status is set
    `${CLAUDE_PLUGIN_ROOT}/skills/fix/fast-lane.md` ("The fast lane") before the lane line; a run that does not take
    that path does not read it.
 3. **The claim** (rule 5 of **Picking an issue** in the `workflow` skill, `<expected>` Ready) comes first, before
-   the status and before the room check. Then **Set the status to In progress** and read it back (`gh project item-list`, `gh project field-list`,
-   `gh project item-edit`). Before it, check the room on the machine (**Parallel work** in the `workflow` skill).
+   the status and before the room check. Then **Set the status to In progress** and read it back with the step call (**The step call** in **Parallel
+   work**): `bash "${CLAUDE_PLUGIN_ROOT}/scripts/step.sh" --issue <n> --status "<board.statuses.inProgress>"`. Before it, check the room on the machine (**Parallel work** in the `workflow` skill).
    Work in a slot: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --take <git.fixPrefix><number>-<slug> --issue <number> --kind bug`
    (the bug's issue number twice: in the branch, and in the slot's marker so that the slot shows the bug); `--release N` after the
    merge (in "Batch mode" the slot is freed once its pull request is open). In a single checkout without slots,
@@ -103,7 +104,8 @@ label `blocked`, `Stopped: limit: <reason>. Labelled blocked.`; no status is set
    check, not this). Before it, check the room on the machine (**Parallel work** in the `workflow` skill). When it
    counts as done is in **Definition of done** of the `workflow` skill; one you cannot perform in full is not done:
    report it so in step 6 and go on.
-6. **Push, then open a PR.** Rebase on `origin/<git.baseBranch>`: `git fetch origin` in the main checkout, then
+6. **Push, then open a PR.** With slots the step call of the report `pull-request` ("Reporting the steps") is the gate
+   before the pull request opens. Rebase on `origin/<git.baseBranch>`: `git fetch origin` in the main checkout, then
    `git -C <slot path> rebase origin/<git.baseBranch>` (on any conflict, listed by
    `git -C <slot path> diff --name-only --diff-filter=U`: **A rebase conflict** in the `workflow` skill, with
    `git -C <slot path> rebase --abort`, a draft pull request without auto-merge, the comment, the label `blocked` and
@@ -186,7 +188,8 @@ label `blocked`, `Stopped: limit: <reason>. Labelled blocked.`; no status is set
    are test paths by the `Test paths:` line of "The tester", and the 60-line rule above applies as it does to the
    tester's diff (with `<test files>` in the place of `<tester files>`). Such a pull request has no `## Review` section
    and no `## Disputed tests` section.
-   Set the status to Review and read it back. **The verdict comes first:** auto-merge is enabled only when the verdict
+   Set the status to Review and read it back with the step call
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/step.sh" --issue <n> --slot <s> --status "<board.statuses.review>"` (without slots no `--slot`). **The verdict comes first:** auto-merge is enabled only when the verdict
    line is `Verdict: reproduced yes, fixed verified`; otherwise `gh pr merge` is not run, and the body says
    `Auto-merge is not enabled: the fix is not verified (see the Verdict line).` where it says why auto-merge was
    withheld. The rule is necessary, not sufficient: the reasons that follow still apply.

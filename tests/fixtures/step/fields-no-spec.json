@@ -1,0 +1,16 @@
+{
+  "fields": [
+    {
+      "id": "PVTSSF_status",
+      "name": "Status",
+      "type": "ProjectV2SingleSelectField",
+      "options": [
+        { "id": "OPT_READY", "name": "Ready" },
+        { "id": "OPT_APPROVED", "name": "Approved" },
+        { "id": "OPT_IN_PROGRESS", "name": "In progress" },
+        { "id": "OPT_REVIEW", "name": "Review" }
+      ]
+    }
+  ],
+  "totalCount": 1
+}

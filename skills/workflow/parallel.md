@@ -59,9 +59,10 @@ step, that is exactly:
 1. at the start of the run, before the first change (before the picking line), without `--issue`;
 2. once the issue is known (`/spec`, `/next`, `/fix`; each bug of `/fix all`), right after the picking line and before
    the first change, with `--issue <n>`;
-3. at every point where **Room on the machine** says to check the room (every launch of a role, every take, the manual
-   check, the session's own check), right before that check and whether or not `parallel.roomCheck` is on, with
-   `--issue` and, once a slot is taken, `--slot`;
+3. at every point where **Room on the machine** says to check the room, whether or not `parallel.roomCheck` is on, with
+   `--issue` and, once a slot is taken, `--slot`: for the launch of a role and the manual check right after that check,
+   in the step call that reports it (**The step call** below; a `dispute-<k>` step's call comes before its count, as its
+   report did); for a take and the session's own check right before that check, as `gate.sh`;
 4. right after every launch of a role returns, with `--role <role> --turns <t> --model <model> --tokens <n> --ms <d>`
    added: `<t>` the `tool_uses`, `<n>` the `total_tokens` and `<d>` the `duration_ms` of the Agent result's usage, and
    `<model>` the model passed in the Agent call (**Which model**); the gate records the launch with them. A value the
@@ -69,8 +70,10 @@ step, that is exactly:
    `--turns` (the launch is still recorded; the turns check is not made), and the skill says once per run
    `the turns of a launch are not reported; limits.turnsPerRole is not checked`;
 5. before every push, before every pull request is opened, and before every watch call of **Watching the checks**;
+   where the session reports a step there (`pull-request`, `watch-checks`), the gate is that report's step call;
 6. in `/check`, before each run of the check (at most three, unchanged); in `/story`, before step 4 (create); in `/nightmill:bug`, before it creates the issue (step 8); in `/nightmill:triage`, before each comment; in
-   `/control`, before the pass; in /retro, before each issue is created (inside retro.sh --file).
+   `/control`, before the pass; in /retro, before each issue is created (inside retro.sh --file);
+7. at every status change of `/spec`, `/next` and `/fix`, in the step call that sets it.
 
 `/status`, `/models` and `/init` do not run it. What the skill does with the exit code:
 
@@ -115,3 +118,20 @@ starts (in a driver step, `NIGHTMILL_ISSUES_LEFT` lowers it to what the driver r
 label, so `/retro` only stops with `Stopped: limit: <reason>. Nothing more was filed.`
 `/nightmill:triage` stops with `Stopped: limit: <reason>. Nothing more was commented.`
 
+**The step call** (#540). The bookkeeping of a step is one call,
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/step.sh" --issue <n> [--slot <s> [--skill <skill> --role <role> --step <step>]] [--status "<status>" [--keep "<status>" | --again-after <seconds>]]`
+(`scripts/step.sh`). It runs, in this order, the gate (with `--issue`, and `--slot` when given), the slot's report
+(with `--step`), and the status change and its read-back (with `--status`: a status already at `<status>` or at the
+`--keep` status is not set again but read back; one read back as anything else is set once more, as after board
+automation; with `--again-after` it is read once more after that many seconds and set once more when it moved). It
+stops at the first that fails; a failed report does not stop it. It never sets `board.statuses.ready` or
+`board.statuses.approved` and refuses them before any call. The skills set every status with it, and never with
+`gh project item-edit`. What the skill does with its exit code:
+- **0**: go on. A line with `; the report <step> to slot <s> failed: ` names a failed report: say it once in the
+  final message.
+- **3**: **A breach** below, with `<reason>` its line without `gate: limit: `.
+- **1, 2, 4, 5 or 6**: its line starts with `Stopped: `; stop with it as the run's `Stopped:` line, with the clean-up
+  and the `stopped` report (`slot.sh --report`) of the skill's other `Stopped:` lines. In `/fix all` 1 and 2 stop
+  the whole run, and 4, 5 and 6 end that bug only, listed as `stopped` with the line's reason, as the gate's 4 does.
+- A call that cannot run, or a non-zero exit without a `Stopped:` line: as 2, with
+  `Stopped: the gate could not check the pause and the limits: <its standard error on one line>. Nothing more was started.`

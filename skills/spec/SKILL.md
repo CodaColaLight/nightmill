@@ -34,8 +34,9 @@ its file, and a run resumed at a later step reads, before that step, each file w
 - `${CLAUDE_PLUGIN_ROOT}/skills/workflow/findings.md` ("Findings and fix rounds"): before the first launch of the spec reviewer.
 - `${CLAUDE_PLUGIN_ROOT}/skills/workflow/ci.md` ("CI and merging"): before step 4.
 
-**The pause and the limits** (the `workflow` skill) are checked before every step of this list, by the six points
-listed there: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh"`,
+**The pause and the limits** (the `workflow` skill) are checked before every step of this list, by the seven points
+listed there: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh"` (in a step call, **The step call** there, where it
+reports a launch, the manual check, the pull request or a watch call, or sets a status),
 with `--issue <N>` once the story is known, `--slot <n>` once a slot is taken, and `--role <role> --model <model>` with
 the launch's usage after a launch returns (point 4 there). Exit 1, 2 or 4
 stops the run with its `Stopped:` line (and the clean-up of "The spec writer" step 5); exit 3 is the breach (comment,
@@ -118,8 +119,9 @@ written below.
 
 ## 2. Write the spec, then stop
 
-1. Set the status to **Spec** right away and read it back (a status already at Spec is not set again; it is read back) (`gh project item-list` for the item id,
-   `gh project field-list` for the field and option ids, then `gh project item-edit`). Not In progress:
+1. Set the status to **Spec** right away and read it back (a status already at Spec is not set again; it is read back)
+   with the step call (**The step call** in **Parallel work**):
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/step.sh" --issue <n> --status "<board.statuses.spec>"`. Not In progress:
    nothing is being implemented yet.
 2. Pick the iteration number N: the higher of the latest entry in `iterations.changelog` and the highest
    milestone matching `iterations.milestonePattern` (`gh api repos/<owner>/<repo>/milestones?state=all --paginate`;
@@ -136,7 +138,8 @@ written below.
    `<iterations.specDir>/<iterations.specPattern>` is written by a subagent in the role `specWriter` (see "The
    spec writer" below): take the slot (without slots: branch), count the agents, launch it, read its result. Then have it reviewed by a
    different agent, the `specReviewer`, and let the writer fix what is blocking (see "The spec review" below).
-4. Open the spec as its own PR (report `pull-request` first, "Reporting the steps" below): commit the spec only
+4. Open the spec as its own PR (report `pull-request` first, "Reporting the steps" below; with slots that step call is
+   also the gate before the push, and the gate before `gh pr create` stays a plain `gate.sh` call): commit the spec only
    (in the slot `git -C <slot path> add <spec file>`, then
    `git -C <slot path> commit -m "docs: iteration <N> spec (#<issue>)"`, and push with
    `git -C <slot path> push -u origin <branch>`; without slots `git add <spec file>`, then
@@ -153,7 +156,8 @@ written below.
    spec file, so the second never applies to a normal run; it runs all the same. Without slots, switch back to the
    branch you came from (`git switch <branch>`); in a slot nothing switches back.
 5. Set the status to **Spec review** and read it back (a status already at Spec review is not set again; it is read
-   back). Comment on the issue, only when no comment of the maintainer's login on it starts with
+   back) with the step call: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/step.sh" --issue <n> --slot <s> --status "<board.statuses.specReview>"` (without
+   slots no `--slot`). Comment on the issue, only when no comment of the maintainer's login on it starts with
    `Spec: <path> (PR #<pr>).`: `Spec: <path> (PR #<pr>). Waiting for approval.` When a blocking review finding is still open, the comment ends
    with a fixed tail after that sentence (the text before it, which `/next` reads, is the same):
    `Blocking review findings are still open (<b> blocking, <a> advisory): auto-merge is off, see the Review section of the pull request.`
@@ -457,10 +461,14 @@ an end of the run: the commit is made in the slot and the slot is freed ("Freein
 ## Reporting the steps
 
 With slots, the slot records what its agent is doing, so `/status`, the dashboard page and the panel show it
-`running` or `stalled`. A report is one call, with n the slot number the take printed (`Slot n is yours`):
+`running` or `stalled`. A report is one call, with n the slot number the take printed (`Slot n is yours`). A report
+just before a launch of a role, of the manual check, of the pull request and of each watch call is the step call
+(**The step call** in **Parallel work**), made right after the room check where one is made:
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/step.sh" --issue <n> --slot <n> --skill spec --role <role> --step <step>`; every
+other report is one call of `slot.sh --report`:
 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --report <step> --slot <n> --skill spec --role <role>`. The session
 makes every report; the writer's prompt has no report paragraph. A report that fails never stops the run: go on, and
-name a failed report once in the final message. A report is not a board status. Without slots nothing is reported.
+name a failed report once in the final message (a step call names it in its line). A report is not a board status. Without slots nothing is reported.
 Nothing is reported to a freed slot: its number may already belong to another run.
 
 | When | Role | Step |
