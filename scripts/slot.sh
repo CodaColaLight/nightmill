@@ -9,6 +9,7 @@
 #   slot.sh --capacity --clear          # back to the configuration's numbers
 #   slot.sh --report <step> --slot N --skill <skill> --role <role>   # record what the slot's agent is doing
 #   slot.sh --run-check --slot N [--affected] [--quiet]   # run verification.check in slot N, its report time kept fresh
+#   slot.sh --keep-fresh --slot N       # keep slot N's report time fresh until TERM, the parent's end or the cap
 #   slot.sh -h | --help                 # print the usage line on standard output and exit 0, in any position
 # Needs git and (for --release and --reap) gh. Run it from inside the project: any checkout or worktree of
 # it. Configuration comes from .claude/nightmill.json on the base branch (origin/HEAD, then git.baseBranch; lib/baseconfig.sh,
@@ -86,8 +87,15 @@
 # that exits 0: "Behind: <branch> is <k> commits behind <base> (more than 20); it was reused as it is, not rebased."
 # A count that fails prints "slot: could not count the commits <branch> is behind <base> (<git's first line>)" on
 # standard error and changes nothing else. Nothing is stored: the marker, the claim and the ledger are as before.
+# Keep fresh (iteration 115): --keep-fresh --slot N runs the refresher of --run-check (rc_refresher, unchanged) in the
+# foreground, for scripts/watch-checks.sh while it waits for a pull request's checks. It reads the marker of the start
+# as --run-check does: a marker that is missing, a claim or unusable gives exit 0 at once with nothing written.
+# Otherwise it rewrites "reported" every worktrees.reportRefreshMinutes (default 5) minutes with the writer of --report
+# and no ledger line, only while the marker is the one of the start. It prints nothing and stops on TERM or INT (exit
+# 0, its temporary file removed), when its parent process ($PPID) is gone, or after limits.minutesPerIssue (default
+# 180) minutes.
 set -euo pipefail
-usage_text="usage: slot.sh --status | --take <branch> [--slot N] [--base <ref>] [--skip-warmup] [--issue N --kind story|bug] | --release N | --abandon N | --reap | --capacity [--slot-count N] [--agent-limit M] [--clear] [--porcelain] | --report <step> --slot N --skill <s> --role <r> | --run-check --slot N [--affected] [--quiet]"
+usage_text="usage: slot.sh --status | --take <branch> [--slot N] [--base <ref>] [--skip-warmup] [--issue N --kind story|bug] | --release N | --abandon N | --reap | --capacity [--slot-count N] [--agent-limit M] [--clear] [--porcelain] | --report <step> --slot N --skill <s> --role <r> | --run-check --slot N [--affected] [--quiet] | --keep-fresh --slot N"
 for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
 
 usage() {
@@ -98,7 +106,7 @@ usage() {
 take=""; release=0; abandon=0; status=0; slot=0; base=""; skip=0; porcelain=0; reap=0
 capacity=0; clear=0; set_slots=""; set_agents=""; has_slots=0; has_agents=0
 report=""; has_report=0; skill=""; has_skill=0; role=""; has_role=0
-run_check=0; affected=0; quiet=0
+run_check=0; affected=0; quiet=0; keep_fresh=0
 issue=""; has_issue=0; issue_kind=""; has_kind=0
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -109,6 +117,7 @@ while [ $# -gt 0 ]; do
     --kind) { [ $# -ge 2 ] && [ "$has_kind" = 0 ]; } || usage; issue_kind=$2; has_kind=1; shift ;;
     --reap) reap=1 ;;
     --run-check) run_check=1 ;;
+    --keep-fresh) keep_fresh=1 ;;
     --affected) affected=1 ;;
     --quiet) quiet=1 ;;
     --capacity) capacity=1 ;;
@@ -132,8 +141,15 @@ if [ "$has_issue" = 1 ] || [ "$has_kind" = 1 ]; then
   { [ "$has_issue" = 1 ] && [ "$has_kind" = 1 ] && [ -n "$take" ] && [ "$release" = 0 ] && [ "$abandon" = 0 ] &&
     [ "$reap" = 0 ] && [ "$status" = 0 ] && [ "$capacity" = 0 ] && [ "$clear" = 0 ] && [ "$has_slots" = 0 ] &&
     [ "$has_agents" = 0 ] && [ "$has_report" = 0 ] && [ "$has_skill" = 0 ] && [ "$has_role" = 0 ] &&
-    [ "$run_check" = 0 ] && [ "$porcelain" = 0 ] && [[ "$issue" =~ ^[1-9][0-9]{0,8}$ ]] &&
+    [ "$run_check" = 0 ] && [ "$keep_fresh" = 0 ] && [ "$porcelain" = 0 ] && [[ "$issue" =~ ^[1-9][0-9]{0,8}$ ]] &&
     { [ "$issue_kind" = story ] || [ "$issue_kind" = bug ]; }; } || usage
+fi
+if [ "$keep_fresh" = 1 ]; then
+  # --keep-fresh --slot N and nothing else (iteration 115)
+  { [ "$slot" -ge 1 ] && [ "$run_check" = 0 ] && [ "$affected" = 0 ] && [ "$quiet" = 0 ] && [ -z "$take" ] &&
+    [ "$release" = 0 ] && [ "$abandon" = 0 ] && [ "$reap" = 0 ] && [ "$status" = 0 ] && [ "$capacity" = 0 ] &&
+    [ "$clear" = 0 ] && [ "$has_slots" = 0 ] && [ "$has_agents" = 0 ] && [ "$has_report" = 0 ] &&
+    [ "$has_skill" = 0 ] && [ "$has_role" = 0 ] && [ "$porcelain" = 0 ] && [ -z "$base" ] && [ "$skip" = 0 ]; } || usage
 fi
 if [ "$run_check" = 1 ]; then
   # --run-check --slot N [--affected] [--quiet] and nothing else
@@ -172,7 +188,7 @@ main=$(dirname "$gitdir")
 {
   base_config "$main" || { echo "$base_cfg_stop" >&2; exit 1; }
   # --run-check prints nothing but the check's output (iteration 78)
-  [ -z "$base_cfg_note" ] || [ "$run_check" = 1 ] || echo "$base_cfg_note" >&2
+  [ -z "$base_cfg_note" ] || [ "$run_check" = 1 ] || [ "$keep_fresh" = 1 ] || echo "$base_cfg_note" >&2
   cfg=$base_cfg_file
   [ -f "$cfg" ] || { echo "no $cfg (run /nightmill:init)" >&2; exit 1; }
   if [ -n "$base_cfg_tmp" ]; then
@@ -189,7 +205,7 @@ q() { json_get "$1"; }
 base_branch=$(q git.baseBranch); base_branch=${base_branch:-main}
 [ -n "$base" ] || base="origin/$base_branch"
 root_rel=$(q worktrees.root); root_rel=${root_rel:-"../$(basename "$main")-wt"}
-if { [ "$status" = 1 ] || [ "$run_check" = 1 ]; } && [ ! -d "$main/$root_rel" ]; then
+if { [ "$status" = 1 ] || [ "$run_check" = 1 ] || [ "$keep_fresh" = 1 ]; } && [ ! -d "$main/$root_rel" ]; then
   # --status only reads (bug 322): a missing root is not created; its path is shown from its parent
   root_up=$(CDPATH='' cd -- "$(dirname "$main/$root_rel")" 2>/dev/null && pwd) || root_up=$(dirname "$main/$root_rel")
   root="$root_up/$(basename "$main/$root_rel")"
@@ -274,7 +290,7 @@ resolve() {
 # from <source> <value of the configuration alone>: the text in brackets
 from() { case "$1" in live|WORKER_SLOTS) echo "$1; config $2" ;; *) echo "$1" ;; esac; }
 
-if [ "$run_check" = 1 ]; then read_capacity 2>/dev/null; else read_capacity; fi
+if [ "$run_check" = 1 ] || [ "$keep_fresh" = 1 ]; then read_capacity 2>/dev/null; else read_capacity; fi
 resolve
 
 # last_slot: the last slot to list or reap: the count, or a higher slot that is busy (retiring)
@@ -606,6 +622,29 @@ if [ "$run_check" = 1 ]; then
     bash -c "$check_cmd" || c=$?
   fi
   exit "$c"
+fi
+
+if [ "$keep_fresh" = 1 ]; then
+  # --keep-fresh --slot N (iteration 115): rc_refresher in the foreground, see the header
+  # LEDGER_NOTED is read by ledger_clock (lib/ledger.sh): set, nothing is printed about the clock
+  # shellcheck disable=SC2034
+  LEDGER_NOTED=1
+  n=$slot
+  kf_branch=""; kf_since=""; kf_state=""; kf_ok=0
+  if has_marker "$n" && f=$(marker_fields "$n" 2>/dev/null); then
+    IFS=$'\037' read -r kf_branch kf_since _ _ _ _ kf_state _ <<<"$f" || true
+    [ -n "$kf_state" ] || kf_ok=1
+  fi
+  [ "$kf_ok" = 1 ] || exit 0
+  interval=$(( $(whole_key worktrees.reportRefreshMinutes 1 999999 5) * 60 ))
+  cap_s=$(( $(whole_key limits.minutesPerIssue 1 10080 180) * 60 ))
+  kf_parent=$PPID
+  kf_cleanup() { rm -f "$state/slot-$n.refresh.$$.tmp" 2>/dev/null || true; }
+  trap kf_cleanup EXIT
+  trap 'exit 0' INT TERM
+  ledger_clock
+  rc_refresher "$n" "$interval" "$cap_s" "$ledger_s" "$kf_branch" "$kf_since" "$kf_parent" </dev/null >/dev/null 2>&1
+  exit 0
 fi
 
 if [ "$capacity" = 1 ]; then

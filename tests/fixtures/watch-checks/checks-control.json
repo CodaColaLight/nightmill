@@ -1,0 +1,8 @@
+[
+  {
+    "name": "a\u001b[31mb\tc\u0085d",
+    "bucket": "fail",
+    "link": "https://github.com/acme/widgets/actions/runs/9/job/123",
+    "workflow": "CI"
+  }
+]

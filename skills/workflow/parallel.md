@@ -70,7 +70,9 @@ step, that is exactly:
    `--turns` (the launch is still recorded; the turns check is not made), and the skill says once per run
    `the turns of a launch are not reported; limits.turnsPerRole is not checked`;
 5. before every push, before every pull request is opened, and before every watch call of **Watching the checks**;
-   where the session reports a step there (`pull-request`, `watch-checks`), the gate is that report's step call;
+   where the session reports a step there (`pull-request`), the gate is that report's step call; for a watch call the
+   step call is made by `scripts/watch-checks.sh` itself, first (**The watch call** in **CI and merging**), and the
+   session makes none;
 6. in `/check`, before each run of the check (at most three, unchanged); in `/story`, before step 4 (create); in `/nightmill:bug`, before it creates the issue (step 8); in `/nightmill:triage`, before each comment; in
    `/control`, before the pass; in /retro, before each issue is created (inside retro.sh --file);
 7. at every status change of `/spec`, `/next` and `/fix`, in the step call that sets it.

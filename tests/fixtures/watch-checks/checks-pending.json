@@ -1,0 +1,20 @@
+[
+  {
+    "name": "fmt",
+    "bucket": "pass",
+    "link": "https://github.com/acme/widgets/actions/runs/9/job/120",
+    "workflow": "CI"
+  },
+  {
+    "name": "lint",
+    "bucket": "pending",
+    "link": "https://github.com/acme/widgets/actions/runs/9/job/121",
+    "workflow": "CI"
+  },
+  {
+    "name": "test",
+    "bucket": "pending",
+    "link": "https://github.com/acme/widgets/actions/runs/9/job/122",
+    "workflow": "CI"
+  }
+]

@@ -1,0 +1,20 @@
+[
+  {
+    "name": "lint",
+    "bucket": "pass",
+    "link": "https://github.com/acme/widgets/actions/runs/9/job/121",
+    "workflow": "CI"
+  },
+  {
+    "name": "smoke",
+    "bucket": "fail",
+    "link": "https://github.com/acme/widgets/actions/runs/9/job/123",
+    "workflow": "CI"
+  },
+  {
+    "name": "build",
+    "bucket": "cancel",
+    "link": "https://github.com/acme/widgets/actions/runs/9/job/124",
+    "workflow": "CI"
+  }
+]
