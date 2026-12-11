@@ -66,7 +66,7 @@ region() {
 }
 
 next=$(join "$(cat "$N" 2>/dev/null)")
-next_resume=$(join "$(cat skills/next/resume.md 2>/dev/null)")  # iteration 110 (#537): the resume steps are in a reference file
+resume_sh=$(join "$(cat scripts/resume.sh 2>/dev/null)")  # iteration 116 (#543): where a run resumes is decided by scripts/resume.sh
 # iteration 112 (#539): "The tester's files" is one file both skills read; the text only /next has is the file with the
 # role implementer applied (the alternatives of the other role dropped)
 next_shared=$(join "$(bash tests/shared-step.sh skills/shared/testers-files.md implementer 2>/dev/null)")
@@ -133,8 +133,10 @@ for rule in 'Bash(git merge --no-edit origin/<B>)' 'Bash(git merge --abort)' 'Ba
   'Bash(git -C <S> merge --no-edit origin/<B>)' 'Bash(git -C <S> merge --abort)'; do
   has "init" "$init" "$rule"
 done
-has "init" "$init" '29 + 25 × worktrees.slots'
-has "readme" "$readme" '29 + 25 × worktrees.slots'
+has "init" "$init" '30 + 25 × worktrees.slots'
+has "readme" "$readme" '30 + 25 × worktrees.slots'
+lacks "init" "$init" '29 + 25 × worktrees.slots'
+lacks "readme" "$readme" '29 + 25 × worktrees.slots'
 lacks "init" "$init" '26 + 25 × worktrees.slots'
 lacks "readme" "$readme" '26 + 25 × worktrees.slots'
 has "next" "$next" 'Never merge a pull request any other way than'
@@ -164,9 +166,9 @@ has "next" "$next" 'Stopped: checkpoint after criterion <k> of <c> of #<issue>:'
 has "next" "$next" 'Tests not yet in a checkpoint of #<issue>'
 has "next" "$next" '/next <issue> goes on at criterion'
 has "next" "$next" 'once slot <s> reads stalled'
-has "next/resume.md" "$next_resume" 'Resuming #<n> at criterion <k'"'"'> of <c>'
-has "next/resume.md" "$next_resume" 'Resuming #<n> at part <p> of <m>, criterion <k'"'"'> of <c>'
-has "next/resume.md" "$next_resume" 'but no commit on its branch; the maintainer pops or drops it'
+# iteration 116 (#543): the resume lines are checked by tests/smoke-resume.sh (step 7); the stash refusal is a line of the script
+has "scripts/resume.sh" "$resume_sh" 'but no commit on its branch; the maintainer pops or drops it'
+has "scripts/resume.sh" "$resume_sh" 'Tests not yet in a checkpoint of #'
 has "next" "$next" '^Iteration <N>: criterion ([1-9][0-9]*) of ([1-9][0-9]*)( not met)?: '
 has "next" "$next" 'log --reverse --format=%s origin/<git.baseBranch>..HEAD'
 

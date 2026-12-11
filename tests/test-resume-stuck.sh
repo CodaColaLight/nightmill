@@ -26,10 +26,11 @@ echo "== a stuck story is continued"
 need skills/workflow/SKILL.md 'Spec' 'Spec review' 'In progress' 'Review'
 
 # iteration 110 (#537): the steps of the resume are in the reference files, the lines other steps parse in the cores
-need skills/spec/resume.md '<git.specPrefix><N>-*'
+# iteration 116 (#543): where a run resumes is decided by scripts/resume.sh, which forms the branch pattern from the configuration
+need scripts/resume.sh 'git.specPrefix' 'git.featurePrefix'
 need skills/spec/SKILL.md 'Spec for #<issue>.'
 
-need skills/next/resume.md "closingIssuesReferences" "--status --porcelain" "slot --abandon <s>"
+need scripts/resume.sh "closingIssuesReferences" "--status --porcelain" "slot --abandon"
 need skills/next/SKILL.md '<git.featurePrefix><N>-<slug>' '| `session` | `resumed` |'
 
 need skills/status/SKILL.md '/spec N' '/next N'

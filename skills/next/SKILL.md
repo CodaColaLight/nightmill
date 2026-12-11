@@ -175,8 +175,8 @@ written below.
   it), and it reports no step. A stop of a story picked from the board ends the run; `/next` does not go on to the
   next Approved story.
 - At In progress or Review (the edit check above runs as today), step 2.1 reads the status back and finds the spec;
-  then find the story's own artefacts and where it resumes ("Resuming a story" below), print the resume line, and go
-  on from there; a refusal there changes nothing.
+  then make the resume call (**The resume call** in "Resuming a story" below) and go on from the rows it names; a
+  refusal there changes nothing.
   **Rare path:** when the story is at In progress or Review, or the check for an issue closed too early sends it to a
   row of "Resuming a story", read `${CLAUDE_PLUGIN_ROOT}/skills/next/resume.md` ("Resuming a story") before the first
   step of that path; a run that does not take that path does not read it.
