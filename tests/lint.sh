@@ -2034,7 +2034,7 @@ pr_need skills/next/SKILL.md \
 pr_need skills/next/parts.md \
   'Iteration <N>, part <k> of <m>:' 'must not close it, but' \
   'is closed, but only part <k> of <m> has merged (PR #<pr>); the rest of the story is not done. Fix: gh issue reopen <n>, then /next <n>.'
-pr_need skills/next/resume.md 'Resuming #<n> at part'
+pr_need scripts/resume.sh 'at part '
 pr_need skills/spec/SKILL.md '## Pull requests' 'parts.sh" --spec'
 pr_need skills/status/SKILL.md 'stale: closed after part'
 pr_need skills/workflow/SKILL.md \
@@ -2048,13 +2048,14 @@ else
     case "$pr_b" in *"$t"*) ;; *) echo "FAIL: skills/workflow/stories-and-bugs.md: the bullet with 'only the last one says' lacks: $t"; fail=1 ;; esac
   done
 fi
-pr_need skills/init/SKILL.md '10 rules' 'the ten scripts of nightmill'
+pr_need skills/init/SKILL.md '11 rules' 'the eleven scripts of nightmill'
 case "$(pr_flat skills/init/SKILL.md)" in *'`parts`'*|*' parts,'*|*', parts'*|*' parts '*) ;; *) echo "FAIL: skills/init/SKILL.md does not name parts in group D"; fail=1 ;; esac
 case "$(pr_flat skills/init/SKILL.md)" in *'`approval`'*|*' approval,'*|*', approval'*|*' approval '*) ;; *) echo "FAIL: skills/init/SKILL.md does not name approval in group D"; fail=1 ;; esac
 case "$(pr_flat skills/init/SKILL.md)" in *'`step`'*|*' step,'*|*', step'*|*' step '*) ;; *) echo "FAIL: skills/init/SKILL.md does not name step in group D"; fail=1 ;; esac
 case "$(pr_flat skills/init/SKILL.md)" in *'`pick`'*|*' pick,'*|*', pick'*|*' pick '*) ;; *) echo "FAIL: skills/init/SKILL.md does not name pick in group D"; fail=1 ;; esac
 case "$(pr_flat skills/init/SKILL.md)" in *'`watch-checks`'*|*' watch-checks,'*|*', watch-checks'*|*' watch-checks '*) ;; *) echo "FAIL: skills/init/SKILL.md does not name watch-checks in group D"; fail=1 ;; esac
-pr_need README.md '**Ten scripts**'
+case "$(pr_flat skills/init/SKILL.md)" in *'`resume`'*|*' resume,'*|*', resume'*|*' resume '*) ;; *) echo "FAIL: skills/init/SKILL.md does not name resume in group D"; fail=1 ;; esac
+pr_need README.md '**Eleven scripts**'
 [ -f docs/decisions/0005-a-story-in-several-pull-requests.md ] || { echo "FAIL: docs/decisions/0005-a-story-in-several-pull-requests.md does not exist"; fail=1; }
 for f in scripts/parts.sh scripts/lib/parts.awk tests/smoke-parts.sh; do
   [ -f "$f" ] || { echo "FAIL: $f does not exist"; fail=1; }

@@ -43,8 +43,9 @@
 4. **A resumed run** goes on from the first unfinished step: the first step that left no artefact (what a dead run
    held only in its memory, a result block or a review, counts as not done and runs again). Every step is
    idempotent: a status already set is not set again but read back, an existing branch is switched to, an open pull
-   request is reused, and a comment, a CHANGELOG entry or a status line already written is not written twice. The
-   tables of where each skill resumes are in "Resuming a story" of `/spec` and of `/next`.
+   request is reused, and a comment, a CHANGELOG entry or a status line already written is not written twice. Where
+   `/spec` and `/next` resume is decided by `scripts/resume.sh` (**The resume call** in "Resuming a story" of each
+   skill); what each row then does is there.
 5. **The claim**. `/spec`, `/next`, `/fix` and each bug of `/fix all` claim their issue before the run's first change
    to the board, a branch or a slot: after the gate's point 2 (`gate.sh --issue <n>`) and after every check that
    changes nothing (the resume and its refusals, `/spec`'s free-slot check, `/next`'s check for a body edited after

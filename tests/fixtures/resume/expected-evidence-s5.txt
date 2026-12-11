@@ -1,0 +1,8 @@
+evidence	status	Spec
+evidence	iteration	12 from milestone iteration-12
+evidence	branches	spec/12-demo (local and origin)
+evidence	worktree	*
+evidence	slots	slot 1 stalled step writing reported 2026-11-08T09:14:02
+evidence	tree	*
+evidence	pull requests	none
+evidence	spec file	docs/specs/iteration-12-demo.md uncommitted
