@@ -76,6 +76,7 @@ not a conversation.
 | `scripts/pick.sh` | The pick and the claim of an issue in one call each: lists the board once, applies the picking rules and the gate's point 2, and prints the picking line, a tie or why there is none; the claim assigns, reads back and takes the assignment back when another run claimed the issue. Text from the board is printed without control characters. |
 | `scripts/watch-checks.sh` | Watches a pull request's checks in one call: the gate and the slot's report first, then `gh pr checks` until green, red, its own limit (call again with the start it printed) or the bound `review.watchChecksMinutes`; a red check comes with the failing job and the end of its log (at most 200 lines, 16000 bytes, control characters removed); a rate limit or a failed call is said as such. Keeps the slot's report time fresh while it waits. |
 | `scripts/resume.sh` | Read-only: where a run of /next or /spec resumes. From the story's pull requests, branch, slot, tree, commits, stash and spec file it prints the resume line, a refusal or a state the table does not know, the rows that decided, the facts of the next step and the evidence it read. Changes nothing. |
+| `scripts/tester-files.sh` | The tester's files of a run, one call each: --record keeps each file's content in git's object store and a record in the checkout's git folder, which a resumed run reads back (--list); --check names the files changed since and prints nothing when none did; --restore takes the round's commits back and writes the tester's text back into the changed files, leaving every other file as it is. |
 | `scripts/status.sh` | Read-only: the table behind `/nightmill:status`, also as `--porcelain` or `--json`. |
 | `scripts/models.sh` | Read-only: the table behind `/nightmill:models`. |
 | `scripts/parts.sh` | Read-only: `--spec <file>` lists the pull requests of a story delivered in several (the spec's `## Pull requests`); `--scan --issue N` finds a closing keyword next to #N in a pull request's title, body and commit messages. No network, no file written. |
@@ -174,14 +175,14 @@ pull request. So `/init` has a second plan line, **Run permissions**, that adds 
   `--continue` and `--abort`, `git merge --no-edit origin/<base>` and `git merge --abort`, `git stash push`, `pop`
   and `list`, `git ls-tree`, `git rev-parse`.
 - **The git commands in each slot**, written `git -C <slot> ...` for every slot from 1 to `worktrees.slots`: the
-  subcommands `/next`, `/fix` and their agents run there (status, diff, log, add, commit, stash, the plumbing for
-  the tester's files, the two `reset` forms, the rebase and its abort, the merge of the base and its abort, and a push
+  subcommands `/next`, `/fix` and their agents run there (status, diff, log, add, commit, stash, the
+  `reset --mixed` form of the fast lane, the rebase and its abort, the merge of the base and its abort, and a push
   with the spec, feature or fix prefix).
-- **Eleven scripts** at the plugin's folder, `slot`, `room`, `gate`, `validate-config`, `status`, `parts`, `approval`, `step`, `pick`, `watch-checks` and `resume`, in the bash form, and the
+- **Twelve scripts** at the plugin's folder, `slot`, `room`, `gate`, `validate-config`, `status`, `parts`, `approval`, `step`, `pick`, `watch-checks`, `resume` and `tester-files`, in the bash form, and the
   quick check (`<verification.check> --quick`). The full and the affected check in a slot are written as
   `bash "<plugin>/scripts/slot.sh" --run-check --slot <n> [--affected] --quiet` and so fall under the slot script's rule.
 
-That makes `31 + 25 × worktrees.slots` rules (81 for 2 slots) and one directory. The skills write each of those
+That makes `32 + 20 × worktrees.slots` rules (72 for 2 slots) and one directory. The skills write each of those
 commands in exactly one form, because a rule matches only the text that is typed: in a slot always
 `git -C <absolute slot path> ...`, the quick check as `cd <absolute slot path> && <verification.check> --quick`, the
 full and the affected check as `bash "<plugin>/scripts/slot.sh" --run-check --slot <n> [--affected] --quiet`.
@@ -204,6 +205,7 @@ full and the affected check as `bash "<plugin>/scripts/slot.sh" --run-check --sl
   the skill ends the watch with `... watch-checks.sh could not run: ...; <the skill> no longer watches them.` and
   auto-merge still merges a green pull request.
   Until `/init` runs again after the upgrade to the version of iteration 116, every resume call prompts in an interactive session and is denied in a headless run, where the skill stops with `Stopped: resume.sh could not run: ...` before any change.
+  Until `/init` runs again after the upgrade to the version of iteration 117, every call of `tester-files.sh` prompts in an interactive session and is denied in a headless run, where the skill stops after the tester's first result with `Stopped: tester-files.sh could not run: ...`, the status In progress and the slot taken.
 - **Taking it back:** delete the entries from `.claude/settings.local.json`.
 - **Headless runs:** how to start a run without a terminal is in [Running unattended](#running-unattended) (#160).
 
@@ -620,7 +622,7 @@ failed>`, derived from the tester's reproduction and the fixer's result; only `f
 
 The implementer and the fixer may not edit or delete the tester's files; they add tests of their own only in other
 files. After each of their results the session compares every tester file with what the tester left
-(`git hash-object`) and undoes a change as a failed round. A test the implementer or the fixer believes is wrong goes
+(`scripts/tester-files.sh`, from copies kept in git's object store) and undoes a change as a failed round. A test the implementer or the fixer believes is wrong goes
 back to the tester as a dispute: the tester revises it or says why it stands. A dispute and an undone round each use
 one of `review.maxFixRounds`; a dispute still open when the rounds are used up is listed in the pull request under
 Disputed tests and keeps auto-merge off, and How verified names the tests the tester revised.
@@ -1378,6 +1380,7 @@ bash tests/smoke-step.sh   # step.sh: the gate, the report and the status change
 bash tests/smoke-pick.sh   # pick.sh: the pick and the claim of an issue against a fake gh
 bash tests/smoke-watch-checks.sh   # watch-checks.sh: the watch of a pull request's checks against a fake gh
 bash tests/smoke-resume.sh   # resume.sh: where a run resumes, against a fake gh, changing nothing
+bash tests/smoke-tester-files.sh   # tester-files.sh: record, check, restore and list in a throwaway repository
 bash tests/smoke-history.sh # history.sh: metrics from a fixture ledger and a fake gh
 bash tests/smoke-retro.sh  # retro.sh against fixtures, a fixture ledger and a fake gh
 bash tests/smoke-flow.sh   # one pass through the eight statuses: the skills' gh commands, the guard, gate, slot and status against a fake board

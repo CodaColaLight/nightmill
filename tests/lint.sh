@@ -636,9 +636,8 @@ for w in '.claude/settings.local.json' '.claude/settings.json' 'additionalDirect
          'Bash(git stash push *)' 'Bash(git stash list)' 'Bash(git ls-tree *)' 'Bash(git rev-parse *)' 'Bash(<C> --quick)' \
          'Bash(git -C <S> status *)' 'Bash(git -C <S> diff *)' 'Bash(git -C <S> log *)' 'Bash(git -C <S> add *)' \
          'Bash(git -C <S> commit *)' 'Bash(git -C <S> stash push *)' 'Bash(git -C <S> stash list)' \
-         'Bash(git -C <S> stash pop *)' 'Bash(git -C <S> hash-object *)' 'Bash(git -C <S> rev-parse *)' \
-         'Bash(git -C <S> ls-tree *)' 'Bash(git -C <S> merge-base *)' 'Bash(git -C <S> reset --mixed -q *)' \
-         'Bash(git -C <S> reset -q -- *)' 'Bash(git -C <S> update-index *)' 'Bash(git -C <S> checkout-index *)' \
+         'Bash(git -C <S> stash pop *)' 'Bash(git -C <S> rev-parse *)' \
+         'Bash(git -C <S> merge-base *)' 'Bash(git -C <S> reset --mixed -q *)' \
          'Bash(git -C <S> symbolic-ref *)' 'Bash(git -C <S> rebase origin/<B>)' 'Bash(git -C <S> rebase --continue)' 'Bash(git -C <S> rebase --abort)' \
          'Bash(git -C <S> push -u origin <Fe>*)' 'Bash(git -C <S> push -u origin <Fx>*)' \
          'Bash(bash "<P>/scripts/<name>.sh" *)'; do
@@ -976,11 +975,15 @@ echo "== the tester's tests are guarded"
 for w in 'revised:' 'stands:' 'Answers:'; do
   grep -qF -- "$w" "$ta" || { echo "FAIL: $ta does not say the dispute item: $w"; fail=1; }
 done
-# iteration 112 (#539): the git commands of the guard are in skills/shared/testers-files.md
-for w in 'diff --no-index -- /dev/null <path>' 'hash-object -w -- <path>' 'rev-parse -q --verify HEAD:<path>' \
-         'merge-base --is-ancestor <round base> HEAD' 'reset --mixed -q <round base>' \
-         'update-index --add --cacheinfo <mode>,<blob>,<path>' 'checkout-index -f --'; do
-  grep -qF -- "$w" skills/shared/testers-files.md || { echo "FAIL: skills/shared/testers-files.md does not mention the guard item: $w"; fail=1; }
+# iteration 117 (#544): the git commands of the guard are in scripts/tester-files.sh; the shared file names its calls
+for w in 'diff --no-index' 'hash-object -w' 'rev-parse -q --verify' 'merge-base --is-ancestor' 'reset --mixed -q' \
+         'update-index --add --cacheinfo' 'checkout-index -f'; do
+  grep -qF -- "$w" scripts/tester-files.sh 2>/dev/null || { echo "FAIL: scripts/tester-files.sh does not mention the guard item: $w"; fail=1; }
+done
+for w in 'scripts/tester-files.sh" --record --dir <dir> --issue <issue> --round 0 -- <tester files>' \
+         'scripts/tester-files.sh" --check --dir <dir> --issue <issue>' \
+         'scripts/tester-files.sh" --restore --dir <dir> --issue <issue> --base <round base> --producer <producer>'; do
+  grep -qF -- "$w" skills/shared/testers-files.md || { echo "FAIL: skills/shared/testers-files.md does not name the call: $w"; fail=1; }
 done
 for f in "$nx" "$fx"; do
   for w in 'dispute-<k>' 'Disputes:'; do
@@ -2048,14 +2051,15 @@ else
     case "$pr_b" in *"$t"*) ;; *) echo "FAIL: skills/workflow/stories-and-bugs.md: the bullet with 'only the last one says' lacks: $t"; fail=1 ;; esac
   done
 fi
-pr_need skills/init/SKILL.md '11 rules' 'the eleven scripts of nightmill'
+pr_need skills/init/SKILL.md '12 rules' 'the twelve scripts of nightmill'
 case "$(pr_flat skills/init/SKILL.md)" in *'`parts`'*|*' parts,'*|*', parts'*|*' parts '*) ;; *) echo "FAIL: skills/init/SKILL.md does not name parts in group D"; fail=1 ;; esac
 case "$(pr_flat skills/init/SKILL.md)" in *'`approval`'*|*' approval,'*|*', approval'*|*' approval '*) ;; *) echo "FAIL: skills/init/SKILL.md does not name approval in group D"; fail=1 ;; esac
 case "$(pr_flat skills/init/SKILL.md)" in *'`step`'*|*' step,'*|*', step'*|*' step '*) ;; *) echo "FAIL: skills/init/SKILL.md does not name step in group D"; fail=1 ;; esac
 case "$(pr_flat skills/init/SKILL.md)" in *'`pick`'*|*' pick,'*|*', pick'*|*' pick '*) ;; *) echo "FAIL: skills/init/SKILL.md does not name pick in group D"; fail=1 ;; esac
 case "$(pr_flat skills/init/SKILL.md)" in *'`watch-checks`'*|*' watch-checks,'*|*', watch-checks'*|*' watch-checks '*) ;; *) echo "FAIL: skills/init/SKILL.md does not name watch-checks in group D"; fail=1 ;; esac
 case "$(pr_flat skills/init/SKILL.md)" in *'`resume`'*|*' resume,'*|*', resume'*|*' resume '*) ;; *) echo "FAIL: skills/init/SKILL.md does not name resume in group D"; fail=1 ;; esac
-pr_need README.md '**Eleven scripts**'
+case "$(pr_flat skills/init/SKILL.md)" in *'`tester-files`'*|*' tester-files,'*|*', tester-files'*|*' tester-files '*) ;; *) echo "FAIL: skills/init/SKILL.md does not name tester-files in group D"; fail=1 ;; esac
+pr_need README.md '**Twelve scripts**'
 [ -f docs/decisions/0005-a-story-in-several-pull-requests.md ] || { echo "FAIL: docs/decisions/0005-a-story-in-several-pull-requests.md does not exist"; fail=1; }
 for f in scripts/parts.sh scripts/lib/parts.awk tests/smoke-parts.sh; do
   [ -f "$f" ] || { echo "FAIL: $f does not exist"; fail=1; }

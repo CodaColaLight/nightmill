@@ -220,8 +220,8 @@ label `blocked`, `Stopped: limit: <reason>. Labelled blocked.`; no status is set
      the fixer's prompt gets the checkout's absolute path for `<absolute slot path>`, and its tree must be clean
      (`git status --porcelain --untracked-files=all` prints nothing), else the hand-over with the reason
      `the checkout is not clean`.
-   - **The tester's files.** The round guards them as "The tester's files" does, with this run's `<tester files>`,
-     `<tester blobs>` and `<tester originals>` as the review rounds and disputes left them, and records `<round base>`
+   - **The tester's files.** The round guards them as "The tester's files" does, with this run's `<tester files>`
+     and its record as the review rounds and disputes left them, and records `<round base>`
      by rule 2 there before every launch of the fixer.
    - **The producer.** Count the agents, check the room, report `check-fix-<k>` (role `fixer`), record the round
      with `gh pr comment <pr> --body "Check fix round <k> of <review.maxFixRounds>: <name> (<workflow>) is red; the fixer role on <model> fixes it."`

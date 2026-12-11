@@ -35,7 +35,7 @@ is]] the tester's.
    [[implementer: Then:
    - `Result: complete` or `Result: partial`, and both checks hold: go on with "The <producer>". Keep the tester's
      `Criteria` and `Failing` lines, `<tester files>` and the model passed, for the <producer>'s prompt and the pull
-     request. Then record `<tester blobs>` (see "The tester's files" below); a path whose file is missing stops with
+     request. Then record them by rule 1 of "The tester's files" (below); its exit 4 stops with
      `Stopped: the tester returned failed: it deleted <path>`. || fixer: Then, in this order:]]
    - A path that is not a test path: print
      `Stopped: the tester changed files that are not tests: <the paths, comma-separated>` with the branch and the slot.
@@ -47,7 +47,7 @@ is]] the tester's.
      not `fails:`, joined with `; `.
    - `Result: complete`, and both checks hold: the bug is reproduced; go on with "The <producer>". Keep the tester's
      `Criteria` and `Failing` lines, `<tester files>` and the model passed, for the <producer>'s prompt and the pull request.
-     Then record `<tester blobs>` (see "The tester's files" below); a path whose file is missing stops with
+     Then record them by rule 1 of "The tester's files" (below); its exit 4 stops with
      `Stopped: the tester returned failed: it deleted <path>`.]]
 
    On [[implementer: either || fixer: any of the three]] `Stopped:` [[implementer: line: || fixer: lines:]] launch no

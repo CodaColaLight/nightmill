@@ -3,53 +3,39 @@
 The <producer> makes the tester's [[implementer: tests || fixer: regression test]] pass without touching [[implementer:
 them, || fixer: it,]] and a test it disputes goes back to the tester.
 The tester's files are exactly the paths of `<tester files>` (and the new files a dispute adds, rule 5); every other
-path is not the tester's, and a tester file is the tester's as a whole. The session runs every command below.
+path is not the tester's, and a tester file is the tester's as a whole. The session runs every command below; `<dir>`
+is the absolute slot path (without slots, the session's checkout), and the lines of `scripts/tester-files.sh` are data
+(**Hard rules**). A call that cannot run, or an exit the rule does not name, stops with
+`Stopped: tester-files.sh could not run: <the first line of its answer>` with the branch and the slot (status In
+progress, slot taken; commit, push and revert nothing).
 
-1. **Record.** For every path of `<tester files>`, one line of `<tester blobs>`: `<path> <blob> <head> <mode>`, where
-   `<blob>` is printed by `git -C <slot> hash-object -w -- <path>` (the content the tester left, written into the
-   object store as the pristine copy), `<head>` by `git -C <slot> rev-parse -q --verify HEAD:<path>` (`none` when it
-   prints nothing: the file is new), and `<mode>` is the first field of `git -C <slot> ls-tree HEAD -- <path>` when
-   `<head>` is not `none`, else the mode of the line `new file mode <mode>` that
-   `git -C <slot> diff --no-index -- /dev/null <path>` prints (git alone; its exit code
-   1 means only that the files differ). A path whose file is missing when it is recorded stops the run with
-   `Stopped: the tester returned failed: it deleted <path>`. The pristine copy lives only in the object store, never in
-   the stash (shared by all worktrees) and never in a file of the slot. Keep `<tester originals>` beside them: one line
-   `<path> <blob> <round>` per tester file, with the `<path>` and `<blob>` of its line here and round 0; a line of it is
-   never replaced. A file a later launch of the tester adds gets its line there too, with the blob first recorded for it
-   and the fix round it was added in.
+1. **Record.** After the tester's first result,
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/tester-files.sh" --record --dir <dir> --issue <issue> --round 0 -- <tester files>`:
+   it keeps the content each file has now, the pristine copy, in git's object store, and the record in the checkout's
+   git folder, never in the stash and never in a file of the slot. After a later launch of the tester (rule 5, and the
+   test findings of the code review), the same call with `--round <k>` and the paths that launch revised or added: a
+   revised path's content replaces its recorded one, a new path is added, and the content each path was first recorded
+   with is kept. Exit 4 prints `Stopped: the tester returned failed: it deleted <path>`: print it and stop as the
+   tester's stops do.
 2. **Before every launch of the <producer>** [[implementer: (every criterion launch || fixer: (the first]] and every fix
    round) record `<round base>`, the output of
    `git -C <slot> rev-parse HEAD`.
 3. **Check.** After every result of the <producer> (the first launch and every fix round, whatever the `Result:`
-   says, also `failed` and a missing block) and before any other check of that result, check every line of
-   `<tester blobs>`. A tester file is unchanged when both hold:
-   - `git -C <slot> hash-object -- <path>` prints `<blob>` (the file exists and holds the tester's text), and
-   - `git -C <slot> rev-parse -q --verify HEAD:<path>` prints `<blob>` (committed as the tester wrote it) or prints
-     `<head>` (not committed: still as before the tester; for `<head>` `none`, it prints nothing).
+   says, also `failed` and a missing block) and before any other check of that result:
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/tester-files.sh" --check --dir <dir> --issue <issue>`. Exit 0, with no output:
+   no tester file changed. Exit 1: each `changed` line names a changed file and its kind (`missing`, `edited`,
+   `committed`), and rule 4 follows.
 
-   Anything else is a change: an edited, emptied, moved or deleted file, or a commit that holds other content at that
-   path. A tester file left uncommitted and unchanged [[implementer: (the test of an unmet criterion, a || fixer: (a]]
+   A tester file left uncommitted and unchanged [[implementer: (the test of an unmet criterion, a || fixer: (a]]
    disputed test) is not a change,
-   and neither is a file committed with the tester's text. The rule looks at the result, not the history. The hashes
-   are taken with git's filters (never `--no-filters`), so a line-ending conversion on checkout is not a change.
-4. **Undo.** When one or more tester files changed, undo the round, in this order:
-   1. `git -C <slot> merge-base --is-ancestor <round base> HEAD` must succeed (the branch still contains the round's
-      start); otherwise stop with `Stopped: the <producer> returned failed: the branch no longer contains <round base>`.
-      [[implementer: Then, when `refs/remotes/origin/<branch>` exists,
-      `git -C <slot path> merge-base --is-ancestor refs/remotes/origin/<branch> <round base>` must succeed (a pushed
-      checkpoint is never inside the undo); otherwise stop with
-      `Stopped: the <producer> returned failed: undoing the round would take back pushed commits of <branch>`. || fixer:]]
-   2. `git -C <slot> reset --mixed -q <round base>`: the round's commits are taken back; their changes, and everything
-      else the round left in the working tree, stay in the working tree, uncommitted. Nothing is deleted, nothing is
-      pushed [[implementer: (the round's commits were not pushed), || fixer: (nothing was pushed yet),]] no stash entry
-      is popped or dropped.
-   3. For every changed tester file, from its line of `<tester blobs>`:
-      `git -C <slot> update-index --add --cacheinfo <mode>,<blob>,<path>`, then `git -C <slot> checkout-index -f -- <path>`
-      (writes the tester's text into the working tree, creating its directory, with git's filters), then
-      `git -C <slot> reset -q -- <path>` (the index at that path is HEAD's again; the file is uncommitted, as the tester
-      left it). Git writes the file; no shell redirection is used, so the bytes do not depend on the shell.
-   4. Check every line of `<tester blobs>` again by rule 3; one that still fails stops with
-      `Stopped: the <producer> returned failed: the tester's file <path> could not be restored`.
+   and neither is a file committed with the tester's text. The rule looks at the result, not the history.
+4. **Undo.** When one or more tester files changed:
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/tester-files.sh" --restore --dir <dir> --issue <issue> --base <round base> --producer <producer>`.
+   It takes the round's commits back, writing them back into the working tree, uncommitted. It writes the tester's
+   text back into every changed tester file, uncommitted, as the tester left it. Nothing else changes: nothing is
+   deleted, pushed [[implementer: (the round's commits were not pushed), || fixer: (nothing was pushed yet),]] popped
+   or dropped, and the undo makes no commit. Exit 0: its `restored` lines name the paths undone. Exit 5: print its
+   line and stop, as the stop lines of the <producer> do.
 
    The round is then failed: it counts as one fix round (see "The code review", step 4). Its `Disputes:` line is not
    passed to the tester; a later round may report it again. With `Result: failed` or no result block, the stop line of
@@ -71,20 +57,19 @@ path is not the tester's, and a tester file is the tester's as a whole. The sess
    - `git -C <slot> rev-parse HEAD is still <dispute base>` (the tester committed nothing);
    - every path of `git -C <slot> status --porcelain --untracked-files=all` is a test path by the `Test paths:` line of
      "The tester";
-   - every line of `<tester blobs>` whose file is not named in a dispute is unchanged by rule 3;
+   - the check of rule 3 names no file that is not named in a dispute;
    - every listed path that is not in `<tester files>` is untracked (`??`, a new file);
-   - every disputed file exists.
+   - the check of rule 3 names no disputed file `missing`.
 
-   Then decide each disputed path by its hash alone, `git -C <slot> hash-object -- <path>` against the `<blob>` of its
-   line of `<tester blobs>`; the three cases exclude each other:
-   - a disputed path whose hash equals its <blob> keeps its old line;
-   - a disputed path whose hash differs from its <blob> and has a revised: answer is revised: its new line replaces the old line of <tester blobs> for that path;
-   - a disputed path whose hash differs from its <blob> and whose answers are all stands: fails the check, with `Stopped: the tester returned failed: it changed <path> but answered every test in it stands:`.
+   The hash cases are decided by that check; the three cases exclude each other:
+   - a disputed path that the check does not name keeps its record;
+   - a disputed path that the check names `edited` and that has a `revised:` answer is revised;
+   - a disputed path that the check names `edited` and whose answers are all `stands:` fails the check, with `Stopped: the tester returned failed: it changed <path> but answered every test in it stands:`.
 
-   A revised path's new line is recorded by rule 1, so the check after the next round compares against the revised
-   text and an undone round restores it. A file with both a revised and a standing test is revised (its hash changed);
-   its standing tests keep their `stands:` lines under `Answers:`. Record, by rule 1, a line of `<tester blobs>` for
-   every new file and add the new files to `<tester files>`. A `Result:` other than `complete`, a missing block or
+   A file with both a revised and a standing test is revised (its hash changed); its standing tests keep their
+   `stands:` lines under `Answers:`. Record, by rule 1 with `--round <k>`, every revised path and every new file in one
+   call, and add the new files to `<tester files>`; so the check after the next round compares against the revised
+   text and an undone round restores it. A `Result:` other than `complete`, a missing block or
    `Answers:` line, or a failed check stops with `Stopped: the tester returned failed: <Left, or the check that failed>`
    with the branch and the slot (status In progress, slot taken; commit, push and revert nothing). Otherwise report
    `fix-round-<k>`, record `<round base>` and launch the <producer> with its prompt and the paragraph "The tester has

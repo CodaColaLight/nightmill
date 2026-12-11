@@ -39,8 +39,7 @@ A take that fails because the branch is checked out elsewhere stops with the tak
    in `git -C <slot path> stash list` right before, with `git -C <slot path> stash pop stash@{<n>}`; when the pop
    fails, stop with the line of "The checkpoints" (`Stopped: the stash "Tests not yet in a checkpoint of #<issue>" could not be put back: ...`).
 
-   `<tester files>` are the test paths of the branch's diff (as below) plus the popped paths; rule 1 of "The tester's
-   files" records them, round 0. The code review's prompt lists the popped ones as not committed.
+   After the pop, `<tester files>` and their record are taken as "The tester's files in a resumed run" says (below).
 2. **The verdicts.** `git -C <slot path> log --reverse --format=%s origin/<git.baseBranch>..HEAD`: each subject matching
    the pattern of "The criteria line" ("How it is derived", in SKILL.md) records criterion `<k>` as met or not met,
    a later subject of the same `<k>` replacing an earlier one. These are the earlier run's results per criterion. A
@@ -55,10 +54,22 @@ begins with the block below, with "at the code review" replaced by "at criterion
 `Closes #<issue>` is
 `Written by the implementer role on <model>, criteria before <k'> in an earlier run that stopped at a checkpoint.`
 
-**The tester's files in a resumed code review** (N9). The dead run's `<tester files>` are not known. Take as
-`<tester files>` every path of `git -C <slot> diff --name-only origin/<git.baseBranch>...HEAD` that is a test path by
-the `Test paths:` line of "The tester", record `<tester blobs>` and `<tester originals>` for them by rule 1 of "The
-tester's files" (round 0), and from there guard them as today. The code review's prompt lists them as committed. "How
+**The tester's files in a resumed run** (N9, and the check fix round of N1). First the earlier run's record:
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/tester-files.sh" --list --dir <slot path> --issue <issue>`.
+- **0**: `<tester files>` are the paths of its `file` lines, in their order. They are taken as they are now, as a
+  resumed run takes them today: record them by rule 1 of "The tester's files" with `--round 0`, so the record is this
+  run's and holds their text on resume; its exit 4 stops as rule 1 says.
+- **3** (no record of the issue on this branch: a run of an earlier version, or another part): take as
+  `<tester files>` every path of `git -C <slot> diff --name-only origin/<git.baseBranch>...HEAD` that is a test path by
+  the `Test paths:` line of "The tester", plus the paths the stash pop of "The checkpoint resume" put back, and record
+  them by rule 1 with `--round 0`; an empty list leaves nothing to check.
+- Another exit: `Stopped: tester-files.sh could not run: <the first line of its answer>` with the branch and the slot.
+
+From there they are guarded as today: nothing is checked before the first launch, the first check is rule 3's after
+the producer's first result, and no stop and no hand-over is added (in N1's check fix round neither). The code
+review's prompt gives `committed` and `not committed` from `--list` ("The code review", step 3). The record holds
+files, not the tester's `Criteria` and `Failing` lines. Without slots `<slot path>` is the session's checkout, as
+everywhere in the file. "How
 verified" begins, instead of the tester's block, with:
 
 ```

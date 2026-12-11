@@ -117,8 +117,9 @@ lacks "no bare grep -F of the stash message" "$cp" "grep -F 'Tests not yet in a 
 hasany "recovery stashes only when no entry exists" "$next" 'only when no entry' 'only if no entry' 'only when there is no entry' 'second entry' 'no second entry'
 
 echo "== the push never takes back a pushed commit"
-has "next's tester's files" "$next_shared" 'git -C <slot path> merge-base --is-ancestor refs/remotes/origin/<branch> <round base>'
-has "next's tester's files" "$next_shared" 'undoing the round would take back pushed commits of <branch>'
+tester_files_sh=$(join "$(cat scripts/tester-files.sh 2>/dev/null)")  # iteration 117 (#544): the guard's git commands are in the script
+has "tester-files.sh" "$tester_files_sh" 'merge-base --is-ancestor refs/remotes/origin/'
+has "tester-files.sh" "$tester_files_sh" 'undoing the round would take back pushed commits of'
 lacks "next" "$next" 'nothing was pushed yet'
 lacks "next's tester's files" "$next_shared" 'nothing was pushed yet'
 
@@ -133,8 +134,10 @@ for rule in 'Bash(git merge --no-edit origin/<B>)' 'Bash(git merge --abort)' 'Ba
   'Bash(git -C <S> merge --no-edit origin/<B>)' 'Bash(git -C <S> merge --abort)'; do
   has "init" "$init" "$rule"
 done
-has "init" "$init" '31 + 25 × worktrees.slots'
-has "readme" "$readme" '31 + 25 × worktrees.slots'
+has "init" "$init" '32 + 20 × worktrees.slots'
+has "readme" "$readme" '32 + 20 × worktrees.slots'
+lacks "init" "$init" '31 + 25 × worktrees.slots'
+lacks "readme" "$readme" '31 + 25 × worktrees.slots'
 lacks "init" "$init" '30 + 25 × worktrees.slots'
 lacks "readme" "$readme" '30 + 25 × worktrees.slots'
 lacks "init" "$init" '29 + 25 × worktrees.slots'
