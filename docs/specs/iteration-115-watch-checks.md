@@ -1,6 +1,6 @@
 # Iteration 115: one command, scripts/watch-checks.sh, watches a pull request's checks and prints one result
 
-Status: draft, awaiting approval (#542)
+Status: delivered in iteration 115 (PR #597)
 
 Story #542 of epic #533 (reducing the tokens spent), after #540 (iteration 113, `scripts/step.sh`) and #541
 (iteration 114, `scripts/pick.sh`). Today the session watches the checks itself under **Watching the checks**
