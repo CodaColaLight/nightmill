@@ -51,7 +51,8 @@ milestone, iteration number or CHANGELOG entry.
 
 **The pause and the limits** (the `workflow` skill) are checked before every step of this list, by the seven points
 listed there: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh"` (in a step call, **The step call** there, where it
-reports a launch, the manual check, the pull request or a watch call, or sets a status),
+reports a launch, the manual check or the pull request, or sets a status; before a watch call, inside the watch
+call, **The watch call** in **CI and merging**),
 with `--issue <N>` once the bug is known, `--slot <n>` once a slot is taken and `--role <role> --model <model>` with the launch's
 usage after a launch returns (point 4 there). For `/fix <N>` exit 1, 2 or 4 stops the run with its `Stopped:` line and exit 3 is the breach (comment,
 label `blocked`, `Stopped: limit: <reason>. Labelled blocked.`; no status is set); for `/fix all` see "The gate" in
@@ -207,7 +208,9 @@ label `blocked`, `Stopped: limit: <reason>. Labelled blocked.`; no status is set
    `gh pr comment <pr> --body "<the line>"`, only when no comment of the agent's login on the pull request starts with
    `Auto-merge is not enabled:`. The run then ends as a pull request whose auto-merge was withheld (unwatched, report
    `done`).
-7. **Watch the checks** (**Watching the checks** in the `workflow` skill), after step 6, only when the pull request
+7. **Watch the checks** (**Watching the checks** in the `workflow` skill) with watch calls,
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/watch-checks.sh" --pr <pr> --issue <issue> --skill fix [--slot <s>]`
+   (**The watch call** there), after step 6, only when the pull request
    has auto-merge on (`gh pr view <pr> --json autoMergeRequest` is not empty); a pull request whose auto-merge step 6
    withheld ends the run as before, unwatched. The watch, its bound, its verdict, green, the time running out, the
    count of the check fix rounds and the hand-over are there; the round's roles here are the `fixer` and the
@@ -227,7 +230,7 @@ label `blocked`, `Stopped: limit: <reason>. Labelled blocked.`; no status is set
 
      ```markdown
      The pull request #<pr> is open and its check <name> (<workflow>) is red (check fix round <k> of
-     <review.maxFixRounds>). The last 200 lines of its job's log:
+     <review.maxFixRounds>). The end of its job's log (at most 200 lines):
      <the log>
      Fix the cause in this change, run the check, commit. The local check may skip the step that failed in CI (it runs
      what the machine can run); say so under Left when it did. If the failure is not caused by this change (the base
@@ -275,7 +278,7 @@ report.
 | just before the launch of fix round k (in "The extra review round" `<k>` is `review.maxFixRounds + 1`) | `fixer` | `fix-round-<k>` |
 | the manual check (step 5), when it applies | `session` | `manual-check` |
 | opening the pull request (step 6) | `session` | `pull-request` |
-| before each watch call (step 7) | `session` | `watch-checks` |
+| before each watch call (step 7) (made by the watch call) | `session` | `watch-checks` |
 | just before the producer's launch of check fix round k (step 7) | `fixer` | `check-fix-<k>` |
 | just before the reviewer's launch of check fix round k (step 7) | `codeReviewer` | `check-review-<k>` |
 | after the hand-over (step 7) | `session` | `handed-over` |

@@ -1,0 +1,8 @@
+[
+  {
+    "name": "lint",
+    "bucket": "pass",
+    "link": "https://github.com/acme/widgets/actions/runs/9/job/121",
+    "workflow": "CI"
+  }
+]
