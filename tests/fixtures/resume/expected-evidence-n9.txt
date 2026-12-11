@@ -2,7 +2,7 @@ evidence	status	In progress
 evidence	iteration	12 from *
 evidence	parts	1
 evidence	pull requests	none
-evidence	branches	feat/12-demo (local)
+evidence	branches	feat/12-demo (local and origin)
 evidence	slots	none
 evidence	commits	2 on *
 evidence	head	checkpoint 2

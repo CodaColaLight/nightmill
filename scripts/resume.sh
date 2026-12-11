@@ -284,10 +284,16 @@ branches_of() {
     BR_N=$((BR_N + 1))
     BR_NAMES="$BR_NAMES${BR_NAMES:+, }$b"
     if printf '%s\n' "$refs" | awk -v r="refs/heads/$b" '$0 == r { f = 1 } END { exit !f }'; then w=local; else w=origin; fi
-    ev_v="$ev_v${ev_v:+, }$b ($w)"
+    ev_v="$ev_v${ev_v:+, }$b ($(refs_place "$refs" "$b"))"
     BR=$b; BR_WHERE=$w
   done <<< "$names"
   BR_EV=${ev_v:-none}
+}
+# refs_place <refs> <name>: where a branch is, for its evidence: local, origin, local and origin, or nothing
+refs_place() {
+  printf '%s\n' "$1" | awk -v h="refs/heads/$2" -v o="refs/remotes/origin/$2" '
+    $0 == h { l = 1 } $0 == o { r = 1 }
+    END { if (l && r) print "local and origin"; else if (l) print "local"; else if (r) print "origin" }'
 }
 # branch_where <name>: local, origin or nothing: where the branch of an open pull request is
 branch_where() {
@@ -295,6 +301,12 @@ branch_where() {
   git_read refs -C "$main" for-each-ref --format='%(refname)' "refs/heads/$1" "refs/remotes/origin/$1"
   if printf '%s\n' "$refs" | awk -v r="refs/heads/$1" '$0 == r { f = 1 } END { exit !f }'; then printf local
   elif printf '%s\n' "$refs" | awk -v r="refs/remotes/origin/$1" '$0 == r { f = 1 } END { exit !f }'; then printf origin; fi
+}
+# branch_place <name>: refs_place of one branch, read from git
+branch_place() {
+  local refs
+  git_read refs -C "$main" for-each-ref --format='%(refname)' "refs/heads/$1" "refs/remotes/origin/$1"
+  refs_place "$refs" "$1"
 }
 
 # --- the worktrees: one line per worktree, path TAB branch ref (empty when detached) ---
@@ -480,7 +492,7 @@ if [ "$skill" = next ]; then
     b=${P_HEAD[oi]}
     bw=$(branch_where "$b")
     [ -n "$bw" ] || unknown 4 "pull request #${P_NUM[oi]} is open, but its branch $b is neither local nor on origin"
-    ev branches "$b ($bw)"
+    ev branches "$b ($(branch_place "$b"))"
     slot_step "$b"
     row N1
     if [ "${P_KIND[oi]}" = part ] && [ "${P_K[oi]}" != "$m" ]; then step="part ${P_K[oi]} of $m"; pk=${P_K[oi]}
