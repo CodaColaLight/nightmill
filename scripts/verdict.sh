@@ -146,11 +146,12 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nightmill-verdict.XXXXXX") || stop_read "mktem
 trap 'rm -rf "$work"' EXIT
 
 # G <args...>: git -C <dir> <args...>; standard output in $work/o, G_OUT (without \r), G_RC and G_ERR (its first line
-# of standard error, or "exit <c>")
+# of standard error, or "exit <c>"); G_OUT holds no NUL byte (bash 4.4+ warns of one in $(...)), so -z output is
+# read from $work/o
 G() {
   git -C "$dir" "$@" > "$work/o" 2> "$work/e" < /dev/null
   G_RC=$?
-  G_OUT=$(cat "$work/o")
+  G_OUT=$(tr -d '\000' < "$work/o")
   G_OUT=${G_OUT//$'\r'/}
   G_ERR=$(sed -n '1p' "$work/e")
   G_ERR=${G_ERR//$'\r'/}
