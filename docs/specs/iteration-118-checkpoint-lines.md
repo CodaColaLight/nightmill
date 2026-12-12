@@ -88,9 +88,10 @@ Read on commit 58017f6 (main, after iteration 117 was delivered); every finding 
   `tests/test-rebase-conflict.sh` (the count in `/init` and the README). `tests/test-script-help.sh` lists every script;
   `tests/test-docs-low-gaps.sh` checks that the `.claude/CLAUDE.md` layout and the bug form's "A script (...)" list
   name every script.
-- **Tests that pin the text this story moves**: `tests/test-verdict-lines.sh` pins the `/fix` table header and its seven
-  verdict cells in order, `A criterion of the run with no matching subject is not met`, and the two `git log --reverse`
-  forms in `skills/next/SKILL.md`. No test pins the three bullets of "The checks on a launch's result".
+- **Tests that pin the text this story touches**: `tests/test-verdict-lines.sh` pins the `/fix` table header and its
+  seven verdict cells in order (they stay: the table stays, decision 5), `A criterion of the run with no matching
+  subject is not met`, and the two `git log --reverse` forms in `skills/next/SKILL.md`. No test pins the three bullets
+  of "The checks on a launch's result".
 - **Iteration 117 has merged** (58017f6), so the numbers below do not depend on it. No other story that adds a script
   is specified at the time of writing.
 
@@ -110,8 +111,11 @@ Read on commit 58017f6 (main, after iteration 117 was delivered); every finding 
    - The usage line is
      `usage: verdict.sh --checkpoint --dir <dir> --issue <n> --iteration <N> --criterion <k> --of <c> --text <text> --base <round base> --result complete|partial | --criteria --dir <dir> --iteration <N> --of <c> [--part <p> --parts <m> --list <k,k,...|none>] [--head <ref>] | --verdict --reproduced yes|no --fixer complete|partial|failed|none --pr opened|none`.
      `-h` or `--help` in any position prints it on standard output and exits 0, before git runs.
-   - Values: `--dir` the absolute path of the slot, or without slots of the session's checkout (in row N1 the main
-     checkout), the top of a git working tree (`git -C <dir> rev-parse --show-prefix` prints an empty line).
+   - Values: `--dir` an absolute path: the slot, or
+     without slots the session's checkout (in row N1 the main checkout). That it is the top of a git working tree
+     (`git -C <dir> rev-parse --show-prefix` succeeds and prints an empty line) is checked first when the mode runs,
+     and a `--dir` that is not (a subfolder, a folder outside any repository, a path that does not exist) is the
+     `could not read` stop of decision 2, not a usage error.
      `--issue` `^[1-9][0-9]{0,8}$`. `--iteration` `^[1-9][0-9]{0,5}$`. `--of` `^[1-9][0-9]{0,3}$`. `--criterion`
      `^[1-9][0-9]{0,3}$` and at most `--of`. `--base` 40 or 64 lower-case hex digits. `--part` `^[1-9]$`, `--parts`
      `^[2-9]$`, `--part` at most `--parts`; `--part`, `--parts` and `--list` come all three or none. `--list` is `none`
@@ -122,8 +126,10 @@ Read on commit 58017f6 (main, after iteration 117 was delivered); every finding 
      script never builds the text from the issue: no text of the issue reaches the shell but the one the session has
      already reduced to that set, as today. A text that breaks the rule is a usage error.
    - Exactly one of the three modes, every flag at most once, only the flags of its mode. A flag without its value
-     (a next word that starts with `--` counts as missing), an unknown word or a broken rule is a usage error: the usage
-     line on standard error, nothing on standard output, exit 2, nothing runs.
+     (a next word that starts with `--` counts as missing), an unknown word or a value that breaks its form above is a
+     usage error: the usage line on standard error, nothing on standard output, exit 2, nothing runs. A usage error is
+     only a wrong flag, decided from the words alone; what needs git to know (the top of a working tree, a ref) is a stop
+     of decision 2.
 
 2. **Output and exit codes of every form.** Every line goes to standard output, but the usage error and the note of
    `base_config`'s fallback (standard error, as `resume.sh` prints it). A `\r` is stripped from every line git
@@ -137,6 +143,7 @@ Read on commit 58017f6 (main, after iteration 117 was delivered); every finding 
    | 1 | `--checkpoint`: a rule failed | line 1 `fail<TAB><commits \| message \| tree>`, line 2 the stop line of decision 3 |
    | 2 | a usage error | the usage line, on standard error |
    | 2 | `--verdict`: facts that cannot occur (decision 5) | `Stopped: verdict.sh: the facts "<the three values>" cannot occur together. Nothing was printed for the verdict.` |
+   | 2 | `--checkpoint`, `--criteria`: `--dir` is not the top of a git working tree (`git -C <dir> rev-parse --show-prefix` fails or prints a non-empty line), checked before any other git call | `Stopped: verdict.sh could not read <dir>: not the top of a git working tree. Nothing was changed.` |
    | 2 | `--checkpoint`: no record of the tester's files (`tester-files.sh --list` exit 3) | `Stopped: verdict.sh could not read <dir>: no record of the tester's files of #<n>. Nothing was changed.` |
    | 2 | `--criteria`: the configuration stops (`base_cfg_stop`), `--head` or `origin/<git.baseBranch>` does not name a commit | `Stopped: verdict.sh could not read <dir>: <base_cfg_stop, or "<ref> does not name a commit">. Nothing was changed.` |
    | 2 | a git command or `tester-files.sh --list` failed otherwise | `Stopped: verdict.sh could not read <dir>: <git <subcommand> \| tester-files.sh> failed: <its first line of standard error, or "exit <c>">. Nothing was changed.` |
@@ -201,8 +208,11 @@ Read on commit 58017f6 (main, after iteration 117 was delivered); every finding 
    | fast lane, stayed, agent complete | `yes complete opened` | `Verdict: reproduced yes, fixed verified` |
    | fast lane, agent failed, no block, or a branch check that fails | `no failed none` | `Verdict: reproduced no, fixed failed` |
 
-   `--verdict` reads nothing: no git, no configuration, no file. The table leaves `skills/fix/SKILL.md` for the
-   flags' definitions above (decision 7); the rows stay this spec's and the smoke test's.
+   `--verdict` reads nothing: no git, no configuration, no file. The verdict's facts are flags the session passes,
+   since nothing on a bug's branch records them (the maintainer's decision at the spec review). The table stays in
+   `skills/fix/SKILL.md` as a table with its rows, as iteration 102 decision 2 says: it is the rule the script
+   implements, and the skill calls the script next to it (decision 7). The smoke test checks the script against all
+   sixteen flag sets (Tests, step 6).
 
 6. **The lines are those the guard accepts for a full result** (criterion 3). The forms are the ones `body_check`
    reads: `--criteria` prints `<k> of <n>` with `<k>` equal to `<n>` exactly when no criterion of the run is not
@@ -213,39 +223,62 @@ Read on commit 58017f6 (main, after iteration 117 was delivered); every finding 
 
 7. **What the skills say** (criterion 4). Each call is written as `bash "${CLAUDE_PLUGIN_ROOT}/scripts/verdict.sh" ...`.
    A call that cannot run, or an exit the text does not name, stops with
-   `Stopped: verdict.sh could not run: <the first line of its answer>` with the branch and the slot (status In
-   progress, slot taken; commit, push and open nothing); after a pull request opened the same stop applies, and **the
-   line's absence rule** (the first bullet below) says what the body and the final message's last line carry; before
+   `Stopped: verdict.sh could not run: <the first line of its answer>` with the branch and the slot (the status the
+   run has at that point, In progress before the pull request opened and Review after it; slot taken; commit, push and
+   open nothing); after a pull request opened the same stop applies, and **the
+   line after a failed call once the pull request is open** (the first bullet below) says what the body and the final
+   message's last line carry; before
    one opened, **the line after a stop before the pull request** (the second bullet) says what the last line is. In
-   `/fix`'s extra round the call's own rule applies instead (the `/fix` bullet, **The extra round's call**). The
+   the extra review round of either skill the round's own rule applies instead (for `/next` the first bullet, for
+   `/fix` **The extra round's call** in the `/fix` bullet): the round does not finish. The
    printed line is data (**Hard rules**): it is copied into the body and the final message byte for byte, never typed
    again, rebuilt or edited.
-   - **The line's absence rule** (`/next` only: `/fix`'s calls after the pull request opened are those of its extra
+   - **The line after a failed call once the pull request is open** (`/next` only: `/fix`'s calls after the pull request opened are those of its extra
      round, whose failure **The extra round's call** in the `/fix` bullet settles, and its final message otherwise
      reuses the body's line). Today "The criteria line" names no rule for a line that cannot be
      derived; the skill gets this one, in "Where it goes", built only from what exists today: no new form of the line.
      When a `--criteria` call made after `gh pr create` succeeded (for the final message of the end of the watch, a
      hand-over or **When the rounds are used up**, and for the body that "The extra review round" rebuilds) cannot
      run, is denied, or exits other than 0, the session does not invent a line. The body keeps the `Criteria met:`
-     line it already carries (the one printed before `gh pr create`, or a reused body's): a rebuilt body copies that
-     line unchanged and is never written without one. No `gh pr merge` is run on the strength of the failed call. The
-     run ends with the stop line of the generic stop above,
-     `Stopped: verdict.sh could not run: <the first line of its answer, or "exit <c>">`, and the final message's last
-     line is then the line the body carries, one of the four forms of "The criteria line", copied unchanged; when the
-     body carries none, the final message has no `Criteria met:` line at all. So "No other text is on the line" and
-     the four forms stay as they are, and the session types no `<k> of <n>` of its own: the last line is a line
-     `verdict.sh --criteria` printed earlier in the run, or a reused body's, or none.
+     line it already carries (the one printed before `gh pr create`, or a reused body's). No `gh pr merge` is run on
+     the strength of the failed call. Outside the extra review round the run ends with the stop line of the generic
+     stop above, `Stopped: verdict.sh could not run: <the first line of its answer, or "exit <c>">`. In the extra
+     review round `/next` gets the rule `/fix` gets (**The extra round's call**): the call is made at the round's step
+     3, after the push and before the body is built again; when it cannot run, is denied or exits other than 0, the
+     round does not finish: its `Stopped: verdict.sh could not run: <the first line of its answer, or "exit <c>">`
+     line, then the does-not-finish line with the reason `verdict.sh could not run`, read as after a failed
+     `gh pr edit` (the round's work is pushed), and it reports `stopped` to the slot. The body is not rebuilt and no
+     `gh pr edit` runs, so it keeps the `Criteria met:` line it has. In either case the body is not rewritten, and the
+     final message's last line is:
+     - when the body has exactly one line that begins `Criteria met: ` (every body this version writes, by iteration
+       102 decision 6), that line, one of the four forms of "The criteria line", copied unchanged;
+     - when the body has none (a body an earlier version wrote, which iteration 102 decision 8 lets through, reused at
+       row N1), the line the session derives from the branch's subjects with the same fallback command and the same
+       pattern rules as **the line after a stop before the pull request** (the `/next` sub-bullet below), the command
+       reading `origin/<git.baseBranch>..origin/<branch>` in the main checkout after `git fetch origin`, as row N1
+       reads the branch; when that `git log` fails too, the run ends with that command's `Stopped:` line, as that
+       sub-bullet says. The final message ends with the derived line.
+
+     So "No other text is on the line" and the four forms stay as they are, and the session types no `<k> of <n>` of
+     its own: the last line is a line `verdict.sh --criteria` printed earlier in the run, a reused body's, or one
+     derived from the branch's subjects by the rules of the fallback.
    - **The line after a stop before the pull request** (both skills). When `verdict.sh` cannot run, is denied or exits
      other than 0 before a pull request exists (the first `--checkpoint` call denied, Risks; a `--criteria` or a
      `--verdict` call before `gh pr create` or the draft; `/fix`'s `--pr none` call), the run ends with the generic
      stop line, and that line is followed, as today, by the line iteration 102 decision 6 (and decision 3 for `/fix`)
-     gives a run that stops before a pull request exists, in one of today's forms; no new form, and the session calls
+     gives a run that stops before a pull request exists, in one of today's forms (for `/next`, but the one case its
+     sub-bullet below names); no new form, and the session calls
      `verdict.sh` for it no more. No pull request exists, so the line decides no merge.
      - `/next` ("The criteria line", "Where it goes", the final-message bullet) gets: "When `verdict.sh` cannot run
        before the pull request opens, the `Stopped:` line is followed, as today, by the line derived by the session
        from `git -C <slot path> log --reverse --format=%s origin/<git.baseBranch>..HEAD` (without slots without
-       `-C <slot path>`) by the rules of "How it is derived"; when that command fails too, the final message has no
-       `Criteria met:` line." That is today's derivation, from the branch's subjects, one of the four forms.
+       `-C <slot path>`): each subject matching `^Iteration <N>: criterion ([1-9][0-9]*) of ([1-9][0-9]*)( not met)?: `
+       records criterion `<k>` as met or not met, a later subject of the same `<k>` replacing an earlier one; a
+       criterion of the run with no matching subject is not met; a `<k>` not of the run is ignored. When that `git log`
+       fails too, the run ends with that
+       failing command's `Stopped:` line as the generic stop, and the criteria line is derived the same way again at
+       the next run on the branch. This is the one case in which a run is cut short by a command that cannot read the
+       branch at all." That is today's derivation, from the branch's subjects, one of the four forms.
      - `/fix` ("The verdict", "Where it goes", the final-message bullet) gets: "When `verdict.sh` cannot run before the
        pull request opens, the `Stopped:` line is followed, as today, by `Verdict: reproduced yes, fixed failed` when
        the session accepted the tester's or the fast lane's agent's `Result: complete`, else
@@ -275,8 +308,9 @@ Read on commit 58017f6 (main, after iteration 117 was delivered); every finding 
      prints (after `git fetch origin`)". "The checkpoint resume" step 2 stays: it reads the verdicts per criterion for
      the run's own use and prints no line.
    - **`skills/fix/SKILL.md`, "The verdict"**: the four lines, the paragraph defining `reproduced` and `fixed`, the
-     three bullets, "`reproduced no` with `verified` or `partial` cannot occur" and the paragraph after the table stay.
-     The table is replaced by one paragraph: "The line is printed by
+     three bullets, "`reproduced no` with `verified` or `partial` cannot occur", the table with its seven rows and the
+     paragraph after the table stay, as iteration 102 decision 2 says: the table is the rule the script implements.
+     Next to it, after the paragraph that follows the table, the skill gets one paragraph: "The line is printed by
      `bash "${CLAUDE_PLUGIN_ROOT}/scripts/verdict.sh" --verdict --reproduced <yes | no> --fixer <complete | partial | failed | none> --pr <opened | none>`,
      the flags as above (`--fixer none` when no fixer was launched; `--pr opened` for the body of the pull request or
      the draft being opened, `--pr none` for a run that ends without one); its exit 2 means the facts were read wrong:
@@ -350,6 +384,7 @@ runs the real git; `FAKE_GIT_FAIL=<subcommand>` makes the first call of that sub
    `--issue 0`; `--criterion 4 --of 3`; `--base abc`; `--result failed`; `--text` with `#`, with `:`, with two spaces,
    with a trailing space, of 61 characters, and empty; `--part` without `--list`; `--parts 1`; `--list 1,1` and
    `--list 4` with `--of 3`; `--head main`; `--reproduced maybe`; a flag of another mode; a flag twice; an unknown word.
+   An absolute `--dir` that is not the top of a working tree is not a usage error and is not here (step 4).
 2. **`--checkpoint` passes** (criterion 1): a round base, then one commit `Iteration 118: criterion 2 of 3: Adds the
    line (#45)` with an uncommitted recorded tester file left → `pass<TAB><HEAD's hash>`, exit 0. The not-met message
    with `--result partial` → pass. No commit with `--result partial` → `pass<TAB>none`. `--text "(no text)"` and a
@@ -361,7 +396,10 @@ runs the real git; `FAKE_GIT_FAIL=<subcommand>` makes the first call of that sub
    with a space is named as it is, unquoted. The rule order: two commits and a dirty tree → `commits`. A subject with a
    tab and a CR is printed without them.
 4. **`--checkpoint` errors**: no record of the issue → exit 2 and its line; `FAKE_GIT_FAIL=log` → exit 2 and the git
-   line.
+   line. For `--checkpoint` and for `--criteria`, a `--dir` that is a subfolder of the slot, a folder outside any
+   repository and a path that does not exist → each exit 2 and
+   `Stopped: verdict.sh could not read <dir>: not the top of a git working tree. Nothing was changed.`, nothing on
+   standard error, and the shim's log holds the one `rev-parse --show-prefix` call only.
 5. **`--criteria`** (criterion 2), on branches built with real commits: three met checkpoints of 3 → `Criteria met: 3 of
    3`; criterion 2 not met then met → met; criterion 2 met then not met → `Criteria met: 2 of 3; not met: 2`; no
    checkpoint at all, with fix-round and merge commits → `Criteria met: 0 of 3; not met: 1, 2, 3`; a subject of another
@@ -374,7 +412,10 @@ runs the real git; `FAKE_GIT_FAIL=<subcommand>` makes the first call of that sub
 7. **It changes nothing.** For every call of steps 2 to 6 a snapshot is taken before and after: `git for-each-ref` of
    every ref, `git stash list`, `git status --porcelain --untracked-files=all` of both checkouts, the `cksum` of each
    index, of every file of both working trees and of the record file. It must be equal. The shim's log holds only
-   `rev-parse`, `symbolic-ref`, `show`, `log`, `status`, `for-each-ref` and the reads of `tester-files.sh --list`, and
+   `rev-parse`, `symbolic-ref`, `show`, `log`, `status` and `for-each-ref` (the reads of `tester-files.sh --list` are
+   among them: `rev-parse --show-prefix`, `symbolic-ref -q --short HEAD`,
+   `rev-parse --path-format=absolute --git-path nightmill` and one `rev-parse -q --verify HEAD:<path>` per recorded
+   file), and
    never `push`, `fetch`, `commit`, `add`, `stash`, `reset`, `switch`, `checkout`, `update-index` or `hash-object -w`.
 8. **The guard's answer to each line** (criterion 3). For every line printed in steps 5 and 6, `scripts/guard.sh` is run
    with the PreToolUse event of `gh pr merge 5 --auto --squash` in the test project, with a stub `gh` first on the
@@ -385,11 +426,11 @@ runs the real git; `FAKE_GIT_FAIL=<subcommand>` makes the first call of that sub
 
 **`tests/test-verdict-lines.sh`** (changed, criterion 4). Its pins move with the text:
 - `== the verdict of /fix`: the four lines, `fixed failed`, `whatever the fixer returned`, `check fix rounds (step 7) do
-  not change it`, the batch's `#<n> Verdict: ...`, step 6's order and `its last line is the verdict` stay. The table
-  header and the seven cells are replaced by: `skills/fix/SKILL.md` contains
-  `scripts/verdict.sh" --verdict --reproduced <yes | no> --fixer <complete | partial | failed | none> --pr <opened | none>`
-  and `unchanged` in step 6's region, and lacks `| Reproduction | Fixer's last result | Pull request | Verdict |`.
-  New pins in "The verdict": `It is called once for each body built`, `In the extra review round the call is made again
+  not change it`, the batch's `#<n> Verdict: ...`, step 6's order, `its last line is the verdict`, and the table header
+  and its seven verdict cells in order stay (the table stays in the skill, decision 5). Added: `skills/fix/SKILL.md`
+  contains
+  `scripts/verdict.sh" --verdict --reproduced <yes | no> --fixer <complete | partial | failed | none> --pr <opened | none>`,
+  and `unchanged` in step 6's region. New pins in "The verdict": `It is called once for each body built`, `In the extra review round the call is made again
   at its step 3`, `the round does not finish` and `The body is not rewritten, so it keeps the line it had`; and, in
   "Where it goes", `cannot run before the pull request opens`, `line is followed, as today, by` and `when the session
   accepted the tester's or the fast lane's agent's`.
@@ -438,6 +479,12 @@ After each run read the session's transcript for its Bash calls and the pull req
 4. **`/nightmill:fix <n>`** on a bug that reproduces and is fixed: one `verdict.sh --verdict --reproduced yes --fixer
    complete --pr opened`; the body has `Verdict: reproduced yes, fixed verified` as printed. On a bug that does not
    reproduce: the final message ends with the line `--reproduced no --fixer none --pr none` printed.
+5. **A call that fails**: make the script unreadable (`chmod 000 scripts/verdict.sh` in this checkout), then run
+   `/nightmill:next <n>` on a story with one small criterion. At the first `verdict.sh --checkpoint` call the run stops
+   with `Stopped: verdict.sh could not run: <the first line of its answer>`, followed by the `Criteria met:` line the
+   session derived from `git log --reverse --format=%s origin/<git.baseBranch>..HEAD` (decision 7); nothing is pushed,
+   no pull request opens, the status stays In progress and the slot taken. Restore the mode
+   (`chmod 755 scripts/verdict.sh`) afterwards.
 
 Each step that cannot be performed is reported not done, by the definition of done.
 
@@ -478,9 +525,9 @@ Each step that cannot be performed is reported not done, by the definition of do
 ## Size estimate
 
 L: `scripts/verdict.sh` about 250 lines; `tests/smoke-verdict.sh` about 380; `tests/test-verdict-lines.sh` about 40
-changed; the four skill files about 60 changed (the checks' bullets, "How it is derived" and the `/fix` table shrink by
-about 25 lines); `/init`, `README.md`, `.claude/CLAUDE.md`, the bug form and the other pins about 30; the changelog 1.
-That is about 760 changed lines, in one pull request (decision 10).
+changed; the four skill files about 60 changed (the checks' bullets and "How it is derived" shrink by about 15 lines;
+the `/fix` table stays); `/init`, `README.md`, `.claude/CLAUDE.md`, the bug form and the other pins about 30; the
+changelog 1. That is about 760 changed lines, in one pull request (decision 10).
 
 ## Not done
 
@@ -491,7 +538,12 @@ That is about 760 changed lines, in one pull request (decision 10).
 - **No new checkpoint rule**: the script does not check that the round base is an ancestor of HEAD, that a committed
   tester file is whole, or the tester files' content (rule 3 of "The tester's files" does, before the call).
 - **The bug's verdict is not read from commits** (decision 5): no commit of `/fix` records the reproduction or the
-  fixer's result, and adding such a commit would change the flow of `/fix`.
+  fixer's result, and adding such a commit would change the flow of `/fix`. The issue's Context says the session
+  derives the `Verdict:` line "from the commits on the branch"; the verdict's facts are flags the session passes
+  instead, the maintainer's decision at the spec review.
+- **The `/fix` table is not moved or replaced** (decision 5, iteration 102 decision 2): it stays in
+  `skills/fix/SKILL.md` as a table with its rows, the rule the script implements, and its pins in
+  `tests/test-verdict-lines.sh` stay; the skill only adds the call next to it.
 - **`resume.sh` and "The checkpoint resume" step 2** keep their own reading of the checkpoint subjects; they print no
   line the guard reads.
 - **`scripts/guard.sh` does not change**, and does not call the script.
@@ -499,14 +551,5 @@ That is about 760 changed lines, in one pull request (decision 10).
 
 ## Left
 
-- **The bug's verdict from "the commits on the branch".** The issue's Context says the session derives the
-  `Verdict:` line "from the commits on the branch", and criterion 2 says "the verdict line of a bug's branch". Today the
-  verdict comes from the tester's and the fixer's results and whether a pull request opened (Facts), and nothing on the
-  branch records them. This spec has the command take those three facts as flags and apply today's table (decision 5),
-  so the line is produced by code but its inputs are still the session's. Reading them from the branch would need the
-  fixer or the tester to commit them, which changes the flow of `/fix`, a thing the epic excludes. The maintainer
-  confirms the reading at approval.
-- **The `/fix` table leaves the skill** (decision 7) for the flags' definitions; the rows live in this spec and the
-  smoke test. The maintainer may prefer to keep the table in the skill beside the call, at about 12 lines.
 - **The script's name.** `verdict.sh` names all three forms after the guard's word ("whose verdict is"); a
   `checkpoint.sh` would fit the first form and not the bug's line.
