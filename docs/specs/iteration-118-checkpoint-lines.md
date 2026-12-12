@@ -215,11 +215,14 @@ Read on commit 58017f6 (main, after iteration 117 was delivered); every finding 
    A call that cannot run, or an exit the text does not name, stops with
    `Stopped: verdict.sh could not run: <the first line of its answer>` with the branch and the slot (status In
    progress, slot taken; commit, push and open nothing); after a pull request opened the same stop applies, and **the
-   line's absence rule** (the first bullet below) says what the body and the final message's last line carry. The
+   line's absence rule** (the first bullet below) says what the body and the final message's last line carry; before
+   one opened, **the line after a stop before the pull request** (the second bullet) says what the last line is. In
+   `/fix`'s extra round the call's own rule applies instead (the `/fix` bullet, **The extra round's call**). The
    printed line is data (**Hard rules**): it is copied into the body and the final message byte for byte, never typed
    again, rebuilt or edited.
-   - **The line's absence rule** (`/next` only: `/fix` calls `--verdict` once, before `gh pr create`, and its final
-     message after that reuses the body's line). Today "The criteria line" names no rule for a line that cannot be
+   - **The line's absence rule** (`/next` only: `/fix`'s calls after the pull request opened are those of its extra
+     round, whose failure **The extra round's call** in the `/fix` bullet settles, and its final message otherwise
+     reuses the body's line). Today "The criteria line" names no rule for a line that cannot be
      derived; the skill gets this one, in "Where it goes", built only from what exists today: no new form of the line.
      When a `--criteria` call made after `gh pr create` succeeded (for the final message of the end of the watch, a
      hand-over or **When the rounds are used up**, and for the body that "The extra review round" rebuilds) cannot
@@ -232,6 +235,22 @@ Read on commit 58017f6 (main, after iteration 117 was delivered); every finding 
      body carries none, the final message has no `Criteria met:` line at all. So "No other text is on the line" and
      the four forms stay as they are, and the session types no `<k> of <n>` of its own: the last line is a line
      `verdict.sh --criteria` printed earlier in the run, or a reused body's, or none.
+   - **The line after a stop before the pull request** (both skills). When `verdict.sh` cannot run, is denied or exits
+     other than 0 before a pull request exists (the first `--checkpoint` call denied, Risks; a `--criteria` or a
+     `--verdict` call before `gh pr create` or the draft; `/fix`'s `--pr none` call), the run ends with the generic
+     stop line, and that line is followed, as today, by the line iteration 102 decision 6 (and decision 3 for `/fix`)
+     gives a run that stops before a pull request exists, in one of today's forms; no new form, and the session calls
+     `verdict.sh` for it no more. No pull request exists, so the line decides no merge.
+     - `/next` ("The criteria line", "Where it goes", the final-message bullet) gets: "When `verdict.sh` cannot run
+       before the pull request opens, the `Stopped:` line is followed, as today, by the line derived by the session
+       from `git -C <slot path> log --reverse --format=%s origin/<git.baseBranch>..HEAD` (without slots without
+       `-C <slot path>`) by the rules of "How it is derived"; when that command fails too, the final message has no
+       `Criteria met:` line." That is today's derivation, from the branch's subjects, one of the four forms.
+     - `/fix` ("The verdict", "Where it goes", the final-message bullet) gets: "When `verdict.sh` cannot run before the
+       pull request opens, the `Stopped:` line is followed, as today, by `Verdict: reproduced yes, fixed failed` when
+       the session accepted the tester's or the fast lane's agent's `Result: complete`, else
+       `Verdict: reproduced no, fixed failed`." That is today's rule from the session's own facts: "A run that ends
+       without a pull request is `failed`, whatever the fixer returned", and `reproduced` as the paragraph defines it.
    - **`skills/next/SKILL.md`, "The checkpoints", item 3** "The checks on a launch's result" becomes: "A launch whose
      result is not `failed` is checked with
      `bash "${CLAUDE_PLUGIN_ROOT}/scripts/verdict.sh" --checkpoint --dir <slot path> --issue <issue> --iteration <N> --criterion <k> --of <c> --text "<text>" --base <round base> --result <complete | partial>`
@@ -262,8 +281,21 @@ Read on commit 58017f6 (main, after iteration 117 was delivered); every finding 
      the flags as above (`--fixer none` when no fixer was launched; `--pr opened` for the body of the pull request or
      the draft being opened, `--pr none` for a run that ends without one); its exit 2 means the facts were read wrong:
      stop with its line." Step 6's verdict line is "the line `verdict.sh --verdict ... --pr opened` prints, unchanged".
+     The paragraph goes on with how many calls there are and when: "It is called once for each body built: before
+     `gh pr create` (or the draft of **A rebase conflict**) with `--pr opened`, and once more in the extra review round
+     when one runs; and once with `--pr none` when the run ends without a pull request, for the final message."
      The final message's last line is the line the body carries, or, without a pull request, the line
-     `verdict.sh --verdict ... --pr none` prints.
+     `verdict.sh --verdict ... --pr none` prints (or, when that call cannot run, the line of **The line after a stop
+     before the pull request**).
+     - **The extra round's call.** The same paragraph gets: "In the extra review round the call is made again at its
+       step 3, after round `<k>`'s fixer result and the push and before the body is built again, with `--fixer` that
+       result and `--pr opened`. When it cannot run, is denied or exits other than 0, the round does not finish: its
+       `Stopped: verdict.sh could not run: <the first line of its answer, or "exit <c>">` line, then the does-not-finish
+       line with the reason `verdict.sh could not run`, read as after a failed `gh pr edit` (the round's work is
+       pushed). The body is not rewritten, so it keeps the line it had, and the final message ends with that line." This
+       is the extra round's own rule ("A round that does not finish leaves the body and its verdict line as they were"),
+       so `skills/shared/extra-round.md` keeps its words; a `failed` result of round `<k>` does not finish the round
+       before the call, as today.
    - **`skills/fix/batch.md`**: each `#<n> Verdict: ...` line is `#<n> ` followed by that bug's printed line.
    - `skills/shared/extra-round.md` ("derived again") and the draft of **A rebase conflict** ("the body the skill's
      next step would give") follow from the sections above and do not change.
@@ -357,12 +389,19 @@ runs the real git; `FAKE_GIT_FAIL=<subcommand>` makes the first call of that sub
   header and the seven cells are replaced by: `skills/fix/SKILL.md` contains
   `scripts/verdict.sh" --verdict --reproduced <yes | no> --fixer <complete | partial | failed | none> --pr <opened | none>`
   and `unchanged` in step 6's region, and lacks `| Reproduction | Fixer's last result | Pull request | Verdict |`.
+  New pins in "The verdict": `It is called once for each body built`, `In the extra review round the call is made again
+  at its step 3`, `the round does not finish` and `The body is not rewritten, so it keeps the line it had`; and, in
+  "Where it goes", `cannot run before the pull request opens`, `line is followed, as today, by` and `when the session
+  accepted the tester's or the fast lane's agent's`.
 - `== the criteria line of /next`: the four forms and `its last line is the line` stay. `A criterion of the run with no
   matching subject is not met` and the two `git log --reverse` pins are replaced by: `skills/next/SKILL.md` contains
   `scripts/verdict.sh" --criteria --dir <slot path> --iteration <N> --of <c>`, `--head refs/remotes/origin/<branch>` and
   the pattern `^Iteration <N>: criterion ([1-9][0-9]*) of ([1-9][0-9]*)( not met)?: `; row N1's region contains
   `verdict.sh --criteria --dir <main checkout> --head refs/remotes/origin/<branch>` and lacks
-  `git log --reverse --format=%s origin/<git.baseBranch>..origin/<branch>`.
+  `git log --reverse --format=%s origin/<git.baseBranch>..origin/<branch>`. The `..HEAD` form stays pinned, now in the
+  new sentence of "Where it goes": its region contains `cannot run before the pull request opens`, `line is followed,
+  as today, by the line derived by the session from` and
+  `git -C <slot path> log --reverse --format=%s origin/<git.baseBranch>..HEAD`.
 - A new section `== the checkpoint is checked by the command`: "The checkpoints" region contains
   `scripts/verdict.sh" --checkpoint --dir <slot path> --issue <issue> --iteration <N> --criterion <k> --of <c> --text "<text>" --base <round base> --result <complete | partial>`,
   `pass<TAB>none` and lacks `log --format=%s <round base>..HEAD`.
