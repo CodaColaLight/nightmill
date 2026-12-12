@@ -288,13 +288,11 @@ Build the full list of changes. Mark each line **create**, **change** or **exist
     `Bash(git rebase --continue)`, `Bash(git rebase --abort)`, `Bash(git merge --no-edit origin/<B>)`,
     `Bash(git merge --abort)`, `Bash(git stash push *)`, `Bash(git stash pop *)`, `Bash(git stash list)`,
     `Bash(git ls-tree *)`, `Bash(git rev-parse *)`, `Bash(<C> --quick)`.
-  - **B. Each slot**, 25 rules per slot `<S>`, for n from 1 to `worktrees.slots`, in this order:
+  - **B. Each slot**, 20 rules per slot `<S>`, for n from 1 to `worktrees.slots`, in this order:
     `Bash(git -C <S> status *)`, `Bash(git -C <S> diff *)`, `Bash(git -C <S> log *)`, `Bash(git -C <S> add *)`,
     `Bash(git -C <S> commit *)`, `Bash(git -C <S> stash push *)`, `Bash(git -C <S> stash list)`,
-    `Bash(git -C <S> stash pop *)`, `Bash(git -C <S> hash-object *)`, `Bash(git -C <S> rev-parse *)`,
-    `Bash(git -C <S> ls-tree *)`, `Bash(git -C <S> merge-base *)`, `Bash(git -C <S> reset --mixed -q *)`,
-    `Bash(git -C <S> reset -q -- *)`, `Bash(git -C <S> update-index *)`, `Bash(git -C <S> checkout-index *)`,
-    `Bash(git -C <S> symbolic-ref *)`, `Bash(git -C <S> rebase origin/<B>)`, `Bash(git -C <S> rebase --continue)`,
+    `Bash(git -C <S> stash pop *)`, `Bash(git -C <S> rev-parse *)`, `Bash(git -C <S> merge-base *)`,
+    `Bash(git -C <S> reset --mixed -q *)`, `Bash(git -C <S> symbolic-ref *)`, `Bash(git -C <S> rebase origin/<B>)`, `Bash(git -C <S> rebase --continue)`,
     `Bash(git -C <S> rebase --abort)`, `Bash(git -C <S> merge --no-edit origin/<B>)`, `Bash(git -C <S> merge --abort)`,
     `Bash(git -C <S> push -u origin <Fe>*)`, `Bash(git -C <S> push -u origin <Fx>*)`,
     `Bash(git -C <S> push -u origin <Sp>*)`. A slot added later (a higher
@@ -302,13 +300,13 @@ Build the full list of changes. Mark each line **create**, **change** or **exist
   - **C. Edits in the slots**, one rule: `Edit(//<R as POSIX path, without its leading slash>/slot-*/**)`, for
     example `Edit(//Users/a/work/app-wt/slot-*/**)` or, on Windows, `Edit(//c/Users/a/work/app-wt/slot-*/**)`.
     `slot-*` is one path segment, so `<R>/.slots/` (markers, ledger, capacity) is not covered and still prompts.
-  - **D. The scripts**, 11 rules, for `<name>` in `slot`, `room`, `gate`, `validate-config`, `status`, `parts`, `approval`, `step`, `pick`, `watch-checks`, `resume`:
+  - **D. The scripts**, 12 rules, for `<name>` in `slot`, `room`, `gate`, `validate-config`, `status`, `parts`, `approval`, `step`, `pick`, `watch-checks`, `resume`, `tester-files`:
     `Bash(bash "<P>/scripts/<name>.sh" *)`. Other scripts get no rule. The folder holds the version, so after an upgrade the next run finds these missing and adds the new ones;
     rules of another plugin folder already in the file are kept, and the plan says
     `kept: <k> script rules for another plugin folder`.
   - **E. The directory**: `<R>` once in `permissions.additionalDirectories` (the array is created when missing),
     so files in the slots are read without a prompt and a `cd` into a slot is read-only.
-  - **Count.** `31 + 25 × worktrees.slots` rules and one directory: 81 rules for 2 slots, 131 for 4.
+  - **Count.** `32 + 20 × worktrees.slots` rules and one directory: 72 rules for 2 slots, 112 for 4.
   - **Never broader.** Each rule names its subcommand before the first `*`. No bare `git push` rule, no wildcard
     for git as a whole or for `git -C` in any directory, no hard reset, no `git stash drop`, `git branch -D`,
     `git clean` or `git checkout`. Refusing the forbidden actions is the job of **Deny rules** and the plugin's guard hook (#110), not this line's.
@@ -325,7 +323,7 @@ Build the full list of changes. Mark each line **create**, **change** or **exist
     by rule, C, D, then `permissions.additionalDirectories`); for a present file the diff (the missing rules
     appended at the end of `permissions.allow` in that order, `<R>` appended to `additionalDirectories`, every other
     byte unchanged). Above it one sentence: it grants the skills' git commands in the main checkout and in the
-    slots, edits in the slots, the eleven scripts of nightmill `<version>` and the quick check; it does not grant
+    slots, edits in the slots, the twelve scripts of nightmill `<version>` and the quick check; it does not grant
     other git commands, other directories or other scripts; the plugin's scripts change folder with each version.
   - **Git.** The `git check-ignore` line of **Edit permission** covers this file too; it is said once.
   - **Apply** with the other settings changes, after **Edit permission**, merging without removing or reordering

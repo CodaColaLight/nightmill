@@ -49,13 +49,13 @@ findings format, the rounds and the pairing rule are in **Findings and fix round
 
    [[implementer: || fixer: `<title>` in the criterion is without a leading `[Bug] `, as in the tester's prompt.]]
 
-   The session fills in the tester's part from git: a tester file is `committed` when
-   `git -C <slot> rev-parse -q --verify HEAD:<path>` prints its `<blob>` of `<tester blobs>`, else `not committed`; for
-   every tester file whose `<blob>` differs from its line of `<tester originals>`, the diff
-   `git -C <slot> diff <original blob> <blob>`, headed by the path and the fix rounds in which the tester revised it (the
-   session remembers the round of each of its launches that revised the file); a file the tester added in fix round k is
-   listed as added, without a diff (the reviewer reads it), and when the tester revised it in a later round, the added
-   line is followed by the diff from the blob it was added with. These diffs are given in full and never cut; the
+   The session fills in the tester's part from `tester-files.sh --list --dir <dir> --issue <issue>` (run as
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/tester-files.sh"`, with `<dir>` as in "The tester's files"; an exit other than
+   0 stops as that section says): a tester file is `committed` or
+   `not committed` by its field. For every file whose `<blob>` differs from its `<original blob>`, the diff
+   `git -C <slot> diff <original blob> <blob>`, headed by the path and its `<rounds revised>`; a file whose
+   `<round added>` is not 0 is listed as added in that round, without a diff (the reviewer reads it), and when the
+   tester revised it in a later round, the added line is followed by the diff from the blob it was added with. These diffs are given in full and never cut; the
    2000-line rule counts the change's diff alone. With no tester file both lines say `none`. The test paths line is
    filled in with the `Test paths:` line of "The tester", step 3, pasted verbatim, and the values of the three keys it
    names.
@@ -69,8 +69,8 @@ findings format, the rounds and the pairing rule are in **Findings and fix round
      `<dispute base>`, launch `nightmill:tester` (on `roles.tester.model`, passed explicitly, and its effort
      (the effort that **Which effort** in the `workflow` skill gives the role, passed explicitly only when it is set), not a fork) with the test-finding prompt below, and check and record its result by rule 5 of "The tester's files", each named path by
      its kind: a path in `<tester files>` is decided by hash; a path that did not exist may be created or left absent;
-     an existing file outside `<tester files>` stays unchanged. Every file the tester created is recorded as new in
-     `<tester blobs>` and `<tester originals>` (round k). Its `Answers` lines come one per test finding, in their order.
+     an existing file outside `<tester files>` stays unchanged. Every file the tester revised or created is recorded by
+     rule 1 with `--round <k>`. Its `Answers` lines come one per test finding, in their order.
      When their number differs from the number of test findings sent (a missing or an extra line), the result is failed:
      stop with `Stopped: the tester returned failed: <the reason>`, the reason naming both counts, as rule 5 stops
      (status In progress, slot taken; commit, push and revert nothing). A model that cannot be used stops with the line

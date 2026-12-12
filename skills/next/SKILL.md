@@ -391,12 +391,10 @@ written below.
      reason `the slot could not be taken: <the take's line>`; without slots `git switch <branch>` (the tree clean,
      else the hand-over with the reason `the checkout is not clean`). Row N1 posts **the claim comment** once it has this checkout (the slot that holds
      the branch, the take above or the `git switch`).
-   - **The tester's files.** The round guards them as "The tester's files" does, with this run's `<tester files>`,
-     `<tester blobs>` and `<tester originals>` as the review rounds and disputes left them, and records `<round base>`
-     by rule 2 there before every launch of the implementer. A resumed run (row N1) builds them before the producer of
-     its first round as N9 does: every path of `git -C <slot path> diff --name-only origin/<git.baseBranch>...HEAD`
-     (in the session's checkout `git diff --name-only origin/<git.baseBranch>...HEAD`) that is a test path by
-     the `Test paths:` line of "The tester", recorded by rule 1 (round 0); an empty list leaves nothing to check. Its
+   - **The tester's files.** The round guards them as "The tester's files" does, with this run's `<tester files>`
+     and its record as the review rounds and disputes left them, and records `<round base>`
+     by rule 2 there before every launch of the implementer. A resumed run (row N1) takes them before the producer of
+     its first round as "The tester's files in a resumed run" in "Resuming a story" says. Its
      implementer's prompt lists those paths as its tests, committed, and gives `not known (resumed run)` for the
      tester's `Criteria` lines.
    - **The producer.** Count the agents, check the room, report `check-fix-<k>` (role `implementer`), record the round
