@@ -179,11 +179,11 @@ pull request. So `/init` has a second plan line, **Run permissions**, that adds 
   subcommands `/next`, `/fix` and their agents run there (status, diff, log, add, commit, stash, the
   `reset --mixed` form of the fast lane, the rebase and its abort, the merge of the base and its abort, and a push
   with the spec, feature or fix prefix).
-- **Twelve scripts** at the plugin's folder, `slot`, `room`, `gate`, `validate-config`, `status`, `parts`, `approval`, `step`, `pick`, `watch-checks`, `resume` and `tester-files`, in the bash form, and the
+- **Thirteen scripts** at the plugin's folder, `slot`, `room`, `gate`, `validate-config`, `status`, `parts`, `approval`, `step`, `pick`, `watch-checks`, `resume`, `tester-files` and `verdict`, in the bash form, and the
   quick check (`<verification.check> --quick`). The full and the affected check in a slot are written as
   `bash "<plugin>/scripts/slot.sh" --run-check --slot <n> [--affected] --quiet` and so fall under the slot script's rule.
 
-That makes `32 + 20 × worktrees.slots` rules (72 for 2 slots) and one directory. The skills write each of those
+That makes `33 + 20 × worktrees.slots` rules (73 for 2 slots) and one directory. The skills write each of those
 commands in exactly one form, because a rule matches only the text that is typed: in a slot always
 `git -C <absolute slot path> ...`, the quick check as `cd <absolute slot path> && <verification.check> --quick`, the
 full and the affected check as `bash "<plugin>/scripts/slot.sh" --run-check --slot <n> [--affected] --quiet`.
@@ -207,6 +207,7 @@ full and the affected check as `bash "<plugin>/scripts/slot.sh" --run-check --sl
   auto-merge still merges a green pull request.
   Until `/init` runs again after the upgrade to the version of iteration 116, every resume call prompts in an interactive session and is denied in a headless run, where the skill stops with `Stopped: resume.sh could not run: ...` before any change.
   Until `/init` runs again after the upgrade to the version of iteration 117, every call of `tester-files.sh` prompts in an interactive session and is denied in a headless run, where the skill stops after the tester's first result with `Stopped: tester-files.sh could not run: ...`, the status In progress and the slot taken.
+  Until `/init` runs again after the upgrade to the version of iteration 118, every call of `verdict.sh` prompts in an interactive session and is denied in a headless run, where the skill stops with `Stopped: verdict.sh could not run: ...`, the status In progress and the slot taken.
 - **Taking it back:** delete the entries from `.claude/settings.local.json`.
 - **Headless runs:** how to start a run without a terminal is in [Running unattended](#running-unattended) (#160).
 
@@ -612,14 +613,14 @@ Before the implementer starts, `/next` has a `tester` subagent on its configured
 least one test for every acceptance criterion from the approved spec into the slot, uncommitted, and run them to see
 them fail for the missing behaviour; it writes only test files and fixtures, and the session stops when it leaves
 anything else. The implementer then makes those tests pass and commits them with the code, one acceptance criterion at a time, each
-on a green check, and the session pushes each such checkpoint before the pull request. The pull request's How verified names the tester's model and which test covers which criterion. `/next` ends its final message and puts in the pull request body one line, `Criteria met: <k> of <n>` (with `; not met: <j>, <j>` naming the criteria not met), derived from the checkpoint commits on the branch; only `<n> of <n>` is auto-merged.
+on a green check, and the session pushes each such checkpoint before the pull request. The pull request's How verified names the tester's model and which test covers which criterion. `/next` ends its final message and puts in the pull request body one line, `Criteria met: <k> of <n>` (with `; not met: <j>, <j>` naming the criteria not met), derived from the checkpoint commits on the branch and printed by `scripts/verdict.sh`; only `<n> of <n>` is auto-merged.
 
 `/fix` does the same before the fixer: the `tester` writes a regression test from the bug report into the slot,
 uncommitted, and runs it to see it fail for the reason the report gives. A bug it cannot reproduce stops the run before
 any fixer starts (in `/fix all` the bug is skipped). The fixer then makes the test pass and commits it with the fix once
 the check is green; the pull request's How verified names the tester's model and shows the test. `/fix` ends its
 final message and puts in the pull request body one line, `Verdict: reproduced <yes | no>, fixed <verified | partial |
-failed>`, derived from the tester's reproduction and the fixer's result; only `fixed verified` is auto-merged.
+failed>`, derived from the tester's reproduction and the fixer's result and printed by `scripts/verdict.sh`; only `fixed verified` is auto-merged.
 
 The implementer and the fixer may not edit or delete the tester's files; they add tests of their own only in other
 files. After each of their results the session compares every tester file with what the tester left

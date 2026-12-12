@@ -2051,7 +2051,7 @@ else
     case "$pr_b" in *"$t"*) ;; *) echo "FAIL: skills/workflow/stories-and-bugs.md: the bullet with 'only the last one says' lacks: $t"; fail=1 ;; esac
   done
 fi
-pr_need skills/init/SKILL.md '12 rules' 'the twelve scripts of nightmill'
+pr_need skills/init/SKILL.md '13 rules' 'the thirteen scripts of nightmill'
 case "$(pr_flat skills/init/SKILL.md)" in *'`parts`'*|*' parts,'*|*', parts'*|*' parts '*) ;; *) echo "FAIL: skills/init/SKILL.md does not name parts in group D"; fail=1 ;; esac
 case "$(pr_flat skills/init/SKILL.md)" in *'`approval`'*|*' approval,'*|*', approval'*|*' approval '*) ;; *) echo "FAIL: skills/init/SKILL.md does not name approval in group D"; fail=1 ;; esac
 case "$(pr_flat skills/init/SKILL.md)" in *'`step`'*|*' step,'*|*', step'*|*' step '*) ;; *) echo "FAIL: skills/init/SKILL.md does not name step in group D"; fail=1 ;; esac
@@ -2059,7 +2059,8 @@ case "$(pr_flat skills/init/SKILL.md)" in *'`pick`'*|*' pick,'*|*', pick'*|*' pi
 case "$(pr_flat skills/init/SKILL.md)" in *'`watch-checks`'*|*' watch-checks,'*|*', watch-checks'*|*' watch-checks '*) ;; *) echo "FAIL: skills/init/SKILL.md does not name watch-checks in group D"; fail=1 ;; esac
 case "$(pr_flat skills/init/SKILL.md)" in *'`resume`'*|*' resume,'*|*', resume'*|*' resume '*) ;; *) echo "FAIL: skills/init/SKILL.md does not name resume in group D"; fail=1 ;; esac
 case "$(pr_flat skills/init/SKILL.md)" in *'`tester-files`'*|*' tester-files,'*|*', tester-files'*|*' tester-files '*) ;; *) echo "FAIL: skills/init/SKILL.md does not name tester-files in group D"; fail=1 ;; esac
-pr_need README.md '**Twelve scripts**'
+case "$(pr_flat skills/init/SKILL.md)" in *'`verdict`'*|*' verdict,'*|*', verdict'*|*' verdict '*) ;; *) echo "FAIL: skills/init/SKILL.md does not name verdict in group D"; fail=1 ;; esac
+pr_need README.md '**Thirteen scripts**'
 [ -f docs/decisions/0005-a-story-in-several-pull-requests.md ] || { echo "FAIL: docs/decisions/0005-a-story-in-several-pull-requests.md does not exist"; fail=1; }
 for f in scripts/parts.sh scripts/lib/parts.awk tests/smoke-parts.sh; do
   [ -f "$f" ] || { echo "FAIL: $f does not exist"; fail=1; }

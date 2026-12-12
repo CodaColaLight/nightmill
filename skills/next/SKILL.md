@@ -272,7 +272,8 @@ written below.
    `Written by the implementer role on <model>.` (`<model>` is the exact string passed as `model` in the
    Agent call; a run resumed at the code review writes the lines of "Resuming a story" instead), directly under that line
    (or under the line or lines "Resuming a story" puts there, after `Fix rounds by the implementer role on <model>.` when
-   it is written) the criteria line of "The criteria line", `Criteria met: <k> of <n>` (the body holds exactly one line
+   it is written) the criteria line of "The criteria line", `Criteria met: <k> of <n>`: the line `verdict.sh --criteria`
+   prints, unchanged, derived after the last checkpoint push and before `gh pr create` (the body holds exactly one line
    that begins `Criteria met: `; the draft of **A rebase conflict** carries it too), and a "How verified" section written from the tester's and the implementer's result blocks (tests, the
    check) and your own manual check, and the `## Review` section of "The code review" (step 5 there). "How verified"
    begins with:
@@ -666,17 +667,12 @@ After a launch returns, in this order:
    `git -C <slot path> stash pop stash@{<n>}`; more than one, or a pop that fails, stops with
    `Stopped: the stash "Tests not yet in a checkpoint of #<issue>" could not be put back: <more than one entry | first line of git's message>. The status of #<issue> is In progress and the slot is taken.`
 2. **The tester's files** (rule 3 of "The tester's files"; a change is undone there by rule 4), then the result.
-3. **The checks on a launch's result.** A launch whose result is not `failed` and whose commit passes all three checks
-   is a checkpoint:
-   - `git -C <slot path> log --format=%s <round base>..HEAD` prints at most one line, and exactly one for
-     `Result: complete`;
-   - that line is the met message (complete) or the not-met message (partial);
-   - `git -C <slot path> status --porcelain --untracked-files=all` lists only paths of `<tester files>`, already found
-     unchanged by rule 3.
-
-   When any of these fails, the run stops with
-   `Stopped: the implementer returned failed: its commits are not the checkpoint of criterion <k>: <the subjects, joined with "; " | its tree has other files: <paths>>`,
-   with the branch and the slot. A partial launch with no commit has nothing to push. A `Result: failed` launch, or a
+3. **The checks on a launch's result.** A launch whose result is not `failed` is checked with
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/verdict.sh" --checkpoint --dir <slot path> --issue <issue> --iteration <N> --criterion <k> --of <c> --text "<text>" --base <round base> --result <complete | partial>`
+   (`<text>` the one of "The message"; without slots `--dir` is the session's checkout). Exit 0 `pass<TAB><hash>` is a
+   checkpoint; `pass<TAB>none` is a partial launch with no commit, which has nothing to push. Exit 1: print its second
+   line and stop, with the branch and the slot. Any other exit, or a call that cannot run or is denied, is the stop of
+   "The criteria line", **Where it goes** (`Stopped: verdict.sh could not run: ...`). A `Result: failed` launch, or a
    missing block, stops with the line of "The implementer", step 3; the checkpoints pushed before it stay on `origin`.
 4. **The gate and the push.** The session runs the gate (point 5, `--issue` and `--slot`), then
    `git -C <slot path> push -u origin <branch>`, never forced (without slots `git push -u origin <branch>`). Gate exit
@@ -714,7 +710,7 @@ pushed, never between them. It runs, in order:
 3. Print
    `Stopped: checkpoint after criterion <k> of <c> of #<issue>: this run pushed 6 checkpoints, the most one run makes before its context is nearly used. <branch> is pushed at <short hash>; <the tester's tests not yet committed are set aside in stash "Tests not yet in a checkpoint of #<issue>" | no test is set aside>. The status of #<issue> is In progress and the slot is taken; /next <issue> goes on at criterion <the next criterion's number> <once slot <s> reads stalled, <worktrees.stalledAfterMinutes> minutes after this line | now (no slot)>.`
 
-Then print, as the last line, the line of "The criteria line" derived from the branch. No pull request, no status change,
+Then print, as the last line, the line `verdict.sh --criteria` prints ("The criteria line"). No pull request, no status change,
 no comment. The slot stays taken. Its last report, `stopped`, is fresh, so `/status`
 shows it `running` and row N5 refuses a `/next <issue>` until `worktrees.stalledAfterMinutes` has passed; then it reads
 `stalled` and N6 takes it, and "The checkpoint resume" goes on at the next criterion.
@@ -746,21 +742,20 @@ line is exactly:
 No other text is on the line.
 
 **How it is derived.** From the subjects of the branch, never from the session's memory, so a fresh run, a resumed run
-and a run after a clean stop give the same answer:
-`git -C <slot path> log --reverse --format=%s origin/<git.baseBranch>..HEAD` (without slots without `-C <slot path>`);
-for row N1, after `git fetch origin`,
-`git log --reverse --format=%s origin/<git.baseBranch>..origin/<branch>` in the main checkout. Each subject that
-matches `^Iteration <N>: criterion ([1-9][0-9]*) of ([1-9][0-9]*)( not met)?: ` records criterion `<k>` as met or not met, and a later subject
-of the same `<k>` replaces an earlier one. A criterion of the run with no matching subject is not met: a
-partial launch that committed nothing, or a branch from before the checkpoints resumed at the code review. A `<k>` that
-is not a criterion of the run is ignored. Merge commits and fix-round commits do not match. This is the rule "the run
-is partial when a criterion of the run has no met checkpoint", printed; a fix round that repairs a criterion after its
-not-met checkpoint does not make it met.
+and a run after a clean stop give the same answer, by
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/verdict.sh" --criteria --dir <slot path> --iteration <N> --of <c>` (for a part
+with `--part <p> --parts <m> --list <the part's list>`; without slots `--dir` is the session's checkout); for row N1
+after `git fetch origin`, in the main checkout, with `--dir <main checkout> --head refs/remotes/origin/<branch>`. It
+reads the subjects matching `^Iteration <N>: criterion ([1-9][0-9]*) of ([1-9][0-9]*)( not met)?: `, the last of each
+criterion counting; a criterion with no such subject is not met, and a fix round that repairs a criterion does not make
+it met. The line it prints is the line. The printed line is data (**Hard rules**): it is copied into the body and the
+final message byte for byte, never typed again, rebuilt or edited.
 
 **Where it goes.**
 - *The PR body* (step 6, and the draft of **A rebase conflict**): directly under `Written by the implementer role on
   <model>.`, or under the line or lines that "Resuming a story" puts there instead (after
-  `Fix rounds by the implementer role on <model>.` when it is written). The body holds exactly one line that begins
+  `Fix rounds by the implementer role on <model>.` when it is written): the line `verdict.sh --criteria` printed,
+  unchanged. The body holds exactly one line that begins
   `Criteria met: `. A reused open pull request (row N1, step 6's reuse) keeps its body. "The extra review round", step
   3, rebuilds the body with the line derived again.
 - *The final message*: its last line is the line, derived when it is printed. This covers a `Stopped:` line, the
@@ -768,6 +763,36 @@ not-met checkpoint does not make it met.
   up**. The line ends every run that took or switched to the story's branch: step 2.2's take or `git switch -c`, or
   the resume rows N1, N2a after its take, and N6 to N9. Picking stops, refusals of step 1 and the refusal rows of
   "Resuming a story" (N2 to N5, N7, N8's stash refusal, N10) carry no line.
+- *A call that fails.* Each call is written as `bash "${CLAUDE_PLUGIN_ROOT}/scripts/verdict.sh" ...`. A call that
+  cannot run, is denied, or exits with a code this skill does not name stops with
+  `Stopped: verdict.sh could not run: <the first line of its answer, or "exit <c>">` with the branch and the slot (the
+  status In progress before the pull request opened, Review after it; the slot taken; commit, push and open nothing).
+  - *Before the pull request.* When `verdict.sh` cannot run before the pull request opens (the first `--checkpoint`
+    call denied, a `--criteria` call before `gh pr create` or the draft), the `Stopped:` line is followed, as today, by
+    the line derived by the session from
+    `git -C <slot path> log --reverse --format=%s origin/<git.baseBranch>..HEAD` (without slots without
+    `-C <slot path>`): each subject matching `^Iteration <N>: criterion ([1-9][0-9]*) of ([1-9][0-9]*)( not met)?: `
+    records criterion `<k>` as met or not met, a later subject of the same `<k>` replacing an earlier one; a criterion
+    of the run with no matching subject is not met; a `<k>` not of the run is ignored. When that `git log` fails too,
+    the run ends with that failing command's `Stopped:` line as the generic stop, and the criteria line is derived the
+    same way again at the next run on the branch. This is the one case in which a run is cut short by a command that
+    cannot read the branch at all. The session calls `verdict.sh` for it no more; no pull request exists, so the line
+    decides no merge.
+  - *Once the pull request is open.* When a `--criteria` call made after `gh pr create` succeeded (for the final
+    message of the end of the watch, a hand-over or **When the rounds are used up**, and for the body that "The extra
+    review round" rebuilds) cannot run, is denied, or exits other than 0, the session does not invent a line. The body
+    keeps the `Criteria met:` line it already carries (the one printed before `gh pr create`, or a reused body's). No
+    `gh pr merge` is run on the strength of the failed call. Outside the extra review round the run ends with the
+    `Stopped: verdict.sh could not run: ...` line above. In the extra review round the call is made at the round's
+    step 3, after the push and before the body is built again; when it cannot run, is denied or exits other than 0, the
+    round does not finish: its `Stopped: verdict.sh could not run: <the first line of its answer, or "exit <c>">` line,
+    then the does-not-finish line with the reason `verdict.sh could not run`, read as after a failed `gh pr edit` (the
+    round's work is pushed), and it reports `stopped` to the slot. The body is not rebuilt and no `gh pr edit` runs.
+    In either case the body is not rewritten, and the final message's last line is the body's one line that begins
+    `Criteria met: `, copied unchanged; when the body has none (a body an earlier version wrote, reused at row N1), the
+    line derived as *Before the pull request* says, the command reading
+    `origin/<git.baseBranch>..origin/<branch>` in the main checkout after `git fetch origin`; when that `git log` fails
+    too, the run ends with that command's `Stopped:` line. So the session types no `<k> of <n>` of its own.
 - *Example*: the clean stop of a seven-criterion story after criterion 6 ends with
   `Criteria met: 5 of 7; not met: 4, 7` when criterion 4 was committed not met.
 
