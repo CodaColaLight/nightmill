@@ -171,7 +171,8 @@ differences (step 7 does not run: `/fix all` watches no pull request):
   After the table and the count line, the final message ends with one verdict line per bug that launched its tester
   or its fast lane's agent, in the table's row order, by the rules of "The verdict" (each bug's pull request body has
   its own line):
-  `#<n> Verdict: reproduced <yes | no>, fixed <verified | partial | failed>`. The table's columns do not change.
+  `#<n> Verdict: reproduced <yes | no>, fixed <verified | partial | failed>`: `#<n> ` followed by that bug's line as
+  `verdict.sh --verdict` printed it, unchanged. The table's columns do not change.
 
   `<title>` is without a leading `[Bug] `. A bug stopped by a rebase conflict has `-` in the PR column for every tail
   but `draft`, and counts under `<c> stopped`. "The check of decision 2" is the check of "Freeing the slot once the PR is

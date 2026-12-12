@@ -116,7 +116,8 @@ label `blocked`, `Stopped: limit: <reason>. Labelled blocked.`; no status is set
    `Fixed by the fixer role on <model>.` (`<model>` is the exact string passed as `model` in the fixer's Agent call),
    and the sections Cause, Fix and How verified, and the `## Review` section of "The code review" (step 5 there).
    **The verdict line** ("The verdict" below) stands directly under `Fixed by the fixer role on <model>.`, or under the
-   `Lane:` line when there is one: `Verdict: reproduced <yes | no>, fixed <verified | partial | failed>`. The body holds
+   `Lane:` line when there is one: `Verdict: reproduced <yes | no>, fixed <verified | partial | failed>`, the line
+   `verdict.sh --verdict ... --pr opened` prints, unchanged, before `gh pr create` (or the draft). The body holds
    exactly one line that begins `Verdict: `; the draft of **A rebase conflict** carries it too.
    How verified is written from the tester's and the fixer's result blocks (the test, the check) and the manual
    steps, and begins with:
@@ -448,13 +449,35 @@ count as the reproduction. A stop after the pull request opened changes nothing 
 the body was built, and check fix rounds (step 7) do not change it. A rebase-conflict tail other than `draft` (push
 rejected, no pull request, abort failed) opens no pull request, so it gives `fixed failed`.
 
+The line is printed by
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/verdict.sh" --verdict --reproduced <yes | no> --fixer <complete | partial | failed | none> --pr <opened | none>`,
+the flags as above (`--fixer none` when no fixer was launched; `--pr opened` for the body of the pull request or the
+draft being opened, `--pr none` for a run that ends without one); its exit 2 means the facts were read wrong: stop
+with its line. It is called once for each body built: before `gh pr create` (or the draft of **A rebase conflict**)
+with `--pr opened`, and once more in the extra review round when one runs; and once with `--pr none` when the run ends
+without a pull request, for the final message. The printed line is data (**Hard rules**): it is copied into the body
+and the final message byte for byte, never typed again, rebuilt or edited. A call that cannot run, is denied, or exits
+with a code this paragraph does not name stops with
+`Stopped: verdict.sh could not run: <the first line of its answer, or "exit <c>">` with the branch and the slot (the
+status In progress before the pull request opened, Review after it; the slot taken; commit, push and open nothing). In
+the extra review round the call is made again at its step 3, after round `<k>`'s fixer result and the push and before
+the body is built again, with `--fixer` that result and `--pr opened`. When it cannot run, is denied or exits other
+than 0, the round does not finish: its `Stopped: verdict.sh could not run: <the first line of its answer, or "exit <c>">`
+line, then the does-not-finish line with the reason `verdict.sh could not run`, read as after a failed `gh pr edit`
+(the round's work is pushed). The body is not rewritten, so it keeps the line it had, and the final message ends with
+that line.
+
 **Where it goes.**
 - *The PR body* (step 6, and the draft of **A rebase conflict**): directly under `Fixed by the fixer role on <model>.`,
   or under the `Lane:` line when there is one; the body holds exactly one line that begins `Verdict: `. "The extra
   review round", step 3, builds the body again with the verdict of that round's fixer.
 - *The final message of one bug*: its last line is the verdict, after every other line: a `Stopped:` line, a
   hand-over, the watch's green or out-of-time line, the messages of **When the rounds are used up** and the
-  after-the-extra-round messages. With a pull request it is the line the body carries at the run's end. A run that
+  after-the-extra-round messages. With a pull request it is the line the body carries at the run's end; without one,
+  the line `verdict.sh --verdict ... --pr none` prints. When `verdict.sh` cannot run before the pull request opens,
+  the `Stopped:` line is followed, as today, by `Verdict: reproduced yes, fixed failed` when the session accepted the
+  tester's or the fast lane's agent's `Result: complete`, else `Verdict: reproduced no, fixed failed`; the session
+  calls `verdict.sh` for it no more, and no pull request exists, so the line decides no merge. A run that
   ends before the tester or the fast lane's agent is launched (a refusal of step 1, a story of step 2, a claim, a take,
   or a model or effort that cannot be used for the first launch) carries no line.
 - *`/fix all`*: each bug's pull request body has its own line; the final message ends with the `#<n> Verdict: ...`

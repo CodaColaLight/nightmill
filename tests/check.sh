@@ -154,6 +154,7 @@ add bash smoke-strays.sh
 add bash smoke-template-board.sh
 add bash smoke-tester-files.sh
 add bash smoke-validate.sh alone
+add bash smoke-verdict.sh
 add bash smoke-watch-checks.sh
 add bash test-approval.sh
 add bash test-baseconfig-pathconv.sh
@@ -269,9 +270,9 @@ map scripts/control.* smoke-control.sh,test-lint-pipefail.sh,test-script-modes.s
 map scripts/dashboard.* smoke-dashboard.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
 map scripts/drive.* test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,smoke-drive.sh,test-script-help.sh,test-gh-bounded.sh,test-pick-calls.sh
 map scripts/gate.* test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,smoke-gate.sh,test-script-help.sh,test-gh-bounded.sh,smoke-flow.sh,smoke-step.sh,smoke-pick.sh,smoke-watch-checks.sh
-map scripts/guard.* test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,smoke-guard.sh,test-guard-rules.sh,test-gh-timeout.sh,test-gh-bounded.sh,smoke-flow.sh
+map scripts/guard.* test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,smoke-guard.sh,smoke-verdict.sh,test-guard-rules.sh,test-gh-timeout.sh,test-gh-bounded.sh,smoke-flow.sh
 map scripts/history.* test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,smoke-drive.sh,smoke-history.sh,test-script-help.sh,test-gh-bounded.sh
-map scripts/lib/baseconfig.sh test-baseconfig-pathconv.sh,smoke-resume.sh
+map scripts/lib/baseconfig.sh test-baseconfig-pathconv.sh,smoke-resume.sh,smoke-verdict.sh
 map scripts/lib/json.awk smoke-json.sh,smoke-resume.sh
 map scripts/lib/json.sh smoke-json.sh,smoke-slot.sh,smoke-status.sh,smoke-dashboard.sh,smoke-panel.sh,test-json-bom.sh,test-json-speed.sh,smoke-history.sh,test-baseconfig-pathconv.sh,smoke-resume.sh
 map scripts/lib/ledger.sh smoke-history.sh
@@ -297,8 +298,9 @@ map scripts/status.* smoke-status.sh,smoke-dashboard.sh,test-lint-pipefail.sh,te
 map scripts/step.* smoke-step.sh,smoke-flow.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh,smoke-watch-checks.sh
 map scripts/strays.* smoke-strays.sh,smoke-room.sh,smoke-status.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
 map scripts/template-board.* smoke-template-board.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
-map scripts/tester-files.* smoke-tester-files.sh,test-tester-files-calls.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh
+map scripts/tester-files.* smoke-tester-files.sh,smoke-verdict.sh,test-tester-files-calls.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh
 map scripts/validate-config.* smoke-validate.sh,smoke-models.sh,test-lint-pipefail.sh,test-json-bom.sh,test-script-modes.sh,test-mktemp-template.sh,test-board-listing.sh,test-script-help.sh,test-gh-bounded.sh
+map scripts/verdict.* smoke-verdict.sh,test-verdict-lines.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh
 map scripts/watch-checks.* smoke-watch-checks.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
 map skills/* test-script-modes.sh,test-watch-checks.sh,test-guard-rules.sh,claude plugin validate,claude plugin test,smoke-flow.sh
 map skills/bug/* test-bug-skill.sh,test-skill-config-fallback.sh,test-decision-dialogs.sh

@@ -1,6 +1,6 @@
 # Iteration 118: one command, scripts/verdict.sh, checks a checkpoint and prints the criteria line and the verdict line
 
-Status: draft, awaiting approval (#545)
+Status: delivered in iteration 118 (PR #607)
 
 Story #545 of epic #533 (reducing the tokens spent), after #540 to #544 (iterations 113 to 117). Today three steps that
 end in a line the guard or a stop depends on are done by the session in prose. After each criterion launch of `/next`

@@ -34,6 +34,12 @@ before() {
   [ "$oa" -lt "$ob" ] || bad "$label: '$a' is not before '$b'"
 }
 
+lacks() {
+  local label=$1 t=$2 s=$3
+  [ -n "$t" ] || { bad "$label: text is empty"; return; }
+  case "$t" in *"$s"*) bad "$label: must not hold: $s" ;; esac
+}
+
 has() {
   local label=$1 t=$2 s=$3
   [ -n "$t" ] || { bad "$label: text is empty"; return; }
@@ -62,6 +68,10 @@ fix6=$(join "$(region "$F" '6. **Push, then open a PR.**' '7. **Watch the checks
 next7=$(join "$(region "$N" '7. Enable auto-merge' '## Reporting the steps')")
 n1=$(join "$(region skills/next/resume.md '| N1 |' '| N2a |')")  # iteration 110 (#537): the table of rows is in a reference file
 fixbatch=$(join "$(cat skills/fix/batch.md 2>/dev/null)")
+fixverdict=$(join "$(region "$F" '## The verdict' "## The tester's files")")
+fixwhere=$(join "$(region "$F" '**Where it goes.**' "## The tester's files")")
+nextwhere=$(join "$(region "$N" '**Where it goes.**' "## The tester's files")")
+nextcheckpoints=$(join "$(region "$N" '## The checkpoints' '## The criteria line')")
 ci=$(join "$(region "$CI" '## CI and merging' '**Watching the checks.**')")
 hard=$(join "$(region "$W" '## Hard rules' '## ZZZ-no-such-heading')")
 
@@ -103,16 +113,69 @@ has "fix batch" "$fixbatch" '#<n> Verdict: reproduced <yes | no>, fixed <verifie
 has "fix step 6" "$fix6" 'directly under'
 before "fix step 6: the Fixed by line before the verdict line" "$fix6" 'Fixed by the fixer role on <model>.' 'Verdict: reproduced'
 has "fix" "$fix" 'its last line is the verdict'
+# iteration 118 (#545): the line is printed by scripts/verdict.sh and copied unchanged
+has "fix" "$fix" 'scripts/verdict.sh" --verdict --reproduced <yes | no> --fixer <complete | partial | failed | none> --pr <opened | none>'
+has "fix step 6" "$fix6" 'unchanged'
+has "fix the verdict" "$fixverdict" 'It is called once for each body built'
+has "fix the verdict" "$fixverdict" 'In the extra review round the call is made again at its step 3'
+has "fix the verdict" "$fixverdict" 'the round does not finish'
+has "fix the verdict" "$fixverdict" 'The body is not rewritten, so it keeps the line it had'
+has "fix where it goes" "$fixwhere" 'cannot run before the pull request opens'
+has "fix where it goes" "$fixwhere" 'line is followed, as today, by'
+has "fix where it goes" "$fixwhere" "when the session accepted the tester's or the fast lane's agent's"
 
 echo "== the criteria line of /next"
 has "next" "$next" 'Criteria met: <k> of <n>'
 has "next" "$next" 'Criteria met: <k> of <n>; not met: <j>, <j>'
 has "next" "$next" 'Criteria met: <k> of <n> in part <p> of <m>'
 has "next" "$next" 'Criteria met: 0 of 0 in part <p> of <m>'
-has "next" "$next" 'git log --reverse --format=%s origin/<git.baseBranch>..origin/<branch>'
-has "next" "$next" 'log --reverse --format=%s origin/<git.baseBranch>..HEAD'
-has "next" "$next" 'A criterion of the run with no matching subject is not met'
+has "next" "$next" 'scripts/verdict.sh" --criteria --dir <slot path> --iteration <N> --of <c>'
+has "next" "$next" '--head refs/remotes/origin/<branch>'
+has "next" "$next" '^Iteration <N>: criterion ([1-9][0-9]*) of ([1-9][0-9]*)( not met)?: '
+has "next row N1" "$n1" 'verdict.sh --criteria --dir <main checkout> --head refs/remotes/origin/<branch>'
+lacks "next row N1" "$n1" 'git log --reverse --format=%s origin/<git.baseBranch>..origin/<branch>'
+has "next where it goes" "$nextwhere" 'cannot run before the pull request opens'
+has "next where it goes" "$nextwhere" 'line is followed, as today, by the line derived by the session from'
+has "next where it goes" "$nextwhere" 'git -C <slot path> log --reverse --format=%s origin/<git.baseBranch>..HEAD'
 has "next" "$next" 'its last line is the line'
+
+echo "== the checkpoint is checked by the command"
+has "next checkpoints" "$nextcheckpoints" 'scripts/verdict.sh" --checkpoint --dir <slot path> --issue <issue> --iteration <N> --criterion <k> --of <c> --text "<text>" --base <round base> --result <complete | partial>'
+has "next checkpoints" "$nextcheckpoints" 'pass<TAB>none'
+lacks "next checkpoints" "$nextcheckpoints" 'log --format=%s <round base>..HEAD'
+
+echo "== the command only reads"
+V=scripts/verdict.sh
+if [ ! -f "$V" ]; then
+  bad "scripts/verdict.sh does not exist"
+else
+  # a call of git with one of the changing subcommands, a call of gh, a mention of slot.sh; a comment line is skipped
+  # (the words alone would also match the message "does not name a commit")
+  re_git='(^|[^A-Za-z_-])git( +-C +[^ ]+)? +(push|fetch|commit|add|stash|reset|switch|checkout)( |$)'
+  re_gh='(^|[ ;|&("])gh( |$)'
+  re_slot='slot\.sh'
+  scan() { # scan <file> <pattern>: the pattern matches a line that is not a comment
+    local f=$1 re=$2 line
+    while IFS= read -r line || [ -n "$line" ]; do
+      case "$line" in [[:space:]]*'#'*|'#'*) continue ;; esac
+      [[ $line =~ $re ]] && return 0
+    done < "$f"
+    return 1
+  }
+  tmpd=$(mktemp -d "${TMPDIR:-/tmp}/nm-verdict-lines.XXXXXX")
+  for case_ in 'git push|git -C "$d" push origin x' 'fetch|git -C "$d" fetch origin' 'commit|git -C "$d" commit -m x' \
+               'add|git -C "$d" add -A' 'stash|git -C "$d" stash' 'reset|git -C "$d" reset --hard' \
+               'switch|git -C "$d" switch x' 'checkout|git -C "$d" checkout x' 'gh|gh pr view 1' 'slot.sh|bash slot.sh --x'; do
+    name=${case_%%|*}
+    line=${case_#*|}
+    case "$name" in gh) re=$re_gh ;; slot.sh) re=$re_slot ;; *) re=$re_git ;; esac
+    scan "$V" "$re" && bad "scripts/verdict.sh holds: $name"
+    # the break case: the same scan finds the call in a copy that has it
+    { cat "$V"; printf '%s\n' "$line"; } > "$tmpd/copy.sh"
+    scan "$tmpd/copy.sh" "$re" || bad "break case: the scan does not find '$name' in a copy that has it"
+  done
+  rm -rf "$tmpd"
+fi
 
 echo "== only a full verdict auto-merges"
 fixw='Auto-merge is not enabled: the fix is not verified (see the Verdict line).'

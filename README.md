@@ -77,6 +77,7 @@ not a conversation.
 | `scripts/watch-checks.sh` | Watches a pull request's checks in one call: the gate and the slot's report first, then `gh pr checks` until green, red, its own limit (call again with the start it printed) or the bound `review.watchChecksMinutes`; a red check comes with the failing job and the end of its log (at most 200 lines, 16000 bytes, control characters removed); a rate limit or a failed call is said as such. Keeps the slot's report time fresh while it waits. |
 | `scripts/resume.sh` | Read-only: where a run of /next or /spec resumes. From the story's pull requests, branch, slot, tree, commits, stash and spec file it prints the resume line, a refusal or a state the table does not know, the rows that decided, the facts of the next step and the evidence it read. Changes nothing. |
 | `scripts/tester-files.sh` | The tester's files of a run, one call each: --record keeps each file's content in git's object store and a record in the checkout's git folder, which a resumed run reads back (--list); --check names the files changed since and prints nothing when none did; --restore takes the round's commits back and writes the tester's text back into the changed files, leaving every other file as it is. |
+| `scripts/verdict.sh` | The lines the guard reads, from code: --checkpoint checks a checkpoint commit (one commit with the criterion's message, a tree with only the tester's files) and prints pass or the rule that failed; --criteria prints the Criteria met line of a story's branch from its checkpoint commits; --verdict prints the Verdict line of a bug from the run's reproduction, fixer result and pull request. Changes nothing. |
 | `scripts/status.sh` | Read-only: the table behind `/nightmill:status`, also as `--porcelain` or `--json`. |
 | `scripts/models.sh` | Read-only: the table behind `/nightmill:models`. |
 | `scripts/parts.sh` | Read-only: `--spec <file>` lists the pull requests of a story delivered in several (the spec's `## Pull requests`); `--scan --issue N` finds a closing keyword next to #N in a pull request's title, body and commit messages. No network, no file written. |
@@ -178,11 +179,11 @@ pull request. So `/init` has a second plan line, **Run permissions**, that adds 
   subcommands `/next`, `/fix` and their agents run there (status, diff, log, add, commit, stash, the
   `reset --mixed` form of the fast lane, the rebase and its abort, the merge of the base and its abort, and a push
   with the spec, feature or fix prefix).
-- **Twelve scripts** at the plugin's folder, `slot`, `room`, `gate`, `validate-config`, `status`, `parts`, `approval`, `step`, `pick`, `watch-checks`, `resume` and `tester-files`, in the bash form, and the
+- **Thirteen scripts** at the plugin's folder, `slot`, `room`, `gate`, `validate-config`, `status`, `parts`, `approval`, `step`, `pick`, `watch-checks`, `resume`, `tester-files` and `verdict`, in the bash form, and the
   quick check (`<verification.check> --quick`). The full and the affected check in a slot are written as
   `bash "<plugin>/scripts/slot.sh" --run-check --slot <n> [--affected] --quiet` and so fall under the slot script's rule.
 
-That makes `32 + 20 × worktrees.slots` rules (72 for 2 slots) and one directory. The skills write each of those
+That makes `33 + 20 × worktrees.slots` rules (73 for 2 slots) and one directory. The skills write each of those
 commands in exactly one form, because a rule matches only the text that is typed: in a slot always
 `git -C <absolute slot path> ...`, the quick check as `cd <absolute slot path> && <verification.check> --quick`, the
 full and the affected check as `bash "<plugin>/scripts/slot.sh" --run-check --slot <n> [--affected] --quiet`.
@@ -206,6 +207,7 @@ full and the affected check as `bash "<plugin>/scripts/slot.sh" --run-check --sl
   auto-merge still merges a green pull request.
   Until `/init` runs again after the upgrade to the version of iteration 116, every resume call prompts in an interactive session and is denied in a headless run, where the skill stops with `Stopped: resume.sh could not run: ...` before any change.
   Until `/init` runs again after the upgrade to the version of iteration 117, every call of `tester-files.sh` prompts in an interactive session and is denied in a headless run, where the skill stops after the tester's first result with `Stopped: tester-files.sh could not run: ...`, the status In progress and the slot taken.
+  Until `/init` runs again after the upgrade to the version of iteration 118, every call of `verdict.sh` prompts in an interactive session and is denied in a headless run, where the skill stops with `Stopped: verdict.sh could not run: ...`, the status In progress and the slot taken.
 - **Taking it back:** delete the entries from `.claude/settings.local.json`.
 - **Headless runs:** how to start a run without a terminal is in [Running unattended](#running-unattended) (#160).
 
@@ -611,14 +613,14 @@ Before the implementer starts, `/next` has a `tester` subagent on its configured
 least one test for every acceptance criterion from the approved spec into the slot, uncommitted, and run them to see
 them fail for the missing behaviour; it writes only test files and fixtures, and the session stops when it leaves
 anything else. The implementer then makes those tests pass and commits them with the code, one acceptance criterion at a time, each
-on a green check, and the session pushes each such checkpoint before the pull request. The pull request's How verified names the tester's model and which test covers which criterion. `/next` ends its final message and puts in the pull request body one line, `Criteria met: <k> of <n>` (with `; not met: <j>, <j>` naming the criteria not met), derived from the checkpoint commits on the branch; only `<n> of <n>` is auto-merged.
+on a green check, and the session pushes each such checkpoint before the pull request. The pull request's How verified names the tester's model and which test covers which criterion. `/next` ends its final message and puts in the pull request body one line, `Criteria met: <k> of <n>` (with `; not met: <j>, <j>` naming the criteria not met), derived from the checkpoint commits on the branch and printed by `scripts/verdict.sh`; only `<n> of <n>` is auto-merged.
 
 `/fix` does the same before the fixer: the `tester` writes a regression test from the bug report into the slot,
 uncommitted, and runs it to see it fail for the reason the report gives. A bug it cannot reproduce stops the run before
 any fixer starts (in `/fix all` the bug is skipped). The fixer then makes the test pass and commits it with the fix once
 the check is green; the pull request's How verified names the tester's model and shows the test. `/fix` ends its
 final message and puts in the pull request body one line, `Verdict: reproduced <yes | no>, fixed <verified | partial |
-failed>`, derived from the tester's reproduction and the fixer's result; only `fixed verified` is auto-merged.
+failed>`, derived from the tester's reproduction and the fixer's result and printed by `scripts/verdict.sh`; only `fixed verified` is auto-merged.
 
 The implementer and the fixer may not edit or delete the tester's files; they add tests of their own only in other
 files. After each of their results the session compares every tester file with what the tester left
@@ -1381,6 +1383,7 @@ bash tests/smoke-pick.sh   # pick.sh: the pick and the claim of an issue against
 bash tests/smoke-watch-checks.sh   # watch-checks.sh: the watch of a pull request's checks against a fake gh
 bash tests/smoke-resume.sh   # resume.sh: where a run resumes, against a fake gh, changing nothing
 bash tests/smoke-tester-files.sh   # tester-files.sh: record, check, restore and list in a throwaway repository
+bash tests/smoke-verdict.sh   # verdict.sh: the checkpoint check, the criteria line and the verdict line in a throwaway repository, and the guard's answer to each line
 bash tests/smoke-history.sh # history.sh: metrics from a fixture ledger and a fake gh
 bash tests/smoke-retro.sh  # retro.sh against fixtures, a fixture ledger and a fake gh
 bash tests/smoke-flow.sh   # one pass through the eight statuses: the skills' gh commands, the guard, gate, slot and status against a fake board
