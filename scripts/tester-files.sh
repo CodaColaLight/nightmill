@@ -114,7 +114,13 @@ if [ -z "$G_OUT" ]; then
 fi
 branch=$G_OUT
 G rev-parse --path-format=absolute --git-path nightmill
-[ "$G_RC" = 0 ] && [ -n "$G_OUT" ] || git_failed rev-parse
+[ "$G_RC" = 0 ] || git_failed rev-parse
+# one line that is an absolute path (/..., C:/... or C:\...); a git older than 2.31 echoes the option instead
+case "$G_OUT" in
+  *$'\n'*) git_failed rev-parse ;;
+  /*|[A-Za-z]:/*|[A-Za-z]:\\*) ;;
+  *) git_failed rev-parse ;;
+esac
 recdir=$G_OUT
 recfile="$recdir/tester-files-$issue.tsv"
 header="nightmill tester files 1${TAB}${issue}${TAB}"
