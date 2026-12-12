@@ -77,6 +77,7 @@ not a conversation.
 | `scripts/watch-checks.sh` | Watches a pull request's checks in one call: the gate and the slot's report first, then `gh pr checks` until green, red, its own limit (call again with the start it printed) or the bound `review.watchChecksMinutes`; a red check comes with the failing job and the end of its log (at most 200 lines, 16000 bytes, control characters removed); a rate limit or a failed call is said as such. Keeps the slot's report time fresh while it waits. |
 | `scripts/resume.sh` | Read-only: where a run of /next or /spec resumes. From the story's pull requests, branch, slot, tree, commits, stash and spec file it prints the resume line, a refusal or a state the table does not know, the rows that decided, the facts of the next step and the evidence it read. Changes nothing. |
 | `scripts/tester-files.sh` | The tester's files of a run, one call each: --record keeps each file's content in git's object store and a record in the checkout's git folder, which a resumed run reads back (--list); --check names the files changed since and prints nothing when none did; --restore takes the round's commits back and writes the tester's text back into the changed files, leaving every other file as it is. |
+| `scripts/verdict.sh` | The lines the guard reads, from code: --checkpoint checks a checkpoint commit (one commit with the criterion's message, a tree with only the tester's files) and prints pass or the rule that failed; --criteria prints the Criteria met line of a story's branch from its checkpoint commits; --verdict prints the Verdict line of a bug from the run's reproduction, fixer result and pull request. Changes nothing. |
 | `scripts/status.sh` | Read-only: the table behind `/nightmill:status`, also as `--porcelain` or `--json`. |
 | `scripts/models.sh` | Read-only: the table behind `/nightmill:models`. |
 | `scripts/parts.sh` | Read-only: `--spec <file>` lists the pull requests of a story delivered in several (the spec's `## Pull requests`); `--scan --issue N` finds a closing keyword next to #N in a pull request's title, body and commit messages. No network, no file written. |
@@ -1381,6 +1382,7 @@ bash tests/smoke-pick.sh   # pick.sh: the pick and the claim of an issue against
 bash tests/smoke-watch-checks.sh   # watch-checks.sh: the watch of a pull request's checks against a fake gh
 bash tests/smoke-resume.sh   # resume.sh: where a run resumes, against a fake gh, changing nothing
 bash tests/smoke-tester-files.sh   # tester-files.sh: record, check, restore and list in a throwaway repository
+bash tests/smoke-verdict.sh   # verdict.sh: the checkpoint check, the criteria line and the verdict line in a throwaway repository, and the guard's answer to each line
 bash tests/smoke-history.sh # history.sh: metrics from a fixture ledger and a fake gh
 bash tests/smoke-retro.sh  # retro.sh against fixtures, a fixture ledger and a fake gh
 bash tests/smoke-flow.sh   # one pass through the eight statuses: the skills' gh commands, the guard, gate, slot and status against a fake board
