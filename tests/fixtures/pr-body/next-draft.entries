@@ -1,0 +1,19 @@
+draft Auto-merge is not enabled: rebasing feat/119-x on origin/main conflicts in src/x.sh; the rebase was aborted, so this draft is not rebased and nothing was resolved.
+model-tester opus
+model-implementer sonnet
+model-reviewer opus
+tester-criteria 1. Adds the flag -> test_adds_flag (tests/a.test.sh)
+tester-criteria 2. Reads the file -> test_reads_file (tests/a.test.sh)
+tester-criteria 3. Names the key -> test_names_key (tests/b.test.sh)
+tester-failing test_adds_flag: fails: the flag is missing
+tester-failing test_reads_file: fails: the file is not read
+tester-failing test_names_key: fails: the key has no name
+implementer-criterion 1 complete: Adds the flag in src/x.sh
+implementer-criterion 2 complete: Reads the file in src/x.sh
+implementer-criterion 3 complete: Names the key in src/y.sh
+implementer-tests tests/a.test.sh and tests/b.test.sh pass
+check bash tests/check.sh: green
+manual done ran the flag by hand
+review 0 Review: no findings
+review 0 Blocking: 0
+review 0 Advisory: 0

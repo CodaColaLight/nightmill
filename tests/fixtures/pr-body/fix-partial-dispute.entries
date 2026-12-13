@@ -1,0 +1,22 @@
+model-tester opus
+model-fixer sonnet
+model-reviewer opus
+cause The loop in src/x.sh stops one short.
+fix The bound in src/x.sh is now inclusive.
+check bash tests/check.sh: green
+manual done ran src/x.sh by hand
+reproduced yes
+tester-criteria 1. The count is three -> test_count_is_three (tests/bug.test.sh)
+tester-failing test_count_is_three: fails: the count is two
+fixer-result partial
+round 1
+revised 1 test_count_is_three (tests/bug.test.sh): the expected count is three
+answer 1 test_count_is_three still fails for the right reason
+review 0 Review: no findings
+review 0 Blocking: 0
+review 0 Advisory: 0
+review 1 Review: no findings
+review 1 Blocking: 0
+review 1 Advisory: 0
+dispute tests/bug.test.sh: test_count_is_three: the count depends on the clock; tester: stands: the clock is fixed in the test
+dispute-committed tests/bug.test.sh

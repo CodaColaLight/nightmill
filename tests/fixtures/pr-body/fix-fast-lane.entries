@@ -1,0 +1,10 @@
+lane Lane: fast (review.fastLane): one fixer wrote the regression test and the fix; no tester and no code review.
+model-fixer sonnet
+fast-test test_count_is_three (tests/fast.test.sh): fails: the count is two
+fast-test-file tests/fast.test.sh
+cause The loop in src/x.sh stops one short.
+fix The bound in src/x.sh is now inclusive.
+check bash tests/check.sh: green
+manual done ran src/x.sh by hand
+reproduced yes
+fixer-result complete

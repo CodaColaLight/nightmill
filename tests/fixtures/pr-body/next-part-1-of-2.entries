@@ -1,0 +1,17 @@
+title Part 1 of 2: Adds the flag and reads the file (#46)
+model-tester opus
+model-implementer sonnet
+model-reviewer opus
+tester-criteria 1. Adds the flag -> test_adds_flag (tests/a.test.sh)
+tester-criteria 2. Reads the file -> test_reads_file (tests/a.test.sh)
+tester-failing test_adds_flag: fails: the flag is missing
+tester-failing test_reads_file: fails: the file is not read
+implementer-criterion 1 complete: Adds the flag in src/x.sh
+implementer-criterion 2 complete: Reads the file in src/x.sh
+implementer-tests tests/a.test.sh and tests/b.test.sh pass
+check bash tests/check.sh: green
+manual done ran the flag by hand
+review 0 Review: findings
+review 0 Blocking: 0
+review 0 Advisory: 1
+review 0 - advisory a.sh:3 the name is long

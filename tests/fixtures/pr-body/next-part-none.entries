@@ -1,0 +1,8 @@
+title Part 1 of 2: Prepares the fixtures (#46)
+model-implementer sonnet
+model-reviewer opus
+check bash tests/check.sh: green
+manual not-needed the part changes no behaviour
+review 0 Review: no findings
+review 0 Blocking: 0
+review 0 Advisory: 0
