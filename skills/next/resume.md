@@ -29,6 +29,10 @@ switches to the existing local branch); with `branch <branch> origin`, first `gi
 `Behind: ` line of that take is passed on as **A take behind the base** in **Parallel work** (`workflow` skill) says.
 With `slot no slots`, the session's checkout is switched to it (`git switch <branch>`, the tree clean). Right after, report the step
 `resumed` (role `session`) to the slot, so that it shows `running` again; from there every step is reported as today.
+Then start the run's results file again ("The results file" in SKILL.md):
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --start --dir <slot path> --issue <issue> --skill next --iteration <N> --of <c>`,
+for a part with `--part <k> --parts <m> --list <the part's list>` (without slots `--dir` is the session's checkout); a
+run of an earlier version left no results file this one can use. Row N1 starts nothing and builds no body.
 Then post **the claim comment** (step 5 of **The claim** in the `workflow` skill).
 A take that fails because the branch is checked out elsewhere stops with the take's line, as every failed take does.
 
@@ -49,10 +53,6 @@ A take that fails because the branch is checked out elsewhere stops with the tak
    run)` for the tester's `Criteria` lines; then "The code review" from step 1 and steps 4 to 9. With `criterion -` the
    run resumes at the code review as today.
 
-"How verified"
-begins with the block below, with "at the code review" replaced by "at criterion <k'> of <c>", and the line under
-`Closes #<issue>` is
-`Written by the implementer role on <model>, criteria before <k'> in an earlier run that stopped at a checkpoint.`
 
 **The tester's files in a resumed run** (N9, and the check fix round of N1). First the earlier run's record:
 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/tester-files.sh" --list --dir <slot path> --issue <issue>`.
@@ -69,16 +69,20 @@ From there they are guarded as today: nothing is checked before the first launch
 the producer's first result, and no stop and no hand-over is added (in N1's check fix round neither). The code
 review's prompt gives `committed` and `not committed` from `--list` ("The code review", step 3). The record holds
 files, not the tester's `Criteria` and `Failing` lines. Without slots `<slot path>` is the session's checkout, as
-everywhere in the file. "How
-verified" begins, instead of the tester's block, with:
+everywhere in the file.
+
+**The results of a resumed run** (N9). Once its `<tester files>` are taken, the run adds in one call where it resumed
+(`resumed <k'>` with a `criterion` line, `resumed review` with `criterion -`), one `resumed-test` line per path of
+`<tester files>`, the tests on the branch, and one `resumed-stash` line per stash entry whose message is
+`Unmet tests for #<issue>: <title>` (`git stash list`; it is not popped, and the final message names it too):
 
 ```
-Resumed by /next at the code review; the earlier run's tester result is not known. Tests on the branch:
-- <path>, one per line
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --add --dir <slot path> --issue <issue> <<'NIGHTMILL_RESULTS_EOF'
+resumed <review | k'>
+resumed-test <path>
+resumed-stash Unmet tests for #<issue>: <title>
+NIGHTMILL_RESULTS_EOF
 ```
 
-and the line under `Closes #<issue>` is `Written by the implementer role in an earlier run that did not finish; resumed by /next at the code review.`,
-followed by `Fix rounds by the implementer role on <model>.` when this run launched the implementer. A stash entry whose
-message is `Unmet tests for #<issue>: <title>` (`git stash list`) is named in the final message and in "How verified" as
-`- set aside by an earlier run: stash "<message>"`; it is not popped.
-
+The tester's keys are not added by such a run (no tester ran in it); the build writes the author line and the opening
+of "How verified" of a resumed run from these entries.

@@ -63,6 +63,39 @@ findings format, the rounds and the pairing rule are in **Findings and fix round
    findings, while fewer than `review.maxFixRounds` fix rounds have been used (a dispute exchange, an undone round and a
    round for test findings count too), sort the blocking lines. A blocking line is a test finding when its text begins with `test: `, whatever file it names;
    every other blocking line is a code finding. A test finding with the same file and text as one the tester answered `stands:` earlier in this run is not sent to the tester again; it stays open.
+
+   **The results file.** Every block read here (the first review, every review after a fix round, the extra round's
+   included; not the review of a check fix round) goes to the results file first, in one call: one `review` line per
+   line of the block from its `Review:` line on, `<k>` the fix round before the review (0 for the first review), and,
+   with the run's first review, `model-reviewer`, the exact string passed as `model` in the code reviewer's Agent call:
+
+   ```
+   bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --add --dir <slot path> --issue <issue> <<'NIGHTMILL_RESULTS_EOF'
+   model-reviewer <the model passed in the code reviewer's Agent call>
+   review <k> <one line of the block, as the reviewer wrote it>
+   NIGHTMILL_RESULTS_EOF
+   ```
+
+   When fix round `<k>` begins, at its first launch (the tester's for test findings, else the <producer>'s; also a
+   dispute exchange and the relaunch after an undone round of "The tester's files", rules 5 and 4, and the extra review
+   round), add `round <k>` and one `sent` line per blocking line the round passes on (to the tester or to the
+   <producer>, as the reviewer wrote it; a dispute exchange passes none), in one call:
+
+   ```
+   bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --add --dir <slot path> --issue <issue> <<'NIGHTMILL_RESULTS_EOF'
+   round <k>
+   sent <k> <the blocking line, beginning "- blocking ">
+   NIGHTMILL_RESULTS_EOF
+   ```
+
+   After the tester's result for test findings is checked (below), add one `answer` line per `Answers` line:
+
+   ```
+   bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --add --dir <slot path> --issue <issue> <<'NIGHTMILL_RESULTS_EOF'
+   answer <k> <one Answers line of the tester, as it wrote it>
+   NIGHTMILL_RESULTS_EOF
+   ```
+
    Then fix round k:
    - **Test findings first.** With test findings to send: report `test-finding-<k>` and count the agents as for a
      dispute launch. Then check the room on the machine (**Parallel work** in the `workflow` skill). Record
@@ -152,13 +185,12 @@ findings format, the rounds and the pairing rule are in **Findings and fix round
    A revised or new test is in its file, uncommitted; a test that stands is unchanged. Make them pass without changing
    them, run the check, commit. If you believe a test is wrong, report it under Disputes.
    ```
-5. **After the last review: the `## Review` section.** Build the section that **Findings and fix rounds** describes
-   (the paragraph "The pull request" of the `workflow` [[implementer: skill) || fixer: skill, with
-   `Author: <producer> role on <model>`)]] from what you held during the run: the blocks of all
-   reviews, the fix rounds used and the models you passed to the Agent calls. `Findings still open` are those of the
+5. **After the last review: the `## Review` section.** The build of `pr-body.sh` writes the section that **Findings
+   and fix rounds** describes (the paragraph "The pull request" of the `workflow` [[implementer: skill) || fixer: skill,
+   with `Author: <producer> role on <model>`)]] from the `review`, `round` and `sent` entries and the models of the
+   results file. `Findings still open` are those of the
    last review, as the reviewer wrote them; `Findings fixed` are the blocking findings sent back in an earlier round
-   and not repeated in the last review with the same file and text. Put the section after "How verified" and remove
-   nothing else from the body. When the last review has a blocking finding, do **not** enable auto-merge and say, where
+   and not repeated in the last review with the same file and text. The section comes after "How verified". When the last review has a blocking finding, do **not** enable auto-merge and say, where
    step [[implementer: 7 || fixer: 6]] says why auto-merge was withheld,
    `Auto-merge is not enabled: blocking review findings are still open (see Review).`
    Otherwise the rule of step [[implementer: 7 || fixer: 6]] decides, unchanged. Your final message to the maintainer

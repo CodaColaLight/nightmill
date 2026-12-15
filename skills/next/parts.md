@@ -20,9 +20,12 @@ Without the section the story is one pull request and nothing here applies.
   one pull request has `Closes #<issue>`, the line `Part of #<issue> (part <k> of <m>).`; the lines under it are as
   today. Its title, body and commit messages hold no closing keyword (close, closes, closed, fix, fixes, fixed,
   resolve, resolves, resolved) next to the issue number: GitHub would close the issue at the merge.
-- **The scan**, for a part that is not the last, after the push of step 5 and before `gh pr create`. The session writes
-  no file for it (no `mktemp`, nothing under `$TMPDIR` or outside the project directory); it runs one command with a
-  quoted here-document holding the title on its first line and the body after it:
+- **The scan**, for a part that is not the last, after the push of step 5 and before `gh pr create`, is the build's:
+  `pr-body.sh --build` of step 6 runs `parts.sh --scan` on the `title` entry, the body it built and the commits
+  `origin/<git.baseBranch>..HEAD` before it writes the body, and its exit 1 prints the scan's hit lines and writes no
+  body. A reused open part pull request (row N1) and the commits of a check fix round are scanned by the session. For
+  N1 it writes no file (no `mktemp`, nothing under `$TMPDIR` or outside the project directory); it runs one command with
+  a quoted here-document holding the title on its first line and the body after it:
 
   ```
   bash "${CLAUDE_PLUGIN_ROOT}/scripts/parts.sh" --scan --issue <issue> --pr - --commits <slot path> origin/<git.baseBranch>..HEAD <<'NIGHTMILL_PR_EOF'
@@ -31,14 +34,13 @@ Without the section the story is one pull request and nothing here applies.
   NIGHTMILL_PR_EOF
   ```
 
-  (without slots the checkout's absolute path for `<slot path>`). `gh pr create` then gets the same body from a quoted
-  here-document with `--body-file -`. A body with a line equal to `NIGHTMILL_PR_EOF` stops the run as exit 2 below
-  (`the body has a line NIGHTMILL_PR_EOF`). A reused open part pull request (row N1) is scanned before step 7, its
-  title and body read by `gh pr view <pr> --json title,body` and passed the same way. Exit 1 stops the run with the
-  first hit line's `<where>` and `<text>`:
+  (without slots the checkout's absolute path for `<slot path>`). A body with a line equal to `NIGHTMILL_PR_EOF` stops
+  the run as exit 2 below (`the body has a line NIGHTMILL_PR_EOF`). The reused open part pull request is scanned before
+  step 7, its title and body read by `gh pr view <pr> --json title,body` and passed this way. Exit 1 of the scan, or of
+  the build, stops the run with the first hit line's `<where>` and `<text>`:
   `Stopped: part <k> of <m> of #<issue> must not close it, but <where> says "<text>". <Nothing was opened | Auto-merge was not enabled>; the status of #<issue> is In progress and the slot is taken.`
   (`Nothing was opened` before `gh pr create`, `Auto-merge was not enabled` for a reused one; report `stopped`). Exit 2
-  stops with
+  of the scan stops with
   `Stopped: the closing keywords of part <k> of <m> could not be checked: <its standard error on one line>. <Nothing was opened | Auto-merge was not enabled>; the status of #<issue> is In progress and the slot is taken.`
   The last part is not scanned. A check fix round of a part that is not the last scans its commits before its push
   (step 9).

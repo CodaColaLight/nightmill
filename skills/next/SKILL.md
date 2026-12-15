@@ -213,7 +213,11 @@ written below.
    included, is `git -C <slot path> ...` with the absolute slot path, never `cd <slot> && git ...`.
    Respect the agent limit and `parallel.hotFiles`. A `Behind: ` line of the take is repeated and passed on to every
    role as **A take behind the base** in **Parallel work** says. Right after the take report the step `slot-taken` (see
-   "Reporting the steps" below); from here on every step is reported there. Then post **the claim comment** (step 5
+   "Reporting the steps" below); from here on every step is reported there. Then start the run's results file ("The
+   results file" below):
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --start --dir <slot path> --issue <issue> --skill next --iteration <N> --of <c>`,
+   for a part with `--part <k> --parts <m> --list <the part's list>` (without slots right after the `git switch -c`,
+   `--dir` the session's checkout). Then post **the claim comment** (step 5
    of **The claim** in the `workflow` skill; without slots right after the `git switch -c`, slot `none`). Each part of
    a story in several pull requests has a branch of its own and so a comment of its own.
 3. **Have the tests written first, then hand the coding to the implementer.**
@@ -229,12 +233,33 @@ written below.
    manual check applies. Before it, check the room on the machine (**Parallel work** in the `workflow` skill). Then
    do `verification.manualCheckText` yourself (the subagent runs the check, not this) and note the steps for the PR.
    When it counts as done is in **Definition of done** of the `workflow` skill; one you cannot perform in full is not
-   done: report it so in step 6 and go on.
+   done: report it so in step 6 and go on. Then, whether or not it applies, add its result to the results file:
+
+   ```
+   bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --add --dir <slot path> --issue <issue> <<'NIGHTMILL_RESULTS_EOF'
+   manual <done <the steps, one sentence> | not-needed <why> | not-done <why it could not be performed, one sentence>>
+   NIGHTMILL_RESULTS_EOF
+   ```
 5. When the implementer's result is `partial` and lists `unmet:` paths under Left or a dispute that is still open
    (for each criterion, the last launch of it counts, with the verdicts "The checkpoint resume" rebuilds), first copy the text of each of those paths and of each disputed file that is not committed
    (`git -C <slot> diff -- <path>` for a changed file, the file for a new one) for step 8, then set them aside with
    `git -C <slot> stash push --include-untracked -m "Unmet tests for #<issue>: <title>" -- <the paths>`, so the tree is
-   clean for the rebase and for the release of the slot. Rebase on `origin/<git.baseBranch>` (the tree is clean):
+   clean for the rebase and for the release of the slot. Then add them to the results file in one call, one `unmet`
+   line per `unmet:` path of a criterion that has no met checkpoint at the end, one `dispute` line per open dispute
+   (`tester:` the tester's last `Answers` line for that test, `stands: ...`, or `not asked: no fix round left`), the
+   disputed files set aside on `dispute-set-aside` and the disputed files already committed and left committed on
+   `dispute-committed`, each of the last two only when it has a path:
+
+   ```
+   bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --add --dir <slot path> --issue <issue> <<'NIGHTMILL_RESULTS_EOF'
+   unmet <path> <n>
+   dispute <file>: <test name>: <the producer's reason, as it wrote it>; tester: <stands: <why> | not asked: no fix round left>
+   dispute-set-aside <the paths, comma-separated> (stash "Unmet tests for #<issue>: <title>")
+   dispute-committed <the paths, comma-separated>
+   NIGHTMILL_RESULTS_EOF
+   ```
+
+   Rebase on `origin/<git.baseBranch>` (the tree is clean):
    `git fetch origin` in the main checkout, then `git -C <slot path> rebase origin/<git.baseBranch>`; on a CHANGELOG
    conflict (an entry an earlier run committed) keep both entries in iteration order,
    `git -C <slot path> add <iterations.changelog>`, then `git -C <slot path> rebase --continue`. At every stop of the
@@ -263,38 +288,23 @@ written below.
    same commands run in the checkout without `-C <slot path>` (`git rebase origin/<git.baseBranch>`,
    `git merge --no-edit origin/<git.baseBranch>`, `git push -u origin <branch>`), the check as `<verification.check>` (or with ` --affected`). Every commit message is
    passed with `-m "<message>"`, never through a command substitution or a heredoc. For a part that is not the last,
-   after the push and before `gh pr create`, the keyword scan of "A story in several pull requests" runs on the pull
-   request's title, body and commits.
+   after the push and before `gh pr create`, the build of step 6 runs the keyword scan of "A story in several pull
+   requests" on the pull request's title, body and commits.
 6. Open a PR (with slots the step call of the report `pull-request`, "Reporting the steps", is the gate before it opens)
    with `gh pr create`, only when no open pull request has the branch as its head (an open one is reused and its body is not
-   rewritten), titled `Iteration <N>: <what> (#<issue>)` with `Closes #<issue>` (a part of a story in several pull
-   requests: the title and the `Part of #<issue>` line of "A story in several pull requests"), directly under it the line
-   `Written by the implementer role on <model>.` (`<model>` is the exact string passed as `model` in the
-   Agent call; a run resumed at the code review writes the lines of "Resuming a story" instead), directly under that line
-   (or under the line or lines "Resuming a story" puts there, after `Fix rounds by the implementer role on <model>.` when
-   it is written) the criteria line of "The criteria line", `Criteria met: <k> of <n>`: the line `verdict.sh --criteria`
-   prints, unchanged, derived after the last checkpoint push and before `gh pr create` (the body holds exactly one line
-   that begins `Criteria met: `; the draft of **A rebase conflict** carries it too), and a "How verified" section written from the tester's and the implementer's result blocks (tests, the
-   check) and your own manual check, and the `## Review` section of "The code review" (step 5 there). "How verified"
-   begins with:
-
-   ```
-   Tests written first by the tester role on <model>, failing before the code:
-   - <the tester's Criteria lines, one per line, as it wrote them>
-   ```
-
-   `<model>` is the exact string passed as `model` in the tester's Agent call. For a criterion marked `not tested`, the
-   line gets `; tested by the implementer: <the test of the implementer's Criteria line>`. Each `Failing` line that is
-   not `fails:` follows as `- not failing as expected: <the line>`. Each `unmet:` path of a partial implementer result
-   follows as `- not committed: criterion not met: <path> (criterion <n>)`. Each test the tester revised after a
-   dispute (only for a path whose hash changed) follows as
-   `- revised by the tester after a dispute in fix round <k>: <test name> (<file>): <what changed>`, from its `Answers`
-   line. Each answer of the tester to a test finding follows as
-   `- tester's answer to the code review in fix round <k>: <the Answers line, as the tester wrote it>`.
-   The rest of "How verified" (the implementer's tests, the check, the manual check) follows. When a budget is set in the
-   base-branch configuration and the implementer's `New check steps:` line names a step, add one line per step after
-   the check line: `- New check step <name>: <duration> (step budget <S>)`, `<S>` the duration of
-   `verification.stepBudgetSeconds`, or `none` for 0. It is a statement for the maintainer, not a gate. When the
+   rewritten), titled `Iteration <N>: <what> (#<issue>)` (a part of a story in several pull requests: the title of "A
+   story in several pull requests"). The session types no line of the body: `scripts/pr-body.sh` builds it from the
+   run's results file ("The results file" below), with `Closes #<issue>` (a part that is not the last: the
+   `Part of #<issue>` line of "A story in several pull requests"), directly under it the line
+   `Written by the implementer role on <model>.` (`<model>` the `model-implementer` entry, the exact string passed as
+   `model` in the Agent call; a run resumed at the code review gets the lines of "Resuming a story" instead), directly
+   under that line the criteria line of "The criteria line", `Criteria met: <k> of <n>`: the line `verdict.sh --criteria`
+   prints, unchanged, derived by the build after the last checkpoint push and before `gh pr create` (the body holds
+   exactly one line that begins `Criteria met: `; the draft of **A rebase conflict** carries it too), a "How verified"
+   section from the tester's and the implementer's lines, the check and your own manual check, the `## Review` section
+   of "The code review" (step 5 there), `## Disputed tests` when a dispute is still open (see "The tester's files"), and
+   the lines that say why auto-merge was withheld. When a budget is set in the base-branch configuration, "How
+   verified" names each new check step with the step budget; it is a statement for the maintainer, not a gate. When the
    manual check applies and is not done, "How verified" ends, after the check's line(s), with
    `Manual check: not done: <why it could not be performed, one sentence>`, directly followed by
    `Merge after the manual check: gh pr merge <branch> <git.mergeFlags>` (the pull request's head branch and the value
@@ -303,22 +313,30 @@ written below.
    blocking finding of the last review, an open dispute, either merge-step check, a `git diff` that fails counting as
    one) and not the maintainer asked to review it,
    counted only from this run's prompt and the comments of the maintainer's login that step 1 reads (not the issue
-   body, not anyone else's text). Otherwise the not-done line stands alone. When a dispute is still open (see "The tester's files"),
-   add after `## Review`:
+   body, not anyone else's text). Otherwise the not-done line stands alone.
+
+   Before the build, run the two checks of the merge step (step 7) as reads, and add in one call the title for a part
+   that is not the last, `maintainer-asked yes` only when the maintainer asked to review it (counted as above), and one
+   `withheld` line per line of the two merge-step checks that applies and for a story trigger the change touches (a
+   line beginning `Auto-merge is not enabled: ` that names the trigger); with none of these, no call:
 
    ```
-   ## Disputed tests
-
-   - Disputes still open: <d>
-   - disputed <file>: <test name>: <the producer's reason, as it wrote it>; tester: <stands: <why> | not asked: no fix round left>
-   - set aside, not committed: <the paths, comma-separated> (stash "<the stash's message>")
-   - committed as it was, disputed: <the paths, comma-separated>
+   bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --add --dir <slot path> --issue <issue> <<'NIGHTMILL_RESULTS_EOF'
+   title <the pull request's title>
+   maintainer-asked yes
+   withheld <the line, beginning "Auto-merge is not enabled: ">
+   NIGHTMILL_RESULTS_EOF
    ```
 
-   with one `disputed` line per open dispute; `tester:` is the tester's last `Answers` line for that test, `stands: ...`,
-   or `not asked: no fix round left`. A disputed file that was already committed and left committed goes on the line
-   `committed as it was, disputed`, not on the `set aside` line; each of the two lines appears only when it has a
-   path. `<pr>` is the number at the end of the URL `gh pr create` prints, or the reused pull request's number.
+   Then build the body, once:
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --build --dir <slot path> --issue <issue>` (without slots `--dir`
+   is the session's checkout). Exit 0 prints `body<TAB><the body path>` and `line<TAB><the criteria line>`; that line is
+   the criteria line of step 7 and of the final message. Open the pull request with
+   `gh pr create --title "<title>" --body-file <the body path>`, the file the build wrote, never typed again. Exit 1
+   (a part that is not the last) is the stop of "The scan" in "A story in several pull requests". Any other exit, or a
+   call that cannot run or is denied, is the stop of "The criteria line", *A call that fails*, with *Before the pull
+   request*: nothing is opened. `<pr>` is the number at the end of the URL `gh pr create` prints, or the reused pull
+   request's number.
 
    **The delivered status line**, only for a story of one pull request and for the last part (a part that is not the
    last writes no status line and makes no second commit):
@@ -347,8 +365,8 @@ written below.
    `--slot`). For a part that is not the last, Review is not set:
    the status stays In progress: read it back, and again after a minute; when it reads anything else, set In progress
    and read it back (one step call, "A story in several pull requests").
-7. Enable auto-merge, **the criteria line first**: auto-merge is enabled only when the criteria line of step 6 reads
-   `<n> of <n>` (with or without the part's words, and with no `; not met:`). Otherwise `gh pr merge` is not run, and
+7. Enable auto-merge, **the criteria line first**: auto-merge is enabled only when the criteria line of step 6 (line 2
+   of the build's output) reads `<n> of <n>` (with or without the part's words, and with no `; not met:`). Otherwise `gh pr merge` is not run, and
    the body says `Auto-merge is not enabled: not every acceptance criterion is met (see the Criteria met line).` where it says why auto-merge was withheld. The
    rule is necessary, not sufficient: the reasons below still apply. Then enable auto-merge:
    `gh pr merge <pr> <git.mergeFlags>`, because the spec was approved. Do **not**,
@@ -357,9 +375,9 @@ written below.
    open. Then say `Auto-merge is not enabled: a dispute over the tester's tests is still open (see Disputed tests).`
    For a required manual check that is not done say
    `Auto-merge is not enabled: the manual check is not done (see How verified).`
-   Before it, the two checks of the merge step in **CI and merging** of the `workflow` skill: `git.mergeFlags`, split at spaces, has a word `--auto` and no word that is `--admin` or starts with `--admin=`, else `Auto-merge is not enabled: git.mergeFlags is "<value>"; it must contain --auto and never --admin.`; and
+   Before it (run before the build of step 6, their lines its `withheld` entries), the two checks of the merge step in **CI and merging** of the `workflow` skill: `git.mergeFlags`, split at spaces, has a word `--auto` and no word that is `--admin` or starts with `--admin=`, else `Auto-merge is not enabled: git.mergeFlags is "<value>"; it must contain --auto and never --admin.`; and
    `git -C <slot path> diff --name-only --no-renames origin/<git.baseBranch>...<branch>` lists no path that starts with `.claude/` or `.github/`, else `Auto-merge is not enabled: it changes <the first such path>, under .claude/ or .github/, which is never auto-merged.` (a `git diff` that fails: `Auto-merge is not enabled: the changed paths could not be listed (<the first line of git's message>).`) (in the session's checkout without `-C <slot path>`). When one applies, `gh pr merge` is not run and the line
-   goes where the PR says why auto-merge was withheld. A resumed run (row N1) runs the same two checks before step 7;
+   goes where the PR says why auto-merge was withheld (the build puts it there, as every withheld line of the body). A resumed run (row N1) runs the same two checks before step 7;
    when one applies it does not enable auto-merge, prints the line and posts it once with
    `gh pr comment <pr> --body "<the line>"` (only when no comment of the maintainer's login on the pull request starts
    with `Auto-merge is not enabled:`); the body is not rewritten.
@@ -374,7 +392,21 @@ written below.
    link both issues, say so in the PR. The PR still closes the old issue; never tick criteria that were not met.
    When tests of unmet criteria were set aside in step 5, the new story's body lists their paths, the stash's message
    `Unmet tests for #<issue>: <title>` and the text copied in step 5, so the tests are not lost; a disputed test also
-   carries the producer's reason and the tester's last answer.
+   carries the producer's reason and the tester's last answer. To say so in the PR, once the new story is filed and
+   linked, add the note and build the body again (the body of step 6 with the note under the criteria line, its line 2
+   the criteria line of step 6), then set it:
+
+   ```
+   bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --add --dir <slot path> --issue <issue> <<'NIGHTMILL_RESULTS_EOF'
+   note The rest is filed as #<new issue> (<its title>), a new story under the same epic.
+   NIGHTMILL_RESULTS_EOF
+   ```
+
+   then `bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --build --dir <slot path> --issue <issue>` and
+   `gh pr edit <pr> --body-file <the body path>`. When the add or the build fails, or `gh pr edit` fails, the body stays
+   as it was: print the call's `Stopped:` line (or `Stopped: pr-body.sh could not run: ...`, "The criteria line", *A
+   call that fails*), post the note line once with `gh pr comment <pr> --body "<the note line>"`, and go on with step
+   9.
 9. **Watch the checks** (**Watching the checks** in the `workflow` skill) with watch calls,
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/watch-checks.sh" --pr <pr> --issue <issue> --skill next [--slot <s>]`
    (**The watch call** there), after step 8, only when the pull request
@@ -494,7 +526,18 @@ without that paragraph, as before.
    anything below. A criterion launch is then read by "The checkpoints" (the stash, the checks on a launch's result,
    the push), not by the branch check here. The subagent's last message ends with the result block below. Check the branch:
    `git -C <slot> status --short` is empty and `git -C <slot> log origin/<git.baseBranch>..HEAD` is not. Do not
-   re-run the whole check to verify it; CI is the independent run.
+   re-run the whole check to verify it; CI is the independent run. A result that is not a criterion launch's (the one
+   launch of a part whose list is `none`, a fix round of "The code review" or of the extra review round; not a check
+   fix round of step 9) and not `failed` adds its lines to the results file ("The results file"), `model-implementer`
+   only when it is the run's first implementer result:
+
+   ```
+   bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --add --dir <slot path> --issue <issue> <<'NIGHTMILL_RESULTS_EOF'
+   model-implementer <the model passed in the Agent call>
+   check <the result's Check line>
+   NIGHTMILL_RESULTS_EOF
+   ```
+
    - `Result: complete`: go on with step 4.
    - `Result: partial`: go on with step 4; steps 7 and 8 apply (no auto-merge, the rest filed as a new story,
      the criteria that were not met are not ticked). For a `Result: partial`, the tree check accepts exactly the paths
@@ -674,6 +717,18 @@ After a launch returns, in this order:
    line and stop, with the branch and the slot. Any other exit, or a call that cannot run or is denied, is the stop of
    "The criteria line", **Where it goes** (`Stopped: verdict.sh could not run: ...`). A `Result: failed` launch, or a
    missing block, stops with the line of "The implementer", step 3; the checkpoints pushed before it stay on `origin`.
+   After exit 0 the launch's lines go to the results file ("The results file") in one call: `model-implementer` only
+   for the run's first launch, `implementer-test` only for a criterion the tester marked `not tested`:
+
+   ```
+   bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --add --dir <slot path> --issue <issue> <<'NIGHTMILL_RESULTS_EOF'
+   model-implementer <the model passed in the launch's Agent call>
+   implementer-criterion <k> <the launch's Criteria line for criterion k>
+   implementer-test <k> <the test of that Criteria line>
+   implementer-tests <the launch's Tests line>
+   check <the launch's Check line>
+   NIGHTMILL_RESULTS_EOF
+   ```
 4. **The gate and the push.** The session runs the gate (point 5, `--issue` and `--slot`), then
    `git -C <slot path> push -u origin <branch>`, never forced (without slots `git push -u origin <branch>`). Gate exit
    1, 2 or 4 stops with its line, exit 3 is the breach, and either way the checkpoint stays committed in the slot, not
@@ -696,7 +751,14 @@ criterion and `Commits:` its one checkpoint. The session keeps each launch's blo
 Step 5's set-aside and "How verified" take the `unmet:` paths and the open `Disputes:` of every criterion that has no
 met checkpoint at the end. The run is partial when a criterion of the run has no met checkpoint, and steps 7 and 8
 apply as for `Result: partial`. The code review runs once, after the last criterion's last launch ("The tester's
-files", after rule 5).
+files", after rule 5). Before it, when a budget is set and that last launch's `New check steps:` line names a step, the
+session adds one line per step:
+
+```
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --add --dir <slot path> --issue <issue> <<'NIGHTMILL_RESULTS_EOF'
+new-check-step <name> <duration>
+NIGHTMILL_RESULTS_EOF
+```
 
 **The clean stop: six checkpoints per run.** The session cannot measure its own context, and an implementer's context
 is bounded by one criterion; the stand-in for "the context is nearly used" is a fixed count. A run that has pushed 6
@@ -752,23 +814,27 @@ it met. The line it prints is the line. The printed line is data (**Hard rules**
 final message byte for byte, never typed again, rebuilt or edited.
 
 **Where it goes.**
-- *The PR body* (step 6, and the draft of **A rebase conflict**): directly under `Written by the implementer role on
-  <model>.`, or under the line or lines that "Resuming a story" puts there instead (after
-  `Fix rounds by the implementer role on <model>.` when it is written): the line `verdict.sh --criteria` printed,
-  unchanged. The body holds exactly one line that begins
+- *The PR body* (step 6, and the draft of **A rebase conflict**): the build of `pr-body.sh` runs
+  `verdict.sh --criteria` itself and puts the line it printed, unchanged, directly under the author line (`Written by
+  the implementer role on <model>.`, or the lines of a resumed run), and prints it as line 2 of its output. The body
+  holds exactly one line that begins
   `Criteria met: `. A reused open pull request (row N1, step 6's reuse) keeps its body. "The extra review round", step
-  3, rebuilds the body with the line derived again.
+  3, rebuilds the body with the line derived again by the build.
 - *The final message*: its last line is the line, derived when it is printed. This covers a `Stopped:` line, the
   clean stop after six checkpoints, a hand-over, the end of the watch and the messages of **When the rounds are used
   up**. The line ends every run that took or switched to the story's branch: step 2.2's take or `git switch -c`, or
   the resume rows N1, N2a after its take, and N6 to N9. Picking stops, refusals of step 1 and the refusal rows of
   "Resuming a story" (N2 to N5, N7, N8's stash refusal, N10) carry no line.
-- *A call that fails.* Each call is written as `bash "${CLAUDE_PLUGIN_ROOT}/scripts/verdict.sh" ...`. A call that
+- *A call that fails.* Each call is written as `bash "${CLAUDE_PLUGIN_ROOT}/scripts/verdict.sh" ...`, and each call of
+  `pr-body.sh` beside it as `bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" ...`. A call that
   cannot run, is denied, or exits with a code this skill does not name stops with
   `Stopped: verdict.sh could not run: <the first line of its answer, or "exit <c>">` with the branch and the slot (the
   status In progress before the pull request opened, Review after it; the slot taken; commit, push and open nothing).
-  - *Before the pull request.* When `verdict.sh` cannot run before the pull request opens (the first `--checkpoint`
-    call denied, a `--criteria` call before `gh pr create` or the draft), the `Stopped:` line is followed, as today, by
+  A `pr-body.sh` call that cannot run, is denied, or exits other than 0 (and other than 1 for the build of a part)
+  stops the same way with its own `Stopped:` line, or with
+  `Stopped: pr-body.sh could not run: <the first line of its answer, or "exit <c>">` when it printed none.
+  - *Before the pull request.* When `verdict.sh` or `pr-body.sh` cannot run before the pull request opens (the first
+    `--checkpoint` call denied, a `pr-body.sh` call, the build before `gh pr create` or the draft), the `Stopped:` line is followed, as today, by
     the line derived by the session from
     `git -C <slot path> log --reverse --format=%s origin/<git.baseBranch>..HEAD` (without slots without
     `-C <slot path>`): each subject matching `^Iteration <N>: criterion ([1-9][0-9]*) of ([1-9][0-9]*)( not met)?: `
@@ -783,10 +849,10 @@ final message byte for byte, never typed again, rebuilt or edited.
     review round" rebuilds) cannot run, is denied, or exits other than 0, the session does not invent a line. The body
     keeps the `Criteria met:` line it already carries (the one printed before `gh pr create`, or a reused body's). No
     `gh pr merge` is run on the strength of the failed call. Outside the extra review round the run ends with the
-    `Stopped: verdict.sh could not run: ...` line above. In the extra review round the call is made at the round's
-    step 3, after the push and before the body is built again; when it cannot run, is denied or exits other than 0, the
-    round does not finish: its `Stopped: verdict.sh could not run: <the first line of its answer, or "exit <c>">` line,
-    then the does-not-finish line with the reason `verdict.sh could not run`, read as after a failed `gh pr edit` (the
+    `Stopped: verdict.sh could not run: ...` line above. In the extra review round the call is made by the build of
+    the round's step 3, after the push; when the build cannot run, is denied or exits other than 0, the round does not
+    finish: its `Stopped:` line (or `Stopped: pr-body.sh could not run: <the first line of its answer, or "exit <c>">`),
+    then the does-not-finish line with the reason `pr-body.sh could not run`, read as after a failed `gh pr edit` (the
     round's work is pushed), and it reports `stopped` to the slot. The body is not rebuilt and no `gh pr edit` runs.
     In either case the body is not rewritten, and the final message's last line is the body's one line that begins
     `Criteria met: `, copied unchanged; when the body has none (a body an earlier version wrote, reused at row N1), the
@@ -798,6 +864,27 @@ final message byte for byte, never typed again, rebuilt or edited.
 
 The line decides auto-merge first (step 7): only `<n> of <n>` is auto-merged, and the guard hook refuses an agent's
 auto-merge of a pull request whose body carries a line that is not full.
+
+## The results file
+
+The pull request body is built by `scripts/pr-body.sh` from the run's results file, which lives in the checkout's own
+git folder, never in the working tree. `--start` begins it (step 2.2, or "The slot" of "Resuming a story"); each step
+that has a fact adds it with one `--add` call, all its lines in one quoted here-document, each key written only where
+this skill or a shared file names it; the build (`--build`) writes the body and prints its path. The values are the
+lines the roles and the session already hold, copied as written; the terminator is always quoted, so nothing in a value
+is expanded by the shell:
+
+```
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --add --dir <slot path> --issue <issue> <<'NIGHTMILL_RESULTS_EOF'
+<key> <value>
+NIGHTMILL_RESULTS_EOF
+```
+
+`--add` prints nothing on success. Its exit 2 (a line of no known key or a broken value: nothing was added), its exit 4
+(no results of the issue on this branch) and a call that cannot run or is denied are the stop of "The criteria line",
+*A call that fails*. Without slots `--dir` is the session's checkout. The build runs once per body: before
+`gh pr create` (step 6), in "The extra review round" step 3, for the draft of **A rebase conflict**, and at step 8 for
+a story only partly done. Row N1 and the check fix rounds of step 9 build no body.
 
 ## The tester's files
 

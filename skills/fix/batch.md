@@ -5,6 +5,9 @@ free slots, the live agent limit and the room on the machine allow, and ends onl
 request, was skipped with a reason, or is listed as not started. Steps 1 to 6 are the same for each bug, with these
 differences (step 7 does not run: `/fix all` watches no pull request):
 
+- **One results file per bug.** Each bug's results file ("The results file") is in its own slot: every `pr-body.sh`
+  call of a bug names that bug's slot as `--dir` and its issue, and step 6 builds one body per bug from its own file.
+
 - **It proposes no extra round.** It asks nothing, so it proposes no extra round (**When the rounds are used up** in
   the `workflow` skill). The final table's `PR` cell of a pull request whose last review has a blocking finding names
   the case instead of `auto-merge off: <why>` (the columns and their order do not change):

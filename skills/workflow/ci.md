@@ -53,14 +53,25 @@ the push and before `gh pr create`. In `/next` step 5 a branch already pushed is
 3. **The push.** `git -C <slot path> push -u origin <branch>`, never forced: the branch as the producer committed it,
    not rebased. A rejected push skips 4 and 5 and uses the tail `push rejected`.
 4. **The scan**, only for a part that is not the last: the scan of "A story in several pull requests" in `/next`, with
-   the draft's title and body. A hit, or exit 2, skips 5 and uses the tail `no pull request` with the scan's reason
-   (`<where> says "<text>"`, or its standard error on one line).
+   the draft's title and body, made by the build of step 5. A hit (the build's exit 1), or the build's exit 2, skips
+   the draft and uses the tail `no pull request` with the scan's reason (`<where> says "<text>"`, or the build's line).
 5. **The draft pull request.** `gh pr create --draft`, with the title and the body the skill's next step would give
    the pull request (`/next` step 6, `/fix` step 6), and this line added as the body's first line, above
    `Closes #<issue>`, `Part of #<issue> (part <k> of <m>).` or `Fixes #<issue>`:
    `Auto-merge is not enabled: rebasing <branch> on origin/<git.baseBranch> conflicts in <files>; the rebase was aborted, so this draft is not rebased and nothing was resolved.`
-   The body goes to `--body-file -` from a quoted here-document (`NIGHTMILL_PR_EOF`; a body with a line equal to that
-   word uses the tail `no pull request` with the reason `the body has a line NIGHTMILL_PR_EOF`). `<pr>` is the number
+   The session adds that line as the `draft` entry (with the entries the skill's step 6 adds before its build), then
+   builds the body once:
+
+   ```
+   bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --add --dir <slot path> --issue <issue> <<'NIGHTMILL_RESULTS_EOF'
+   draft Auto-merge is not enabled: rebasing <branch> on origin/<git.baseBranch> conflicts in <files>; the rebase was aborted, so this draft is not rebased and nothing was resolved.
+   NIGHTMILL_RESULTS_EOF
+   ```
+
+   then `bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --build --dir <slot path> --issue <issue>` and
+   `gh pr create --draft --title "<title>" --body-file <the body path>`, the file the build wrote. An add or a build
+   that fails (exit 2, 3 or 4, or a call that cannot run) uses the tail `no pull request` with its `Stopped:` line as
+   the reason; its exit 1 is the scan's hit of step 4. `<pr>` is the number
    at the end of the URL `gh pr create` prints. A failing `gh pr create` uses the tail `no pull request` with the first
    line of gh's message. No check runs before the draft: the abort returns the branch to the commit the producer's
    last check passed on. `/next` writes no delivered status line and no CHANGELOG entry. No auto-merge step runs for

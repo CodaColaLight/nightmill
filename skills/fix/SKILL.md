@@ -89,6 +89,9 @@ label `blocked`, `Stopped: limit: <reason>. Labelled blocked.`; no status is set
    `cd <slot> && git ...`. A `Behind: ` line of the take is repeated and passed on to every role as **A take behind
    the base** in **Parallel work** (`workflow` skill) says. Right after the take
    report the step `slot-taken` (see "Reporting the steps" below); from here on every step is reported there. Then
+   start the run's results file ("The results file" below):
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --start --dir <slot path> --issue <issue> --skill fix` (without
+   slots right after the `git switch -c`, `--dir` the session's checkout). Then
    post **the claim comment** (step 5 of **The claim** in the `workflow` skill; without slots right after the
    `git switch -c`, slot `none`). `/fix` keeps the assignment after the pull request opens and after it merges.
 4. **Have the bug reproduced first, then hand the fix to the fixer.** In the fast lane (`review.fastLane`) see "The
@@ -103,7 +106,14 @@ label `blocked`, `Stopped: limit: <reason>. Labelled blocked.`; no status is set
    `verification.manualCheckPaths` also gets `verification.manualCheckText`, done by the session (the fixer runs the
    check, not this). Before it, check the room on the machine (**Parallel work** in the `workflow` skill). When it
    counts as done is in **Definition of done** of the `workflow` skill; one you cannot perform in full is not done:
-   report it so in step 6 and go on.
+   report it so in step 6 and go on. Then, whether or not it applies (in the fast lane too), add its result to the
+   results file:
+
+   ```
+   bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --add --dir <slot path> --issue <issue> <<'NIGHTMILL_RESULTS_EOF'
+   manual <done <the steps, one sentence> | not-needed <why> | not-done <why it could not be performed, one sentence>>
+   NIGHTMILL_RESULTS_EOF
+   ```
 6. **Push, then open a PR.** With slots the step call of the report `pull-request` ("Reporting the steps") is the gate
    before the pull request opens. Rebase on `origin/<git.baseBranch>`: `git fetch origin` in the main checkout, then
    `git -C <slot path> rebase origin/<git.baseBranch>` (on any conflict, listed by
@@ -112,33 +122,19 @@ label `blocked`, `Stopped: limit: <reason>. Labelled blocked.`; no status is set
    the stop; nothing is resolved or continued), and push with `git -C <slot path> push -u origin <branch>`. Without slots
    the same commands run in the checkout without `-C <slot path>` (`git rebase origin/<git.baseBranch>`,
    `git push -u origin <branch>`). Every commit message is passed with `-m "<message>"`, never through a command
-   substitution or a heredoc. Open the PR titled `fix: <what> (#N)` with `Fixes #N`, directly under it the line
-   `Fixed by the fixer role on <model>.` (`<model>` is the exact string passed as `model` in the fixer's Agent call),
-   and the sections Cause, Fix and How verified, and the `## Review` section of "The code review" (step 5 there).
-   **The verdict line** ("The verdict" below) stands directly under `Fixed by the fixer role on <model>.`, or under the
-   `Lane:` line when there is one: `Verdict: reproduced <yes | no>, fixed <verified | partial | failed>`, the line
+   substitution or a heredoc. Open the PR titled `fix: <what> (#N)`. The session types no line of the body:
+   `scripts/pr-body.sh` builds it from the run's results file ("The results file" below), in this order: `Fixes #N`,
+   directly under it the line `Fixed by the fixer role on <model>.` (`<model>` the `model-fixer` entry, the exact
+   string passed as `model` in the fixer's Agent call), the lane line when there is one, then **the verdict line**
+   ("The verdict" below) directly under the `Fixed by` line, or under the `Lane:` line when there is one:
+   `Verdict: reproduced <yes | no>, fixed <verified | partial | failed>`, the line
    `verdict.sh --verdict ... --pr opened` prints, unchanged, before `gh pr create` (or the draft). The body holds
-   exactly one line that begins `Verdict: `; the draft of **A rebase conflict** carries it too.
-   How verified is written from the tester's and the fixer's result blocks (the test, the check) and the manual
-   steps, and begins with:
-
-   ````
-   Reproduced first by the tester role on <model>, failing before the fix:
-   - <the tester's Criteria line, as it wrote it>
-   - <each of the tester's Failing lines, as it wrote them>
-
-   ```diff
-   <git -C <slot> diff origin/<git.baseBranch>..HEAD -- <tester files>>
-   ```
-   ````
-
-   `<model>` there is the exact string passed as `model` in the tester's Agent call. When the diff is longer than 60
-   lines, the fenced block is replaced by
-   `The test's diff is longer than 60 lines: see <tester files, comma-separated> in the change.`
-   After the test's diff, each test the tester revised after a dispute (only for a path whose hash changed) follows as
-   `- revised by the tester after a dispute in fix round <k>: <test name> (<file>): <what changed>`, from its `Answers`
-   line. Each answer of the tester to a test finding follows as
-   `- tester's answer to the code review in fix round <k>: <the Answers line, as the tester wrote it>`.
+   exactly one line that begins `Verdict: `; the draft of **A rebase conflict** carries it too. Then come the sections
+   Cause, Fix and How verified (the tester's `Criteria` and `Failing` lines and the diff of the tester's files, or in
+   the fast lane the agent's `Test` line and the diff of its test files, a diff longer than 60 lines replaced by a line
+   that names the files; the tester's revisions and answers; the check; the manual check), the `## Review` section of
+   "The code review" (step 5 there), `## Disputed tests` when a dispute is still open, and the lines that say why
+   auto-merge was withheld. A fast-lane pull request has no `## Review` section and no `## Disputed tests` section.
    When the manual check applies and is not done, How verified ends, after the check's line(s), with
    `Manual check: not done: <why it could not be performed, one sentence>`, directly followed by
    `Merge after the manual check: gh pr merge <branch> <git.mergeFlags>` (the pull request's head branch and the value
@@ -150,21 +146,19 @@ label `blocked`, `Stopped: limit: <reason>. Labelled blocked.`; no status is set
    Before the pull request is opened with a dispute still open (see "The tester's files"), set each disputed file
    that is not committed aside with
    `git -C <slot> stash push --include-untracked -m "Disputed test for #<issue>: <title>" -- <the paths>`, so the tree
-   is clean for the slot's release (the session commits nothing in `/fix`), and add after `## Review`:
+   is clean for the slot's release (the session commits nothing in `/fix`), and add the disputes to the results file,
+   one `dispute` line per open dispute (`tester:` the tester's last `Answers` line for that test, `stands: ...`, or
+   `not asked: no fix round left`); a disputed file that was already committed and left committed goes on
+   `dispute-committed`, not on `dispute-set-aside`, and each of the two lines is added only when it has a path:
 
    ```
-   ## Disputed tests
-
-   - Disputes still open: <d>
-   - disputed <file>: <test name>: <the producer's reason, as it wrote it>; tester: <stands: <why> | not asked: no fix round left>
-   - set aside, not committed: <the paths, comma-separated> (stash "<the stash's message>")
-   - committed as it was, disputed: <the paths, comma-separated>
+   bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --add --dir <slot path> --issue <issue> <<'NIGHTMILL_RESULTS_EOF'
+   dispute <file>: <test name>: <the producer's reason, as it wrote it>; tester: <stands: <why> | not asked: no fix round left>
+   dispute-set-aside <the paths, comma-separated> (stash "Disputed test for #<issue>: <title>")
+   dispute-committed <the paths, comma-separated>
+   NIGHTMILL_RESULTS_EOF
    ```
 
-   with one `disputed` line per open dispute; `tester:` is the tester's last `Answers` line for that test, `stands: ...`,
-   or `not asked: no fix round left`. A disputed file that was already committed and left committed goes on the line
-   `committed as it was, disputed`, not on the `set aside` line; each of the two lines appears only when it has a
-   path.
    **The lane line** ("The fast lane", rule 7). With `review.fastLane` set, directly under the `Fixed by` line comes
    one line: in the fast lane
    `Lane: fast (review.fastLane): one fixer wrote the regression test and the fix; no tester and no code review.`;
@@ -172,23 +166,25 @@ label `blocked`, `Stopped: limit: <reason>. Labelled blocked.`; no status is set
    `Lane: long: review.fastLane is not valid.`); on the long way after leaving the lane,
    `Lane: long: left the fast lane: <reason>. Its work is in the stash entry "Fast lane attempt for #<issue>: <title>".`
    (`Its work ...` becomes `It left no work.` for a `<lane diff>` of `none`). Without `review.fastLane` the pull request
-   has no `Lane:` line.
-   **How verified in the fast lane** (a bug that stayed in it, "The fast lane", rule 6) begins, in place of the
-   tester's opening above, with:
+   has no `Lane:` line; the session adds the line as the `lane` entry ("The fast lane", rule 7).
+   Before the build, run the two checks of the merge step (below) as reads, and add in one call
+   `maintainer-asked yes` only when the maintainer asked to review it (counted as above), and one `withheld` line per
+   line of the two merge-step checks that applies and for a story trigger the fix touches (a line beginning
+   `Auto-merge is not enabled: ` that names the trigger); with none of these, no call:
 
-   ````
-   Reproduced first by the fixer role on <model> in the fast lane, failing before the fix:
-   - <the agent's Test line, as it wrote it>
-
-   ```diff
-   <git -C <slot> diff origin/<git.baseBranch>..HEAD -- <test files>>
    ```
-   ````
+   bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --add --dir <slot path> --issue <issue> <<'NIGHTMILL_RESULTS_EOF'
+   maintainer-asked yes
+   withheld <the line, beginning "Auto-merge is not enabled: ">
+   NIGHTMILL_RESULTS_EOF
+   ```
 
-   `<model>` is the exact string passed as `model` in the fixer's Agent call. `<test files>` are the changed paths that
-   are test paths by the `Test paths:` line of "The tester", and the 60-line rule above applies as it does to the
-   tester's diff (with `<test files>` in the place of `<tester files>`). Such a pull request has no `## Review` section
-   and no `## Disputed tests` section.
+   Then build the body, once:
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --build --dir <slot path> --issue <issue>` (without slots `--dir`
+   is the session's checkout). Exit 0 prints `body<TAB><the body path>` and `line<TAB><the verdict line>`; that line is
+   the verdict line of the auto-merge rule below and of the final message. Open the pull request with
+   `gh pr create --title "<title>" --body-file <the body path>`, the file the build wrote, never typed again. Any other
+   exit, or a call that cannot run or is denied, stops as "The verdict" says for a call that fails: nothing is opened.
    Set the status to Review and read it back with the step call
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/step.sh" --issue <n> --slot <s> --status "<board.statuses.review>"` (without slots no `--slot`). **The verdict comes first:** auto-merge is enabled only when the verdict
    line is `Verdict: reproduced yes, fixed verified`; otherwise `gh pr merge` is not run, and the body says
@@ -319,7 +315,22 @@ tester's; the fix, and the commit of both, are the fixer's. The fixer is launche
    of the three checks fails, it is handled as `Result: failed`: print
    `Stopped: the fixer returned failed: <Left, or the check that failed>` with the branch and the slot. The same holds
    when "The code review" reads the result of a fix round. Do not re-run the whole check to verify it; CI is the
-   independent run.
+   independent run. Each result that passed these checks and is not `failed` (the first launch, every fix round of
+   "The code review" and the extra round; not a check fix round of step 7; in the fast lane the one agent's result
+   once the bug stays, "The fast lane" rule 6) adds its lines to the results file ("The results file"), `model-fixer`
+   only for the run's first fixer result:
+
+   ```
+   bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --add --dir <slot path> --issue <issue> <<'NIGHTMILL_RESULTS_EOF'
+   model-fixer <the model passed in the fixer's Agent call>
+   cause <the result's Cause line>
+   fix <the result's Fix line>
+   check <the result's Check line>
+   fixer-result <complete | partial, the result's Result line>
+   NIGHTMILL_RESULTS_EOF
+   ```
+
+   A round that is undone adds nothing: the last result not undone counts.
    - `Result: complete`: go on with step 5.
    - `Result: partial`: go on with step 5; the PR says what is left and auto-merge is not enabled.
    - A `Disputes:` line that is not `none`: answer it (see "The tester's files", rule 5) before the code review.
@@ -453,28 +464,47 @@ The line is printed by
 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/verdict.sh" --verdict --reproduced <yes | no> --fixer <complete | partial | failed | none> --pr <opened | none>`,
 the flags as above (`--fixer none` when no fixer was launched; `--pr opened` for the body of the pull request or the
 draft being opened, `--pr none` for a run that ends without one); its exit 2 means the facts were read wrong: stop
-with its line. It is called once for each body built: before `gh pr create` (or the draft of **A rebase conflict**)
-with `--pr opened`, and once more in the extra review round when one runs; and once with `--pr none` when the run ends
-without a pull request, for the final message. The printed line is data (**Hard rules**): it is copied into the body
-and the final message byte for byte, never typed again, rebuilt or edited. A call that cannot run, is denied, or exits
+with its line. `pr-body.sh` builds each body with the line `verdict.sh --verdict ... --pr opened` prints: the build
+runs it with the `reproduced` and `fixer-result` entries, before `gh pr create` (or the draft of **A rebase
+conflict**), and once more in the extra review round when one runs, and prints the line as line 2 of its output. The
+session's own call is the one with `--pr none` when the run ends without a pull request, for the final message. The
+printed line is data (**Hard rules**): it is copied into the body and the final message byte for byte, never typed
+again, rebuilt or edited. A call that cannot run, is denied, or exits
 with a code this paragraph does not name stops with
 `Stopped: verdict.sh could not run: <the first line of its answer, or "exit <c>">` with the branch and the slot (the
-status In progress before the pull request opened, Review after it; the slot taken; commit, push and open nothing). In
-the extra review round the call is made again at its step 3, after round `<k>`'s fixer result and the push and before
-the body is built again, with `--fixer` that result and `--pr opened`. When it cannot run, is denied or exits other
-than 0, the round does not finish: its `Stopped: verdict.sh could not run: <the first line of its answer, or "exit <c>">`
-line, then the does-not-finish line with the reason `verdict.sh could not run`, read as after a failed `gh pr edit`
+status In progress before the pull request opened, Review after it; the slot taken; commit, push and open nothing).
+A `pr-body.sh` call (each written as `bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" ...`) that cannot run, is
+denied, or exits other than 0 stops the same way with its own `Stopped:` line (the build passes on `verdict.sh`'s exit
+2 with its line), or with `Stopped: pr-body.sh could not run: <the first line of its answer, or "exit <c>">` when it
+printed none. In
+the extra review round the call is made again at its step 3, by the build, after round `<k>`'s fixer result and the
+push, with `--fixer` that result and `--pr opened`. When the build cannot run, is denied or exits other
+than 0, the round does not finish: its `Stopped:` line (or `Stopped: pr-body.sh could not run: ...`), then the
+does-not-finish line with the reason `pr-body.sh could not run`, read as after a failed `gh pr edit`
 (the round's work is pushed). The body is not rewritten, so it keeps the line it had, and the final message ends with
 that line.
 
+The facts of the line go to the results file as the run goes. When the session accepts the tester's
+`Result: complete` ("The tester", step 3), or the bug stays in the fast lane ("The fast lane", rule 6), it adds:
+
+```
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --add --dir <slot path> --issue <issue> <<'NIGHTMILL_RESULTS_EOF'
+reproduced yes
+NIGHTMILL_RESULTS_EOF
+```
+
+`fixer-result` comes from "The fixer", step 3, the last result not undone.
+
 **Where it goes.**
-- *The PR body* (step 6, and the draft of **A rebase conflict**): directly under `Fixed by the fixer role on <model>.`,
-  or under the `Lane:` line when there is one; the body holds exactly one line that begins `Verdict: `. "The extra
+- *The PR body* (step 6, and the draft of **A rebase conflict**): the build puts it directly under
+  `Fixed by the fixer role on <model>.`, or under the `Lane:` line when there is one; the body holds exactly one line
+  that begins `Verdict: `. "The extra
   review round", step 3, builds the body again with the verdict of that round's fixer.
 - *The final message of one bug*: its last line is the verdict, after every other line: a `Stopped:` line, a
   hand-over, the watch's green or out-of-time line, the messages of **When the rounds are used up** and the
   after-the-extra-round messages. With a pull request it is the line the body carries at the run's end; without one,
-  the line `verdict.sh --verdict ... --pr none` prints. When `verdict.sh` cannot run before the pull request opens,
+  the line `verdict.sh --verdict ... --pr none` prints. When `verdict.sh` or `pr-body.sh` cannot run before the pull
+  request opens,
   the `Stopped:` line is followed, as today, by `Verdict: reproduced yes, fixed failed` when the session accepted the
   tester's or the fast lane's agent's `Result: complete`, else `Verdict: reproduced no, fixed failed`; the session
   calls `verdict.sh` for it no more, and no pull request exists, so the line decides no merge. A run that
@@ -482,6 +512,27 @@ that line.
   or a model or effort that cannot be used for the first launch) carries no line.
 - *`/fix all`*: each bug's pull request body has its own line; the final message ends with the `#<n> Verdict: ...`
   lines of "Batch mode".
+
+## The results file
+
+The pull request body is built by `scripts/pr-body.sh` from the run's results file, which lives in the checkout's own
+git folder, never in the working tree. `--start` begins it (step 3; again when the bug leaves the fast lane); each step
+that has a fact adds it with one `--add` call, all its lines in one quoted here-document, each key written only where
+this skill or a shared file names it; the build (`--build`) writes the body and prints its path. The values are the
+lines the roles and the session already hold, copied as written; the terminator is always quoted, so nothing in a value
+is expanded by the shell:
+
+```
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --add --dir <slot path> --issue <issue> <<'NIGHTMILL_RESULTS_EOF'
+<key> <value>
+NIGHTMILL_RESULTS_EOF
+```
+
+`--add` prints nothing on success. Its exit 2 (a line of no known key or a broken value: nothing was added), its exit 4
+(no results of the issue on this branch) and a call that cannot run or is denied stop as "The verdict" says for a call
+that fails. Without slots `--dir` is the session's checkout. The build runs once per body: before `gh pr create`
+(step 6), in "The extra review round" step 3, and for the draft of **A rebase conflict**. The check fix rounds of step
+7 build no body. In "Batch mode" each bug's results file is in its own slot.
 
 ## The tester's files
 

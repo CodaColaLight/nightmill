@@ -73,7 +73,15 @@ progress, slot taken; commit, push and revert nothing).
    `Answers:` line, or a failed check stops with `Stopped: the tester returned failed: <Left, or the check that failed>`
    with the branch and the slot (status In progress, slot taken; commit, push and revert nothing). Otherwise report
    `fix-round-<k>`, record `<round base>` and launch the <producer> with its prompt and the paragraph "The tester has
-   answered the dispute"; the exchange and that launch are one fix round.
+   answered the dispute"; the exchange and that launch are one fix round. Before that launch, for a dispute exchange
+   (not the tester's launch for test findings), add one `revised` line per test the tester revised, only for a path
+   whose hash changed, from its `Answers` line, in one call (with no such test, no call):
+
+   ```
+   bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --add --dir <dir> --issue <issue> <<'NIGHTMILL_RESULTS_EOF'
+   revised <k> <test name> (<file>): <what changed>
+   NIGHTMILL_RESULTS_EOF
+   ```
 
    When no fix round is left, the dispute is not sent to the tester; it stays open (step 6, [[implementer:
    `## Disputed tests`, and
