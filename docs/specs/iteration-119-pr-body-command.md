@@ -1,6 +1,6 @@
 # Iteration 119: one command, scripts/pr-body.sh, builds the pull request body of /next and /fix from a results file
 
-Status: draft, awaiting approval (#546)
+Status: delivered in iteration 119 (PR #611)
 
 Story #546 of epic #533 (reducing the tokens spent), after #540 to #545 (iterations 113 to 118). Today the session of
 `/next` and of `/fix` writes the pull request body by hand from the rules of step 6. Those rules cover the closing line,
