@@ -95,6 +95,9 @@ n5raw=$(region "$N" '5. When the implementer' '6. Open a PR')
 n6raw=$(region "$N" '6. Open a PR' '7. Enable auto-merge')
 n8raw=$(region "$N" '8. Only for a story of one pull request' '9. **Watch the checks**')
 ncpraw=$(region "$N" '## The checkpoints' '## The criteria line')
+nirraw=$(region "$N" '3. **Read the result.**' '   - `Result: complete`')
+ncpl3raw=$(region "$N" '3. **The checks on a launch' '4. **The gate and the push.**')
+fir3raw=$(region "$F" '3. **Read the result.**' '   - `Result: complete`')
 f3raw=$(region "$F" '3. **The claim**' '4. **Have the bug reproduced')
 f5raw=$(region "$F" '5. **Have the fix reviewed' '6. **Push, then open a PR.**')
 f6raw=$(region "$F" '6. **Push, then open a PR.**' '7. **Watch the checks**')
@@ -153,6 +156,10 @@ writes "fix step 6" "$f6raw" dispute
 writes "resume.md" "$(cat "$RS" 2>/dev/null)" resumed resumed-test resumed-stash
 writes "fast-lane.md" "$(cat "$FL" 2>/dev/null)" lane fast-test fast-test-file
 writes "fix SKILL.md" "$(cat "$F" 2>/dev/null)" cause fix reproduced fixer-result
+# the keys every build requires (decision 10): check and the two models are written where decision 3 puts them
+writes "next implementer step 3" "$nirraw" model-implementer check
+writes "next checkpoints step 3" "$ncpl3raw" model-implementer check
+writes "fix fixer step 3" "$fir3raw" model-fixer check
 writes "next step 4" "$n4raw" manual
 writes "fix step 5" "$f5raw" manual
 writes "ci.md step 5" "$ci5raw" draft

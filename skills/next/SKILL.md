@@ -281,7 +281,10 @@ written below.
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --quiet` (or `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --affected --quiet`). It runs also when there
    is nothing to commit: it is the check before the pull request. Green: when the CHANGELOG changed,
    `git -C <slot path> add <iterations.changelog>` and `git -C <slot path> commit -m "<message>"` (nothing to commit
-   when the entry was there). Red, after the fixing rules of the check skill: nothing is committed or pushed. Stop with
+   when the entry was there). A run that reaches here with no producer launch in it (a run resumed at the code review
+   whose review has no blocking finding) then adds `check <the last line of this check>, green` itself, as "The check
+   of a resumed run without a producer" in "Resuming a story" says; a run in which a producer ran adds none. Red,
+   after the fixing rules of the check skill: nothing is committed or pushed. Stop with
    `Stopped: the check before the commit of #<issue> is red: <its last line>. Nothing was pushed or opened; the status of #<issue> is In progress and the slot is taken.`
    (report `stopped`). Then push with `git -C <slot path> push -u origin <branch>`; a rejected push stops
    with `Stopped: the push of <branch> was rejected: <first line of git's message>. Nothing was opened; the status of #<issue> is In progress and the slot is taken.` Without slots the
