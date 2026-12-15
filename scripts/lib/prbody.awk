@@ -142,17 +142,20 @@ function setup(   i, a, nlist, k, kk, line) {
 function sortn(arr, n,   i, j, t) {
   for (i = 2; i <= n; i++) { t = arr[i]; for (j = i - 1; j >= 1 && arr[j] > t; j--) arr[j + 1] = arr[j]; arr[j + 1] = t }
 }
-# the counts of review <k>: RB, RA (the Blocking: and Advisory: values, "" when absent), NB, NA (the finding lines)
+# the counts of review <k>: HB, HA (1 when its Blocking: or Advisory: line is there), RB, RA (their values, a number
+# written in decimal), NB, NA (the finding lines)
 function revcounts(kk,   i, l) {
-  RB = ""; RA = ""; NB = 0; NA = 0
+  HB = 0; HA = 0; RB = ""; RA = ""; NB = 0; NA = 0
   for (i = 1; i <= revcnt[kk]; i++) {
     l = revline[kk, i]
-    if (index(l, "Blocking: ") == 1 && RB == "") RB = substr(l, 11)
-    else if (index(l, "Advisory: ") == 1 && RA == "") RA = substr(l, 11)
+    if (index(l, "Blocking: ") == 1 && !HB) { HB = 1; RB = decimal(substr(l, 11)) }
+    else if (index(l, "Advisory: ") == 1 && !HA) { HA = 1; RA = decimal(substr(l, 11)) }
     else if (index(l, "- blocking ") == 1) NB++
     else if (index(l, "- advisory ") == 1) NA++
   }
 }
+# decimal <s>: a count of digits without its leading zeros, any other text as written
+function decimal(s) { return s ~ /^[0-9]+$/ ? (s + 0) "" : s }
 function notested(line,   i) {
   i = index(line, "-> ")
   return i > 0 && index(substr(line, i + 3), "not tested") == 1
@@ -224,8 +227,8 @@ function check(   i, k, order, no, names, kk, line, n) {
   for (i = 1; i <= nrev; i++) {
     kk = revk[i]
     revcounts(kk)
-    if (RB == "") { stop("review " kk " has no Blocking: line"); return }
-    if (RA == "") { stop("review " kk " has no Advisory: line"); return }
+    if (!HB) { stop("review " kk " has no Blocking: line"); return }
+    if (!HA) { stop("review " kk " has no Advisory: line"); return }
     if (RB != NB "") { stop("review " kk " says Blocking: " RB " and has " NB " blocking lines"); return }
     if (RA != NA "") { stop("review " kk " says Advisory: " RA " and has " NA " advisory lines"); return }
   }
