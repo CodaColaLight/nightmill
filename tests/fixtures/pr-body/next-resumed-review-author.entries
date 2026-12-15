@@ -1,0 +1,11 @@
+resumed review
+model-reviewer opus
+check bash tests/check.sh: green
+manual done ran the flag by hand
+resumed-test tests/a.test.sh
+resumed-test tests/b.test.sh
+resumed-stash Unmet tests for #46: Adds the flag
+review 0 Review: no findings
+review 0 Blocking: 0
+review 0 Advisory: 0
+model-implementer sonnet

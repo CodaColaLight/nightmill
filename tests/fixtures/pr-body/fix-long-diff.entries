@@ -1,0 +1,14 @@
+model-tester opus
+model-fixer sonnet
+model-reviewer opus
+cause The loop in src/x.sh stops one short.
+fix The bound in src/x.sh is now inclusive.
+check bash tests/check.sh: green
+manual done ran src/x.sh by hand
+reproduced yes
+tester-criteria 1. The count is three -> test_count_is_three (tests/long.test.sh)
+tester-failing test_count_is_three: fails: the count is two
+fixer-result complete
+review 0 Review: no findings
+review 0 Blocking: 0
+review 0 Advisory: 0

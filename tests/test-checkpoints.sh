@@ -134,10 +134,10 @@ for rule in 'Bash(git merge --no-edit origin/<B>)' 'Bash(git merge --abort)' 'Ba
   'Bash(git -C <S> merge --no-edit origin/<B>)' 'Bash(git -C <S> merge --abort)'; do
   has "init" "$init" "$rule"
 done
-has "init" "$init" '33 + 20 × worktrees.slots'
-has "readme" "$readme" '33 + 20 × worktrees.slots'
-lacks "init" "$init" '32 + 20 × worktrees.slots'
-lacks "readme" "$readme" '32 + 20 × worktrees.slots'
+has "init" "$init" '34 + 20 × worktrees.slots'
+has "readme" "$readme" '34 + 20 × worktrees.slots'
+lacks "init" "$init" '33 + 20 × worktrees.slots'
+lacks "readme" "$readme" '33 + 20 × worktrees.slots'
 lacks "init" "$init" '31 + 25 × worktrees.slots'
 lacks "readme" "$readme" '31 + 25 × worktrees.slots'
 lacks "init" "$init" '30 + 25 × worktrees.slots'

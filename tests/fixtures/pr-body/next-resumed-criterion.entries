@@ -1,0 +1,12 @@
+resumed 3
+model-implementer sonnet
+model-reviewer opus
+implementer-criterion 3 complete: Names the key in src/y.sh
+implementer-tests tests/b.test.sh passes
+check bash tests/check.sh: green
+manual done ran the flag by hand
+resumed-test tests/a.test.sh
+resumed-test tests/b.test.sh
+review 0 Review: no findings
+review 0 Blocking: 0
+review 0 Advisory: 0
