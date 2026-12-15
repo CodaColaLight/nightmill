@@ -5,6 +5,9 @@ free slots, the live agent limit and the room on the machine allow, and ends onl
 request, was skipped with a reason, or is listed as not started. Steps 1 to 6 are the same for each bug, with these
 differences (step 7 does not run: `/fix all` watches no pull request):
 
+- **One results file per bug.** Each bug's results file ("The results file") is in its own slot: every `pr-body.sh`
+  call of a bug names that bug's slot as `--dir` and its issue, and step 6 builds one body per bug from its own file.
+
 - **It proposes no extra round.** It asks nothing, so it proposes no extra round (**When the rounds are used up** in
   the `workflow` skill). The final table's `PR` cell of a pull request whose last review has a blocking finding names
   the case instead of `auto-merge off: <why>` (the columns and their order do not change):
@@ -100,7 +103,9 @@ differences (step 7 does not run: `/fix all` watches no pull request):
   until that bug has its pull request open or has ended, and bugs after it in the order may start before it. No guess
   is made about files beyond those the issue names. Each bug has a branch of its own from up-to-date
   `origin/<git.baseBranch>`, not on top of the previous fix, and nothing waits for a merge. If a bug's PR changes a
-  file an earlier PR of this run changed, say so in its PR ("overlaps #N, will conflict until that merges").
+  file an earlier PR of this run changed, say so in its PR as a comment, not in the body (the session types no line of
+  the body, step 6): right after `gh pr create`,
+  `gh pr comment <pr> --body "overlaps #<N>, will conflict until that merges"`.
 - **Freeing the slot once the PR is open.** Right after step 6 (PR open, status Review read back, auto-merge decided)
   and its `done` report, free the bug's slot only when all of these hold, checked in this order:
   1. no agent of this bug is running (every Agent call of the bug has returned);

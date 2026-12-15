@@ -50,6 +50,19 @@ is]] the tester's.
      Then record them by rule 1 of "The tester's files" (below); its exit 4 stops with
      `Stopped: the tester returned failed: it deleted <path>`.]]
 
+   When the result is accepted (the <producer> goes on), and before the <producer> is launched, add the tester's lines
+   to the results file ("The results file") in one call: one `tester-criteria` line per `Criteria` line and one
+   `tester-failing` line per `Failing` line, as the tester wrote them, and `model-tester` the exact string passed as
+   `model` in the tester's Agent call (without slots `--dir` is the session's checkout):
+
+   ```
+   bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --add --dir <slot path> --issue <issue> <<'NIGHTMILL_RESULTS_EOF'
+   model-tester <the model passed in the tester's Agent call>
+   tester-criteria <one Criteria line of the tester, as it wrote it>
+   tester-failing <one Failing line of the tester, as it wrote it>
+   NIGHTMILL_RESULTS_EOF
+   ```
+
    On [[implementer: either || fixer: any of the three]] `Stopped:` [[implementer: line: || fixer: lines:]] launch no
    <producer>, open no pull request, leave the status at In progress and the slot
    taken, [[implementer: || fixer: the tester's files uncommitted in the slot;]] commit, push and revert nothing. Do not

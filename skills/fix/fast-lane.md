@@ -86,7 +86,10 @@ session never writes the test or the code itself, in either lane.
 
    Then the session reports `lane-left` (role `session`) and prints
    `Leaving the fast lane for #<issue>: <reason>. The long way starts with the tester; the fast lane's work is in the stash entry "Fast lane attempt for #<issue>: <title>".`
-   (for a `<lane diff>` of `none` the clause after the semicolon is `the fast lane left no work`). The run goes on
+   (for a `<lane diff>` of `none` the clause after the semicolon is `the fast lane left no work`). Then the results
+   file starts again, because the long way starts again from the tester:
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --start --dir <slot path> --issue <issue> --skill fix`, followed by
+   the `lane` entry of rule 7. The run goes on
    from step 4 with "The tester", and everything after it is the long way as it is. Leaving costs no fix round. The
    tester's prompt does not mention the attempt. The fixer's first prompt (not its fix rounds) gets, at its end:
 
@@ -101,15 +104,35 @@ session never writes the test or the code itself, in either lane.
    checkout without `-C <slot>`.
 6. **Staying in the lane.** Step 5 runs without "The code review": no pairing check, no reviewer, no fix rounds, no
    test-finding or dispute launch. The manual check still applies to a change under `verification.manualCheckPaths`.
-   Step 6 opens the pull request with these differences: directly under `Fixed by the fixer role on <model>.` comes
-   the lane line (rule 7); "How verified" begins with the fast lane's opening of step 6
-   (`Reproduced first by the fixer role on <model> in the fast lane, failing before the fix:`, the agent's `Test`
-   line and the diff of the test files); there is no `## Review` section and no `## Disputed tests` section. The
+   Once the bug stays, the session adds the agent's `Test` line and the test files, the changed paths of rule 4.5 that
+   are test paths by the `Test paths:` line of "The tester", one `fast-test-file` line per path, in one call (the
+   fixer's lines and `reproduced yes` follow as "The fixer" step 3 and "The verdict" say):
+
+   ```
+   bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --add --dir <slot path> --issue <issue> <<'NIGHTMILL_RESULTS_EOF'
+   fast-test <the agent's Test line, as it wrote it>
+   fast-test-file <path>
+   NIGHTMILL_RESULTS_EOF
+   ```
+
+   Step 6 opens the pull request with these differences, all the build's: directly under
+   `Fixed by the fixer role on <model>.` comes the lane line (rule 7); "How verified" begins with the fast lane's
+   opening (the agent's `Test` line and the diff of the test files, with the 60-line rule of step 6); there is no
+   `## Review` section and no `## Disputed tests` section. The
    auto-merge rule of step 6 and its two merge-step checks are unchanged: a fast-lane pull request is a complete fix,
    because a partial result leaves the lane (rule 4.3). Step 7 watches its checks as for any pull request, and a check
    fix round there still has the `fixer` and the `codeReviewer`.
 7. **The pull request's lane line**, with the key set, directly under the `Fixed by` line: the three lines of "The
-   lane line" in step 6 (fast; long, not entered; long, left). In `/fix all` the final table's columns stay the same.
-   The `Verified` cell of a bug that stayed in the lane begins with `fast lane, no code review; `, and one that left
-   begins with `left the fast lane: <reason>; `.
+   lane line" in step 6 (fast; long, not entered; long, left). The session adds the whole line as the `lane` entry
+   when the lane is decided (fast, or long and not entered: right after the `--start` of step 3) or left (right after
+   the `--start` of rule 5):
+
+   ```
+   bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --add --dir <slot path> --issue <issue> <<'NIGHTMILL_RESULTS_EOF'
+   lane <the whole Lane: line of step 6>
+   NIGHTMILL_RESULTS_EOF
+   ```
+
+   In `/fix all` the final table's columns stay the same. The `Verified` cell of a bug that stayed in the lane begins
+   with `fast lane, no code review; `, and one that left begins with `left the fast lane: <reason>; `.
 

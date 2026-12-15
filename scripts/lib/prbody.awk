@@ -51,6 +51,7 @@ function valid(k, v) {
     if (v == "Lane: long: review.fastLane is not valid.") return 1
     if (v ~ /^Lane: long: priority .+ is not in review\.fastLane\.priorities\.$/) return 1
     if (v ~ /^Lane: long: left the fast lane: .+\. Its work is in the stash entry "Fast lane attempt for #[1-9][0-9]*: .+"\.$/) return 1
+    if (v ~ /^Lane: long: left the fast lane: .+\. It left no work\.$/) return 1
     return 0
   }
   return 1

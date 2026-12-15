@@ -19,11 +19,16 @@ machine and the gate apply at every launch and before the push.
    finish with the reason `the checkout is not clean`.
 2. **The push**, after the review, whether or not it has a blocking finding: `git -C <slot path> push -u origin <branch>`
    (in the session's checkout without `-C`), never forced.
-3. **The body.** Build it again as step 6 builds it, from what the run holds, now with the extra round in `## Review`,
+3. **The body.** The round's entries are in the results file by the steps that have them (`round <k>`, its `sent`
+   and `answer` lines, the extra review's `review` lines, the <producer>'s result; a dispute the <producer> raises here is added as
+   [[implementer: step 5 || fixer: step 6]] adds one). Build it again
+   as step 6 builds it, with `bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --build --dir <slot path> --issue <issue>`,
+   now with the extra round in `## Review`,
    the `How verified` lines of round `<k>`, `## Disputed tests` as the rules give them and the [[implementer: || fixer:
    verdict]] line [[implementer: of "The criteria
    line" || fixer:]] derived [[implementer: again, || fixer: again from the result of round `<k>`'s <producer> ("The
-   verdict"),]] write it to a file and set it with `gh pr edit <pr> --body-file <file>`. The blocking-findings line is
+   verdict"),]] and set it with `gh pr edit <pr> --body-file <the body path>`, the file the build wrote. A build that
+   fails is the does-not-finish line with the reason `pr-body.sh could not run`. The blocking-findings line is
    in the body only when the extra review has a
    blocking finding. [[implementer: || fixer: A round that does not finish leaves the body and its verdict line as they
    were.]]

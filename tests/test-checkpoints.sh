@@ -165,7 +165,11 @@ has "next" "$next" '57'
 has "next" "$next" 'trailing spaces are removed again'
 has "next" "$next" '(no text)'
 lacks "checkpoints section: no command substitution" "$cp" '$('
-lacks "checkpoints section: no here-document" "$cp" '<<'
+# iteration 119 (#546): the one here-document allowed is the quoted one of the results file (pr-body.sh --add); the
+# commit message still never goes through one
+results_q="<<'NIGHTMILL_RESULTS_EOF'"
+cp_rest=${cp//$results_q/}
+lacks "checkpoints section: no here-document" "$cp_rest" '<<'
 
 echo "== the clean stop"
 has "next" "$next" 'pushed 6 checkpoints'
