@@ -88,8 +88,9 @@ The tester's keys are not added by such a run (no tester ran in it); the build w
 of "How verified" of a resumed run from these entries.
 
 **The check of a resumed run without a producer.** The build requires `check`, and only a producer result writes it.
-A run that reaches step 6 with no producer launch in it (`resumed review` whose code review has no blocking finding,
-so no implementer ran) writes `check` itself, from step 5's own check run: once that check is green, before the build,
+A run that reaches step 6 with no producer launch in it (a `resumed review` in which no implementer was launched,
+whatever its code review found: no blocking finding, `review.maxFixRounds` used up, or every test finding answered
+`stands:` with no code finding) writes `check` itself, from step 5's own check run: once that check is green, before the build,
 one call with the line of the check in the form of a producer's `Check` line:
 
 ```
