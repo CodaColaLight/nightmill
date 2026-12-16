@@ -10,6 +10,31 @@
       "Bash(git diff:*)",
       "Bash(git log:*)",
       "Bash(bash tests/check.sh)"
+    ],
+    "deny": [
+      "Bash(gh pr merge *--admin*)",
+      "Bash(gh issue delete *)",
+      "Bash(gh project delete *)",
+      "Bash(gh repo delete *)",
+      "Bash(gh api *-X DELETE*)",
+      "Bash(gh api *-XDELETE*)",
+      "Bash(gh api *--method DELETE*)",
+      "Bash(gh api *--method=DELETE*)",
+      "Bash(git push --force*)",
+      "Bash(git push * --force*)",
+      "Bash(git push -f*)",
+      "Bash(git push * -f*)",
+      "Bash(git push * +*)",
+      "Bash(git push * main)",
+      "Bash(git push * main *)",
+      "Bash(git push *:main)",
+      "Bash(git push *:main *)",
+      "Bash(git push *:refs/heads/main*)",
+      "Bash(gh project item-delete *)",
+      "Bash(gh project field-delete *)",
+      "Bash(gh label delete *)",
+      "Bash(gh release delete *)",
+      "Bash(gh release delete-asset *)"
     ]
   }
 }
