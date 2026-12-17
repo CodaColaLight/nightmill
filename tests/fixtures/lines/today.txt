@@ -1,0 +1,1264 @@
+# tests/fixtures/lines/today.txt - the inventory of the fixed lines of skills/workflow, next, fix, spec and shared as they
+# stand at the from commit (iteration 120, #547, decisions 1 to 7), one case per key and one more per further choice
+# word, written by the tester before scripts/lib/lines.txt exists. tests/test-lines-today.sh reads it. Cases are
+# separated by an empty line; a line starting with # (before a case's first line) is a comment. A case is:
+#   key <key>                the key of the record in scripts/lib/lines.txt
+#   from <path>              a file of the five folders that carries the line (one per file)
+#   text <the line>          verbatim as the file carries it (backticks removed, a line break written as one space)
+#   part <the text>          zero or more: the text of an alternative as the file carries it (a tail of the rebase
+#                            conflict, the clause of a choice)
+#   arg <name>=<value>       in the order passed to line.sh. <name> is the placeholder name the record must use; for a
+#                            choice, <name> is the choice's name and <value> the word of the alternative; a name for a
+#                            whole line another command printed is a line placeholder ({name:line})
+#   want <the line>          what line.sh prints (the skill's text with the values put in by hand), plus one line feed
+# Not in the inventory (decision 1): the lines a script prints (pick.sh, resume.sh, approval.sh, watch-checks.sh,
+# verdict.sh, tester-files.sh, pr-body.sh and the gate's own lines), the lines a role writes, pull request bodies and
+# titles, commit and stash messages, the dialogs and decision records of "Asking the maintainer", the reasons of a
+# hand-over (fragments given as <the reason>), results-file entries and example lines.
+
+key workflow.origin-head-not-set
+from skills/workflow/SKILL.md
+text Stopped: origin/HEAD is not set, so the base branch's configuration cannot be found; run git remote set-head origin --auto once. Nothing was changed.
+want Stopped: origin/HEAD is not set, so the base branch's configuration cannot be found; run git remote set-head origin --auto once. Nothing was changed.
+
+key workflow.config-not-json
+from skills/workflow/SKILL.md
+text Stopped: the configuration on <ref> is not valid JSON: <the reason>. Nothing was changed.
+arg ref=origin/main
+arg reason=Expecting value: line 4 column 1
+want Stopped: the configuration on origin/main is not valid JSON: Expecting value: line 4 column 1. Nothing was changed.
+
+key workflow.no-base-config
+from skills/workflow/SKILL.md
+text Stopped: origin/<B> has no .claude/nightmill.json (git.baseBranch of the configuration on origin/HEAD). Nothing was changed.
+arg base=develop
+want Stopped: origin/develop has no .claude/nightmill.json (git.baseBranch of the configuration on origin/HEAD). Nothing was changed.
+
+key workflow.merge-flags-withheld
+from skills/workflow/ci.md
+from skills/next/SKILL.md
+from skills/fix/SKILL.md
+from skills/spec/SKILL.md
+text Auto-merge is not enabled: git.mergeFlags is "<value>"; it must contain --auto and never --admin.
+arg value=--squash
+want Auto-merge is not enabled: git.mergeFlags is "--squash"; it must contain --auto and never --admin.
+
+key workflow.changes-protected-path
+from skills/workflow/ci.md
+from skills/next/SKILL.md
+from skills/fix/SKILL.md
+from skills/spec/SKILL.md
+text Auto-merge is not enabled: it changes <the first such path>, under .claude/ or .github/, which is never auto-merged.
+arg path=.github/workflows/ci.yml
+want Auto-merge is not enabled: it changes .github/workflows/ci.yml, under .claude/ or .github/, which is never auto-merged.
+
+key workflow.paths-not-listed
+from skills/workflow/ci.md
+from skills/next/SKILL.md
+from skills/fix/SKILL.md
+from skills/spec/SKILL.md
+text Auto-merge is not enabled: the changed paths could not be listed (<the first line of git's message>).
+arg message=fatal: bad revision 'origin/main...feat/120-widgets'
+want Auto-merge is not enabled: the changed paths could not be listed (fatal: bad revision 'origin/main...feat/120-widgets').
+
+key workflow.rebase-conflict-draft
+from skills/workflow/ci.md
+text Auto-merge is not enabled: rebasing <branch> on origin/<git.baseBranch> conflicts in <files>; the rebase was aborted, so this draft is not rebased and nothing was resolved.
+arg branch=feat/120-widgets
+arg base=main
+arg files=src/a.sh, src/b.sh
+want Auto-merge is not enabled: rebasing feat/120-widgets on origin/main conflicts in src/a.sh, src/b.sh; the rebase was aborted, so this draft is not rebased and nothing was resolved.
+
+key workflow.rebase-conflict-comment
+from skills/workflow/ci.md
+text Stopped by a rebase conflict: rebasing <branch> on origin/<git.baseBranch> conflicts in <files>. <tail> Labelled blocked; the slot is left as it is for the maintainer.
+part The rebase was aborted and nothing was resolved; draft PR #<pr> holds the branch as it was before the rebase, without auto-merge.
+arg branch=feat/120-widgets
+arg base=main
+arg files=src/a.sh, src/b.sh
+arg tail=draft
+arg pr=77
+want Stopped by a rebase conflict: rebasing feat/120-widgets on origin/main conflicts in src/a.sh, src/b.sh. The rebase was aborted and nothing was resolved; draft PR #77 holds the branch as it was before the rebase, without auto-merge. Labelled blocked; the slot is left as it is for the maintainer.
+
+key workflow.rebase-conflict-comment
+from skills/workflow/ci.md
+text Stopped by a rebase conflict: rebasing <branch> on origin/<git.baseBranch> conflicts in <files>. <tail> Labelled blocked; the slot is left as it is for the maintainer.
+part The rebase was aborted and nothing was resolved; the push of <branch> was rejected (<first line of git's message>), so no pull request was opened.
+arg branch=feat/120-widgets
+arg base=main
+arg files=src/a.sh, src/b.sh
+arg tail=push-rejected
+arg message=! [rejected] feat/120-widgets -> feat/120-widgets (fetch first)
+want Stopped by a rebase conflict: rebasing feat/120-widgets on origin/main conflicts in src/a.sh, src/b.sh. The rebase was aborted and nothing was resolved; the push of feat/120-widgets was rejected (! [rejected] feat/120-widgets -> feat/120-widgets (fetch first)), so no pull request was opened. Labelled blocked; the slot is left as it is for the maintainer.
+
+key workflow.rebase-conflict-comment
+from skills/workflow/ci.md
+text Stopped by a rebase conflict: rebasing <branch> on origin/<git.baseBranch> conflicts in <files>. <tail> Labelled blocked; the slot is left as it is for the maintainer.
+part The rebase was aborted and nothing was resolved; <branch> is pushed, but no pull request was opened: <the reason>.
+arg branch=feat/120-widgets
+arg base=main
+arg files=src/a.sh, src/b.sh
+arg tail=no-pr
+arg reason=gh pr create failed: HTTP 502
+want Stopped by a rebase conflict: rebasing feat/120-widgets on origin/main conflicts in src/a.sh, src/b.sh. The rebase was aborted and nothing was resolved; feat/120-widgets is pushed, but no pull request was opened: gh pr create failed: HTTP 502. Labelled blocked; the slot is left as it is for the maintainer.
+
+key workflow.rebase-conflict-comment
+from skills/workflow/ci.md
+text Stopped by a rebase conflict: rebasing <branch> on origin/<git.baseBranch> conflicts in <files>. <tail> Labelled blocked; the slot is left as it is for the maintainer.
+part The rebase could not be aborted (<first line of git's message>); the slot holds it as git left it, and nothing was pushed.
+arg branch=feat/120-widgets
+arg base=main
+arg files=src/a.sh, src/b.sh
+arg tail=abort-failed
+arg message=fatal: no rebase in progress
+want Stopped by a rebase conflict: rebasing feat/120-widgets on origin/main conflicts in src/a.sh, src/b.sh. The rebase could not be aborted (fatal: no rebase in progress); the slot holds it as git left it, and nothing was pushed. Labelled blocked; the slot is left as it is for the maintainer.
+
+key workflow.rebase-conflict-stop
+from skills/workflow/ci.md
+text Stopped: rebasing <branch> on origin/<git.baseBranch> conflicts in <files>. <tail> Labelled blocked; the slot is taken.
+part The rebase was aborted and nothing was resolved; draft PR #<pr> holds the branch as it was before the rebase, without auto-merge.
+arg branch=feat/120-widgets
+arg base=main
+arg files=src/a.sh, src/b.sh
+arg tail=draft
+arg pr=77
+want Stopped: rebasing feat/120-widgets on origin/main conflicts in src/a.sh, src/b.sh. The rebase was aborted and nothing was resolved; draft PR #77 holds the branch as it was before the rebase, without auto-merge. Labelled blocked; the slot is taken.
+
+key workflow.rebase-conflict-stop
+from skills/workflow/ci.md
+text Stopped: rebasing <branch> on origin/<git.baseBranch> conflicts in <files>. <tail> Labelled blocked; the slot is taken.
+part The rebase was aborted and nothing was resolved; the push of <branch> was rejected (<first line of git's message>), so no pull request was opened.
+arg branch=feat/120-widgets
+arg base=main
+arg files=src/a.sh, src/b.sh
+arg tail=push-rejected
+arg message=! [rejected] feat/120-widgets -> feat/120-widgets (fetch first)
+want Stopped: rebasing feat/120-widgets on origin/main conflicts in src/a.sh, src/b.sh. The rebase was aborted and nothing was resolved; the push of feat/120-widgets was rejected (! [rejected] feat/120-widgets -> feat/120-widgets (fetch first)), so no pull request was opened. Labelled blocked; the slot is taken.
+
+key workflow.rebase-conflict-stop
+from skills/workflow/ci.md
+text Stopped: rebasing <branch> on origin/<git.baseBranch> conflicts in <files>. <tail> Labelled blocked; the slot is taken.
+part The rebase was aborted and nothing was resolved; <branch> is pushed, but no pull request was opened: <the reason>.
+arg branch=feat/120-widgets
+arg base=main
+arg files=src/a.sh, src/b.sh
+arg tail=no-pr
+arg reason=gh pr create failed: HTTP 502
+want Stopped: rebasing feat/120-widgets on origin/main conflicts in src/a.sh, src/b.sh. The rebase was aborted and nothing was resolved; feat/120-widgets is pushed, but no pull request was opened: gh pr create failed: HTTP 502. Labelled blocked; the slot is taken.
+
+key workflow.rebase-conflict-stop
+from skills/workflow/ci.md
+text Stopped: rebasing <branch> on origin/<git.baseBranch> conflicts in <files>. <tail> Labelled blocked; the slot is taken.
+part The rebase could not be aborted (<first line of git's message>); the slot holds it as git left it, and nothing was pushed.
+arg branch=feat/120-widgets
+arg base=main
+arg files=src/a.sh, src/b.sh
+arg tail=abort-failed
+arg message=fatal: no rebase in progress
+want Stopped: rebasing feat/120-widgets on origin/main conflicts in src/a.sh, src/b.sh. The rebase could not be aborted (fatal: no rebase in progress); the slot holds it as git left it, and nothing was pushed. Labelled blocked; the slot is taken.
+
+key workflow.comment-not-posted
+from skills/workflow/ci.md
+text The comment could not be posted: <the first line of gh's message>.
+arg message=HTTP 502: Bad Gateway
+want The comment could not be posted: HTTP 502: Bad Gateway.
+
+key workflow.label-not-added
+from skills/workflow/ci.md
+from skills/workflow/parallel.md
+text The label blocked could not be added: <the first line of gh's message>; /init creates it.
+arg message=HTTP 502: Bad Gateway
+want The label blocked could not be added: HTTP 502: Bad Gateway; /init creates it.
+
+key workflow.check-fix-round-comment
+from skills/workflow/ci.md
+text Check fix round <k> of <review.maxFixRounds>: <name> (<workflow>) is red; the <role> role on <model> fixes it.
+arg k=1
+arg max=2
+arg name=build
+arg workflow=CI
+arg role=tester
+arg model=opus
+want Check fix round 1 of 2: build (CI) is red; the tester role on opus fixes it.
+
+key next.check-fix-round-comment-implementer
+from skills/next/SKILL.md
+text Check fix round <k> of <review.maxFixRounds>: <name> (<workflow>) is red; the implementer role on <model> fixes it.
+arg k=1
+arg max=2
+arg name=build
+arg workflow=CI
+arg model=opus
+want Check fix round 1 of 2: build (CI) is red; the implementer role on opus fixes it.
+
+key fix.check-fix-round-comment-fixer
+from skills/fix/SKILL.md
+text Check fix round <k> of <review.maxFixRounds>: <name> (<workflow>) is red; the fixer role on <model> fixes it.
+arg k=1
+arg max=2
+arg name=build
+arg workflow=CI
+arg model=opus
+want Check fix round 1 of 2: build (CI) is red; the fixer role on opus fixes it.
+
+key spec.check-fix-round-comment-specwriter
+from skills/spec/SKILL.md
+text Check fix round <k> of <review.maxFixRounds>: <name> (<workflow>) is red; the specWriter role on <model> fixes it.
+arg k=1
+arg max=2
+arg name=build
+arg workflow=CI
+arg model=opus
+want Check fix round 1 of 2: build (CI) is red; the specWriter role on opus fixes it.
+
+key workflow.checks-red-handover
+from skills/workflow/ci.md
+text Checks of PR #<pr> are red after <r> <check fix round | check fix rounds> (review.maxFixRounds is <m>): <name> (<workflow>), <link>. <the reason>. Labelled blocked; the pull request is left as it is for the maintainer.
+arg pr=34
+arg r=1
+arg count=one
+arg m=2
+arg name=build
+arg workflow=CI
+arg link=https://github.com/acme/widgets/actions/runs/9/job/21
+arg reason=the rounds are used up
+want Checks of PR #34 are red after 1 check fix round (review.maxFixRounds is 2): build (CI), https://github.com/acme/widgets/actions/runs/9/job/21. the rounds are used up. Labelled blocked; the pull request is left as it is for the maintainer.
+
+key workflow.checks-not-watched-handover
+from skills/workflow/ci.md
+text Checks of PR #<pr> are not watched after <r> <check fix round | check fix rounds> (review.maxFixRounds is <m>): <the reason>. Labelled blocked; the pull request is left as it is for the maintainer.
+arg pr=34
+arg r=1
+arg count=one
+arg m=2
+arg reason=the checkout is not clean
+want Checks of PR #34 are not watched after 1 check fix round (review.maxFixRounds is 2): the checkout is not clean. Labelled blocked; the pull request is left as it is for the maintainer.
+
+key workflow.checks-red-handover
+from skills/workflow/ci.md
+text Checks of PR #<pr> are red after <r> <check fix round | check fix rounds> (review.maxFixRounds is <m>): <name> (<workflow>), <link>. <the reason>. Labelled blocked; the pull request is left as it is for the maintainer.
+arg pr=34
+arg r=2
+arg count=many
+arg m=2
+arg name=build
+arg workflow=CI
+arg link=https://github.com/acme/widgets/actions/runs/9/job/21
+arg reason=the rounds are used up
+want Checks of PR #34 are red after 2 check fix rounds (review.maxFixRounds is 2): build (CI), https://github.com/acme/widgets/actions/runs/9/job/21. the rounds are used up. Labelled blocked; the pull request is left as it is for the maintainer.
+
+key workflow.checks-not-watched-handover
+from skills/workflow/ci.md
+text Checks of PR #<pr> are not watched after <r> <check fix round | check fix rounds> (review.maxFixRounds is <m>): <the reason>. Labelled blocked; the pull request is left as it is for the maintainer.
+arg pr=34
+arg r=2
+arg count=many
+arg m=2
+arg reason=the checkout is not clean
+want Checks of PR #34 are not watched after 2 check fix rounds (review.maxFixRounds is 2): the checkout is not clean. Labelled blocked; the pull request is left as it is for the maintainer.
+
+key workflow.checks-could-not-be-read
+from skills/workflow/ci.md
+text Checks of PR #<pr> could not be read: watch-checks.sh could not run: <the first line of its answer>; <the skill> no longer watches them.
+arg pr=34
+arg answer=watch-checks.sh: line 12: gh: command not found
+arg skill=next
+want Checks of PR #34 could not be read: watch-checks.sh could not run: watch-checks.sh: line 12: gh: command not found; next no longer watches them.
+
+key workflow.room-check-failed
+from skills/workflow/parallel.md
+text The room check failed: <its standard error on one line>; starting without it.
+arg error=room.sh: free memory not readable
+want The room check failed: room.sh: free memory not readable; starting without it.
+
+key workflow.no-room
+from skills/workflow/parallel.md
+text Stopped: no room on this machine to start the <role, slot, manual check or check> after <w> min: <the details of its gave-up line>. Nothing was started.
+arg what=slot
+arg w=10
+arg details=room: gave up after 10 min: free memory 3%
+want Stopped: no room on this machine to start the slot after 10 min: room: gave up after 10 min: free memory 3%. Nothing was started.
+
+key workflow.turns-not-reported
+from skills/workflow/parallel.md
+text the turns of a launch are not reported; limits.turnsPerRole is not checked
+want the turns of a launch are not reported; limits.turnsPerRole is not checked
+
+key workflow.paused-stop
+from skills/workflow/parallel.md
+text Stopped: paused: <the gate's reason>. Nothing more was started.
+arg reason=epic #7 has the label paused
+want Stopped: paused: epic #7 has the label paused. Nothing more was started.
+
+key workflow.gate-cannot-check-reason
+from skills/workflow/parallel.md
+text Stopped: the gate could not check the pause and the limits: <the reason>. Nothing more was started.
+arg reason=the configuration cannot be read
+want Stopped: the gate could not check the pause and the limits: the configuration cannot be read. Nothing more was started.
+
+key workflow.gate-cannot-check-error
+from skills/workflow/parallel.md
+text Stopped: the gate could not check the pause and the limits: <its standard error on one line>. Nothing more was started.
+arg error=gate.sh: line 3: gh: command not found
+want Stopped: the gate could not check the pause and the limits: gate.sh: line 3: gh: command not found. Nothing more was started.
+
+key workflow.limit-comment
+from skills/workflow/parallel.md
+text Stopped by a limit: <reason>. Labelled blocked; the board status (<status>) and the work (<the slot and branch | the branch | nothing>) are left as they are for the maintainer.
+arg reason=limits.minutesPerIssue is 60 and 61 minutes were used
+arg status=In progress
+arg work=slot
+arg s=2
+arg branch=feat/120-widgets
+want Stopped by a limit: limits.minutesPerIssue is 60 and 61 minutes were used. Labelled blocked; the board status (In progress) and the work (the slot 2 and branch feat/120-widgets) are left as they are for the maintainer.
+
+key workflow.limit-comment
+from skills/workflow/parallel.md
+text Stopped by a limit: <reason>. Labelled blocked; the board status (<status>) and the work (<the slot and branch | the branch | nothing>) are left as they are for the maintainer.
+arg reason=limits.minutesPerIssue is 60 and 61 minutes were used
+arg status=In progress
+arg work=branch
+arg branch=feat/120-widgets
+want Stopped by a limit: limits.minutesPerIssue is 60 and 61 minutes were used. Labelled blocked; the board status (In progress) and the work (the branch feat/120-widgets) are left as they are for the maintainer.
+
+key workflow.limit-comment
+from skills/workflow/parallel.md
+text Stopped by a limit: <reason>. Labelled blocked; the board status (<status>) and the work (<the slot and branch | the branch | nothing>) are left as they are for the maintainer.
+arg reason=limits.minutesPerIssue is 60 and 61 minutes were used
+arg status=In progress
+arg work=none
+want Stopped by a limit: limits.minutesPerIssue is 60 and 61 minutes were used. Labelled blocked; the board status (In progress) and the work (nothing) are left as they are for the maintainer.
+
+key workflow.limit-stop
+from skills/workflow/parallel.md
+from skills/next/SKILL.md
+from skills/fix/SKILL.md
+from skills/spec/SKILL.md
+text Stopped: limit: <reason>. Labelled blocked.
+arg reason=limits.costPerIssueUsd is 5 and 5.4 was spent
+want Stopped: limit: limits.costPerIssueUsd is 5 and 5.4 was spent. Labelled blocked.
+
+key workflow.limit-stop-filed
+from skills/workflow/parallel.md
+text Stopped: limit: <reason>. Nothing more was filed.
+arg reason=limits.minutesPerIssue is 30 and 31 minutes were used
+want Stopped: limit: limits.minutesPerIssue is 30 and 31 minutes were used. Nothing more was filed.
+
+key workflow.limit-stop-commented
+from skills/workflow/parallel.md
+text Stopped: limit: <reason>. Nothing more was commented.
+arg reason=limits.minutesPerIssue is 30 and 31 minutes were used
+want Stopped: limit: limits.minutesPerIssue is 30 and 31 minutes were used. Nothing more was commented.
+
+key workflow.role-effort-refused
+from skills/workflow/roles.md
+text Stopped: the <role> role cannot run at effort <effort>: <the reason>. Nothing was started at another effort.
+arg role=tester
+arg effort=turbo
+arg reason=the value is not one of low, medium, high, xhigh, max
+want Stopped: the tester role cannot run at effort turbo: the value is not one of low, medium, high, xhigh, max. Nothing was started at another effort.
+
+key workflow.role-model-refused
+from skills/workflow/roles.md
+text Stopped: the <role> role cannot run on <model>: <the reason>. Nothing was started on another model.
+arg role=tester
+arg model=opus-9
+arg reason=this account cannot run it
+want Stopped: the tester role cannot run on opus-9: this account cannot run it. Nothing was started on another model.
+
+key workflow.claim-comment
+from skills/workflow/picking.md
+text claimed by <session> in slot <s> on <branch>
+arg session=0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+arg s=2
+arg branch=feat/120-widgets
+want claimed by 0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d in slot 2 on feat/120-widgets
+
+key workflow.claim-comment
+from skills/workflow/picking.md
+text claimed by <session> in slot <s> on <branch>
+arg session=unknown
+arg s=none
+arg branch=feat/120-widgets
+want claimed by unknown in slot none on feat/120-widgets
+
+key workflow.claim-comment-not-posted
+from skills/workflow/picking.md
+text The claim comment could not be posted: <the first line of gh's message>.
+arg message=HTTP 403: Resource not accessible by integration
+want The claim comment could not be posted: HTTP 403: Resource not accessible by integration.
+
+key workflow.pick-could-not-run
+from skills/workflow/picking.md
+text Stopped: pick.sh could not run: <the first line of its answer>. Nothing was changed.
+arg answer=bash: /x/pick.sh: No such file or directory
+want Stopped: pick.sh could not run: bash: /x/pick.sh: No such file or directory. Nothing was changed.
+
+key workflow.more-options
+from skills/workflow/asking.md
+text More options than a dialog holds (<k>): answer in the chat.
+arg k=5
+want More options than a dialog holds (5): answer in the chat.
+
+key workflow.going-on-without-asking
+from skills/workflow/asking.md
+from skills/next/SKILL.md
+from skills/spec/SKILL.md
+text Going on without asking: no one can answer in a driver step (#<n>).
+arg n=12
+want Going on without asking: no one can answer in a driver step (#12).
+
+key workflow.not-recorded
+from skills/workflow/asking.md
+text Not recorded on GitHub: this run works on no issue or pull request.
+want Not recorded on GitHub: this run works on no issue or pull request.
+
+key workflow.decision-record-not-posted
+from skills/workflow/asking.md
+text The decision record could not be posted: <the first line of gh's message>.
+arg message=HTTP 502: Bad Gateway
+want The decision record could not be posted: HTTP 502: Bad Gateway.
+
+key workflow.check-over-budget
+from skills/next/SKILL.md
+from skills/spec/SKILL.md
+text Stopped: the check is over its budget; #<n> was not taken. Nothing was changed.
+arg n=12
+want Stopped: the check is over its budget; #12 was not taken. Nothing was changed.
+
+key workflow.no-extra-round-left
+from skills/workflow/findings.md
+text No extra round: PR #<pr> stays as it was opened, with auto-merge off and the findings listed in its Review section.
+arg pr=34
+want No extra round: PR #34 stays as it was opened, with auto-merge off and the findings listed in its Review section.
+
+key workflow.no-extra-round-decisions
+from skills/workflow/findings.md
+text No extra round: PR #<pr> stays as it was opened, with auto-merge off; the decisions are recorded on it.
+arg pr=34
+want No extra round: PR #34 stays as it was opened, with auto-merge off; the decisions are recorded on it.
+
+key workflow.fixable-opening
+from skills/workflow/findings.md
+text PR #<pr> is open with auto-merge off: <b> blocking review <finding is | findings are> still open after <r> of <m> fix rounds, and each names a concrete fix. A revision is the next step, not a merge.
+arg pr=34
+arg b=1
+arg count=one
+arg r=2
+arg m=2
+want PR #34 is open with auto-merge off: 1 blocking review finding is still open after 2 of 2 fix rounds, and each names a concrete fix. A revision is the next step, not a merge.
+
+key workflow.fixable-opening
+from skills/workflow/findings.md
+text PR #<pr> is open with auto-merge off: <b> blocking review <finding is | findings are> still open after <r> of <m> fix rounds, and each names a concrete fix. A revision is the next step, not a merge.
+arg pr=34
+arg b=3
+arg count=many
+arg r=2
+arg m=2
+want PR #34 is open with auto-merge off: 3 blocking review findings are still open after 2 of 2 fix rounds, and each names a concrete fix. A revision is the next step, not a merge.
+
+key workflow.fixable-proposed
+from skills/workflow/findings.md
+text Proposed: one extra review round, the <producer> role on <model> and then the <reviewer> role on <model>, to fix:
+arg producer=implementer
+arg model=opus
+arg reviewer=codeReviewer
+arg reviewer-model=sonnet
+want Proposed: one extra review round, the implementer role on opus and then the codeReviewer role on sonnet, to fix:
+
+key workflow.fixable-answer
+from skills/workflow/findings.md
+text Answer `extra round` to run it now; any other answer leaves the pull request as it is for the maintainer.
+want Answer `extra round` to run it now; any other answer leaves the pull request as it is for the maintainer.
+
+key workflow.decision-opening
+from skills/workflow/findings.md
+text PR #<pr> is open with auto-merge off: <b> blocking review <finding is | findings are> still open after <r> of <m> fix rounds, and a decision by the maintainer is needed, so no extra round is proposed.
+arg pr=34
+arg b=1
+arg count=one
+arg r=2
+arg m=2
+want PR #34 is open with auto-merge off: 1 blocking review finding is still open after 2 of 2 fix rounds, and a decision by the maintainer is needed, so no extra round is proposed.
+
+key workflow.decision-opening
+from skills/workflow/findings.md
+text PR #<pr> is open with auto-merge off: <b> blocking review <finding is | findings are> still open after <r> of <m> fix rounds, and a decision by the maintainer is needed, so no extra round is proposed.
+arg pr=34
+arg b=3
+arg count=many
+arg r=2
+arg m=2
+want PR #34 is open with auto-merge off: 3 blocking review findings are still open after 2 of 2 fix rounds, and a decision by the maintainer is needed, so no extra round is proposed.
+
+key workflow.decision-needed
+from skills/workflow/findings.md
+text Decision needed:
+want Decision needed:
+
+key workflow.also-open-fixable
+from skills/workflow/findings.md
+text Also open, fixable:
+want Also open, fixable:
+
+key workflow.after-extra-round-open
+from skills/workflow/findings.md
+text PR #<pr> is open with auto-merge off: <b> blocking review <finding is | findings are> still open after the extra review round. <fixable: Each names a concrete fix; a revision is the next step, not a merge. No further round is proposed. | decision: A decision by the maintainer is needed:>
+part Each names a concrete fix; a revision is the next step, not a merge. No further round is proposed.
+arg pr=34
+arg b=1
+arg count=one
+arg case=fixable
+want PR #34 is open with auto-merge off: 1 blocking review finding is still open after the extra review round. Each names a concrete fix; a revision is the next step, not a merge. No further round is proposed.
+
+key workflow.after-extra-round-open
+from skills/workflow/findings.md
+text PR #<pr> is open with auto-merge off: <b> blocking review <finding is | findings are> still open after the extra review round. <fixable: Each names a concrete fix; a revision is the next step, not a merge. No further round is proposed. | decision: A decision by the maintainer is needed:>
+part Each names a concrete fix; a revision is the next step, not a merge. No further round is proposed.
+arg pr=34
+arg b=3
+arg count=many
+arg case=fixable
+want PR #34 is open with auto-merge off: 3 blocking review findings are still open after the extra review round. Each names a concrete fix; a revision is the next step, not a merge. No further round is proposed.
+
+key workflow.after-extra-round-open
+from skills/workflow/findings.md
+text PR #<pr> is open with auto-merge off: <b> blocking review <finding is | findings are> still open after the extra review round. <fixable: Each names a concrete fix; a revision is the next step, not a merge. No further round is proposed. | decision: A decision by the maintainer is needed:>
+part A decision by the maintainer is needed:
+arg pr=34
+arg b=1
+arg count=one
+arg case=decision
+want PR #34 is open with auto-merge off: 1 blocking review finding is still open after the extra review round. A decision by the maintainer is needed:
+
+key workflow.extra-round-fixed
+from skills/workflow/findings.md
+text The extra review round fixed the blocking findings of PR #<pr>; auto-merge is <on | off: <the line that withheld it>>.
+part on
+arg pr=34
+arg state=on
+want The extra review round fixed the blocking findings of PR #34; auto-merge is on.
+
+key workflow.extra-round-fixed
+from skills/workflow/findings.md
+text The extra review round fixed the blocking findings of PR #<pr>; auto-merge is <on | off: <the line that withheld it>>.
+part off: <the line that withheld it>
+arg pr=34
+arg state=off
+arg withheld=Auto-merge is not enabled: the manual check is not done (see How verified).
+want The extra review round fixed the blocking findings of PR #34; auto-merge is off: Auto-merge is not enabled: the manual check is not done (see How verified).
+
+key workflow.resumed-findings-open
+from skills/workflow/findings.md
+from skills/spec/SKILL.md
+from skills/shared/code-review.md
+text PR #<pr> has blocking review findings still open (see its Review section), so auto-merge is off; this run did not hold the review and proposes no extra round.
+arg pr=34
+want PR #34 has blocking review findings still open (see its Review section), so auto-merge is off; this run did not hold the review and proposes no extra round.
+
+key workflow.extra-round-not-finished
+from skills/workflow/findings.md
+text The extra review round did not finish: <the reason>. PR #<pr> stays as it was opened, with auto-merge off; <the slot <s> | the branch <branch>> keeps the round's work, not pushed.
+arg reason=the checkout is not clean
+arg pr=34
+arg work=slot
+arg s=2
+want The extra review round did not finish: the checkout is not clean. PR #34 stays as it was opened, with auto-merge off; the slot 2 keeps the round's work, not pushed.
+
+key workflow.extra-round-not-finished
+from skills/workflow/findings.md
+text The extra review round did not finish: <the reason>. PR #<pr> stays as it was opened, with auto-merge off; <the slot <s> | the branch <branch>> keeps the round's work, not pushed.
+arg reason=the push was rejected: ! [rejected] (fetch first)
+arg pr=34
+arg work=branch
+arg branch=feat/120-widgets
+want The extra review round did not finish: the push was rejected: ! [rejected] (fetch first). PR #34 stays as it was opened, with auto-merge off; the branch feat/120-widgets keeps the round's work, not pushed.
+
+key next.body-edited
+from skills/next/SKILL.md
+text Stopped: the body of #<issue> was edited after the spec comment (<lastEditedAt>). Nothing was changed; the status stays Approved.
+arg issue=12
+arg edited=2026-03-04T05:06:07Z
+want Stopped: the body of #12 was edited after the spec comment (2026-03-04T05:06:07Z). Nothing was changed; the status stays Approved.
+
+key next.approval-script-failed
+from skills/next/SKILL.md
+text Stopped: approval.sh failed: <the first line of the tool's answer>. Nothing was changed; the status stays Approved.
+arg answer=approval.sh: line 41: unbound variable
+want Stopped: approval.sh failed: approval.sh: line 41: unbound variable. Nothing was changed; the status stays Approved.
+
+key next.approval-board-ended
+from skills/next/SKILL.md
+text The board's status change of #<n> to <A> cannot be used (approval.sh ended with <code>: <its first line on standard error>); checking the label and the review instead.
+arg n=12
+arg status=Approved
+arg code=7
+arg error=approval.sh: gh: command not found
+want The board's status change of #12 to Approved cannot be used (approval.sh ended with 7: approval.sh: gh: command not found); checking the label and the review instead.
+
+key next.approval-board-not-run
+from skills/next/SKILL.md
+text The board's status change of #<n> to <A> cannot be used (approval.sh did not run: <the first line of the tool's answer>); checking the label and the review instead.
+arg n=12
+arg status=Approved
+arg answer=Permission to use Bash has been denied.
+want The board's status change of #12 to Approved cannot be used (approval.sh did not run: Permission to use Bash has been denied.); checking the label and the review instead.
+
+key next.approval-found-record
+from skills/next/SKILL.md
+text Approval of #<n>: <the one record that counts, in the form of <found>>, an admin of <o>/<r>.
+arg n=12
+arg record=label approved added by acme-admin at 2026-03-04T05:06:07Z
+arg owner=acme
+arg repo=widgets
+want Approval of #12: label approved added by acme-admin at 2026-03-04T05:06:07Z, an admin of acme/widgets.
+
+key next.approval-not-admin
+from skills/next/SKILL.md
+text Stopped: the approval of #<n> was not made by an admin of <o>/<r>: <found>. Nothing was changed; the status stays Approved. The maintainer adds the label approved as an admin.
+arg n=12
+arg owner=acme
+arg repo=widgets
+arg found=label approved added by mallory at 2026-03-04T05:06:07Z
+want Stopped: the approval of #12 was not made by an admin of acme/widgets: label approved added by mallory at 2026-03-04T05:06:07Z. Nothing was changed; the status stays Approved. The maintainer adds the label approved as an admin.
+
+key next.approval-missing
+from skills/next/SKILL.md
+text Stopped: #<n> is at Approved, but no approval is recorded: no label approved added by an admin of <o>/<r> and no approving review by one on <PR #<pr> | the spec pull request (the spec comment names none)>. Nothing was changed; the status stays Approved. The maintainer adds the label approved as an admin.
+arg n=12
+arg owner=acme
+arg repo=widgets
+arg where=pr
+arg pr=34
+want Stopped: #12 is at Approved, but no approval is recorded: no label approved added by an admin of acme/widgets and no approving review by one on PR #34. Nothing was changed; the status stays Approved. The maintainer adds the label approved as an admin.
+
+key next.approval-missing
+from skills/next/SKILL.md
+text Stopped: #<n> is at Approved, but no approval is recorded: no label approved added by an admin of <o>/<r> and no approving review by one on <PR #<pr> | the spec pull request (the spec comment names none)>. Nothing was changed; the status stays Approved. The maintainer adds the label approved as an admin.
+part the spec pull request (the spec comment names none)
+arg n=12
+arg owner=acme
+arg repo=widgets
+arg where=none
+want Stopped: #12 is at Approved, but no approval is recorded: no label approved added by an admin of acme/widgets and no approving review by one on the spec pull request (the spec comment names none). Nothing was changed; the status stays Approved. The maintainer adds the label approved as an admin.
+
+key next.approval-unreadable
+from skills/next/SKILL.md
+text Stopped: the approval of #<n> could not be read: <the first line of gh's message>. Nothing was changed; the status stays Approved.
+arg n=12
+arg message=HTTP 403: Resource not accessible by integration
+want Stopped: the approval of #12 could not be read: HTTP 403: Resource not accessible by integration. Nothing was changed; the status stays Approved.
+
+key next.part-line
+from skills/next/SKILL.md
+text Part <k> of <m> of #<issue>: <what>.
+arg k=2
+arg m=3
+arg issue=12
+arg what=the command and its tests
+want Part 2 of 3 of #12: the command and its tests.
+
+key next.spec-pull-requests-unreadable
+from skills/next/SKILL.md
+text Stopped: the spec <path> has a "## Pull requests" section /next cannot read: <its standard error on one line>. The status of #<issue> is In progress; no slot was taken.
+arg path=docs/specs/iteration-120-widgets.md
+arg error=parts.sh: the list of part 2 names criterion 9, the story has 5
+arg issue=12
+want Stopped: the spec docs/specs/iteration-120-widgets.md has a "## Pull requests" section /next cannot read: parts.sh: the list of part 2 names criterion 9, the story has 5. The status of #12 is In progress; no slot was taken.
+
+key next.check-red-before-commit
+from skills/next/SKILL.md
+text Stopped: the check before the commit of #<issue> is red: <its last line>. Nothing was pushed or opened; the status of #<issue> is In progress and the slot is taken.
+arg issue=12
+arg last=check: FAILED (smoke-line.sh)
+want Stopped: the check before the commit of #12 is red: check: FAILED (smoke-line.sh). Nothing was pushed or opened; the status of #12 is In progress and the slot is taken.
+
+key next.push-rejected
+from skills/next/SKILL.md
+text Stopped: the push of <branch> was rejected: <first line of git's message>. Nothing was opened; the status of #<issue> is In progress and the slot is taken.
+arg branch=feat/120-widgets
+arg message=! [rejected] feat/120-widgets -> feat/120-widgets (fetch first)
+arg issue=12
+want Stopped: the push of feat/120-widgets was rejected: ! [rejected] feat/120-widgets -> feat/120-widgets (fetch first). Nothing was opened; the status of #12 is In progress and the slot is taken.
+
+key next.status-line-check-red
+from skills/next/SKILL.md
+text Stopped: the check before the delivered status line of #<issue> is red: <its last line>. PR #<pr> is open without auto-merge; the status of #<issue> is In progress and the slot is taken.
+arg issue=12
+arg last=check: FAILED (lint)
+arg pr=34
+want Stopped: the check before the delivered status line of #12 is red: check: FAILED (lint). PR #34 is open without auto-merge; the status of #12 is In progress and the slot is taken.
+
+key next.status-line-push-rejected
+from skills/next/SKILL.md
+text Stopped: the push of <branch> was rejected: <first line of git's message>. PR #<pr> is open without auto-merge; the status of #<issue> is In progress and the slot is taken.
+arg branch=feat/120-widgets
+arg message=! [rejected] feat/120-widgets -> feat/120-widgets (fetch first)
+arg pr=34
+arg issue=12
+want Stopped: the push of feat/120-widgets was rejected: ! [rejected] feat/120-widgets -> feat/120-widgets (fetch first). PR #34 is open without auto-merge; the status of #12 is In progress and the slot is taken.
+
+key workflow.withheld-guard
+from skills/next/SKILL.md
+from skills/fix/SKILL.md
+text Auto-merge is not enabled: <the guard's line after "nightmill guard: refused: ">
+arg guard=the verdict line is not full
+want Auto-merge is not enabled: the verdict line is not full
+
+key next.rest-filed-note
+from skills/next/SKILL.md
+text The rest is filed as #<new issue> (<its title>), a new story under the same epic.
+arg new=13
+arg title=Export the widgets as CSV
+want The rest is filed as #13 (Export the widgets as CSV), a new story under the same epic.
+
+key next.role-model-refused-implementer
+from skills/next/SKILL.md
+text Stopped: the implementer role cannot run on <model>: <the reason>. Nothing was started on another model.
+arg model=opus-9
+arg reason=this account cannot run it
+want Stopped: the implementer role cannot run on opus-9: this account cannot run it. Nothing was started on another model.
+
+key next.role-effort-refused-implementer
+from skills/next/SKILL.md
+text Stopped: the implementer role cannot run at effort <effort>: <the reason>. Nothing was started at another effort.
+arg effort=turbo
+arg reason=the value is not one of low, medium, high, xhigh, max
+want Stopped: the implementer role cannot run at effort turbo: the value is not one of low, medium, high, xhigh, max. Nothing was started at another effort.
+
+key next.implementer-failed
+from skills/next/SKILL.md
+text Stopped: the implementer returned failed: <Left>
+arg left=criterion 2 cannot be met: the API is gone
+want Stopped: the implementer returned failed: criterion 2 cannot be met: the API is gone
+
+key next.stash-leftover
+from skills/next/SKILL.md
+text Stopped: a stash entry "Tests not yet in a checkpoint of #<issue>" from an earlier run is still there; the maintainer pops or drops it. The status of #<issue> is In progress and the slot is taken.
+arg issue=12
+want Stopped: a stash entry "Tests not yet in a checkpoint of #12" from an earlier run is still there; the maintainer pops or drops it. The status of #12 is In progress and the slot is taken.
+
+key next.stash-not-put-back
+from skills/next/SKILL.md
+text Stopped: the stash "Tests not yet in a checkpoint of #<issue>" could not be put back: <more than one entry | first line of git's message>. The status of #<issue> is In progress and the slot is taken.
+part more than one entry
+arg issue=12
+arg reason=many
+want Stopped: the stash "Tests not yet in a checkpoint of #12" could not be put back: more than one entry. The status of #12 is In progress and the slot is taken.
+
+key next.stash-not-put-back
+from skills/next/SKILL.md
+text Stopped: the stash "Tests not yet in a checkpoint of #<issue>" could not be put back: <more than one entry | first line of git's message>. The status of #<issue> is In progress and the slot is taken.
+arg issue=12
+arg reason=git
+arg message=error: Your local changes would be overwritten by merge
+want Stopped: the stash "Tests not yet in a checkpoint of #12" could not be put back: error: Your local changes would be overwritten by merge. The status of #12 is In progress and the slot is taken.
+
+key next.clean-stop
+from skills/next/SKILL.md
+text Stopped: checkpoint after criterion <k> of <c> of #<issue>: this run pushed 6 checkpoints, the most one run makes before its context is nearly used. <branch> is pushed at <short hash>; <the tester's tests not yet committed are set aside in stash "Tests not yet in a checkpoint of #<issue>" | no test is set aside>. The status of #<issue> is In progress and the slot is taken; /next <issue> goes on at criterion <the next criterion's number> <once slot <s> reads stalled, <worktrees.stalledAfterMinutes> minutes after this line | now (no slot)>.
+arg k=6
+arg c=9
+arg issue=12
+arg branch=feat/120-widgets
+arg hash=abc1234
+arg aside=set-aside
+arg next=7
+arg resume=stalled
+arg s=2
+arg minutes=30
+want Stopped: checkpoint after criterion 6 of 9 of #12: this run pushed 6 checkpoints, the most one run makes before its context is nearly used. feat/120-widgets is pushed at abc1234; the tester's tests not yet committed are set aside in stash "Tests not yet in a checkpoint of #12". The status of #12 is In progress and the slot is taken; /next 12 goes on at criterion 7 once slot 2 reads stalled, 30 minutes after this line.
+
+key next.clean-stop
+from skills/next/SKILL.md
+text Stopped: checkpoint after criterion <k> of <c> of #<issue>: this run pushed 6 checkpoints, the most one run makes before its context is nearly used. <branch> is pushed at <short hash>; <the tester's tests not yet committed are set aside in stash "Tests not yet in a checkpoint of #<issue>" | no test is set aside>. The status of #<issue> is In progress and the slot is taken; /next <issue> goes on at criterion <the next criterion's number> <once slot <s> reads stalled, <worktrees.stalledAfterMinutes> minutes after this line | now (no slot)>.
+arg k=6
+arg c=9
+arg issue=12
+arg branch=feat/120-widgets
+arg hash=abc1234
+arg aside=none
+arg next=7
+arg resume=stalled
+arg s=2
+arg minutes=30
+want Stopped: checkpoint after criterion 6 of 9 of #12: this run pushed 6 checkpoints, the most one run makes before its context is nearly used. feat/120-widgets is pushed at abc1234; no test is set aside. The status of #12 is In progress and the slot is taken; /next 12 goes on at criterion 7 once slot 2 reads stalled, 30 minutes after this line.
+
+key next.clean-stop
+from skills/next/SKILL.md
+text Stopped: checkpoint after criterion <k> of <c> of #<issue>: this run pushed 6 checkpoints, the most one run makes before its context is nearly used. <branch> is pushed at <short hash>; <the tester's tests not yet committed are set aside in stash "Tests not yet in a checkpoint of #<issue>" | no test is set aside>. The status of #<issue> is In progress and the slot is taken; /next <issue> goes on at criterion <the next criterion's number> <once slot <s> reads stalled, <worktrees.stalledAfterMinutes> minutes after this line | now (no slot)>.
+arg k=6
+arg c=9
+arg issue=12
+arg branch=feat/120-widgets
+arg hash=abc1234
+arg aside=set-aside
+arg next=7
+arg resume=now
+want Stopped: checkpoint after criterion 6 of 9 of #12: this run pushed 6 checkpoints, the most one run makes before its context is nearly used. feat/120-widgets is pushed at abc1234; the tester's tests not yet committed are set aside in stash "Tests not yet in a checkpoint of #12". The status of #12 is In progress and the slot is taken; /next 12 goes on at criterion 7 now (no slot).
+
+key workflow.verdict-could-not-run
+from skills/next/SKILL.md
+from skills/fix/SKILL.md
+text Stopped: verdict.sh could not run: <the first line of its answer, or "exit <c>">
+arg answer=exit 127
+want Stopped: verdict.sh could not run: exit 127
+
+key workflow.pr-body-could-not-run
+from skills/next/SKILL.md
+from skills/fix/SKILL.md
+text Stopped: pr-body.sh could not run: <the first line of its answer, or "exit <c>">
+arg answer=pr-body.sh: line 9: awk: command not found
+want Stopped: pr-body.sh could not run: pr-body.sh: line 9: awk: command not found
+
+key next.part-closes-issue
+from skills/next/parts.md
+text Stopped: part <k> of <m> of #<issue> must not close it, but <where> says "<text>". <Nothing was opened | Auto-merge was not enabled>; the status of #<issue> is In progress and the slot is taken.
+arg k=2
+arg m=3
+arg issue=12
+arg where=the title
+arg text=Closes #12
+arg outcome=opened
+want Stopped: part 2 of 3 of #12 must not close it, but the title says "Closes #12". Nothing was opened; the status of #12 is In progress and the slot is taken.
+
+key next.part-closes-issue
+from skills/next/parts.md
+text Stopped: part <k> of <m> of #<issue> must not close it, but <where> says "<text>". <Nothing was opened | Auto-merge was not enabled>; the status of #<issue> is In progress and the slot is taken.
+arg k=2
+arg m=3
+arg issue=12
+arg where=the title
+arg text=Closes #12
+arg outcome=no-auto-merge
+want Stopped: part 2 of 3 of #12 must not close it, but the title says "Closes #12". Auto-merge was not enabled; the status of #12 is In progress and the slot is taken.
+
+key next.part-keywords-unchecked
+from skills/next/parts.md
+text Stopped: the closing keywords of part <k> of <m> could not be checked: <its standard error on one line>. <Nothing was opened | Auto-merge was not enabled>; the status of #<issue> is In progress and the slot is taken.
+arg k=2
+arg m=3
+arg error=parts.sh: the body has a line NIGHTMILL_PR_EOF
+arg outcome=opened
+arg issue=12
+want Stopped: the closing keywords of part 2 of 3 could not be checked: parts.sh: the body has a line NIGHTMILL_PR_EOF. Nothing was opened; the status of #12 is In progress and the slot is taken.
+
+key next.part-keywords-unchecked
+from skills/next/parts.md
+text Stopped: the closing keywords of part <k> of <m> could not be checked: <its standard error on one line>. <Nothing was opened | Auto-merge was not enabled>; the status of #<issue> is In progress and the slot is taken.
+arg k=2
+arg m=3
+arg error=parts.sh: the body has a line NIGHTMILL_PR_EOF
+arg outcome=no-auto-merge
+arg issue=12
+want Stopped: the closing keywords of part 2 of 3 could not be checked: parts.sh: the body has a line NIGHTMILL_PR_EOF. Auto-merge was not enabled; the status of #12 is In progress and the slot is taken.
+
+key next.part-partial
+from skills/next/parts.md
+text Part <k> of <m> of #<issue> is partial; the maintainer decides before the next part.
+arg k=2
+arg m=3
+arg issue=12
+want Part 2 of 3 of #12 is partial; the maintainer decides before the next part.
+
+key next.closed-too-early
+from skills/next/parts.md
+text #<n> is closed, but only part <k> of <m> has merged (PR #<pr>); the rest of the story is not done. Fix: gh issue reopen <n>, then /next <n>. Nothing was changed.
+arg n=12
+arg k=1
+arg m=3
+arg pr=34
+want #12 is closed, but only part 1 of 3 has merged (PR #34); the rest of the story is not done. Fix: gh issue reopen 12, then /next 12. Nothing was changed.
+
+key workflow.resume-could-not-run
+from skills/next/resume.md
+from skills/spec/resume.md
+text Stopped: resume.sh could not run: <the first line of its answer>. Nothing was changed.
+arg answer=resume.sh: line 5: gh: command not found
+want Stopped: resume.sh could not run: resume.sh: line 5: gh: command not found. Nothing was changed.
+
+key workflow.tester-files-could-not-run
+from skills/next/resume.md
+from skills/shared/testers-files.md
+text Stopped: tester-files.sh could not run: <the first line of its answer>
+arg answer=tester-files.sh: line 8: git: command not found
+want Stopped: tester-files.sh could not run: tester-files.sh: line 8: git: command not found
+
+key fix.role-model-refused-fixer
+from skills/fix/SKILL.md
+text Stopped: the fixer role cannot run on <model>: <the reason>. Nothing was started on another model.
+arg model=opus-9
+arg reason=this account cannot run it
+want Stopped: the fixer role cannot run on opus-9: this account cannot run it. Nothing was started on another model.
+
+key fix.role-effort-refused-fixer
+from skills/fix/SKILL.md
+text Stopped: the fixer role cannot run at effort <effort>: <the reason>. Nothing was started at another effort.
+arg effort=turbo
+arg reason=the value is not one of low, medium, high, xhigh, max
+want Stopped: the fixer role cannot run at effort turbo: the value is not one of low, medium, high, xhigh, max. Nothing was started at another effort.
+
+key fix.fixer-failed-check
+from skills/fix/SKILL.md
+text Stopped: the fixer returned failed: <Left, or the check that failed>
+arg left=the branch holds no commit
+want Stopped: the fixer returned failed: the branch holds no commit
+
+key fix.fixer-failed
+from skills/fix/SKILL.md
+from skills/fix/fast-lane.md
+text Stopped: the fixer returned failed: <Left>
+arg left=the test still passes
+want Stopped: the fixer returned failed: the test still passes
+
+key fix.fix-all-max-bugs
+from skills/fix/batch.md
+text Stopped: parallel.fixAllMaxBugs must be a whole number of at least 0 (0: no limit), got <the value as JSON>. Nothing was started.
+arg value=2.5
+want Stopped: parallel.fixAllMaxBugs must be a whole number of at least 0 (0: no limit), got 2.5. Nothing was started.
+
+key fix.overlap-comment
+from skills/fix/batch.md
+text overlaps #<N>, will conflict until that merges
+arg n=15
+want overlaps #15, will conflict until that merges
+
+key fix.table-cell-fixable
+from skills/fix/batch.md
+text #<pr>, auto-merge off: blocking review findings are still open, fixable: a revision is the next step
+arg pr=34
+want #34, auto-merge off: blocking review findings are still open, fixable: a revision is the next step
+
+key fix.table-cell-decision
+from skills/fix/batch.md
+text #<pr>, auto-merge off: blocking review findings are still open, a decision is needed: <file>:<line> (<the reason>)
+arg pr=34
+arg file=src/a.sh
+arg line=12
+arg reason=a choice between designs
+want #34, auto-merge off: blocking review findings are still open, a decision is needed: src/a.sh:12 (a choice between designs)
+
+key fix.lane-fast
+from skills/fix/fast-lane.md
+text Lane: fast for #<issue>: priority <p> is in review.fastLane.priorities.
+arg issue=12
+arg p=Low
+want Lane: fast for #12: priority Low is in review.fastLane.priorities.
+
+key fix.lane-long
+from skills/fix/fast-lane.md
+text Lane: long for #<issue>: priority <p | none> is not in review.fastLane.priorities.
+arg issue=12
+arg priority=set
+arg p=High
+want Lane: long for #12: priority High is not in review.fastLane.priorities.
+
+key fix.lane-long
+from skills/fix/fast-lane.md
+text Lane: long for #<issue>: priority <p | none> is not in review.fastLane.priorities.
+part none
+arg issue=12
+arg priority=none
+want Lane: long for #12: priority none is not in review.fastLane.priorities.
+
+key fix.lane-long-invalid
+from skills/fix/fast-lane.md
+text Lane: long for #<issue>: review.fastLane is not valid.
+arg issue=12
+want Lane: long for #12: review.fastLane is not valid.
+
+key fix.branch-lost
+from skills/fix/fast-lane.md
+text Stopped: the fixer returned failed: the branch no longer contains <lane base>
+arg lane-base=4f3e2d1
+want Stopped: the fixer returned failed: the branch no longer contains 4f3e2d1
+
+key fix.lane-work-not-set-aside
+from skills/fix/fast-lane.md
+text Stopped: the fast lane's work could not be set aside: <the step that failed>
+arg step=git reset --mixed -q 4f3e2d1
+want Stopped: the fast lane's work could not be set aside: git reset --mixed -q 4f3e2d1
+
+key fix.leaving-fast-lane
+from skills/fix/fast-lane.md
+text Leaving the fast lane for #<issue>: <reason>. The long way starts with the tester; the fast lane's work is in the stash entry "Fast lane attempt for #<issue>: <title>".
+arg issue=12
+arg reason=the fix needs a story trigger: a new config key
+arg title=Widget crash
+want Leaving the fast lane for #12: the fix needs a story trigger: a new config key. The long way starts with the tester; the fast lane's work is in the stash entry "Fast lane attempt for #12: Widget crash".
+
+key spec.no-slot-free
+from skills/spec/SKILL.md
+text Stopped: no slot is free for the spec of #<n>: all <k> slots are busy; see slot.sh --status. Nothing was changed; the status of #<n> is <status>.
+arg n=12
+arg k=4
+arg status=Ready
+want Stopped: no slot is free for the spec of #12: all 4 slots are busy; see slot.sh --status. Nothing was changed; the status of #12 is Ready.
+
+key spec.no-iteration-number
+from skills/spec/SKILL.md
+text Stopped: no free iteration number for #<issue> after 3 tries (last <N>). The status of #<issue> is Spec.
+arg issue=12
+arg last=121
+want Stopped: no free iteration number for #12 after 3 tries (last 121). The status of #12 is Spec.
+
+key spec.push-rejected
+from skills/spec/SKILL.md
+text Stopped: the push of <branch> was rejected: <first line of git's message>. Nothing was opened; the status of #<issue> is Spec.
+arg branch=spec/120-widgets
+arg message=! [rejected] spec/120-widgets -> spec/120-widgets (fetch first)
+arg issue=12
+want Stopped: the push of spec/120-widgets was rejected: ! [rejected] spec/120-widgets -> spec/120-widgets (fetch first). Nothing was opened; the status of #12 is Spec.
+
+key spec.comment-waiting
+from skills/spec/SKILL.md
+text Spec: <path> (PR #<pr>). Waiting for approval.
+arg path=docs/specs/iteration-120-widgets.md
+arg pr=34
+want Spec: docs/specs/iteration-120-widgets.md (PR #34). Waiting for approval.
+
+key spec.comment-blocking-tail
+from skills/spec/SKILL.md
+text Blocking review findings are still open (<b> blocking, <a> advisory): auto-merge is off, see the Review section of the pull request.
+arg b=1
+arg a=2
+want Blocking review findings are still open (1 blocking, 2 advisory): auto-merge is off, see the Review section of the pull request.
+
+key spec.assignment-not-removed
+from skills/spec/SKILL.md
+from skills/spec/resume.md
+text The assignment of #<issue> to <login> could not be removed: <the first line of gh's message>.
+arg issue=12
+arg login=acme-admin
+arg message=HTTP 403: Resource not accessible by integration
+want The assignment of #12 to acme-admin could not be removed: HTTP 403: Resource not accessible by integration.
+
+key spec.warmup-invalid
+from skills/spec/SKILL.md
+text worktrees.specWarmup must be true or false; skipping the warm-up
+want worktrees.specWarmup must be true or false; skipping the warm-up
+
+key spec.slot-not-taken
+from skills/spec/SKILL.md
+text Stopped: the slot could not be taken: <the take's line>. The status of #<n> is Spec.
+arg line=Stopped: all 4 slots are busy
+arg n=12
+want Stopped: the slot could not be taken: Stopped: all 4 slots are busy. The status of #12 is Spec.
+
+key spec.writer-model-refused
+from skills/spec/SKILL.md
+text Stopped: the specWriter role cannot run on <model>: <the reason>. Nothing was started on another model.
+arg model=opus-9
+arg reason=this account cannot run it
+want Stopped: the specWriter role cannot run on opus-9: this account cannot run it. Nothing was started on another model.
+
+key spec.writer-effort-refused
+from skills/spec/SKILL.md
+text Stopped: the specWriter role cannot run at effort <effort>: <the reason>. Nothing was started at another effort.
+arg effort=turbo
+arg reason=the value is not one of low, medium, high, xhigh, max
+want Stopped: the specWriter role cannot run at effort turbo: the value is not one of low, medium, high, xhigh, max. Nothing was started at another effort.
+
+key spec.writer-in-main-checkout
+from skills/spec/SKILL.md
+text Stopped: the specWriter returned partial: the spec file was written in the main checkout, not in slot <s>
+arg s=2
+want Stopped: the specWriter returned partial: the spec file was written in the main checkout, not in slot 2
+
+key spec.split-comment-opening
+from skills/spec/SKILL.md
+text Split proposed for #<issue>: the story does not fit in a spec of <limit> lines (iterations.maxSpecLines).
+arg issue=12
+arg limit=600
+want Split proposed for #12: the story does not fit in a spec of 600 lines (iterations.maxSpecLines).
+
+key spec.split-comment-closing
+from skills/spec/SKILL.md
+text The maintainer decides. #<issue> stays at Spec; no spec pull request was opened.
+arg issue=12
+want The maintainer decides. #12 stays at Spec; no spec pull request was opened.
+
+key spec.split-comment-closing-review
+from skills/spec/SKILL.md
+text The maintainer decides. #<issue> stays at Spec review; the spec pull request #<pr> is not changed by this proposal.
+arg issue=12
+arg pr=34
+want The maintainer decides. #12 stays at Spec review; the spec pull request #34 is not changed by this proposal.
+
+key spec.split-stop
+from skills/spec/SKILL.md
+text Stopped: #<issue> does not fit the spec size limit of <limit> lines; a split is proposed on the issue. The status of #<issue> is Spec.
+arg issue=12
+arg limit=600
+want Stopped: #12 does not fit the spec size limit of 600 lines; a split is proposed on the issue. The status of #12 is Spec.
+
+key spec.writer-failed
+from skills/spec/SKILL.md
+text Stopped: the specWriter returned <partial|failed>: <Left>
+arg result=partial
+arg left=the form is wrong: no Status line
+want Stopped: the specWriter returned partial: the form is wrong: no Status line
+
+key spec.writer-failed
+from skills/spec/SKILL.md
+text Stopped: the specWriter returned <partial|failed>: <Left>
+arg result=failed
+arg left=the story cannot be specified
+want Stopped: the specWriter returned failed: the story cannot be specified
+
+key spec.reviewer-ranks-below
+from skills/spec/SKILL.md
+text Stopped: the specReviewer ranks below the specWriter: <the text of that line>. Nothing was reviewed; the status of #<issue> is Spec.
+arg text=roles.specReviewer.model: sonnet ranks below opus
+arg issue=12
+want Stopped: the specReviewer ranks below the specWriter: roles.specReviewer.model: sonnet ranks below opus. Nothing was reviewed; the status of #12 is Spec.
+
+key workflow.pairing-not-checked
+from skills/spec/SKILL.md
+from skills/shared/code-review.md
+text Stopped: the pairing could not be checked: <the reason>. Nothing was reviewed.
+arg reason=validate-config.sh exited 2
+want Stopped: the pairing could not be checked: validate-config.sh exited 2. Nothing was reviewed.
+
+key spec.review-not-had
+from skills/spec/SKILL.md
+text Stopped: the spec review could not be had: <the reason>. Nothing was opened.
+arg reason=the reviewer returned no findings block
+want Stopped: the spec review could not be had: the reviewer returned no findings block. Nothing was opened.
+
+key spec.checkout-stays
+from skills/spec/SKILL.md
+text The checkout stays on <branch>.
+arg branch=spec/120-widgets
+want The checkout stays on spec/120-widgets.
+
+key spec.slot-held
+from skills/spec/SKILL.md
+text Slot <s> is held: <the check that failed, or the abandon's line>; free it with slot.sh --abandon <s> once it is dealt with.
+arg s=2
+arg why=a file other than the spec file is uncommitted
+want Slot 2 is held: a file other than the spec file is uncommitted; free it with slot.sh --abandon 2 once it is dealt with.
+
+key spec.every-step-done
+from skills/spec/resume.md
+text #<n>: every step of /spec is done; the spec waits for approval (PR #<pr>, <open | merged>).
+arg n=12
+arg pr=34
+arg state=open
+want #12: every step of /spec is done; the spec waits for approval (PR #34, open).
+
+key spec.every-step-done
+from skills/spec/resume.md
+text #<n>: every step of /spec is done; the spec waits for approval (PR #<pr>, <open | merged>).
+arg n=12
+arg pr=34
+arg state=merged
+want #12: every step of /spec is done; the spec waits for approval (PR #34, merged).
+
+key spec.extra-round-comment-clean
+from skills/spec/extra-round.md
+text Extra review round on PR #<pr>: <no blocking review finding is open; auto-merge is on. | <b> blocking review <finding is | findings are> still open; auto-merge is off, see the Review section of the pull request.>
+part no blocking review finding is open; auto-merge is on.
+arg pr=34
+want Extra review round on PR #34: no blocking review finding is open; auto-merge is on.
+
+key spec.extra-round-comment-open
+from skills/spec/extra-round.md
+text Extra review round on PR #<pr>: <no blocking review finding is open; auto-merge is on. | <b> blocking review <finding is | findings are> still open; auto-merge is off, see the Review section of the pull request.>
+part <b> blocking review <finding is | findings are> still open; auto-merge is off, see the Review section of the pull request.
+arg pr=34
+arg b=1
+arg count=one
+want Extra review round on PR #34: 1 blocking review finding is still open; auto-merge is off, see the Review section of the pull request.
+
+key spec.extra-round-comment-open
+from skills/spec/extra-round.md
+text Extra review round on PR #<pr>: <no blocking review finding is open; auto-merge is on. | <b> blocking review <finding is | findings are> still open; auto-merge is off, see the Review section of the pull request.>
+part <b> blocking review <finding is | findings are> still open; auto-merge is off, see the Review section of the pull request.
+arg pr=34
+arg b=3
+arg count=many
+want Extra review round on PR #34: 3 blocking review findings are still open; auto-merge is off, see the Review section of the pull request.
+
+key spec.extra-round-comment-withheld
+from skills/spec/extra-round.md
+text Extra review round on PR #<pr>: <no blocking review finding is open; auto-merge is on. | <b> blocking review <finding is | findings are> still open; auto-merge is off, see the Review section of the pull request.>
+part no blocking review finding is open; auto-merge is off: <the line>.
+arg pr=34
+arg withheld=Auto-merge is not enabled: the manual check is not done (see How verified).
+want Extra review round on PR #34: no blocking review finding is open; auto-merge is off: Auto-merge is not enabled: the manual check is not done (see How verified).
+
+key shared.code-reviewer-ranks-below
+from skills/shared/code-review.md
+text Stopped: the codeReviewer ranks below the <producer>: <the text of that line>. Nothing was reviewed; the status of #<issue> is In progress and the slot is taken.
+arg producer=implementer
+arg text=roles.codeReviewer.model: sonnet ranks below opus
+arg issue=12
+want Stopped: the codeReviewer ranks below the implementer: roles.codeReviewer.model: sonnet ranks below opus. Nothing was reviewed; the status of #12 is In progress and the slot is taken.
+
+key shared.code-review-not-had
+from skills/shared/code-review.md
+text Stopped: the code review could not be had: <the reason>. Nothing was opened.
+arg reason=the reviewer returned no findings block
+want Stopped: the code review could not be had: the reviewer returned no findings block. Nothing was opened.
+
+key shared.tester-failed-count
+from skills/shared/code-review.md
+text Stopped: the tester returned failed: <the reason>
+arg reason=it answered 2 findings, 3 were sent
+want Stopped: the tester returned failed: it answered 2 findings, 3 were sent
+
+key shared.tester-model-refused
+from skills/shared/tester.md
+text Stopped: the tester role cannot run on <model>: <the reason>. Nothing was started on another model.
+arg model=opus-9
+arg reason=this account cannot run it
+want Stopped: the tester role cannot run on opus-9: this account cannot run it. Nothing was started on another model.
+
+key shared.tester-effort-refused
+from skills/shared/tester.md
+text Stopped: the tester role cannot run at effort <effort>: <the reason>. Nothing was started at another effort.
+arg effort=turbo
+arg reason=the value is not one of low, medium, high, xhigh, max
+want Stopped: the tester role cannot run at effort turbo: the value is not one of low, medium, high, xhigh, max. Nothing was started at another effort.
+
+key shared.tester-not-tests
+from skills/shared/tester.md
+text Stopped: the tester changed files that are not tests: <the paths, comma-separated>
+arg paths=src/a.sh, README.md
+want Stopped: the tester changed files that are not tests: src/a.sh, README.md
+
+key shared.tester-failed
+from skills/shared/tester.md
+text Stopped: the tester returned failed: <Left, or the reason>
+arg reason=the test cannot be written
+want Stopped: the tester returned failed: the test cannot be written
+
+key shared.tester-not-reproduced
+from skills/shared/tester.md
+text Stopped: the tester could not reproduce bug #<issue>: <the reason>. The <producer> was not started.
+arg issue=12
+arg reason=not tested: the report names no steps
+arg producer=fixer
+want Stopped: the tester could not reproduce bug #12: not tested: the report names no steps. The fixer was not started.
+
+key shared.producer-changed-tests
+from skills/shared/testers-files.md
+text Stopped: the <producer> changed the tester's tests: <the paths, comma-separated>. The change was undone and no fix round is left.
+arg producer=implementer
+arg paths=tests/test-widgets.sh, tests/fixtures/w.txt
+want Stopped: the implementer changed the tester's tests: tests/test-widgets.sh, tests/fixtures/w.txt. The change was undone and no fix round is left.
+
+key shared.tester-failed-check
+from skills/shared/testers-files.md
+text Stopped: the tester returned failed: <Left, or the check that failed>
+arg left=the check of rule 3 names tests/b.sh, which no dispute names
+want Stopped: the tester returned failed: the check of rule 3 names tests/b.sh, which no dispute names
+
+key shared.producer-dispute-open
+from skills/shared/testers-files.md
+text Stopped: the <producer> returned failed: nothing committed and the dispute is still open: <the Disputes lines>
+arg producer=fixer
+arg disputes=test_x (tests/x.sh): the test cannot pass
+want Stopped: the fixer returned failed: nothing committed and the dispute is still open: test_x (tests/x.sh): the test cannot pass

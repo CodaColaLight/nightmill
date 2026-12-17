@@ -244,7 +244,8 @@ grep -qxF 'add bash test-lib-load.sh' "$here/tests/check.sh" || fail "tests/chec
 want='map scripts/lib/load.sh smoke-load.sh,smoke-room.sh,smoke-control.sh,test-lib-load.sh'
 n=$(awk '$0 == "map scripts/lib/ledger.sh" || index($0, "map scripts/lib/ledger.sh ") == 1 { print NR }' "$here/tests/check.sh" | head -1)
 [ -n "$n" ] || fail "tests/check.sh has no map line for scripts/lib/ledger.sh"
-next=$(awk -v n="$((n + 1))" 'NR == n' "$here/tests/check.sh")
+# the map lines are in name order: scripts/lib/lines.* (iteration 120) may stand between ledger and load
+next=$(awk -v n="$n" 'NR > n && index($0, "map scripts/lib/lines.") != 1 { print; exit }' "$here/tests/check.sh")
 [ "$next" = "$want" ] || fail "the line after the ledger map line is '$next', expected '$want'"
 # each smoke test names the section that replaces what it lost
 for f in smoke-load.sh smoke-room.sh smoke-control.sh; do

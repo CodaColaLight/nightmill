@@ -1,0 +1,144 @@
+# scripts/lib/lines.txt - the fixed lines of skills/workflow, next, fix, spec and shared (iteration 120, #547): one
+# record per line, <key><TAB><text>. A {name} is a placeholder, {name:word=text|word=text...} a choice of fixed texts,
+# {name:line} a whole line another command printed. scripts/line.sh <key> <name>=<value>... prints a record with its
+# values; scripts/line.sh --check checks this file (docs/specs/iteration-120-fixed-lines-one-place.md, decisions 2 to 5).
+
+# --- skills/workflow (and lines used in several folders)
+workflow.origin-head-not-set	Stopped: origin/HEAD is not set, so the base branch's configuration cannot be found; run git remote set-head origin --auto once. Nothing was changed.
+workflow.config-not-json	Stopped: the configuration on {ref} is not valid JSON: {reason}. Nothing was changed.
+workflow.no-base-config	Stopped: origin/{base} has no .claude/nightmill.json (git.baseBranch of the configuration on origin/HEAD). Nothing was changed.
+workflow.merge-flags-withheld	Auto-merge is not enabled: git.mergeFlags is "{value}"; it must contain --auto and never --admin.
+workflow.changes-protected-path	Auto-merge is not enabled: it changes {path}, under .claude/ or .github/, which is never auto-merged.
+workflow.paths-not-listed	Auto-merge is not enabled: the changed paths could not be listed ({message}).
+workflow.rebase-conflict-draft	Auto-merge is not enabled: rebasing {branch} on origin/{base} conflicts in {files}; the rebase was aborted, so this draft is not rebased and nothing was resolved.
+workflow.rebase-conflict-comment	Stopped by a rebase conflict: rebasing {branch} on origin/{base} conflicts in {files}. {tail:draft=The rebase was aborted and nothing was resolved; draft PR #{pr} holds the branch as it was before the rebase, without auto-merge.|push-rejected=The rebase was aborted and nothing was resolved; the push of {branch} was rejected ({message}), so no pull request was opened.|no-pr=The rebase was aborted and nothing was resolved; {branch} is pushed, but no pull request was opened: {reason}.|abort-failed=The rebase could not be aborted ({message}); the slot holds it as git left it, and nothing was pushed.} Labelled blocked; the slot is left as it is for the maintainer.
+workflow.rebase-conflict-stop	Stopped: rebasing {branch} on origin/{base} conflicts in {files}. {tail:draft=The rebase was aborted and nothing was resolved; draft PR #{pr} holds the branch as it was before the rebase, without auto-merge.|push-rejected=The rebase was aborted and nothing was resolved; the push of {branch} was rejected ({message}), so no pull request was opened.|no-pr=The rebase was aborted and nothing was resolved; {branch} is pushed, but no pull request was opened: {reason}.|abort-failed=The rebase could not be aborted ({message}); the slot holds it as git left it, and nothing was pushed.} Labelled blocked; the slot is taken.
+workflow.comment-not-posted	The comment could not be posted: {message}.
+workflow.label-not-added	The label blocked could not be added: {message}; /init creates it.
+workflow.check-fix-round-comment	Check fix round {k} of {max}: {name} ({workflow}) is red; the {role} role on {model} fixes it.
+workflow.checks-red-handover	Checks of PR #{pr} are red after {r} {count:one=check fix round|many=check fix rounds} (review.maxFixRounds is {m}): {name} ({workflow}), {link}. {reason}. Labelled blocked; the pull request is left as it is for the maintainer.
+workflow.checks-not-watched-handover	Checks of PR #{pr} are not watched after {r} {count:one=check fix round|many=check fix rounds} (review.maxFixRounds is {m}): {reason}. Labelled blocked; the pull request is left as it is for the maintainer.
+workflow.checks-could-not-be-read	Checks of PR #{pr} could not be read: watch-checks.sh could not run: {answer}; {skill} no longer watches them.
+workflow.room-check-failed	The room check failed: {error}; starting without it.
+workflow.no-room	Stopped: no room on this machine to start the {what} after {w} min: {details}. Nothing was started.
+workflow.turns-not-reported	the turns of a launch are not reported; limits.turnsPerRole is not checked
+workflow.paused-stop	Stopped: paused: {reason}. Nothing more was started.
+workflow.gate-cannot-check-reason	Stopped: the gate could not check the pause and the limits: {reason}. Nothing more was started.
+workflow.gate-cannot-check-error	Stopped: the gate could not check the pause and the limits: {error}. Nothing more was started.
+workflow.limit-comment	Stopped by a limit: {reason}. Labelled blocked; the board status ({status}) and the work ({work:slot=the slot {s} and branch {branch}|branch=the branch {branch}|none=nothing}) are left as they are for the maintainer.
+workflow.limit-stop	Stopped: limit: {reason}. Labelled blocked.
+workflow.limit-stop-filed	Stopped: limit: {reason}. Nothing more was filed.
+workflow.limit-stop-commented	Stopped: limit: {reason}. Nothing more was commented.
+workflow.role-effort-refused	Stopped: the {role} role cannot run at effort {effort}: {reason}. Nothing was started at another effort.
+workflow.role-model-refused	Stopped: the {role} role cannot run on {model}: {reason}. Nothing was started on another model.
+workflow.claim-comment	claimed by {session} in slot {s} on {branch}
+workflow.claim-comment-not-posted	The claim comment could not be posted: {message}.
+workflow.pick-could-not-run	Stopped: pick.sh could not run: {answer}. Nothing was changed.
+workflow.more-options	More options than a dialog holds ({k}): answer in the chat.
+workflow.going-on-without-asking	Going on without asking: no one can answer in a driver step (#{n}).
+workflow.not-recorded	Not recorded on GitHub: this run works on no issue or pull request.
+workflow.decision-record-not-posted	The decision record could not be posted: {message}.
+workflow.check-over-budget	Stopped: the check is over its budget; #{n} was not taken. Nothing was changed.
+workflow.no-extra-round-left	No extra round: PR #{pr} stays as it was opened, with auto-merge off and the findings listed in its Review section.
+workflow.no-extra-round-decisions	No extra round: PR #{pr} stays as it was opened, with auto-merge off; the decisions are recorded on it.
+workflow.fixable-opening	PR #{pr} is open with auto-merge off: {b} blocking review {count:one=finding is|many=findings are} still open after {r} of {m} fix rounds, and each names a concrete fix. A revision is the next step, not a merge.
+workflow.fixable-proposed	Proposed: one extra review round, the {producer} role on {model} and then the {reviewer} role on {reviewer-model}, to fix:
+workflow.fixable-answer	Answer `extra round` to run it now; any other answer leaves the pull request as it is for the maintainer.
+workflow.decision-opening	PR #{pr} is open with auto-merge off: {b} blocking review {count:one=finding is|many=findings are} still open after {r} of {m} fix rounds, and a decision by the maintainer is needed, so no extra round is proposed.
+workflow.decision-needed	Decision needed:
+workflow.also-open-fixable	Also open, fixable:
+workflow.after-extra-round-open	PR #{pr} is open with auto-merge off: {b} blocking review {count:one=finding is|many=findings are} still open after the extra review round. {case:fixable=Each names a concrete fix; a revision is the next step, not a merge. No further round is proposed.|decision=A decision by the maintainer is needed:}
+workflow.extra-round-fixed	The extra review round fixed the blocking findings of PR #{pr}; auto-merge is {state:on=on.|off=off: {withheld:line}}
+workflow.resumed-findings-open	PR #{pr} has blocking review findings still open (see its Review section), so auto-merge is off; this run did not hold the review and proposes no extra round.
+workflow.extra-round-not-finished	The extra review round did not finish: {reason}. PR #{pr} stays as it was opened, with auto-merge off; {work:slot=the slot {s}|branch=the branch {branch}} keeps the round's work, not pushed.
+workflow.withheld-guard	Auto-merge is not enabled: {guard}
+workflow.verdict-could-not-run	Stopped: verdict.sh could not run: {answer}
+workflow.pr-body-could-not-run	Stopped: pr-body.sh could not run: {answer}
+workflow.resume-could-not-run	Stopped: resume.sh could not run: {answer}. Nothing was changed.
+workflow.tester-files-could-not-run	Stopped: tester-files.sh could not run: {answer}
+workflow.pairing-not-checked	Stopped: the pairing could not be checked: {reason}. Nothing was reviewed.
+
+# --- skills/next
+next.check-fix-round-comment-implementer	Check fix round {k} of {max}: {name} ({workflow}) is red; the implementer role on {model} fixes it.
+next.body-edited	Stopped: the body of #{issue} was edited after the spec comment ({edited}). Nothing was changed; the status stays Approved.
+next.approval-script-failed	Stopped: approval.sh failed: {answer}. Nothing was changed; the status stays Approved.
+next.approval-board-ended	The board's status change of #{n} to {status} cannot be used (approval.sh ended with {code}: {error}); checking the label and the review instead.
+next.approval-board-not-run	The board's status change of #{n} to {status} cannot be used (approval.sh did not run: {answer}); checking the label and the review instead.
+next.approval-found-record	Approval of #{n}: {record}, an admin of {owner}/{repo}.
+next.approval-not-admin	Stopped: the approval of #{n} was not made by an admin of {owner}/{repo}: {found}. Nothing was changed; the status stays Approved. The maintainer adds the label approved as an admin.
+next.approval-missing	Stopped: #{n} is at Approved, but no approval is recorded: no label approved added by an admin of {owner}/{repo} and no approving review by one on {where:pr=PR #{pr}|none=the spec pull request (the spec comment names none)}. Nothing was changed; the status stays Approved. The maintainer adds the label approved as an admin.
+next.approval-unreadable	Stopped: the approval of #{n} could not be read: {message}. Nothing was changed; the status stays Approved.
+next.part-line	Part {k} of {m} of #{issue}: {what}.
+next.spec-pull-requests-unreadable	Stopped: the spec {path} has a "## Pull requests" section /next cannot read: {error}. The status of #{issue} is In progress; no slot was taken.
+next.check-red-before-commit	Stopped: the check before the commit of #{issue} is red: {last}. Nothing was pushed or opened; the status of #{issue} is In progress and the slot is taken.
+next.push-rejected	Stopped: the push of {branch} was rejected: {message}. Nothing was opened; the status of #{issue} is In progress and the slot is taken.
+next.status-line-check-red	Stopped: the check before the delivered status line of #{issue} is red: {last}. PR #{pr} is open without auto-merge; the status of #{issue} is In progress and the slot is taken.
+next.status-line-push-rejected	Stopped: the push of {branch} was rejected: {message}. PR #{pr} is open without auto-merge; the status of #{issue} is In progress and the slot is taken.
+next.rest-filed-note	The rest is filed as #{new} ({title}), a new story under the same epic.
+next.role-model-refused-implementer	Stopped: the implementer role cannot run on {model}: {reason}. Nothing was started on another model.
+next.role-effort-refused-implementer	Stopped: the implementer role cannot run at effort {effort}: {reason}. Nothing was started at another effort.
+next.implementer-failed	Stopped: the implementer returned failed: {left}
+next.stash-leftover	Stopped: a stash entry "Tests not yet in a checkpoint of #{issue}" from an earlier run is still there; the maintainer pops or drops it. The status of #{issue} is In progress and the slot is taken.
+next.stash-not-put-back	Stopped: the stash "Tests not yet in a checkpoint of #{issue}" could not be put back: {reason:many=more than one entry|git={message}}. The status of #{issue} is In progress and the slot is taken.
+next.clean-stop	Stopped: checkpoint after criterion {k} of {c} of #{issue}: this run pushed 6 checkpoints, the most one run makes before its context is nearly used. {branch} is pushed at {hash}; {aside:set-aside=the tester's tests not yet committed are set aside in stash "Tests not yet in a checkpoint of #{issue}"|none=no test is set aside}. The status of #{issue} is In progress and the slot is taken; /next {issue} goes on at criterion {next} {resume:stalled=once slot {s} reads stalled, {minutes} minutes after this line|now=now (no slot)}.
+next.part-closes-issue	Stopped: part {k} of {m} of #{issue} must not close it, but {where} says "{text}". {outcome:opened=Nothing was opened|no-auto-merge=Auto-merge was not enabled}; the status of #{issue} is In progress and the slot is taken.
+next.part-keywords-unchecked	Stopped: the closing keywords of part {k} of {m} could not be checked: {error}. {outcome:opened=Nothing was opened|no-auto-merge=Auto-merge was not enabled}; the status of #{issue} is In progress and the slot is taken.
+next.part-partial	Part {k} of {m} of #{issue} is partial; the maintainer decides before the next part.
+next.closed-too-early	#{n} is closed, but only part {k} of {m} has merged (PR #{pr}); the rest of the story is not done. Fix: gh issue reopen {n}, then /next {n}. Nothing was changed.
+
+# --- skills/fix
+fix.check-fix-round-comment-fixer	Check fix round {k} of {max}: {name} ({workflow}) is red; the fixer role on {model} fixes it.
+fix.role-model-refused-fixer	Stopped: the fixer role cannot run on {model}: {reason}. Nothing was started on another model.
+fix.role-effort-refused-fixer	Stopped: the fixer role cannot run at effort {effort}: {reason}. Nothing was started at another effort.
+fix.fixer-failed-check	Stopped: the fixer returned failed: {left}
+fix.fixer-failed	Stopped: the fixer returned failed: {left}
+fix.fix-all-max-bugs	Stopped: parallel.fixAllMaxBugs must be a whole number of at least 0 (0: no limit), got {value}. Nothing was started.
+fix.overlap-comment	overlaps #{n}, will conflict until that merges
+fix.table-cell-fixable	#{pr}, auto-merge off: blocking review findings are still open, fixable: a revision is the next step
+fix.table-cell-decision	#{pr}, auto-merge off: blocking review findings are still open, a decision is needed: {file}:{line} ({reason})
+fix.lane-fast	Lane: fast for #{issue}: priority {p} is in review.fastLane.priorities.
+fix.lane-long	Lane: long for #{issue}: priority {priority:set={p}|none=none} is not in review.fastLane.priorities.
+fix.lane-long-invalid	Lane: long for #{issue}: review.fastLane is not valid.
+fix.branch-lost	Stopped: the fixer returned failed: the branch no longer contains {lane-base}
+fix.lane-work-not-set-aside	Stopped: the fast lane's work could not be set aside: {step}
+fix.leaving-fast-lane	Leaving the fast lane for #{issue}: {reason}. The long way starts with the tester; the fast lane's work is in the stash entry "Fast lane attempt for #{issue}: {title}".
+
+# --- skills/spec
+spec.check-fix-round-comment-specwriter	Check fix round {k} of {max}: {name} ({workflow}) is red; the specWriter role on {model} fixes it.
+spec.no-slot-free	Stopped: no slot is free for the spec of #{n}: all {k} slots are busy; see slot.sh --status. Nothing was changed; the status of #{n} is {status}.
+spec.no-iteration-number	Stopped: no free iteration number for #{issue} after 3 tries (last {last}). The status of #{issue} is Spec.
+spec.push-rejected	Stopped: the push of {branch} was rejected: {message}. Nothing was opened; the status of #{issue} is Spec.
+spec.comment-waiting	Spec: {path} (PR #{pr}). Waiting for approval.
+spec.comment-blocking-tail	Blocking review findings are still open ({b} blocking, {a} advisory): auto-merge is off, see the Review section of the pull request.
+spec.assignment-not-removed	The assignment of #{issue} to {login} could not be removed: {message}.
+spec.warmup-invalid	worktrees.specWarmup must be true or false; skipping the warm-up
+spec.slot-not-taken	Stopped: the slot could not be taken: {line}. The status of #{n} is Spec.
+spec.writer-model-refused	Stopped: the specWriter role cannot run on {model}: {reason}. Nothing was started on another model.
+spec.writer-effort-refused	Stopped: the specWriter role cannot run at effort {effort}: {reason}. Nothing was started at another effort.
+spec.writer-in-main-checkout	Stopped: the specWriter returned partial: the spec file was written in the main checkout, not in slot {s}
+spec.split-comment-opening	Split proposed for #{issue}: the story does not fit in a spec of {limit} lines (iterations.maxSpecLines).
+spec.split-comment-closing	The maintainer decides. #{issue} stays at Spec; no spec pull request was opened.
+spec.split-comment-closing-review	The maintainer decides. #{issue} stays at Spec review; the spec pull request #{pr} is not changed by this proposal.
+spec.split-stop	Stopped: #{issue} does not fit the spec size limit of {limit} lines; a split is proposed on the issue. The status of #{issue} is Spec.
+spec.writer-failed	Stopped: the specWriter returned {result:partial=partial|failed=failed}: {left}
+spec.reviewer-ranks-below	Stopped: the specReviewer ranks below the specWriter: {text}. Nothing was reviewed; the status of #{issue} is Spec.
+spec.review-not-had	Stopped: the spec review could not be had: {reason}. Nothing was opened.
+spec.checkout-stays	The checkout stays on {branch}.
+spec.slot-held	Slot {s} is held: {why}; free it with slot.sh --abandon {s} once it is dealt with.
+spec.every-step-done	#{n}: every step of /spec is done; the spec waits for approval (PR #{pr}, {state:open=open|merged=merged}).
+spec.extra-round-comment-clean	Extra review round on PR #{pr}: no blocking review finding is open; auto-merge is on.
+spec.extra-round-comment-open	Extra review round on PR #{pr}: {b} blocking review {count:one=finding is|many=findings are} still open; auto-merge is off, see the Review section of the pull request.
+spec.extra-round-comment-withheld	Extra review round on PR #{pr}: no blocking review finding is open; auto-merge is off: {withheld:line}
+
+# --- skills/shared
+shared.code-reviewer-ranks-below	Stopped: the codeReviewer ranks below the {producer}: {text}. Nothing was reviewed; the status of #{issue} is In progress and the slot is taken.
+shared.code-review-not-had	Stopped: the code review could not be had: {reason}. Nothing was opened.
+shared.tester-failed-count	Stopped: the tester returned failed: {reason}
+shared.tester-model-refused	Stopped: the tester role cannot run on {model}: {reason}. Nothing was started on another model.
+shared.tester-effort-refused	Stopped: the tester role cannot run at effort {effort}: {reason}. Nothing was started at another effort.
+shared.tester-not-tests	Stopped: the tester changed files that are not tests: {paths}
+shared.tester-failed	Stopped: the tester returned failed: {reason}
+shared.tester-not-reproduced	Stopped: the tester could not reproduce bug #{issue}: {reason}. The {producer} was not started.
+shared.producer-changed-tests	Stopped: the {producer} changed the tester's tests: {paths}. The change was undone and no fix round is left.
+shared.tester-failed-check	Stopped: the tester returned failed: {left}
+shared.producer-dispute-open	Stopped: the {producer} returned failed: nothing committed and the dispute is still open: {disputes}
