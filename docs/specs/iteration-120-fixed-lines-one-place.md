@@ -1,6 +1,6 @@
 # Iteration 120: the fixed lines of /next, /fix, /spec and the workflow rules come from one file, printed by scripts/line.sh
 
-Status: draft, awaiting approval (#547)
+Status: delivered in iteration 120 (PR #615)
 
 Story #547 of epic #533 (reducing the tokens spent), after #540 to #546 (iterations 113 to 119). Today the skills a
 run loads carry their fixed lines word for word: each stop line, each line the session posts as a comment or passes on
