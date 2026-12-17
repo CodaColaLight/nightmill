@@ -863,7 +863,7 @@ final message byte for byte, never typed again, rebuilt or edited.
     the round's step 3, after the push; when the build cannot run, is denied or exits other than 0, the round does not
     finish: its `Stopped:` line (or `line.sh workflow.pr-body-could-not-run answer=<the first line of its answer, or "exit <c>">`),
     then the does-not-finish line with the reason `pr-body.sh could not run`, read as after a failed `gh pr edit` (the
-    round's work is pushed), and it reports `stopped` to the slot. The body is not rebuilt and no `gh pr edit` runs.
+    round's work is pushed: `work=pushed`), and it reports `stopped` to the slot. The body is not rebuilt and no `gh pr edit` runs.
     In either case the body is not rewritten, and the final message's last line is the body's one line that begins
     `Criteria met: `, copied unchanged; when the body has none (a body an earlier version wrote, reused at row N1), the
     line derived as *Before the pull request* says, the command reading

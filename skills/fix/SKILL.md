@@ -489,7 +489,7 @@ the extra review round the call is made again at its step 3, by the build, after
 push, with `--fixer` that result and `--pr opened`. When the build cannot run, is denied or exits other
 than 0, the round does not finish: its `Stopped:` line (or `line.sh workflow.pr-body-could-not-run answer=<the first line of its answer, or "exit <c>">`), then the
 does-not-finish line with the reason `pr-body.sh could not run`, read as after a failed `gh pr edit`
-(the round's work is pushed). The body is not rewritten, so it keeps the line it had, and the final message ends with
+(the round's work is pushed: `work=pushed`). The body is not rewritten, so it keeps the line it had, and the final message ends with
 that line.
 
 The facts of the line go to the results file as the run goes. When the session accepts the tester's

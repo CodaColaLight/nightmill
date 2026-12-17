@@ -216,10 +216,10 @@ is left): it stays open. The reports are those of a normal round (`test-finding-
 round that does not finish (a `Stopped:` line of one of its launches, a `failed` or wrong-form result, an undone round,
 a review that cannot be had, a checkout that is not clean, a rejected push or a failed `gh pr edit`) prints the round's
 `Stopped:` line when it has one, then
-`line.sh workflow.extra-round-not-finished reason=<the reason> pr=<pr> work=<slot | branch>` (with `s=<s>` for `slot`,
-`branch=<branch>` for `branch`)
-(after a rejected push or a failed `gh pr edit` the last part reads `the round's work is pushed` when the push went
-through). Nothing is reverted and the status stays; `/next` and `/fix` report `stopped` to the slot. A gate exit 1, 2, 3
+`line.sh workflow.extra-round-not-finished reason=<the reason> pr=<pr> work=<slot | branch | pushed>` (with `s=<s>` for
+`slot`, `branch=<branch>` for `branch`)
+(after a rejected push or a failed `gh pr edit` the last part reads `the round's work is pushed`, with `work=pushed`, when
+the push went through). Nothing is reverted and the status stays; `/next` and `/fix` report `stopped` to the slot. A gate exit 1, 2, 3
 or 4 is handled as **The pause and the limits** says, and the line above follows its own line.
 
 An extra round is not a check fix round: it posts no `Check fix round` comment and uses none of them, and a check fix

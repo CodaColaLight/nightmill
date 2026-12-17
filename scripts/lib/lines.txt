@@ -50,7 +50,7 @@ workflow.also-open-fixable	Also open, fixable:
 workflow.after-extra-round-open	PR #{pr} is open with auto-merge off: {b} blocking review {count:one=finding is|many=findings are} still open after the extra review round. {case:fixable=Each names a concrete fix; a revision is the next step, not a merge. No further round is proposed.|decision=A decision by the maintainer is needed:}
 workflow.extra-round-fixed	The extra review round fixed the blocking findings of PR #{pr}; auto-merge is {state:on=on.|off=off: {withheld:line}}
 workflow.resumed-findings-open	PR #{pr} has blocking review findings still open (see its Review section), so auto-merge is off; this run did not hold the review and proposes no extra round.
-workflow.extra-round-not-finished	The extra review round did not finish: {reason}. PR #{pr} stays as it was opened, with auto-merge off; {work:slot=the slot {s}|branch=the branch {branch}} keeps the round's work, not pushed.
+workflow.extra-round-not-finished	The extra review round did not finish: {reason}. PR #{pr} stays as it was opened, with auto-merge off; {work:slot=the slot {s} keeps the round's work, not pushed.|branch=the branch {branch} keeps the round's work, not pushed.|pushed=the round's work is pushed.}
 workflow.withheld-guard	Auto-merge is not enabled: {guard}
 workflow.verdict-could-not-run	Stopped: verdict.sh could not run: {answer}
 workflow.pr-body-could-not-run	Stopped: pr-body.sh could not run: {answer}
