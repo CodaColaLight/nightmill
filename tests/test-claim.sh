@@ -103,12 +103,15 @@ has "resume" "$sresume" 'and change nothing else: no **The claim** runs and no c
 has "resume" "$sresume" 'gh issue edit <n> --remove-assignee <login>'
 has "resume" "$sresume" 'is not an assignee, nothing is changed.'
 has "resume" "$sresume" 'The run ends there without step 6.'
-before "resume order 1" "$sresume" '#<n>: every step of /spec is done; the spec waits for approval' 'and change nothing else: no **The claim** runs'
+before "resume order 1" "$sresume" 'line.sh spec.every-step-done' 'and change nothing else: no **The claim** runs'
 before "resume order 2" "$sresume" 'and change nothing else: no **The claim** runs' '--remove-assignee <login>'
 lacks "resume guard" "$sresume" '--add-assignee'
 
 echo "== comment"
-has "comment" "$rule" 'gh issue comment <n> --body "claimed by <session> in slot <s> on <branch>"'
+has "comment" "$rule" 'gh issue comment <n> --body "<the line>"'
+has "comment" "$rule" 'line.sh workflow.claim-comment session=<session> s=<s> branch=<branch>'
+# iteration 120 (#547, decision 9): the claim line is the record workflow.claim-comment of scripts/lib/lines.txt
+has "comment record" "$(bash scripts/line.sh --list 2> /dev/null | awk -F'\t' '$1 == "workflow.claim-comment" { print $2 }')" 'claimed by {session} in slot {s} on {branch}'
 has "comment" "$rule" 'select(.user.login == "<login>") | .body'
 has "comment" "$rule" 'is not one word of only hex digits and hyphens'
 count_of "session id" "$rule" '${CLAUDE_SESSION_ID}' 1

@@ -6,6 +6,13 @@ description: Run one pass of the opt-in load controller - measure CPU and memory
 Run one pass of the load controller. This skill changes nothing itself: only the script changes the agent limit and
 the slot count, and only when `parallel.controlMode` is `apply`.
 
+**Fixed lines.** `line.sh <key> <name>=<value>...` stands for
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/line.sh" <key> '<name>=<value>'...` (each argument in single quotes, a `'` in a
+value written `'\''`): print, post or pass on the lines it prints unchanged, byte for byte. When it exits other than 0,
+stop with the line it printed, or, when it printed none, with
+`Stopped: line.sh could not run: <the first line of its answer, or "exit <c>">`, as for the skill's other `Stopped:`
+lines.
+
 **Workflow sections.** The rules this skill cites from the `workflow` skill are in its section files. Read each with
 the Read tool once per run, at the point named here and not earlier; a run that never reaches a point does not read
 its file, and a run resumed at a later step reads, before that step, each file whose point lies before it:

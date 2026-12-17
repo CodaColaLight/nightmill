@@ -19,16 +19,16 @@ checked at the merge step itself, before `gh pr merge` (#111):
 
 - **The merge flags.** `git.mergeFlags`, split at spaces, must have a word `--auto` and no word that is `--admin` or
   starts with `--admin=`; otherwise auto-merge is withheld with
-  `Auto-merge is not enabled: git.mergeFlags is "<value>"; it must contain --auto and never --admin.` (the schema and
+  `line.sh workflow.merge-flags-withheld value=<value>` (the schema and
   `validate-config` say the same; the guard hook refuses such a merge anyway).
 - **The changed paths.** List the paths the pull request changes: in a slot
   `git -C <slot path> diff --name-only --no-renames origin/<git.baseBranch>...<branch>`, in the session's checkout
   (`/spec`) `git diff --name-only --no-renames origin/<git.baseBranch>...<branch>`. Three dots: the change since the
   merge base, what the pull request adds after the rebase; `--no-renames` lists both paths of a move. A path that
   starts with `.claude/` or `.github/` (with the slash: `.claude-plugin/` does not count) withholds auto-merge with
-  `Auto-merge is not enabled: it changes <the first such path>, under .claude/ or .github/, which is never auto-merged.`
+  `line.sh workflow.changes-protected-path path=<the first such path>`
   A `git diff` that fails withholds it too, with
-  `Auto-merge is not enabled: the changed paths could not be listed (<the first line of git's message>).`
+  `line.sh workflow.paths-not-listed message=<the first line of git's message>`
 
 The line goes where the skill says why auto-merge was withheld (the pull request body at creation). A resumed run that
 reuses an open pull request (`/spec` rows S1 and R1, `/next` row N1) runs the same two checks before enabling
@@ -58,13 +58,13 @@ the push and before `gh pr create`. In `/next` step 5 a branch already pushed is
 5. **The draft pull request.** `gh pr create --draft`, with the title and the body the skill's next step would give
    the pull request (`/next` step 6, `/fix` step 6), and this line added as the body's first line, above
    `Closes #<issue>`, `Part of #<issue> (part <k> of <m>).` or `Fixes #<issue>`:
-   `Auto-merge is not enabled: rebasing <branch> on origin/<git.baseBranch> conflicts in <files>; the rebase was aborted, so this draft is not rebased and nothing was resolved.`
+   `line.sh workflow.rebase-conflict-draft branch=<branch> base=<git.baseBranch> files=<files>`
    The session adds that line as the `draft` entry (with the entries the skill's step 6 adds before its build), then
    builds the body once:
 
    ```
    bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --add --dir <slot path> --issue <issue> <<'NIGHTMILL_RESULTS_EOF'
-   draft Auto-merge is not enabled: rebasing <branch> on origin/<git.baseBranch> conflicts in <files>; the rebase was aborted, so this draft is not rebased and nothing was resolved.
+   draft <the line printed by line.sh workflow.rebase-conflict-draft>
    NIGHTMILL_RESULTS_EOF
    ```
 
@@ -84,21 +84,21 @@ the push and before `gh pr create`. In `/next` step 5 a branch already pushed is
 6. **The comment**, posted once with `gh issue comment <issue> --body-file -` from a quoted here-document
    (`NIGHTMILL_COMMENT_EOF`), only when no comment of the agent's login (`gh api user --jq .login`) on the issue starts
    with `Stopped by a rebase conflict: rebasing <branch> `:
-   `Stopped by a rebase conflict: rebasing <branch> on origin/<git.baseBranch> conflicts in <files>. <tail> Labelled blocked; the slot is left as it is for the maintainer.`
-   A failing comment prints `The comment could not be posted: <the first line of gh's message>.` and the run goes on.
+   `line.sh workflow.rebase-conflict-comment branch=<branch> base=<git.baseBranch> files=<files> tail=<draft | push-rejected | no-pr | abort-failed>`
+   A failing comment prints `line.sh workflow.comment-not-posted message=<the first line of gh's message>` and the run goes on.
 7. **The label.** `gh issue edit <issue> --add-label blocked`; on failure print
-   `The label blocked could not be added: <the first line of gh's message>; /init creates it.` and go on. A `blocked`
+   `line.sh workflow.label-not-added message=<the first line of gh's message>` and go on. A `blocked`
    label already there is not added again and not removed.
 8. **The stop.** Report `stopped` to the slot, print
-   `Stopped: rebasing <branch> on origin/<git.baseBranch> conflicts in <files>. <tail> Labelled blocked; the slot is taken.`
+   `line.sh workflow.rebase-conflict-stop branch=<branch> base=<git.baseBranch> files=<files> tail=<draft | push-rejected | no-pr | abort-failed>`
    and end the run (in `/fix all`, end that bug only; its slot is held).
 
-The tails, each one sentence:
+The tails, each one sentence, named by their word of the `tail` choice with the values they take:
 
-- draft: `The rebase was aborted and nothing was resolved; draft PR #<pr> holds the branch as it was before the rebase, without auto-merge.`
-- push rejected: `The rebase was aborted and nothing was resolved; the push of <branch> was rejected (<first line of git's message>), so no pull request was opened.`
-- no pull request: `The rebase was aborted and nothing was resolved; <branch> is pushed, but no pull request was opened: <the reason>.`
-- abort failed: `The rebase could not be aborted (<first line of git's message>); the slot holds it as git left it, and nothing was pushed.`
+- draft: `tail=draft`, with `pr=<pr>`.
+- push rejected: `tail=push-rejected`, with `message=<first line of git's message>`.
+- no pull request: `tail=no-pr`, with `reason=<the reason>`.
+- abort failed: `tail=abort-failed`, with `message=<first line of git's message>`.
 
 **Watching the checks.** After its auto-merge step `/next`, `/fix` (one bug) and `/spec` watch the checks of the
 pull request they opened or, in a resumed run (`/next` row N1, `/spec` rows S1 and R1), reused; the role-specific
@@ -162,7 +162,8 @@ The pull request stays at Review the whole time; the watch sets no status.
   2. *The checkout* of the skill (its slot, its single checkout, `/spec`'s slot, or its single checkout switched to the spec branch; a tree that
      is not clean is the hand-over with the reason `the checkout is not clean`).
   3. *The producer*: count the agents, check the room, report `check-fix-<k>`, then record the round on the pull
-     request: `gh pr comment <pr> --body "Check fix round <k> of <review.maxFixRounds>: <name> (<workflow>) is red; the <role> role on <model> fixes it."`
+     request: `gh pr comment <pr> --body "<the line>"`, the line of
+     `line.sh workflow.check-fix-round-comment k=<k> max=<review.maxFixRounds> name=<name> workflow=<workflow> role=<role> model=<model>`.
      It is the watch's only pull request comment. When it fails, no producer is launched: the hand-over with the
      reason `the round could not be recorded: <the first line of gh's message>`. Then a fresh producer of the role, on
      its model, with the skill's paragraph and `<the log>`; its result is read as the skill reads it.
@@ -183,13 +184,13 @@ The pull request stays at Review the whole time; the watch sets no status.
   A resumed run gets only the rounds the records leave, none when they are used up.
 - **The hand-over.** In this order: (1) one comment on the issue, posted once. With a red check, only when no comment
   of the maintainer's login on the issue starts with `Checks of PR #<pr> are red`:
-  `Checks of PR #<pr> are red after <r> <check fix round | check fix rounds> (review.maxFixRounds is <m>): <name> (<workflow>), <link>. <the reason>. Labelled blocked; the pull request is left as it is for the maintainer.`
+  `line.sh workflow.checks-red-handover pr=<pr> r=<r> count=<one | many> m=<m> name=<name> workflow=<workflow> link=<link> reason=<the reason>`
   From the checks before the watch (no red check yet), only when no comment of the maintainer's login on the issue
   starts with `Checks of PR #<pr> are not watched`:
-  `Checks of PR #<pr> are not watched after <r> <check fix round | check fix rounds> (review.maxFixRounds is <m>): <the reason>. Labelled blocked; the pull request is left as it is for the maintainer.`
+  `line.sh workflow.checks-not-watched-handover pr=<pr> r=<r> count=<one | many> m=<m> reason=<the reason>`
   `<r>` is `<done>` read again (0 when none was recorded), `check fix round` when it is 1. (2)
   `gh issue edit <issue> --add-label blocked`; when it fails, print
-  `The label blocked could not be added: <the first line of gh's message>; /init creates it.` and go on. (3) Print the
+  `line.sh workflow.label-not-added message=<the first line of gh's message>` and go on. (3) Print the
   comment's text, report `handed-over`, end the run. The status stays Review, the slot stays taken with the round's
   work as it is, auto-merge is left as it is, nothing is reverted or deleted. A `blocked` label already on the issue
   does not stop a run and is not removed.
@@ -218,7 +219,7 @@ with its exit code:
   auto-merge still merges the pull request when it goes green. A rate limit or a failed call is never a red check.
 - **1**, **2**, **3** or **4**: the gate's: as **The step call** in **Parallel work** says for those exits.
 - A line on standard error is printed too. A call that cannot run, or another exit: print
-  `Checks of PR #<pr> could not be read: watch-checks.sh could not run: <the first line of its answer>; <the skill> no longer watches them.`
+  `line.sh workflow.checks-could-not-be-read pr=<pr> answer=<the first line of its answer> skill=<the skill>`
   and end the run as for **10**.
 After a check fix round's push, the next watch starts with the full `<w>`: a call without `--started`.
 

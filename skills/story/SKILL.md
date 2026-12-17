@@ -7,6 +7,13 @@ allowed-tools: Bash(git symbolic-ref -q --short refs/remotes/origin/HEAD *), Bas
 
 Turn this one-line idea into a story issue: $ARGUMENTS
 
+**Fixed lines.** `line.sh <key> <name>=<value>...` stands for
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/line.sh" <key> '<name>=<value>'...` (each argument in single quotes, a `'` in a
+value written `'\''`): print, post or pass on the lines it prints unchanged, byte for byte. When it exits other than 0,
+stop with the line it printed, or, when it printed none, with
+`Stopped: line.sh could not run: <the first line of its answer, or "exit <c>">`, as for the skill's other `Stopped:`
+lines.
+
 Every question below is asked as **Asking the maintainer** in the `workflow` skill says.
 
 Project configuration on the base branch (`origin/HEAD:.claude/nightmill.json`; the first line names the base ref; see **The configuration** in the `workflow` skill):

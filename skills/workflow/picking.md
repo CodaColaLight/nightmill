@@ -65,11 +65,12 @@
       an assignment step 2 added is taken back when another login is now assigned, and the run stops. With no other
       login assigned it is not taken back: a run of the same login that moved the status shares it.
    5. **The claim comment**, once the run knows its slot and branch (each skill names the place):
-      `gh issue comment <n> --body "claimed by <session> in slot <s> on <branch>"`. It is skipped when a comment of
+      `gh issue comment <n> --body "<the line>"`, the line of
+      `line.sh workflow.claim-comment session=<session> s=<s> branch=<branch>`. It is skipped when a comment of
       `<login>` whose body is exactly that line exists
       (`gh api repos/<owner>/<repo>/issues/<n>/comments --paginate --jq '.[] | select(.user.login == "<login>") | .body'`),
       so a rerun in the same session, slot and branch posts no second one; a resumed run in a new session posts its
-      own. A failing comment prints `The claim comment could not be posted: <the first line of gh's message>.` and the
+      own. A failing comment prints `line.sh workflow.claim-comment-not-posted message=<the first line of gh's message>` and the
       run goes on: the assignment is the claim, the comment its record.
       `<session>` is the session id `${CLAUDE_SESSION_ID}`, in full. When that id is empty, or is not one word of only hex digits and hyphens, `<session>` is `unknown`.
       `<s>` is the slot number of `Slot <s> is yours` or of the busy slot that holds the branch; it is `none` without
@@ -111,7 +112,7 @@ removes control characters from every value of the board.
   - **1, 2 or 4**: print its lines; the last is the run's `Stopped:` line. **3**: print its first line; the last
     is `gate: limit: <reason>`: **A breach** in **Parallel work**.
   - A warning line on standard error is printed too. A call that cannot run, or another exit:
-    `Stopped: pick.sh could not run: <the first line of its answer>. Nothing was changed.`
+    `line.sh workflow.pick-could-not-run answer=<the first line of its answer>`
 - The claim call: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/pick.sh" --claim --issue <n> --expected "<expected>"`, at
   the place rule 5 names. **0**: go on; its line `Claimed #<n> for <login>: assigned <now | already>, ...`
   names `<login>`. **5**: the refusal of step 1: print it and stop, nothing was changed. **7** or **2**: print

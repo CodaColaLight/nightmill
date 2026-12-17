@@ -114,7 +114,7 @@ person, the fixable case asks the `Extra round` dialog and the decision case the
 round runs on `extra round` (the maintainer's next message in the same session, trimmed and lower-cased, or the
 `Extra round` option) in the fixable case, or on a resolution chosen for every decision question in the decision case.
 Any other reply is no acceptance: in the fixable case the session prints
-`No extra round: PR #<pr> stays as it was opened, with auto-merge off and the findings listed in its Review section.`
+`line.sh workflow.no-extra-round-left pr=<pr>`
 and runs nothing of the round (what else that reply asks is the maintainer's own instruction).
 
 There is at most one extra round per pull request. Only the run that ran the review rounds itself (round 0 in this
@@ -128,19 +128,19 @@ findings, `<finding is | findings are>` by `<b>`; `<producer>` is `specWriter`, 
 `specReviewer` or `codeReviewer`, each with the model passed in the run. The fixable case:
 
 ```
-PR #<pr> is open with auto-merge off: <b> blocking review <finding is | findings are> still open after <r> of <m> fix rounds, and each names a concrete fix. A revision is the next step, not a merge.
-Proposed: one extra review round, the <producer> role on <model> and then the <reviewer> role on <model>, to fix:
+line.sh workflow.fixable-opening pr=<pr> b=<b> count=<one | many> r=<r> m=<m>
+line.sh workflow.fixable-proposed producer=<producer> model=<model> reviewer=<reviewer> reviewer-model=<the reviewer's model>
 <one line per open blocking finding: - blocking <file>:<line> <text>>
-Answer `extra round` to run it now; any other answer leaves the pull request as it is for the maintainer.
+line.sh workflow.fixable-answer
 ```
 
 The decision case (the `Also open, fixable:` block only when a finding is fixable):
 
 ```
-PR #<pr> is open with auto-merge off: <b> blocking review <finding is | findings are> still open after <r> of <m> fix rounds, and a decision by the maintainer is needed, so no extra round is proposed.
-Decision needed:
+line.sh workflow.decision-opening pr=<pr> b=<b> count=<one | many> r=<r> m=<m>
+line.sh workflow.decision-needed
 <one line per finding that needs a decision: - <file>:<line> <text> (<the reason>)>
-Also open, fixable:
+line.sh workflow.also-open-fixable
 <one line per fixable finding: - blocking <file>:<line> <text>>
 ```
 
@@ -184,7 +184,7 @@ the final message is asked further, as **Asking the maintainer** says:
   `- Extra rounds used: 1 of 1, accepted by the maintainer`, at most one per pull request, the auto-merge step again
   with its rules. When any question chose `Leave it open`, or a reply chose no option, no round runs: the session
   prints
-  `No extra round: PR #<pr> stays as it was opened, with auto-merge off; the decisions are recorded on it.`
+  `line.sh workflow.no-extra-round-decisions pr=<pr>`
   and the answers given are recorded all the same.
 
 After an extra round, in a resumed run and in `/fix all`, nothing is asked: the messages of today. With no person,
@@ -193,16 +193,16 @@ the final messages above are the last output, word for word.
 After an extra round whose review still has a blocking finding, the case is judged again and no new proposal is made:
 
 ```
-PR #<pr> is open with auto-merge off: <b> blocking review <finding is | findings are> still open after the extra review round. <fixable: Each names a concrete fix; a revision is the next step, not a merge. No further round is proposed. | decision: A decision by the maintainer is needed:>
+line.sh workflow.after-extra-round-open pr=<pr> b=<b> count=<one | many> case=<fixable | decision>
 ```
 
 followed, in the decision case, by the `Decision needed:` and `Also open, fixable:` blocks, and in the fixable case by
 the finding lines. After an extra round whose review has no blocking finding:
-`The extra review round fixed the blocking findings of PR #<pr>; auto-merge is <on | off: <the line that withheld it>>.`
+`line.sh workflow.extra-round-fixed pr=<pr> state=<on | off>` (with `withheld=<the line that withheld it>` for `off`)
 The `<file>:<line> <text>` parts are the reviewer's lines of the last review, as written. No message of a run with an
 open blocking finding speaks of a merge other than in `not a merge`. A run resumed at an open pull request that finds
 blocking findings open in its body says
-`PR #<pr> has blocking review findings still open (see its Review section), so auto-merge is off; this run did not hold the review and proposes no extra round.`
+`line.sh workflow.resumed-findings-open pr=<pr>`
 
 The extra round runs the same cycle as a normal round. It is fix round `review.maxFixRounds + 1` (`<k>`), and it follows
 the skill's rules for round `<k>` unchanged: the blocking lines of the last review go to a fresh producer of the same
@@ -216,7 +216,8 @@ is left): it stays open. The reports are those of a normal round (`test-finding-
 round that does not finish (a `Stopped:` line of one of its launches, a `failed` or wrong-form result, an undone round,
 a review that cannot be had, a checkout that is not clean, a rejected push or a failed `gh pr edit`) prints the round's
 `Stopped:` line when it has one, then
-`The extra review round did not finish: <the reason>. PR #<pr> stays as it was opened, with auto-merge off; <the slot <s> | the branch <branch>> keeps the round's work, not pushed.`
+`line.sh workflow.extra-round-not-finished reason=<the reason> pr=<pr> work=<slot | branch>` (with `s=<s>` for `slot`,
+`branch=<branch>` for `branch`)
 (after a rejected push or a failed `gh pr edit` the last part reads `the round's work is pushed` when the push went
 through). Nothing is reverted and the status stays; `/next` and `/fix` report `stopped` to the slot. A gate exit 1, 2, 3
 or 4 is handled as **The pause and the limits** says, and the line above follows its own line.

@@ -8,6 +8,13 @@ allowed-tools: Bash(git symbolic-ref -q --short refs/remotes/origin/HEAD *), Bas
 
 Write the spec for a Ready story: $ARGUMENTS
 
+**Fixed lines.** `line.sh <key> <name>=<value>...` stands for
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/line.sh" <key> '<name>=<value>'...` (each argument in single quotes, a `'` in a
+value written `'\''`): print, post or pass on the lines it prints unchanged, byte for byte. When it exits other than 0,
+stop with the line it printed, or, when it printed none, with
+`Stopped: line.sh could not run: <the first line of its answer, or "exit <c>">`, as for the skill's other `Stopped:`
+lines.
+
 Every question below is asked as **Asking the maintainer** in the `workflow` skill says.
 
 Project configuration on the base branch (`origin/HEAD:.claude/nightmill.json`; the first line names the base ref; see **The configuration** in the `workflow` skill):
@@ -41,7 +48,7 @@ call, **The watch call** in **CI and merging**),
 with `--issue <N>` once the story is known, `--slot <n>` once a slot is taken, and `--role <role> --model <model>` with
 the launch's usage after a launch returns (point 4 there). Exit 1, 2 or 4
 stops the run with its `Stopped:` line (and the clean-up of "The spec writer" step 5); exit 3 is the breach (comment,
-label `blocked`, `Stopped: limit: <reason>. Labelled blocked.`; no status is set).
+label `blocked`, `line.sh workflow.limit-stop reason=<reason>`; no status is set).
 
 **With slots or without.** `/spec` works in a slot when the base-branch configuration has a `worktrees` object (the
 same test as `/next` and `/fix`). It takes a slot for the spec branch, the spec writer and the spec reviewer work in
@@ -74,14 +81,14 @@ written below.
 
   With `budgetEpic` 0 the text after the comma is left out (`... Take #<n> "<title>" anyway?`). `yes` (or `Take it`)
   goes on. `no`, or no answer, changes nothing and prints
-  `Stopped: the check is over its budget; #<n> was not taken. Nothing was changed.`
+  `line.sh workflow.check-over-budget n=<n>`
   Print the picking line, then run the gate's point 2 (`gate.sh --issue <n>`), since the pick call ran with
   `--no-gate`.
   The record (point `budget`) goes on the issue (`gh issue comment <n> --body-file <file>`) once the issue is taken,
   right after the picking line; for `no` it is printed under the line of **Asking the maintainer** for a run that
   stops.
 - When no person can answer, in a step of the driver (`NIGHTMILL_RUN_STARTED` is set), do not ask: print
-  `Going on without asking: no one can answer in a driver step (#<n>).` after the line and go on.
+  `line.sh workflow.going-on-without-asking n=<n>` after the line and go on.
 - The parent epic is
   `gh api graphql -f query='query { repository(owner: "<owner>", name: "<repo>") { issue(number: <n>) { parent { number } } } }' --jq .data.repository.issue.parent.number`;
   when that is empty, the first `Epic: #<k>` in the body counts. Bugs are refused here as always and never asked
@@ -107,7 +114,7 @@ written below.
 - **A free slot** (with slots only). After the `Picking` line and the reading of the issue, before step 2.1, run
   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --reap`, then `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --status --porcelain`.
   When no line has field 2 `free`, change nothing and print
-  `Stopped: no slot is free for the spec of #<n>: all <k> slots are busy; see slot.sh --status. Nothing was changed; the status of #<n> is <status>.`
+  `line.sh spec.no-slot-free n=<n> k=<k> status=<status>`
   (`<k>` is the number of busy lines whose field 5 is not `retiring`). `/spec` does not wait for a slot: the driver or
   the maintainer runs it again later. A resumed run whose branch a slot already holds skips this check. `/spec`
   never falls back to the main checkout when slots exist.
@@ -127,8 +134,8 @@ written below.
    With slots, two runs may pick N at the same time, so N is claimed by creating its milestone:
    `gh api -X POST repos/<owner>/<repo>/milestones` with `-f title=` and the milestone name. GitHub refuses a second milestone
    with the same title (HTTP 422, `already_exists`); on that answer N is taken: pick N again by the rule above (which
-   now sees that milestone), at most 3 tries in all. After the third refusal stop with
-   `Stopped: no free iteration number for #<issue> after 3 tries (last <N>). The status of #<issue> is Spec.` Only the
+   now sees that milestone), at most 3 tries in all. After the third refusal (no free iteration number) stop with
+   `line.sh spec.no-iteration-number issue=<issue> last=<N>` Only the
    run whose create succeeded puts the issue in the milestone and names its branch with that N; a resumed run keeps its
    milestone and claims nothing. Another failure of the POST stops the run with its first line.
 3. **Hand the writing to the spec writer.** The session never writes the spec itself; the spec file
@@ -141,23 +148,24 @@ written below.
    `git -C <slot path> commit -m "docs: iteration <N> spec (#<issue>)"`, and push with
    `git -C <slot path> push -u origin <branch>`; without slots `git add <spec file>`, then
    `git commit -m "docs: iteration <N> spec (#<issue>)"`; not again when that commit exists), push (without slots `git push -u origin <branch>`;
-   a rejected push stops with `Stopped: the push of <branch> was rejected: <first line of git's message>. Nothing was opened; the status of #<issue> is Spec.`),
+   a rejected push stops with `line.sh spec.push-rejected branch=<branch> message=<first line of git's message> issue=<issue>`),
    a pull request is created only when no open pull request has the branch as its head (an open one is reused and
    its body is not rewritten), PR titled `docs: iteration <N> spec (#<issue>)`
    with the body `Spec for #<issue>.` (not `Closes`) and, on its own line,
    `Written by the specWriter role on <model>.` (`<model>` is the exact string passed as `model` in the Agent
    call), then the `## Review` section of "The spec review" (step 5 there), and `gh pr merge <pr> <git.mergeFlags>`:
    a spec PR is docs only (not when a blocking review finding is still open, step 5 there). Before the pull request
-   is created, the two checks of the merge step in **CI and merging** of the `workflow` skill: `git.mergeFlags`, split at spaces, has a word `--auto` and no word that is `--admin` or starts with `--admin=`, else `Auto-merge is not enabled: git.mergeFlags is "<value>"; it must contain --auto and never --admin.`; and
-   `git -C <slot path> diff --name-only --no-renames origin/<git.baseBranch>...<branch>` (without slots without `-C <slot path>`) lists no path that starts with `.claude/` or `.github/`, else `Auto-merge is not enabled: it changes <the first such path>, under .claude/ or .github/, which is never auto-merged.` (a `git diff` that fails: `Auto-merge is not enabled: the changed paths could not be listed (<the first line of git's message>).`). When one applies, `gh pr merge` is not run and the line goes into the body. A spec pull request changes only its
+   is created, the two checks of the merge step in **CI and merging** of the `workflow` skill: `git.mergeFlags`, split at spaces, has a word `--auto` and no word that is `--admin` or starts with `--admin=`, else `line.sh workflow.merge-flags-withheld value=<value>`; and
+   `git -C <slot path> diff --name-only --no-renames origin/<git.baseBranch>...<branch>` (without slots without `-C <slot path>`) lists no path that starts with `.claude/` or `.github/`, else `line.sh workflow.changes-protected-path path=<the first such path>` (a `git diff` that fails: `line.sh workflow.paths-not-listed message=<the first line of git's message>`). When one applies, `gh pr merge` is not run and the line goes into the body. A spec pull request changes only its
    spec file, so the second never applies to a normal run; it runs all the same. Without slots, switch back to the
    branch you came from (`git switch <branch>`); in a slot nothing switches back.
 5. Set the status to **Spec review** and read it back (a status already at Spec review is not set again; it is read
    back) with the step call: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/step.sh" --issue <n> --slot <s> --status "<board.statuses.specReview>"` (without
    slots no `--slot`). Comment on the issue, only when no comment of the maintainer's login on it starts with
-   `Spec: <path> (PR #<pr>).`: `Spec: <path> (PR #<pr>). Waiting for approval.` When a blocking review finding is still open, the comment ends
+   `Spec: <path> (PR #<pr>).`: `line.sh spec.comment-waiting path=<path> pr=<pr>` (its line ends `Waiting for approval.`,
+   which `/next` reads). When a blocking review finding is still open, the comment ends
    with a fixed tail after that sentence (the text before it, which `/next` reads, is the same):
-   `Blocking review findings are still open (<b> blocking, <a> advisory): auto-merge is off, see the Review section of the pull request.`
+   `line.sh spec.comment-blocking-tail b=<b> a=<a>`
    Remove the label `labels.needsSpec` that `/story` set, when the issue has it
    (`gh issue edit <issue> --remove-label <labels.needsSpec>`): the spec is written.
    Then watch the checks (**Watching the checks** in the `workflow` skill; "The checks of the spec pull request" below)
@@ -174,7 +182,7 @@ written below.
    the spec on the base branch. A resumed run (S1, S2, R1, R2) makes no proposal; one resumed at an open pull request
    (S1, R1) that finds
    `Auto-merge is not enabled: blocking review findings are still open (see Review).` in its body says
-   `PR #<pr> has blocking review findings still open (see its Review section), so auto-merge is off; this run did not hold the review and proposes no extra round.`
+   `line.sh workflow.resumed-findings-open pr=<pr>`
    On the answer `extra round` to a proposal (typed, or the `Extra round` option), or when every `Finding <i>` dialog
    of the decision case chose a resolution, run "The extra review round" below; the dialogs, their record on the pull
    request and the no-person case are those of **When the rounds are used up** and **Asking the maintainer** in the
@@ -186,7 +194,7 @@ written below.
    Before the final message, give the claim back: when `<login>` is an assignee of the issue,
    `gh issue edit <issue> --remove-assignee @me` (**The claim** in the `workflow` skill), so that any login may
    implement the approved spec; a failure prints
-   `The assignment of #<issue> to <login> could not be removed: <the first line of gh's message>.` and the run goes on.
+   `line.sh spec.assignment-not-removed issue=<issue> login=<login> message=<the first line of gh's message>` and the run goes on.
    With slots, step 6 is the end of the run: report `done` and free the slot ("Freeing the slot" below) before the
    final message.
 
@@ -200,13 +208,13 @@ rule. The spec file is the writer's.
    writes one Markdown file, so the take skips the warm-up; `--skip-warmup` is left out only when
    `worktrees.specWarmup` in the base-branch configuration is `true`, and then the room check (**Parallel work** in
    the `workflow` skill) runs before the take, because a take with the warm-up starts a build. A value that is not a
-   boolean is not used: print `worktrees.specWarmup must be true or false; skipping the warm-up` once and go on with
+   boolean is not used: print `line.sh spec.warmup-invalid` once and go on with
    `--skip-warmup`. The same holds for every take of the run (a resumed take, the extra review round, a check fix
    round). A `Behind: ` line of a take of the run (after `Slot <n> is yours`) is repeated and passed on to every role
    as **A take behind the base** in **Parallel work** (`workflow` skill) says; the spec writer prompt then leaves out
    that the checkout is up to date with the base branch. Right after `Slot <n> is yours` report `slot-taken` ("Reporting the steps" below), post **the claim comment**
    (step 5 of **The claim** in the `workflow` skill) and from then on pass `--slot <n>` to the gate. A take that fails stops the run with
-   `Stopped: the slot could not be taken: <the take's line>. The status of #<n> is Spec.` (another run may have taken
+   `line.sh spec.slot-not-taken line=<the take's line> n=<n>` (another run may have taken
    the last slot after the check of step 1); no branch exists then. The main checkout is never switched, and the
    rest of this step is the path without slots. A resumed run takes its slot as "Resuming a story" says.
    Without slots: the working tree must be clean; if it is not, say so and stop (the status is already Spec).
@@ -224,9 +232,9 @@ rule. The spec file is the writer's.
    `model` that **Agent roles and models** in the `workflow` skill gives the role `specWriter`
    (`roles.specWriter.model`, else the schema default), passed explicitly, and the effort that **Which effort** in the `workflow` skill gives the role, passed explicitly only when it is set, and the prompt
    below. When the model cannot be used, stop with the line of that section for `specWriter`
-   (`Stopped: the specWriter role cannot run on <model>: <the reason>. Nothing was started on another model.`), and
+   (`line.sh spec.writer-model-refused model=<model> reason=<the reason>`), and
    when its effort cannot be used, with the effort line of **Which effort** for `specWriter`
-   (`Stopped: the specWriter role cannot run at effort <effort>: <the reason>. Nothing was started at another effort.`);
+   (`line.sh spec.writer-effort-refused effort=<effort> reason=<the reason>`);
    in either case add that the status of #<issue> is Spec, and do the clean-up (nothing was written, so the new branch goes).
    Just before the launch report `write-spec` (role `specWriter`). Before the first launch, the session records
    whether `<main checkout>/<spec path>` exists.
@@ -240,7 +248,7 @@ rule. The spec file is the writer's.
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/parts.sh" --spec <file> --criteria <c>` exits 0 (`<c>` the count of the
    issue's acceptance criteria); exit 1 is a wrong form, with its reason (its standard error). In a slot, a
    spec file at `<main checkout>/<spec path>` that did not exist before the launch is a wrong form:
-   `Stopped: the specWriter returned partial: the spec file was written in the main checkout, not in slot <s>`. The
+   `line.sh spec.writer-in-main-checkout s=<s>`. The
    session does not delete or move that file; only the maintainer deletes files.
    - `Result: complete` and the form is right: go on with "The spec review" below, then step 4 above.
    - `Result: split` (only when the size limit applies) with at least two lines `- <title>: <criteria>` on `Split`:
@@ -249,28 +257,28 @@ rule. The spec file is the writer's.
      `gh issue comment <issue> --body-file <file>`, the body exactly:
 
      ```
-     Split proposed for #<issue>: the story does not fit in a spec of <limit> lines (iterations.maxSpecLines).
+     line.sh spec.split-comment-opening issue=<issue> limit=<limit>
 
      - <title>: <the acceptance criteria it takes>
      - <title>: <the acceptance criteria it takes>
 
-     The maintainer decides. #<issue> stays at Spec; no spec pull request was opened.
+     line.sh spec.split-comment-closing issue=<issue>
      ```
 
-     Then print `Stopped: #<issue> does not fit the spec size limit of <limit> lines; a split is proposed on the issue. The status of #<issue> is Spec.`
+     Then print `line.sh spec.split-stop issue=<issue> limit=<limit>`
      and do the clean-up (a branch with nothing committed goes; a spec file of an earlier round is committed
      unfinished, not pushed). No status is set and no story is filed. A `Result: split` with fewer than two stories is
      a wrong form (`partial`). **Later rounds:** a writer of a fix round of the spec review (status Spec, no pull
      request yet) gets the same comment, `Stopped:` line and clean-up. In the extra round or a check fix round (status
      Spec review, the spec pull request open) the comment's last line is instead
-     `The maintainer decides. #<issue> stays at Spec review; the spec pull request #<pr> is not changed by this proposal.`,
+     `line.sh spec.split-comment-closing-review issue=<issue> pr=<pr>`,
      nothing is pushed, the pull request and its auto-merge stay as they are (off after the extra round's proposal; in
      a check fix round on, and the red check keeps it from merging), and the round ends as a round that does not
      finish (the extra round) or as a hand-over (a check fix round), with the reason
      `the story does not fit the spec size limit`. The first line is the same in every case, so a rerun posts no
      second comment.
    - `Result: partial`, `Result: failed`, no result block, an error, or a wrong form: open no PR and move nothing
-     to Spec review. Print `Stopped: the specWriter returned <partial|failed>: <Left>` (a wrong form is
+     to Spec review. Print `line.sh spec.writer-failed result=<partial | failed> left=<Left>` (a wrong form is
      `partial`, and the line names what is wrong), say that the story stays at Spec, and do the clean-up.
 5. **Clean-up after a stop.** With slots, the clean-up is "Freeing the slot" below (a stop is an end of the run).
    Without slots: when the spec file exists and is the only change, commit it to the local branch
@@ -342,9 +350,9 @@ rule are in **Findings and fix rounds** in the `workflow` skill.
    (`bash "${CLAUDE_PLUGIN_ROOT}/scripts/validate-config.sh" --base`, run in the project's checkout: the configuration on
    the base branch, **The configuration** in the `workflow` skill; a stop of that rule is exit 2). When it reports a line
    on `roles.specReviewer.model` with the text `ranks below`, stop with
-   `Stopped: the specReviewer ranks below the specWriter: <the text of that line>. Nothing was reviewed; the status of #<issue> is Spec.`
+   `line.sh spec.reviewer-ranks-below text=<the text of that line> issue=<issue>`
    and do the clean-up of "The spec writer". When the validator cannot run (exit code 2, missing script), stop with
-   `Stopped: the pairing could not be checked: <the reason>. Nothing was reviewed.` A reviewer model that is not in
+   `line.sh workflow.pairing-not-checked reason=<the reason>` A reviewer model that is not in
    `models.ranking` is only a warning of the validator and does not stop the run.
 2. **Count and launch.** Count the agents as for the writer. Then check the room on the machine (**Parallel work**
    in the `workflow` skill). One Agent call: `subagent_type`
@@ -384,7 +392,7 @@ rule are in **Findings and fix rounds** in the `workflow` skill.
    from step 2 (the pairing is not checked again). With blocking findings and no round left: **When the rounds are
    used up** (`workflow` skill) applies after step 6, once the pull request is open as step 4 opens it. No valid
    block, or an error: stop with
-   `Stopped: the spec review could not be had: <the reason>. Nothing was opened.` and do the clean-up.
+   `line.sh spec.review-not-had reason=<the reason>` and do the clean-up.
 5. **After the last review: the `## Review` section.** Build the section that **Findings and fix rounds** describes
    (the paragraph "The pull request" of the `workflow` skill, with `specReviewer` as the reviewer and `specWriter`
    as the author) from what you held during the run: the blocks of all reviews, the fix rounds used and the models
@@ -417,7 +425,8 @@ round k:
    the reason `the checkout is not clean`. At the end of the round, after the push or the hand-over, switch back to
    the branch you came from.
 2. **The writer.** Count the agents, check the room, report `check-fix-<k>` (role `specWriter`), record the round with
-   `gh pr comment <pr> --body "Check fix round <k> of <review.maxFixRounds>: <name> (<workflow>) is red; the specWriter role on <model> fixes it."`
+   `gh pr comment <pr> --body "<the line>"`, the line of
+   `line.sh spec.check-fix-round-comment-specwriter k=<k> max=<review.maxFixRounds> name=<name> workflow=<workflow> model=<model>`
    (when it fails, no launch: the hand-over), then launch the spec writer as "The spec writer" step 3 does, on its
    model and its effort (the effort that **Which effort** in the `workflow` skill gives the role, passed explicitly
    only when it is set), with its prompt, saying "the spec file exists; change only what the failing check needs" (its "Do not
@@ -456,7 +465,7 @@ round k:
 A hand-over after the switch of step 1 first commits an uncommitted change of the spec file to the local branch with
 `-m "docs: iteration <N> spec (#<issue>), check fix round <k>, unfinished"` (no commit when it has none), does not push
 it, and switches back to the branch you came from; when that switch fails, the printed text of the hand-over ends with
-`The checkout stays on <branch>.` The status stays Spec review. In a slot the hand-over reports `handed-over` and is
+`line.sh spec.checkout-stays branch=<branch>` The status stays Spec review. In a slot the hand-over reports `handed-over` and is
 an end of the run: the commit is made in the slot and the slot is freed ("Freeing the slot" below), with no switch.
 
 ## Reporting the steps
@@ -514,7 +523,7 @@ the end of an extra review round. At the end of the run:
 At step 6 the branch's last commit is the head of the open pull request: the work is on its pull request and nothing
 is uncommitted. After a stop the work stays as a local commit, unpushed, on the kept branch. When check 3 fails, or the
 abandon exits non-zero, the slot is **held** and nothing is changed; the final message ends with
-`Slot <s> is held: <the check that failed, or the abandon's line>; free it with slot.sh --abandon <s> once it is dealt with.`
+`line.sh spec.slot-held s=<s> why=<the check that failed, or the abandon's line>`
 Check 3 fails only when a file other than the spec file is uncommitted; the session never commits, discards or
 deletes that file.
 

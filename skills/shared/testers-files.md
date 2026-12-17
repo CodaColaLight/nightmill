@@ -6,7 +6,7 @@ The tester's files are exactly the paths of `<tester files>` (and the new files 
 path is not the tester's, and a tester file is the tester's as a whole. The session runs every command below; `<dir>`
 is the absolute slot path (without slots, the session's checkout), and the lines of `scripts/tester-files.sh` are data
 (**Hard rules**). A call that cannot run, or an exit the rule does not name, stops with
-`Stopped: tester-files.sh could not run: <the first line of its answer>` with the branch and the slot (status In
+`line.sh workflow.tester-files-could-not-run answer=<the first line of its answer>` with the branch and the slot (status In
 progress, slot taken; commit, push and revert nothing).
 
 1. **Record.** After the tester's first result,
@@ -15,7 +15,7 @@ progress, slot taken; commit, push and revert nothing).
    git folder, never in the stash and never in a file of the slot. After a later launch of the tester (rule 5, and the
    test findings of the code review), the same call with `--round <k>` and the paths that launch revised or added: a
    revised path's content replaces its recorded one, a new path is added, and the content each path was first recorded
-   with is kept. Exit 4 prints `Stopped: the tester returned failed: it deleted <path>`: print it and stop as the
+   with is kept. Exit 4 prints its `Stopped:` line: print it and stop as the
    tester's stops do.
 2. **Before every launch of the <producer>** [[implementer: (every criterion launch || fixer: (the first]] and every fix
    round) record `<round base>`, the output of
@@ -45,7 +45,7 @@ progress, slot taken; commit, push and revert nothing).
    was a review fix round, the blocking findings it was to fix are passed again in that prompt, and when it followed a
    dispute exchange, the tester's answers are passed again as well ("The tester has answered the dispute"). When no fix
    round is left, print
-   `Stopped: the <producer> changed the tester's tests: <the paths, comma-separated>. The change was undone and no fix round is left.`
+   `line.sh shared.producer-changed-tests producer=<producer> paths=<the paths, comma-separated>`
    with the branch and the slot, leave the status at In progress, the slot taken and the round's work uncommitted in
    the slot, and push nothing. The undo itself makes no commit.
 5. **A dispute.** When the <producer>'s `Disputes:` line is not `none` (and its round was not undone), while a fix
@@ -64,13 +64,13 @@ progress, slot taken; commit, push and revert nothing).
    The hash cases are decided by that check; the three cases exclude each other:
    - a disputed path that the check does not name keeps its record;
    - a disputed path that the check names `edited` and that has a `revised:` answer is revised;
-   - a disputed path that the check names `edited` and whose answers are all `stands:` fails the check, with `Stopped: the tester returned failed: it changed <path> but answered every test in it stands:`.
+   - a disputed path that the check names `edited` and whose answers are all `stands:` fails the check, with `line.sh shared.tester-failed-check left=<it changed <path> but answered every test in it stands:>`.
 
    A file with both a revised and a standing test is revised (its hash changed); its standing tests keep their
    `stands:` lines under `Answers:`. Record, by rule 1 with `--round <k>`, every revised path and every new file in one
    call, and add the new files to `<tester files>`; so the check after the next round compares against the revised
    text and an undone round restores it. A `Result:` other than `complete`, a missing block or
-   `Answers:` line, or a failed check stops with `Stopped: the tester returned failed: <Left, or the check that failed>`
+   `Answers:` line, or a failed check stops with `line.sh shared.tester-failed-check left=<Left, or the check that failed>`
    with the branch and the slot (status In progress, slot taken; commit, push and revert nothing). Otherwise report
    `fix-round-<k>`, record `<round base>` and launch the <producer> with its prompt and the paragraph "The tester has
    answered the dispute"; the exchange and that launch are one fix round. Before that launch, for a dispute exchange
@@ -87,7 +87,7 @@ progress, slot taken; commit, push and revert nothing).
    `## Disputed tests`, and
    step 7). || fixer: `## Disputed tests`).]] When the <producer> committed nothing at all and the dispute is still
    open, stop before the code review with
-   `Stopped: the <producer> returned failed: nothing committed and the dispute is still open: <the Disputes lines>`
+   `line.sh shared.producer-dispute-open producer=<producer> disputes=<the Disputes lines>`
    with the branch and the slot (status In progress, slot taken, the files left as they are).
 
    The tester's launch for test findings of the code review ("The code review", step 4) is checked and recorded by this

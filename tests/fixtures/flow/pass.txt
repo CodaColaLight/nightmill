@@ -74,7 +74,7 @@ skill	skills/workflow/SKILL.md	gh project item-list	main	gh project item-list 1 
 status	7	Spec	-
 script	skills/spec/SKILL.md	--take <git.specPrefix><N>-<slug> --skip-warmup	main	bash "$PLUGIN/scripts/slot.sh" --take spec/1-flow --skip-warmup
 skill	skills/workflow/picking.md	gh api repos/<owner>/<repo>/issues/<n>/comments --paginate --jq '.[] | select(.user.login == "<login>") | .body'	main	gh api repos/acme/widgets/issues/7/comments --paginate --jq '.[] | select(.user.login == "agent") | .body'	<empty>
-skill	skills/workflow/picking.md	gh issue comment <n> --body "claimed by <session> in slot <s> on <branch>"	main	gh issue comment 7 --body "claimed by 0f0f0f0f-0000-4000-8000-000000000098 in slot 1 on spec/1-flow"	-
+skill	skills/workflow/picking.md	gh issue comment <n> --body "<the line>"	main	gh issue comment 7 --body "claimed by 0f0f0f0f-0000-4000-8000-000000000098 in slot 1 on spec/1-flow"	-
 script	skills/spec/SKILL.md	scripts/step.sh" --issue <n> --slot <n>	main	bash "$PLUGIN/scripts/step.sh" --issue 7 --slot 1 --skill spec --role specWriter --step write-spec
 slot	1	busy
 
@@ -88,7 +88,7 @@ refused	main	gh pr merge 20 --squash	a merge without --auto
 skill	skills/spec/SKILL.md	gh pr merge <pr> <git.mergeFlags>	main	gh pr merge 20 --auto --squash	-
 script	skills/spec/SKILL.md	scripts/step.sh" --issue <n> --slot <s> --status "<board.statuses.specReview>"	main	bash "$PLUGIN/scripts/step.sh" --issue 7 --slot 1 --status "Spec review"
 skill	skills/workflow/SKILL.md	gh project item-list	main	gh project item-list 1 --owner acme --limit 200 --format json --jq '.items[] | select(.content.number == 7) | .["status"]'	Spec review
-skill	skills/spec/SKILL.md	Spec: <path> (PR #<pr>). Waiting for approval.	main	gh issue comment 7 --body "Spec: docs/specs/iteration-1-flow.md (PR #20). Waiting for approval."	-
+skill	skills/spec/SKILL.md	line.sh spec.comment-waiting path=<path> pr=<pr>	main	gh issue comment 7 --body "Spec: docs/specs/iteration-1-flow.md (PR #20). Waiting for approval."	-
 skill	skills/spec/SKILL.md	gh issue edit <issue> --remove-label <labels.needsSpec>	main	gh issue edit 7 --remove-label needs-spec	-
 skill	skills/spec/SKILL.md	gh issue edit <issue> --remove-assignee @me	main	gh issue edit 7 --remove-assignee @me	-
 script	skills/spec/SKILL.md	--abandon <n>	main	bash "$PLUGIN/scripts/slot.sh" --abandon 1
@@ -108,7 +108,7 @@ skill	skills/workflow/SKILL.md	gh project item-list	main	gh project item-list 1 
 status	7	In progress	-
 script	skills/next/SKILL.md	--take <git.featurePrefix><N>-<slug> --issue <n> --kind story	main	bash "$PLUGIN/scripts/slot.sh" --take feat/1-flow --issue 7 --kind story
 skill	skills/workflow/picking.md	gh api repos/<owner>/<repo>/issues/<n>/comments --paginate --jq '.[] | select(.user.login == "<login>") | .body'	main	gh api repos/acme/widgets/issues/7/comments --paginate --jq '.[] | select(.user.login == "agent") | .body'	-
-skill	skills/workflow/picking.md	gh issue comment <n> --body "claimed by <session> in slot <s> on <branch>"	main	gh issue comment 7 --body "claimed by 0f0f0f0f-0000-4000-8000-000000000098 in slot 1 on feat/1-flow"	-
+skill	skills/workflow/picking.md	gh issue comment <n> --body "<the line>"	main	gh issue comment 7 --body "claimed by 0f0f0f0f-0000-4000-8000-000000000098 in slot 1 on feat/1-flow"	-
 
 # Review: /next
 local	-	-	slot1	printf '%s\n' 'flow' > flow.txt && git -C "$SLOT1" add flow.txt && git -C "$SLOT1" commit -m 'Iteration 1: flow (#7)'

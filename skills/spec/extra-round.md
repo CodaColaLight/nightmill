@@ -34,8 +34,9 @@ nothing.
    the watch of step 5. With a blocking finding the body has the blocking-findings line and no merge runs.
 6. **The comment.** One comment on the issue, only when no comment of the maintainer's login on it starts with
    `Extra review round on PR #<pr>:`:
-   `Extra review round on PR #<pr>: <no blocking review finding is open; auto-merge is on. | <b> blocking review <finding is | findings are> still open; auto-merge is off, see the Review section of the pull request.>`
-   (an auto-merge withheld by another line: `no blocking review finding is open; auto-merge is off: <the line>.`). The
+   `line.sh spec.extra-round-comment-clean pr=<pr>` with no blocking finding left,
+   `line.sh spec.extra-round-comment-open pr=<pr> b=<b> count=<one | many>` with one or more
+   (an auto-merge withheld by another line: `line.sh spec.extra-round-comment-withheld pr=<pr> withheld=<the line>`). The
    status stays Spec review.
 7. **The final message**: one of the after-the-extra-round messages of the `workflow` skill; no new proposal.
 

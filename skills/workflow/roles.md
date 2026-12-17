@@ -34,12 +34,12 @@ Agent call on every launch of the role, beside its `model`, in every skill and i
 the Agent call has no `effort`. A skill never passes the session's effort, the effort of another role, or an effort
 the configuration does not set, and it never changes the effort between the launches of one role. When the value
 is not one of `low`, `medium`, `high`, `xhigh`, `max`, or the launch is refused because of it, stop. Print
-`Stopped: the <role> role cannot run at effort <effort>: <the reason>. Nothing was started at another effort.`
+`line.sh workflow.role-effort-refused role=<role> effort=<effort> reason=<the reason>`
 and handle it as a model that cannot be used: nothing further changes, and the line says what already did. The
 maintainer fixes `roles.<role>.effort`. Effort is not compared between a reviewer and the role it reviews.
 
 **When the model cannot be used** (the launch is refused, the model is unknown, or this account cannot run it),
-stop. Print `Stopped: the <role> role cannot run on <model>: <the reason>. Nothing was started on another model.`
+stop. Print `line.sh workflow.role-model-refused role=<role> model=<model> reason=<the reason>`
 and change nothing further; a status or file already changed stays, and the line says which. The maintainer fixes
 `roles.<role>.model`. A skill never falls back to another model, not to the session's, not to a model of the same
 level, not to the `worker`, because a reviewer must not drop below its producer unnoticed.

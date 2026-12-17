@@ -8,7 +8,7 @@ the harness's: at most 4 questions in one call, 2 to 4 options in one question, 
 at most 12 characters, `multiSelect` always `false`. Of the 4 options the last is always the chat option (below), so a
 dialog holds at most 3 options of the skill's own. A decision with more than 3 options of its own (an area or a
 priority out of a longer list, an epic out of more than 3 candidates) is not cut: it is asked in the numbered form
-(below), with the line `More options than a dialog holds (<k>): answer in the chat.` above it. More than 4 decisions
+(below), with the line `line.sh workflow.more-options k=<k>` above it. More than 4 decisions
 open at the same point go in calls of 4, in the skill's order, each call made after the previous one is answered.
 
 **One decision, one question.** Each decision is one question of the call, never two decisions in one question and
@@ -53,7 +53,7 @@ acceptance, and the reply is the maintainer's own instruction). `use #<m>` with 
 
 When none holds, a person can answer. When one holds, each question that has a rule for no person does what that rule
 says, word for word, with no dialog and no numbered form: `/spec` and `/next` in a driver step print
-`Going on without asking: no one can answer in a driver step (#<n>).`; `/story` and `/nightmill:bug` print their
+`line.sh workflow.going-on-without-asking n=<n>`; `/story` and `/nightmill:bug` print their
 `Not filed: no one to answer ...` and `Not filed: no one to accept the draft. ...` lines and file nothing; the review
 rounds end with the final messages of **When the rounds are used up**, which name the open decisions. A question with
 no such rule, reached under rule 3, gets no dialog: it goes out in the numbered form, no answer arrives, the run ends,
@@ -106,9 +106,9 @@ goes:
   are kept and posted as one comment on that issue right after `gh issue create` (for `/nightmill:retro`, on the epic
   of its `Filed <k> stories under #<epic>.` line), before the board step;
 - else (nothing filed, a run that stops, `/nightmill:init`): the records are printed in the final message under the
-  line `Not recorded on GitHub: this run works on no issue or pull request.`
+  line `line.sh workflow.not-recorded`
 
-A comment that fails prints `The decision record could not be posted: <the first line of gh's message>.` and the run
+A comment that fails prints `line.sh workflow.decision-record-not-posted message=<the first line of gh's message>` and the run
 goes on: the answer stands. No skill reads a `Decision record` comment back. A question nobody answered has no record:
 nothing was decided, and the hand-over names it.
 

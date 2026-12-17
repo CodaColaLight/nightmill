@@ -15,9 +15,9 @@ is]] the tester's.
    that **Agent roles and models** in the `workflow` skill gives the role `tester` (`roles.tester.model`, else the schema
    default), passed explicitly, and the effort that **Which effort** in the `workflow` skill gives the role, passed explicitly only when it is set, and the prompt below. When the model cannot be used, stop
    with the line of that section for `tester`
-   (`Stopped: the tester role cannot run on <model>: <the reason>. Nothing was started on another model.`), and when
+   (`line.sh shared.tester-model-refused model=<model> reason=<the reason>`), and when
    its effort cannot be used, with the effort line of **Which effort** for `tester`
-   (`Stopped: the tester role cannot run at effort <effort>: <the reason>. Nothing was started at another effort.`);
+   (`line.sh shared.tester-effort-refused effort=<effort> reason=<the reason>`);
    in either case add that the status of #<issue> is In progress and the slot is taken; no <producer> is launched.
 3. **Read the result.** The subagent's last message ends with the block of `agents/tester.md`. Record `<tester files>`,
    the paths of `git -C <slot> status --porcelain --untracked-files=all` (the path after the two status letters; every
@@ -36,19 +36,19 @@ is]] the tester's.
    - `Result: complete` or `Result: partial`, and both checks hold: go on with "The <producer>". Keep the tester's
      `Criteria` and `Failing` lines, `<tester files>` and the model passed, for the <producer>'s prompt and the pull
      request. Then record them by rule 1 of "The tester's files" (below); its exit 4 stops with
-     `Stopped: the tester returned failed: it deleted <path>`. || fixer: Then, in this order:]]
+     its `Stopped:` line. || fixer: Then, in this order:]]
    - A path that is not a test path: print
-     `Stopped: the tester changed files that are not tests: <the paths, comma-separated>` with the branch and the slot.
+     `line.sh shared.tester-not-tests paths=<the paths, comma-separated>` with the branch and the slot.
    - `Result: failed`, no result block, an error, a commit, or no changed path outside that exception: print
-     `Stopped: the tester returned failed: <Left, or the reason>` with the branch and the slot.
+     `line.sh shared.tester-failed reason=<Left, or the reason>` with the branch and the slot.
    [[implementer: || fixer: - `Result: partial`: the bug is not reproduced. Print
-     `Stopped: the tester could not reproduce bug #<issue>: <the reason>. The <producer> was not started.` with the branch
+     `line.sh shared.tester-not-reproduced issue=<issue> reason=<the reason> producer=<producer>` with the branch
      and the slot. `<the reason>` is the `not tested:` reason of the `Criteria` line, else every `Failing` line that is
      not `fails:`, joined with `; `.
    - `Result: complete`, and both checks hold: the bug is reproduced; go on with "The <producer>". Keep the tester's
      `Criteria` and `Failing` lines, `<tester files>` and the model passed, for the <producer>'s prompt and the pull request.
      Then record them by rule 1 of "The tester's files" (below); its exit 4 stops with
-     `Stopped: the tester returned failed: it deleted <path>`.]]
+     its `Stopped:` line.]]
 
    When the result is accepted (the <producer> goes on), and before the <producer> is launched, add the tester's lines
    to the results file ("The results file") in one call: one `tester-criteria` line per `Criteria` line and one

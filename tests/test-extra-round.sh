@@ -21,6 +21,8 @@ need_in() {
     esac
   done
 }
+# iteration 120 (#547, decision 9): a line that left the skill is a record of scripts/lib/lines.txt; the skill names its key
+rec() { bash scripts/line.sh --list 2> /dev/null | awk -F'\t' -v k="$1" '$1 == k { print $2 }'; }
 need() { local f=$1; shift; need_in "$f" "$(flat < "$f")" "$@"; }
 gone() {
   local f=$1 text flatf; shift
@@ -45,7 +47,10 @@ for f in "$S" "$N" "$F"; do need "$f" 'review.maxFixRounds'; done
 # the commands and the step name of the extra round
 need skills/spec/extra-round.md 'git commit -m "docs: iteration <N> spec (#<issue>), extra review round"'
 # /spec looks for the comment with this prefix when it resumes
-need skills/spec/extra-round.md 'Extra review round on PR #<pr>:'
+need skills/spec/extra-round.md 'line.sh spec.extra-round-comment-clean' 'line.sh spec.extra-round-comment-open' 'line.sh spec.extra-round-comment-withheld'
+for k in spec.extra-round-comment-clean spec.extra-round-comment-open spec.extra-round-comment-withheld; do
+  need_in "record $k" "$(rec $k)" 'Extra review round on PR #{pr}:'
+done
 need skills/shared/extra-round.md 'gh pr edit <pr> --body-file'  # iteration 112 (#539): one file for /next and /fix
 need "$N" 'fix-round-<k>'
 need "$F" 'fix-round-<k>'

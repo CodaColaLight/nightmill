@@ -11,6 +11,8 @@ cd "${1:-$(dirname "${BASH_SOURCE[0]}")/..}" || exit 1
 fail=0
 
 flat() { tr '\n' ' ' | sed -E 's/ +/ /g'; }
+# iteration 120 (#547, decision 9): a line that left the skill is a record of scripts/lib/lines.txt; the skill names its key
+rec() { bash scripts/line.sh --list 2> /dev/null | awk -F'\t' -v k="$1" '$1 == k { print $2 }'; }
 
 need_in() {
   local label=$1 flatf=$2 text; shift 2
@@ -61,7 +63,8 @@ SEC='## Asking the maintainer'
 
 echo "== every question is a dialog with the harness's question tool"
 need_sec "$WA" "$SEC" 'AskUserQuestion' 'at most 4 questions in one call' "at most 3 options of the skill's own" \
-  'More options than a dialog holds (<k>): answer in the chat.'
+  'line.sh workflow.more-options'
+need_in "record workflow.more-options" "$(rec workflow.more-options)" 'More options than a dialog holds ({k}): answer in the chat.'
 for f in $ASK; do
   line=$(grep -m1 '^allowed-tools:' "$f" 2>/dev/null || true)
   case "$line" in
@@ -144,20 +147,26 @@ need_sec "$WA" "$SEC" 'Answer in the chat' 'Answer with the number or the label,
 
 echo "== a finding that needs a decision is asked and the run goes on with the answer"
 need "$WF" 'Decided by the maintainer: <label>: <description>' 'the answers are its acceptance' \
-  'No extra round: PR #<pr> stays as it was opened, with auto-merge off; the decisions are recorded on it.'
+  'line.sh workflow.no-extra-round-decisions'
+need_in "record workflow.no-extra-round-decisions" "$(rec workflow.no-extra-round-decisions)" \
+  'No extra round: PR #{pr} stays as it was opened, with auto-merge off; the decisions are recorded on it.'
 for f in skills/spec/extra-round.md skills/shared/extra-round.md; do need "$f" 'Decided by the maintainer:'; done  # iteration 110 (#537)
 
 echo "== the decision, its options and the answer are recorded"
 need_sec "$WA" "$SEC" 'Decision record (/nightmill:<skill>, <the point>)' 'gh pr comment <pr> --body-file' \
-  'gh issue comment <n> --body-file' 'Not recorded on GitHub: this run works on no issue or pull request.' \
-  'The decision record could not be posted:'
+  'gh issue comment <n> --body-file' 'line.sh workflow.not-recorded' \
+  'line.sh workflow.decision-record-not-posted'
+need_in "record workflow.not-recorded" "$(rec workflow.not-recorded)" 'Not recorded on GitHub: this run works on no issue or pull request.'
+need_in "record workflow.decision-record-not-posted" "$(rec workflow.decision-record-not-posted)" 'The decision record could not be posted:'
 for f in $STORY $BUG $RETRO; do need "$f" 'Decision record'; done
 
 echo "== when no person can answer, the run behaves as today"
 need_sec "$WA" "$SEC" 'printenv NIGHTMILL_RUN_STARTED' 'a `claude -p` run outside the driver' \
   'never in place of a `Not filed: no one to answer ...` line'
-need "$S" 'Going on without asking: no one can answer in a driver step (#<n>).'
-need "$N" 'Going on without asking: no one can answer in a driver step (#<n>).'
+need "$S" 'line.sh workflow.going-on-without-asking'
+need "$N" 'line.sh workflow.going-on-without-asking'
+need "$WA" 'line.sh workflow.going-on-without-asking'
+need_in "record workflow.going-on-without-asking" "$(rec workflow.going-on-without-asking)" 'Going on without asking: no one can answer in a driver step (#{n}).'
 need "$STORY" 'a headless run such as' \
   'Not filed: no one to answer whether #<n> is the same story. Run /story in a session with the maintainer.'
 need "$BUG" 'a headless run such as' \

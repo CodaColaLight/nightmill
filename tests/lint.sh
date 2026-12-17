@@ -1970,6 +1970,12 @@ echo "== no PowerShell script is left, and none is named (#365)"
 # no text outside docs/ and CHANGELOG.md names another one (tests/test-no-powershell.sh, rules 1 and 2 and their cases).
 bash tests/test-no-powershell.sh "$PWD" || fail=1
 
+echo "== fixed lines come from one place (iteration 120, #547)"
+# the eight rules of tests/test-fixed-lines.sh: the keys of scripts/lib/lines.txt are used, the skills name keys and write
+# no fixed line, every file that carried a line names its key, and the Fixed lines sentence stands in every SKILL.md that
+# reads the workflow or shared folders; the cases at its end break each rule once on a copy
+bash tests/test-fixed-lines.sh "$PWD" || fail=1
+
 echo "== /spec works in a slot"
 # Iteration 80 (#204): /spec takes a slot, reports its steps with skill spec, and frees the slot with --abandon.
 # Each pin is searched in the file with newlines made spaces and runs of spaces made one.
@@ -1993,14 +1999,24 @@ sp_need skills/spec/SKILL.md \
   'git -C <slot path> push -u origin <branch>' \
   'the main checkout is never switched' \
   '--skill spec --role <role>' 'write-spec' 'spec-review' 'slot-taken' \
-  'scripts/slot.sh" --abandon <n>' 'Slot <s> is held:' ', unfinished' \
-  'Stopped: no slot is free for the spec of #<n>: all <k> slots are busy' \
+  'scripts/slot.sh" --abandon <n>' 'line.sh spec.slot-held' ', unfinished' \
+  'line.sh spec.no-slot-free' \
   'gh api -X POST repos/<owner>/<repo>/milestones' 'no free iteration number' \
   'Without slots, `/spec` runs as it does today' \
   '--skip-warmup' 'worktrees.specWarmup' \
   'Work in the checkout at <absolute slot path>' \
   'do not create or switch branches, do not edit any other file'
 sp_gone skills/spec/SKILL.md '`/spec` takes no slot'
+# iteration 120 (#547): the two lines are records of scripts/lib/lines.txt (decision 9); the skill names their keys above
+sp_need_line() { # sp_need_line <key> <text>...: the record of the key holds the text
+  local k=$1 rec t; shift
+  rec=$(bash scripts/line.sh --list 2> /dev/null | awk -F'\t' -v k="$k" '$1 == k { print $2 }')
+  for t in "$@"; do
+    case "$rec" in *"$t"*) ;; *) echo "FAIL: the record $k of scripts/lib/lines.txt does not say: $t"; fail=1 ;; esac
+  done
+}
+sp_need_line spec.slot-held 'Slot {s} is held:'
+sp_need_line spec.no-slot-free 'Stopped: no slot is free for the spec of #{n}: all {k} slots are busy'
 sp_need schema/nightmill.schema.json '"specWarmup": { "type": "boolean", "default": false,'
 json_load templates/nightmill.example.json
 [ "$(json_get worktrees.specWarmup)" = false ] || { echo "FAIL: templates/nightmill.example.json: worktrees.specWarmup is not false"; fail=1; }
@@ -2035,8 +2051,13 @@ pr_need skills/next/SKILL.md \
   'the status stays In progress: read it back' 'Closes #<issue>' 'N2a'
 # iteration 110 (#537): the texts of the rare paths are in their reference files
 pr_need skills/next/parts.md \
-  'Iteration <N>, part <k> of <m>:' 'must not close it, but' \
-  'is closed, but only part <k> of <m> has merged (PR #<pr>); the rest of the story is not done. Fix: gh issue reopen <n>, then /next <n>.'
+  'Iteration <N>, part <k> of <m>:' 'line.sh next.part-closes-issue' 'line.sh next.closed-too-early'
+# iteration 120 (#547): the two stops are records of scripts/lib/lines.txt (decision 9)
+for pr_k in 'next.part-closes-issue|must not close it, but' \
+  'next.closed-too-early|is closed, but only part {k} of {m} has merged (PR #{pr}); the rest of the story is not done. Fix: gh issue reopen {n}, then /next {n}.'; do
+  pr_rec=$(bash scripts/line.sh --list 2> /dev/null | awk -F'\t' -v k="${pr_k%%|*}" '$1 == k { print $2 }')
+  case "$pr_rec" in *"${pr_k#*|}"*) ;; *) echo "FAIL: the record ${pr_k%%|*} of scripts/lib/lines.txt does not say: ${pr_k#*|}"; fail=1 ;; esac
+done
 pr_need scripts/resume.sh 'at part '
 pr_need skills/spec/SKILL.md '## Pull requests' 'parts.sh" --spec'
 pr_need skills/status/SKILL.md 'stale: closed after part'

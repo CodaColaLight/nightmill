@@ -22,9 +22,9 @@ session never writes the test or the code itself, in either lane.
      that is not an array of strings means the long way, with the reason `review.fastLane is not valid`.
 2. **Entering the lane.** Right after the picking of step 1 and before step 3, with the key set, the run prints one
    line:
-   - `Lane: fast for #<issue>: priority <p> is in review.fastLane.priorities.`, or
-   - `Lane: long for #<issue>: priority <p | none> is not in review.fastLane.priorities.` (or
-     `Lane: long for #<issue>: review.fastLane is not valid.`).
+   - `line.sh fix.lane-fast issue=<issue> p=<p>`, or
+   - `line.sh fix.lane-long issue=<issue> priority=<set | none>` (with `p=<p>` for `set`; or
+     `line.sh fix.lane-long-invalid issue=<issue>`).
 
    Step 2 (is it a bug) still comes first and is unchanged: a bug that already needs a story trigger stops there, in
    either lane. A bug on the long way runs steps 4 and 5 as they are, with only the lane line of step 6 added.
@@ -55,7 +55,7 @@ session never writes the test or the code itself, in either lane.
    1. The result block has a `Story trigger:` line that is not `none`, whatever its `Result:`: leave, with the reason
       `the fix needs a story trigger: <the line's value>`.
    2. `Result: failed`, no result block, or an error: the stop of "The fixer" step 3, unchanged
-      (`Stopped: the fixer returned failed: <Left>`). This is a stop, not a lane change.
+      (`line.sh fix.fixer-failed left=<Left>`). This is a stop, not a lane change.
    3. `Result: partial`: leave, with the reason `the fixer returned partial: <Left>`.
    4. The branch checks of "The fixer" step 3 (a clean tree, a log that is not empty). When one fails, it is handled
       as rule 2.
@@ -72,7 +72,7 @@ session never writes the test or the code itself, in either lane.
 5. **Leaving the lane: the long way starts again from the tester, and the work is kept.** The branch goes back to
    `<lane base>`, and the agent's work is set aside, never deleted. The session runs these steps:
    1. `git -C <slot> merge-base --is-ancestor <lane base> HEAD`. When it fails:
-      `Stopped: the fixer returned failed: the branch no longer contains <lane base>`.
+      `line.sh fix.branch-lost lane-base=<lane base>`.
    2. `git -C <slot> reset --mixed -q <lane base>`: the agent's commits go back into the working tree.
    3. When `git -C <slot> status --porcelain --untracked-files=all` lists anything: `git -C <slot> add -A`, then
       `<lane diff>` is what `git -C <slot> diff --cached` prints (and, when it is longer than 2000 lines, keep the
@@ -81,11 +81,11 @@ session never writes the test or the code itself, in either lane.
       `none` and nothing is stashed.
    4. `git -C <slot> status --porcelain --untracked-files=all` prints nothing, and `git -C <slot> rev-parse HEAD`
       prints `<lane base>`. Otherwise:
-      `Stopped: the fast lane's work could not be set aside: <the step that failed>`. The status stays In progress and
+      `line.sh fix.lane-work-not-set-aside step=<the step that failed>`. The status stays In progress and
       the slot stays taken. Nothing is pushed or deleted.
 
    Then the session reports `lane-left` (role `session`) and prints
-   `Leaving the fast lane for #<issue>: <reason>. The long way starts with the tester; the fast lane's work is in the stash entry "Fast lane attempt for #<issue>: <title>".`
+   `line.sh fix.leaving-fast-lane issue=<issue> reason=<reason> title=<title>`
    (for a `<lane diff>` of `none` the clause after the semicolon is `the fast lane left no work`). Then the results
    file starts again, because the long way starts again from the tester:
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --start --dir <slot path> --issue <issue> --skill fix`, followed by

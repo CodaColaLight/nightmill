@@ -28,6 +28,15 @@ need() {
   done
 }
 
+# iteration 120 (#547, decision 9): a line that left the skill is a record of scripts/lib/lines.txt; the skill names its key
+need_rec() { # need_rec <key> <text>...: the record of the key holds each text
+  local k=$1 rec text; shift
+  rec=$(bash scripts/line.sh --list 2> /dev/null | awk -F'\t' -v k="$k" '$1 == k { print $2 }')
+  for text in "$@"; do
+    case "$rec" in *"$text"*) ;; *) echo "FAIL: the record $k of scripts/lib/lines.txt does not say the watch item: $text"; fail=1 ;; esac
+  done
+}
+
 W=skills/workflow/ci.md
 N=skills/next/SKILL.md
 F=skills/fix/SKILL.md
@@ -44,13 +53,19 @@ need "$W" \
   '--allow-escape-sequences' \
   'startswith("Check fix round ")' \
   '--add-label blocked' \
-  'Checks of PR #<pr> are red' \
-  'Checks of PR #<pr> are not watched'
+  'line.sh workflow.checks-red-handover' \
+  'line.sh workflow.checks-not-watched-handover'
+need_rec workflow.checks-red-handover 'Checks of PR #{pr} are red'
+need_rec workflow.checks-not-watched-handover 'Checks of PR #{pr} are not watched'
+need_rec workflow.check-fix-round-comment 'Check fix round '
 
 # The step names passed to --report and the comment prefix of a round
-need "$N" '| `session` | `watch-checks` |' 'check-fix-<k>' 'check-review-<k>' 'handed-over' 'Check fix round '
-need "$F" '| `session` | `watch-checks` |' 'check-fix-<k>' 'check-review-<k>' 'handed-over' 'Check fix round '
-need "$S" 'Check fix round ' '"docs: iteration <N> spec (#<issue>), check fix round <k>"'
+need "$N" '| `session` | `watch-checks` |' 'check-fix-<k>' 'check-review-<k>' 'handed-over' 'line.sh next.check-fix-round-comment-implementer'
+need "$F" '| `session` | `watch-checks` |' 'check-fix-<k>' 'check-review-<k>' 'handed-over' 'line.sh fix.check-fix-round-comment-fixer'
+need "$S" 'line.sh spec.check-fix-round-comment-specwriter' '"docs: iteration <N> spec (#<issue>), check fix round <k>"'
+need_rec next.check-fix-round-comment-implementer 'Check fix round '
+need_rec fix.check-fix-round-comment-fixer 'Check fix round '
+need_rec spec.check-fix-round-comment-specwriter 'Check fix round '
 
 # No skill forces a merge
 for f in skills/*/*.md; do

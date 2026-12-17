@@ -8,6 +8,13 @@ allowed-tools: Bash(git symbolic-ref -q --short refs/remotes/origin/HEAD *), Bas
 
 Implement the next Approved story from the board: $ARGUMENTS
 
+**Fixed lines.** `line.sh <key> <name>=<value>...` stands for
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/line.sh" <key> '<name>=<value>'...` (each argument in single quotes, a `'` in a
+value written `'\''`): print, post or pass on the lines it prints unchanged, byte for byte. When it exits other than 0,
+stop with the line it printed, or, when it printed none, with
+`Stopped: line.sh could not run: <the first line of its answer, or "exit <c>">`, as for the skill's other `Stopped:`
+lines.
+
 Every question below is asked as **Asking the maintainer** in the `workflow` skill says.
 
 Project configuration on the base branch (`origin/HEAD:.claude/nightmill.json`; the first line names the base ref; see **The configuration** in the `workflow` skill):
@@ -55,7 +62,7 @@ reports a launch, the manual check or the pull request, or sets a status; before
 call, **The watch call** in **CI and merging**),
 with `--issue <N>` once the story is known, `--slot <n>` once a slot is taken and `--role <role> --model <model>` with the launch's
 usage after a launch returns (point 4 there). Exit 1, 2 or 4 stops the run with its `Stopped:` line; exit 3 is the breach (comment, label `blocked`,
-`Stopped: limit: <reason>. Labelled blocked.`; no status is set).
+`line.sh workflow.limit-stop reason=<reason>`; no status is set).
 
 ## 1. Pick the issue
 
@@ -80,14 +87,14 @@ written below.
 
   With `budgetEpic` 0 the text after the comma is left out (`... Take #<n> "<title>" anyway?`). `yes` (or `Take it`)
   goes on. `no`, or no answer, changes nothing and prints
-  `Stopped: the check is over its budget; #<n> was not taken. Nothing was changed.`
+  `line.sh workflow.check-over-budget n=<n>`
   Print the picking line, then run the gate's point 2 (`gate.sh --issue <n>`), since the pick call ran with
   `--no-gate`.
   The record (point `budget`) goes on the issue (`gh issue comment <n> --body-file <file>`) once the issue is taken,
   right after the picking line; for `no` it is printed under the line of **Asking the maintainer** for a run that
   stops.
 - When no person can answer, in a step of the driver (`NIGHTMILL_RUN_STARTED` is set), do not ask: print
-  `Going on without asking: no one can answer in a driver step (#<n>).` after the line and go on.
+  `line.sh workflow.going-on-without-asking n=<n>` after the line and go on.
 - The parent epic is
   `gh api graphql -f query='query { repository(owner: "<owner>", name: "<repo>") { issue(number: <n>) { parent { number } } } }' --jq .data.repository.issue.parent.number`;
   when that is empty, the first `Epic: #<k>` in the body counts. Bugs are refused here as always and never asked
@@ -118,7 +125,7 @@ written below.
   with `Spec: ` and contains `Waiting for approval.`, and the time the body was last edited:
   `gh api graphql -f query='query { repository(owner: "<owner>", name: "<repo>") { issue(number: N) { lastEditedAt } } }' --jq .data.repository.issue.lastEditedAt`
   (empty when the body was never edited). When `lastEditedAt` is later than that comment's `created_at`, change
-  nothing and stop with `Stopped: the body of #<issue> was edited after the spec comment (<lastEditedAt>). Nothing was changed; the status stays Approved.`
+  nothing and stop with `line.sh next.body-edited issue=<issue> edited=<lastEditedAt>`
   The maintainer then checks the edit; posting the spec comment again as that login clears the stop.
 - **The approval** (**The approval** in the `workflow` skill), only when the status found is Approved, named by number
   or picked from the board, and only after the edit check passed; a story found at In progress, Review or Done is not
@@ -132,24 +139,20 @@ written below.
        with `Approval of #<n>: set to ` (the script's found line); nothing more is read: the approval is found and
        steps 1 to 3 do not run. An exit 0 never counts without that line.
      - Exit 1 or 4: stop with the script's line; when the answer holds no line of the script (a crash under `set -u`
-       exits 1), print `Stopped: approval.sh failed: <the first line of the tool's answer>. Nothing was changed; the status stays Approved.`
+       exits 1), print `line.sh next.approval-script-failed answer=<the first line of the tool's answer>`
        Do not fall back.
      - Exit 3, or any other failure shown: print the script's line, or for another failure
-       `The board's status change of #<n> to <A> cannot be used (approval.sh ended with <code>: <its first line on standard error>); checking the label and the review instead.`
+       `line.sh next.approval-board-ended n=<n> status=<A> code=<code> error=<its first line on standard error>`
      - A denied or not-run call, recognised by the tool's refusal text (the permission denial it reports), or a
        success with no found line: not an approval; print
-       `The board's status change of #<n> to <A> cannot be used (approval.sh did not run: <the first line of the tool's answer>); checking the label and the review instead.`,
+       `line.sh next.approval-board-not-run n=<n> status=<A> answer=<the first line of the tool's answer>`,
        or, when the output is empty, the same line with the reason `approval.sh printed no result`.
-     The script's lines: found `Approval of #<n>: set to <A> on the board by <login> at <createdAt>, an admin of <o>/<r>.`
-     (exit 0); refused, when the last status change of the issue's item on the configured project is to `<A>` and was
-     made by anyone but an admin (a bot, a board automation, an unknown actor, or a login whose role is not `admin`),
-     `Stopped: #<n> was set to <A> on the board by <who> at <createdAt>, not an admin of <o>/<r>. Nothing was changed; the status stays <A>. An admin of <o>/<r> sets <A> again.`
-     (exit 1); fall back
-     `The board's status change of #<n> to <A> cannot be used (<reason>); checking the label and the review instead.`
-     (exit 3; the reason: the status field is not named `Status`, no status change on the project is on the issue's
-     timeline, the last one is to another status, or the status changes could not be read); and role unreadable
-     `Stopped: the approval of #<n> could not be read: the role of <login> on <o>/<r>: <the first line of gh's message>. Nothing was changed; the status stays <A>.`
-     (exit 4). A refusal is final even when an admin added the label `approved`: the board's status change is the
+     The script's lines, each printed as the line it printed: found (exit 0); refused, its `Stopped:` line, when the
+     last status change of the issue's item on the configured project is to `<A>` and was made by anyone but an admin
+     (a bot, a board automation, an unknown actor, or a login whose role is not `admin`) (exit 1); fall back (exit 3;
+     the reason: the status field is not named `Status`, no status change on the project is on the issue's timeline,
+     the last one is to another status, or the status changes could not be read); and role unreadable, its `Stopped:`
+     line (exit 4). A refusal is final even when an admin added the label `approved`: the board's status change is the
      stronger record. Steps 1 to 3 run only after exit 3, another failure, a denied or not-run call, or a success
      without the found line; a stop there prints the fallback line first and then its own line.
   1. The label: `gh api repos/<owner>/<repo>/issues/<n>/timeline --paginate --jq '.[] | select((.event == "labeled" or .event == "unlabeled") and .label.name == "approved") | [.event, .actor.login, .created_at] | @tsv'`;
@@ -165,13 +168,13 @@ written below.
   `<o>/<r>` is `<owner>/<repo>`; `<found>` lists what was read, joined with `; `:
   `label approved added by <login> at <created_at>` for a last `labeled` event, and
   `approving review by <login> on PR #<pr> at <submitted_at>` for each last `APPROVED` review. Print one line:
-  - found: `Approval of #<n>: <the one record that counts, in the form of <found>>, an admin of <o>/<r>.` and go on;
+  - found: `line.sh next.approval-found-record n=<n> record=<the one record that counts, in the form of <found>> owner=<o> repo=<r>` and go on;
   - made by someone else (no record counts and `<found>` is not empty):
-    `Stopped: the approval of #<n> was not made by an admin of <o>/<r>: <found>. Nothing was changed; the status stays Approved. The maintainer adds the label approved as an admin.`
+    `line.sh next.approval-not-admin n=<n> owner=<o> repo=<r> found=<found>`
   - missing (no last `labeled` event and no last `APPROVED` review):
-    `Stopped: #<n> is at Approved, but no approval is recorded: no label approved added by an admin of <o>/<r> and no approving review by one on <PR #<pr> | the spec pull request (the spec comment names none)>. Nothing was changed; the status stays Approved. The maintainer adds the label approved as an admin.`
+    `line.sh next.approval-missing n=<n> owner=<o> repo=<r> where=<pr | none>` (with `pr=<pr>` for `pr`)
   - cannot be read (a command fails, or answers what this rule cannot read):
-    `Stopped: the approval of #<n> could not be read: <the first line of gh's message>. Nothing was changed; the status stays Approved.`
+    `line.sh next.approval-unreadable n=<n> message=<the first line of gh's message>`
   A stop changes nothing: no status, label, assignment, comment, milestone, branch or slot (the claim comes after
   it), and it reports no step. A stop of a story picked from the board ends the run; `/next` does not go on to the
   next Approved story.
@@ -197,8 +200,8 @@ written below.
    in the spec's file name. Then read its parts: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/parts.sh" --spec <the spec> --criteria <c>`
    (`<c>` the count of the issue's acceptance criteria). `parts 1` is a story of one pull request, as below; `parts <m>`
    with `<m>` from 2 to 9 is a story in several pull requests: work out the part this run makes and print
-   `Part <k> of <m> of #<issue>: <what>.` ("A story in several pull requests" below). Exit 1 or 2 stops with
-   `Stopped: the spec <path> has a "## Pull requests" section /next cannot read: <its standard error on one line>. The status of #<issue> is In progress; no slot was taken.`
+   `line.sh next.part-line k=<k> m=<m> issue=<issue> what=<what>` ("A story in several pull requests" below). Exit 1 or 2 stops with
+   `line.sh next.spec-pull-requests-unreadable path=<path> error=<its standard error on one line> issue=<issue>`
    **Rare path:** when that command prints `parts <m>` with `<m>` from 2 to 9, read
    `${CLAUDE_PLUGIN_ROOT}/skills/next/parts.md` ("A story in several pull requests") before the part line; a run that
    does not take that path does not read it.
@@ -285,9 +288,9 @@ written below.
    in which no implementer was launched, whatever its review found) then adds `check <the last line of this check>, green` itself, as "The check
    of a resumed run without a producer" in "Resuming a story" says; a run in which a producer ran adds none. Red,
    after the fixing rules of the check skill: nothing is committed or pushed. Stop with
-   `Stopped: the check before the commit of #<issue> is red: <its last line>. Nothing was pushed or opened; the status of #<issue> is In progress and the slot is taken.`
+   `line.sh next.check-red-before-commit issue=<issue> last=<its last line>`
    (report `stopped`). Then push with `git -C <slot path> push -u origin <branch>`; a rejected push stops
-   with `Stopped: the push of <branch> was rejected: <first line of git's message>. Nothing was opened; the status of #<issue> is In progress and the slot is taken.` Without slots the
+   with `line.sh next.push-rejected branch=<branch> message=<first line of git's message> issue=<issue>` Without slots the
    same commands run in the checkout without `-C <slot path>` (`git rebase origin/<git.baseBranch>`,
    `git merge --no-edit origin/<git.baseBranch>`, `git push -u origin <branch>`), the check as `<verification.check>` (or with ` --affected`). Every commit message is
    passed with `-m "<message>"`, never through a command substitution or a heredoc. For a part that is not the last,
@@ -356,9 +359,9 @@ written below.
       forced and never an amend.
    5. Red, after the fixing rules of the check skill: nothing is committed or pushed and auto-merge is not enabled;
       the edit stays in the tree (no restore command is allowed; row N1 picks it up). Stop with
-      `Stopped: the check before the delivered status line of #<issue> is red: <its last line>. PR #<pr> is open without auto-merge; the status of #<issue> is In progress and the slot is taken.`
+      `line.sh next.status-line-check-red issue=<issue> last=<its last line> pr=<pr>`
       (report `stopped`). A rejected push stops with
-      `Stopped: the push of <branch> was rejected: <first line of git's message>. PR #<pr> is open without auto-merge; the status of #<issue> is In progress and the slot is taken.`
+      `line.sh next.status-line-push-rejected branch=<branch> message=<first line of git's message> pr=<pr> issue=<issue>`
    6. Without slots the same commands run in the session's checkout without `-C <slot path>`, the check as
       `<verification.check>` (or with ` --affected`).
 
@@ -378,15 +381,16 @@ written below.
    open. Then say `Auto-merge is not enabled: a dispute over the tester's tests is still open (see Disputed tests).`
    For a required manual check that is not done say
    `Auto-merge is not enabled: the manual check is not done (see How verified).`
-   Before it (run before the build of step 6, their lines its `withheld` entries), the two checks of the merge step in **CI and merging** of the `workflow` skill: `git.mergeFlags`, split at spaces, has a word `--auto` and no word that is `--admin` or starts with `--admin=`, else `Auto-merge is not enabled: git.mergeFlags is "<value>"; it must contain --auto and never --admin.`; and
-   `git -C <slot path> diff --name-only --no-renames origin/<git.baseBranch>...<branch>` lists no path that starts with `.claude/` or `.github/`, else `Auto-merge is not enabled: it changes <the first such path>, under .claude/ or .github/, which is never auto-merged.` (a `git diff` that fails: `Auto-merge is not enabled: the changed paths could not be listed (<the first line of git's message>).`) (in the session's checkout without `-C <slot path>`). When one applies, `gh pr merge` is not run and the line
+   The build of step 6 (`scripts/pr-body.sh`) builds these lines into the body.
+   Before it (run before the build of step 6, their lines its `withheld` entries), the two checks of the merge step in **CI and merging** of the `workflow` skill: `git.mergeFlags`, split at spaces, has a word `--auto` and no word that is `--admin` or starts with `--admin=`, else `line.sh workflow.merge-flags-withheld value=<value>`; and
+   `git -C <slot path> diff --name-only --no-renames origin/<git.baseBranch>...<branch>` lists no path that starts with `.claude/` or `.github/`, else `line.sh workflow.changes-protected-path path=<the first such path>` (a `git diff` that fails: `line.sh workflow.paths-not-listed message=<the first line of git's message>`) (in the session's checkout without `-C <slot path>`). When one applies, `gh pr merge` is not run and the line
    goes where the PR says why auto-merge was withheld (the build puts it there, as every withheld line of the body). A resumed run (row N1) runs the same two checks before step 7;
    when one applies it does not enable auto-merge, prints the line and posts it once with
    `gh pr comment <pr> --body "<the line>"` (only when no comment of the maintainer's login on the pull request starts
    with `Auto-merge is not enabled:`); the body is not rewritten.
    **A refusal of the guard** at `gh pr merge` (`nightmill guard: refused: ...`, for example an auto-merge of a pull
    request whose verdict is not full): auto-merge stays off. Print
-   `Auto-merge is not enabled: <the guard's line after "nightmill guard: refused: ">` and post it once with
+   `line.sh workflow.withheld-guard guard=<the guard's line after "nightmill guard: refused: ">` and post it once with
    `gh pr comment <pr> --body "<the line>"`, only when no comment of the agent's login on the pull request starts with
    `Auto-merge is not enabled:`. The run then ends as a pull request whose auto-merge was withheld (unwatched, report
    `done`).
@@ -401,13 +405,13 @@ written below.
 
    ```
    bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --add --dir <slot path> --issue <issue> <<'NIGHTMILL_RESULTS_EOF'
-   note The rest is filed as #<new issue> (<its title>), a new story under the same epic.
+   note <the line printed by line.sh next.rest-filed-note new=<new issue> title=<its title>>
    NIGHTMILL_RESULTS_EOF
    ```
 
    then `bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --build --dir <slot path> --issue <issue>` and
    `gh pr edit <pr> --body-file <the body path>`. When the add or the build fails, or `gh pr edit` fails, the body stays
-   as it was: print the call's `Stopped:` line (or `Stopped: pr-body.sh could not run: ...`, "The criteria line", *A
+   as it was: print the call's `Stopped:` line (or `line.sh workflow.pr-body-could-not-run answer=<the first line of its answer, or "exit <c>">`, "The criteria line", *A
    call that fails*), post the note line once with `gh pr comment <pr> --body "<the note line>"`, and go on with step
    9.
 9. **Watch the checks** (**Watching the checks** in the `workflow` skill) with watch calls,
@@ -434,7 +438,8 @@ written below.
      implementer's prompt lists those paths as its tests, committed, and gives `not known (resumed run)` for the
      tester's `Criteria` lines.
    - **The producer.** Count the agents, check the room, report `check-fix-<k>` (role `implementer`), record the round
-     with `gh pr comment <pr> --body "Check fix round <k> of <review.maxFixRounds>: <name> (<workflow>) is red; the implementer role on <model> fixes it."`
+     with `gh pr comment <pr> --body "<the line>"`, the line of
+     `line.sh next.check-fix-round-comment-implementer k=<k> max=<review.maxFixRounds> name=<name> workflow=<workflow> model=<model>`
      (when it fails, no launch: the hand-over), then launch the implementer as "The implementer" does, on its model
      and its effort (the effort that **Which effort** in the `workflow` skill gives the role, passed explicitly only when it is set), with its prompt and, at its end, this paragraph:
 
@@ -521,9 +526,9 @@ without that paragraph, as before.
    `model` that **Agent roles and models** in the `workflow` skill gives the role `implementer`
    (`roles.implementer.model`, else the schema default), passed explicitly, and the effort that **Which effort** in the `workflow` skill gives the role, passed explicitly only when it is set, and the prompt
    below. When the model cannot be used, stop with the line of that section for `implementer`
-   (`Stopped: the implementer role cannot run on <model>: <the reason>. Nothing was started on another model.`), and
+   (`line.sh next.role-model-refused-implementer model=<model> reason=<the reason>`), and
    when its effort cannot be used, with the effort line of **Which effort** for `implementer`
-   (`Stopped: the implementer role cannot run at effort <effort>: <the reason>. Nothing was started at another effort.`);
+   (`line.sh next.role-effort-refused-implementer effort=<effort> reason=<the reason>`);
    in either case add that the status of #<issue> is In progress and the slot is taken.
 3. **Read the result.** First check the tester's files (see "The tester's files"); a change is undone there before
    anything below. A criterion launch is then read by "The checkpoints" (the stash, the checks on a launch's result,
@@ -551,7 +556,7 @@ without that paragraph, as before.
      result of a fix round.
    - A `Disputes:` line that is not `none`: answer it (see "The tester's files", rule 5) before the code review.
    - `Result: failed`, no result block, or an error: open no pull request. Print
-     `Stopped: the implementer returned failed: <Left>` with the branch and the slot, leave the status at
+     `line.sh next.implementer-failed left=<Left>` with the branch and the slot, leave the status at
      In progress, commit and push nothing. Do not start another agent on this story in this run; never set Ready.
 
 The prompt, with the placeholders filled in (the criteria and the body verbatim; the report command with the absolute
@@ -704,21 +709,22 @@ This launch makes criterion <k> of <c> and no other: <the criterion, verbatim>. 
 **The push after each checkpoint.** Before every criterion launch the session reads `git -C <slot path> stash list`;
 an entry whose whole message is `Tests not yet in a checkpoint of #<issue>` (a stale one: the stash is shared by all
 worktrees) stops the run, changing nothing, with
-`Stopped: a stash entry "Tests not yet in a checkpoint of #<issue>" from an earlier run is still there; the maintainer pops or drops it. The status of #<issue> is In progress and the slot is taken.`
+`line.sh next.stash-leftover issue=<issue>`
 So an entry found after a launch is that launch's own, and at most one entry of the message exists for an issue.
 After a launch returns, in this order:
 
 1. **The set-aside.** The session puts back a set-aside the launch left (it ended between its stash and its pop): one
    entry whose whole message is `Tests not yet in a checkpoint of #<issue>` is popped,
    `git -C <slot path> stash pop stash@{<n>}`; more than one, or a pop that fails, stops with
-   `Stopped: the stash "Tests not yet in a checkpoint of #<issue>" could not be put back: <more than one entry | first line of git's message>. The status of #<issue> is In progress and the slot is taken.`
+   `line.sh next.stash-not-put-back issue=<issue> reason=<many | git>` (with `message=<the first line of git's message>`
+   for `git`)
 2. **The tester's files** (rule 3 of "The tester's files"; a change is undone there by rule 4), then the result.
 3. **The checks on a launch's result.** A launch whose result is not `failed` is checked with
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/verdict.sh" --checkpoint --dir <slot path> --issue <issue> --iteration <N> --criterion <k> --of <c> --text "<text>" --base <round base> --result <complete | partial>`
    (`<text>` the one of "The message"; without slots `--dir` is the session's checkout). Exit 0 `pass<TAB><hash>` is a
    checkpoint; `pass<TAB>none` is a partial launch with no commit, which has nothing to push. Exit 1: print its second
    line and stop, with the branch and the slot. Any other exit, or a call that cannot run or is denied, is the stop of
-   "The criteria line", **Where it goes** (`Stopped: verdict.sh could not run: ...`). A `Result: failed` launch, or a
+   "The criteria line", **Where it goes** (`line.sh workflow.verdict-could-not-run answer=<the first line of its answer, or "exit <c>">`). A `Result: failed` launch, or a
    missing block, stops with the line of "The implementer", step 3; the checkpoints pushed before it stay on `origin`.
    After exit 0 the launch's lines go to the results file ("The results file") in one call: `model-implementer` only
    for the run's first launch, `implementer-test` only for a criterion the tester marked `not tested`:
@@ -736,7 +742,7 @@ After a launch returns, in this order:
    `git -C <slot path> push -u origin <branch>`, never forced (without slots `git push -u origin <branch>`). Gate exit
    1, 2 or 4 stops with its line, exit 3 is the breach, and either way the checkpoint stays committed in the slot, not
    pushed. A rejected push stops with
-   `Stopped: the push of <branch> was rejected: <first line of git's message>. Nothing was opened; the status of #<issue> is In progress and the slot is taken.`
+   `line.sh next.push-rejected branch=<branch> message=<first line of git's message> issue=<issue>`
    (report `stopped`). A checkpoint is pushed whatever paths it touches: there is no pull request yet, so nothing can be
    auto-merged, and step 7's check of `.claude/` and `.github/` paths runs as today before auto-merge. CI does not run
    on the pushed branch, so the check of the launch is the only check a checkpoint gets until step 5's check and the
@@ -773,7 +779,8 @@ pushed, never between them. It runs, in order:
    These paths are only tester files, unchanged, by the checks on a launch's result. With no path, no stash push runs.
 2. Report `stopped`.
 3. Print
-   `Stopped: checkpoint after criterion <k> of <c> of #<issue>: this run pushed 6 checkpoints, the most one run makes before its context is nearly used. <branch> is pushed at <short hash>; <the tester's tests not yet committed are set aside in stash "Tests not yet in a checkpoint of #<issue>" | no test is set aside>. The status of #<issue> is In progress and the slot is taken; /next <issue> goes on at criterion <the next criterion's number> <once slot <s> reads stalled, <worktrees.stalledAfterMinutes> minutes after this line | now (no slot)>.`
+   `line.sh next.clean-stop k=<k> c=<c> issue=<issue> branch=<branch> hash=<short hash> aside=<set-aside | none> next=<the next criterion's number> resume=<stalled | now>`
+   (with `s=<s>` and `minutes=<worktrees.stalledAfterMinutes>` for `stalled`)
 
 Then print, as the last line, the line `verdict.sh --criteria` prints ("The criteria line"). No pull request, no status change,
 no comment. The slot stays taken. Its last report, `stopped`, is fresh, so `/status`
@@ -831,11 +838,11 @@ final message byte for byte, never typed again, rebuilt or edited.
 - *A call that fails.* Each call is written as `bash "${CLAUDE_PLUGIN_ROOT}/scripts/verdict.sh" ...`, and each call of
   `pr-body.sh` beside it as `bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" ...`. A call that
   cannot run, is denied, or exits with a code this skill does not name stops with
-  `Stopped: verdict.sh could not run: <the first line of its answer, or "exit <c>">` with the branch and the slot (the
+  `line.sh workflow.verdict-could-not-run answer=<the first line of its answer, or "exit <c>">` with the branch and the slot (the
   status In progress before the pull request opened, Review after it; the slot taken; commit, push and open nothing).
   A `pr-body.sh` call that cannot run, is denied, or exits other than 0 (and other than 1 for the build of a part)
   stops the same way with its own `Stopped:` line, or with
-  `Stopped: pr-body.sh could not run: <the first line of its answer, or "exit <c>">` when it printed none.
+  `line.sh workflow.pr-body-could-not-run answer=<the first line of its answer, or "exit <c>">` when it printed none.
   - *Before the pull request.* When `verdict.sh` or `pr-body.sh` cannot run before the pull request opens (the first
     `--checkpoint` call denied, a `pr-body.sh` call, the build before `gh pr create` or the draft), the `Stopped:` line is followed, as today, by
     the line derived by the session from
@@ -852,9 +859,9 @@ final message byte for byte, never typed again, rebuilt or edited.
     review round" rebuilds) cannot run, is denied, or exits other than 0, the session does not invent a line. The body
     keeps the `Criteria met:` line it already carries (the one printed before `gh pr create`, or a reused body's). No
     `gh pr merge` is run on the strength of the failed call. Outside the extra review round the run ends with the
-    `Stopped: verdict.sh could not run: ...` line above. In the extra review round the call is made by the build of
+    `line.sh workflow.verdict-could-not-run answer=<the first line of its answer, or "exit <c>">` line above. In the extra review round the call is made by the build of
     the round's step 3, after the push; when the build cannot run, is denied or exits other than 0, the round does not
-    finish: its `Stopped:` line (or `Stopped: pr-body.sh could not run: <the first line of its answer, or "exit <c>">`),
+    finish: its `Stopped:` line (or `line.sh workflow.pr-body-could-not-run answer=<the first line of its answer, or "exit <c>">`),
     then the does-not-finish line with the reason `pr-body.sh could not run`, read as after a failed `gh pr edit` (the
     round's work is pushed), and it reports `stopped` to the slot. The body is not rebuilt and no `gh pr edit` runs.
     In either case the body is not rewritten, and the final message's last line is the body's one line that begins

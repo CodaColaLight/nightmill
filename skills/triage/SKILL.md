@@ -7,6 +7,13 @@ allowed-tools: Bash(git symbolic-ref -q --short refs/remotes/origin/HEAD *), Bas
 
 Recommend what to do with the Backlog items. This skill comments and changes nothing else.
 
+**Fixed lines.** `line.sh <key> <name>=<value>...` stands for
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/line.sh" <key> '<name>=<value>'...` (each argument in single quotes, a `'` in a
+value written `'\''`): print, post or pass on the lines it prints unchanged, byte for byte. When it exits other than 0,
+stop with the line it printed, or, when it printed none, with
+`Stopped: line.sh could not run: <the first line of its answer, or "exit <c>">`, as for the skill's other `Stopped:`
+lines.
+
 Project configuration on the base branch (`origin/HEAD:.claude/nightmill.json`; the first line names the base ref; see **The configuration** in the `workflow` skill):
 
 !`git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null || git for-each-ref --count=1 --format="NO origin/HEAD, but %(refname)" refs/remotes/origin; MSYS_NO_PATHCONV=1 git show origin/HEAD:.claude/nightmill.json 2>/dev/null || echo "NO BASE CONFIG: read .claude/nightmill.json of the working tree (cat .claude/nightmill.json); without it, run /nightmill:init first"`

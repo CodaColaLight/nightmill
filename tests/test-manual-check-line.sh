@@ -74,18 +74,20 @@ echo "== next not done line"
 has "next step 6" "$n6" "$NOTDONE"
 has "next step 4" "$n4" 'Definition of done'
 
-echo "== next auto-merge line"
-has "next step 7" "$n7" "$AUTO"
+# iteration 120 (#547, decision 9): the withheld line is built by scripts/pr-body.sh (scripts/lib/prbody.awk), so the skill
+# does not need to quote it: the script holds the line and the skill names the call that builds it
+echo "== the withheld line is the script's"
+has "scripts/lib/prbody.awk" "$(join "$(cat scripts/lib/prbody.awk)")" "$AUTO"
+has "next step 7" "$n7" 'scripts/pr-body.sh'
 
 echo "== fix not done line"
 has "fix step 6" "$f6" "$NOTDONE"
-has "fix step 6" "$f6" "$AUTO"
+has "fix step 6" "$f6" 'scripts/pr-body.sh'
 has "fix step 5" "$f5" 'Definition of done'
 
 echo "== workflow rule"
 has "Definition of done" "$dod" 'Manual check: not done'
 has "CI and merging" "$ci" 'Manual check: not done: <why>'
-has "CI and merging" "$ci" "$AUTO"
 
 echo "== merge command"
 has "next step 6" "$n6" "$MERGE"
