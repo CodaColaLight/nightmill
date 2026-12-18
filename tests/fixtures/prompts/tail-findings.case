@@ -1,0 +1,7 @@
+template tail-findings
+from skills/shared/code-review.md
+role implementer
+text Fix exactly these blocking findings and nothing else, run the check, commit
+value findings - blocking src/export.sh:3 the export drops widgets whose name has a space
+value findings - blocking tests/test-export.sh:12 test: the test never fails without the code
+value findings   Decided by the maintainer: keep: leave the name rule as it is

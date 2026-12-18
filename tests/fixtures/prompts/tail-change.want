@@ -1,0 +1,6 @@
+The change, as `git diff origin/main...feat/12-export`: diff --git a/src/export.sh b/src/export.sh
+--- a/src/export.sh
++++ b/src/export.sh
+@@ -1 +1 @@
+-old
++new

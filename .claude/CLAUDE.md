@@ -73,11 +73,12 @@ skills           one folder per skill: workflow (rules), spec, next, fix, story,
 agents           worker.md, code-reviewer.md, spec-reviewer.md, tester.md, retrospective.md
 scripts          slot, new-worktree, render-templates, status, models, validate-config, stages, history, load,
                  room, control, panel, dashboard, drive, gate, template-board, guard, session-start, release, parts,
-                 strays, retro, approval, step, pick, watch-checks, resume, tester-files, verdict, pr-body, line;
+                 strays, retro, approval, step, pick, watch-checks, resume, tester-files, verdict, pr-body, line,
+                 prompt;
                  each as .sh; lib/ holds what they share (awk and sh helpers)
 hooks            hooks.json (SessionStart hint, PreToolUse guard), panel.tsx (the slots pane), panel.test.tsx
 schema           nightmill.schema.json, every config key described
-templates        nightmill.example.json, ISSUE_TEMPLATE/*.yml with {{placeholders}}, CLAUDE.snippet.md
+templates        nightmill.example.json, ISSUE_TEMPLATE/*.yml with {{placeholders}}, CLAUDE.snippet.md, prompts/*.md
 tests            lint.sh, smoke-*.sh, test-*.sh, check.sh and check.ps1 (its wrapper for a PowerShell prompt), fixtures/ (canned inputs for the tests)
 tools            make-icon.ps1, make-social-preview.ps1, fonts/ (Creepster, SIL OFL, licence beside it)
 docs             specs/ (iteration specs), decisions/

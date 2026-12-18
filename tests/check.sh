@@ -143,6 +143,7 @@ add bash smoke-panel.sh
 add bash smoke-parts.sh
 add bash smoke-pick.sh
 add bash smoke-pr-body.sh
+add bash smoke-prompt.sh
 add bash smoke-release.sh alone
 add bash smoke-render.sh
 add bash smoke-resume.sh
@@ -193,6 +194,8 @@ add bash test-mktemp-template.sh
 add bash test-next-status-line.sh
 add bash test-pick-calls.sh
 add bash test-pr-body-calls.sh
+add bash test-prompt-templates.sh
+add bash test-prompts-today.sh
 add bash test-rebase-conflict.sh
 add bash test-release-low-defects.sh
 add bash test-release-resume.sh
@@ -291,10 +294,12 @@ map scripts/models.* smoke-models.sh,test-lint-pipefail.sh,test-script-modes.sh,
 map scripts/new-worktree.* test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-slot-low-defects.sh,smoke-new-worktree.sh,test-script-help.sh,test-gh-bounded.sh
 map scripts/lib/parts.awk smoke-parts.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,smoke-resume.sh
 map scripts/lib/prbody.awk smoke-pr-body.sh
+map scripts/lib/prompt.* smoke-prompt.sh,test-prompts-today.sh,test-prompt-templates.sh
 map scripts/parts.* smoke-pr-body.sh,smoke-parts.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh,smoke-resume.sh
 map scripts/panel.* smoke-panel.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
 map scripts/pick.* smoke-pick.sh,smoke-drive.sh,smoke-flow.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
 map scripts/pr-body.* smoke-pr-body.sh,test-pr-body-calls.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh
+map scripts/prompt.* smoke-prompt.sh,test-prompts-today.sh,test-prompt-templates.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh
 map scripts/release.* smoke-release.sh,test-lint-pipefail.sh,test-release-resume.sh,test-release-low-defects.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
 map scripts/render-templates.* smoke-render.sh,test-lint-pipefail.sh,test-render-quoting.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
 map scripts/resume.* smoke-resume.sh,test-resume-calls.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
@@ -327,6 +332,7 @@ map skills/workflow/* smoke-validate.sh,test-board-listing.sh,test-resume-stuck.
 map templates/ISSUE_TEMPLATE/* smoke-render.sh,test-render-quoting.sh
 map templates/board-template.json smoke-template-board.sh
 map templates/nightmill.example.json smoke-json.sh,smoke-validate.sh,smoke-models.sh,smoke-check.sh,test-json-bom.sh,test-board-listing.sh,test-watch-checks.sh
+map templates/prompts/* test-prompts-today.sh,test-prompt-templates.sh
 map templates/spec.md test-spec-template.sh
 map tests/*.sh test-lint-pipefail.sh,test-mktemp-template.sh,test-restricted-path-git.sh
 map tests/ci-jobs-summary.sh test-ci-summary.sh
@@ -343,6 +349,7 @@ map tests/fixtures/lines/* test-lines-today.sh,test-fixed-lines.sh
 map tests/fixtures/panel/* smoke-panel.sh
 map tests/fixtures/pick/* smoke-pick.sh
 map tests/fixtures/pr-body/* smoke-pr-body.sh
+map tests/fixtures/prompts/* test-prompts-today.sh
 map tests/fixtures/resume/* smoke-resume.sh
 map tests/fixtures/step/* smoke-step.sh
 map tests/fixtures/watch-checks/* smoke-watch-checks.sh

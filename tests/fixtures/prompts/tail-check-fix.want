@@ -1,0 +1,8 @@
+The pull request #44 is open and its check smoke-linux (CI) is red (check fix round 1 of
+2). The end of its job's log (at most 200 lines):
+npm ERR! test failed
+  1) export writes a file
+Error: ENOENT: no such file or directory, open 'out/widgets.json'
+Fix the cause in this change, run the check, commit. The local check may skip the step that failed in CI (it runs
+what the machine can run); say so under Left when it did. If the failure is not caused by this change (the base
+branch, the CI runner, a flaky check), change nothing and return `failed` with the reason under Left.

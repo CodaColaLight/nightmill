@@ -1,0 +1,8 @@
+template tail-part
+from skills/next/parts.md
+text This run makes part
+text of the story:
+text . The other parts are not yours.
+value part 2
+value parts 3
+value what the export command

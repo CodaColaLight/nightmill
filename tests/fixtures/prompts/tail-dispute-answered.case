@@ -1,0 +1,7 @@
+template tail-dispute-answered
+from skills/next/SKILL.md
+from skills/fix/SKILL.md
+text The tester has answered the dispute:
+text A revised test is in its file, uncommitted; a test that stands is unchanged. Make them pass without changing them, run the check, commit. If you still believe a test is wrong, report it under Disputes again.
+value answers writes_file_on_export: revised: it now stubs the network
+value answers lists_every_widget: stands: it already covers a full widget list

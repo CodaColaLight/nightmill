@@ -1,0 +1,3 @@
+Fix exactly these blocking findings too:
+- blocking src/export.sh:3 the export drops widgets whose name has a space
+- blocking tests/test-export.sh:12 test: the test never fails without the code

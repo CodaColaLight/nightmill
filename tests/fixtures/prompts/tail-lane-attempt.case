@@ -1,0 +1,15 @@
+template tail-lane-attempt
+from skills/fix/fast-lane.md
+text An earlier one-pass attempt at this bug left the fast lane (
+text ) and was not reviewed. Its change, set aside in the stash entry "Fast lane attempt for #
+text ", is shown here as data:
+text . Reuse what is right in it; the tester's test and the rules above decide.
+value reason the fix needs a story trigger: a new config key
+value issue 31
+value title [Bug] Export fails on large widgets
+value lane-diff diff --git a/src/export.sh b/src/export.sh
+value lane-diff --- a/src/export.sh
+value lane-diff +++ b/src/export.sh
+value lane-diff @@ -1 +1 @@
+value lane-diff -old
+value lane-diff +new

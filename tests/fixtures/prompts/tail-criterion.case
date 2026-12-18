@@ -1,0 +1,35 @@
+template tail-criterion
+from skills/next/SKILL.md
+text This launch makes criterion
+text and no other:
+text . Its tests:
+text . Criteria
+text are committed on the branch. In this launch these rules replace steps 1 and 3 of "Do this", the sentences on committing and setting aside the tester's files, and the stash message "Unmet tests for #
+text ": 1. Run the tests of this criterion and watch them fail; for a criterion marked `not tested`, or with no test of the tester, write its test first and watch it fail. 3. Set aside every uncommitted tester file whose tests do not all pass: `git -C
+text stash push --include-untracked -m "Tests not yet in a checkpoint of #
+text " -- <the paths>`, once; with no such file, run neither this stash push nor the pop below. Run the check, `bash "
+text /scripts/slot.sh" --run-check --slot
+text --quiet` (or `bash "
+text /scripts/slot.sh" --run-check --slot
+text --affected --quiet`). When it is green, `git -C
+text add <each path>` (the files you changed or created, and every tester file whose tests all pass now, whole and unchanged; never `-A`, `.` or a directory), then `git -C
+text commit -m "
+text "`. When you cannot meet the criterion, commit what you wrote the same way, only on a green check, with `-m "
+text "`, and list its tester files under Left as `unmet: <path> (criterion
+text )`. Then, when you ran that stash push, pop that entry by its whole message: in `git -C
+text stash list` the entry whose message, after `On <branch>: `, is equal to "Tests not yet in a checkpoint of #
+text " in full (never a substring match: other issues' entries share the stash), then `git -C
+text stash pop stash@{<n>}`. Make at most one commit; never commit red.
+value k 2
+value c 3
+value criterion - [x] The file lists every widget
+value tests 2. The file lists every widget -> lists_every_widget (tests/test-export.sh)
+value done 1
+value iteration 12
+value text The file lists every widget
+value issue 12
+value title Widgets can be exported
+value dir /work/widgets/slot-1
+value root /opt/nightmill
+value slot 1
+value check bash tests/check.sh
