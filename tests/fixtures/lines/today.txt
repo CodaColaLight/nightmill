@@ -821,6 +821,14 @@ text Stopped: pr-body.sh could not run: <the first line of its answer, or "exit 
 arg answer=pr-body.sh: line 9: awk: command not found
 want Stopped: pr-body.sh could not run: pr-body.sh: line 9: awk: command not found
 
+key workflow.prompt-could-not-run
+from skills/next/SKILL.md
+from skills/fix/SKILL.md
+from skills/spec/SKILL.md
+text Stopped: prompt.sh could not run: <the first line of its answer, or "exit <c>">
+arg answer=exit 127
+want Stopped: prompt.sh could not run: exit 127
+
 key next.part-closes-issue
 from skills/next/parts.md
 text Stopped: part <k> of <m> of #<issue> must not close it, but <where> says "<text>". <Nothing was opened | Auto-merge was not enabled>; the status of #<issue> is In progress and the slot is taken.

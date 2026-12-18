@@ -75,7 +75,8 @@ checks() {
   seg=$(rule_of "$r" 4)
   [ -n "$seg" ] || bad "$f: no rule 4"
   case "$seg" in *'The round is then failed: it counts as one fix round'*) ;; *) bad "$f: rule 4 is not followed by: The round is then failed: it counts as one fix round" ;; esac
-  case "$seg" in *"The previous round changed the tester's files"*) ;; *) bad "$f: rule 4 is not followed by: The previous round changed the tester's files" ;; esac
+  # iteration 121 (#548): the relaunch paragraph is the template tail-undone; rule 4 names it
+  case "$seg" in *'tail-undone'*) ;; *) bad "$f: rule 4 does not name the tail: tail-undone" ;; esac
   # (2) no skill or agent carries the plumbing or the old placeholders
   for w in 'hash-object' 'update-index' 'checkout-index' 'diff --no-index' 'git -C <slot> ls-tree' \
            'reset -q -- <path>' '<tester blobs>' '<tester originals>'; do

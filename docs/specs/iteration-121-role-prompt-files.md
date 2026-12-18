@@ -1,6 +1,6 @@
 # Iteration 121: a role's prompt is rendered from a template by scripts/prompt.sh and passed to the launch as a file
 
-Status: draft, awaiting approval (#548)
+Status: delivered in iteration 121 (PR #619)
 
 Story #548 of epic #533 (reducing the tokens spent), after #540 to #547 (iterations 113 to 120). Today the session of
 `/next`, `/fix` and `/spec` writes every launch's prompt out in full: the fixed rules, the paths, the issue's body and

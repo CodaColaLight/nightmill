@@ -685,10 +685,14 @@ for w in 'git fetch origin' 'git switch -c' 'git push -u origin'; do
 done
 for f in skills/next/SKILL.md skills/fix/SKILL.md; do
   for w in 'git fetch origin' 'git -C <slot path> rebase origin/' 'git -C <slot path> push -u origin' \
-           'cd <absolute slot path> && <verification.check>' '-m "<message>"' \
+           '-m "<message>"' \
            'scripts/slot.sh" --run-check --slot <n>'; do
     grep -qF -- "$w" "$f" || { echo "FAIL: $f does not write the command in one form: $w"; fail=1; }
   done
+done
+# iteration 121 (#548): the check line of the implementer's and the fixer's prompt is in its template (without slots)
+for w in 'templates/prompts/next-implementer.md' 'templates/prompts/fix-fixer.md'; do
+  grep -qF -- 'cd {dir} && {check}' "$w" || { echo "FAIL: $w does not write the command in one form: cd {dir} && {check}"; fail=1; }
 done
 # iteration 79 (#203): a take of /next passes its story and a take of /fix its bug, so that the slot's marker holds the
 # issue (kind (b), the command form; the wording around it is the manual check's)
@@ -722,9 +726,12 @@ echo "== /next and /fix hand the coding to a subagent"
 for pair in "next:implementer" "fix:fixer"; do
   skill=${pair%%:*}; role=${pair##*:}
   f=skills/$skill/SKILL.md
-  for w in "roles.$role.model" 'parallel.maxAgents' 'Result: complete | partial | failed' 'gh pr merge' 'Stopped: '; do
+  for w in "roles.$role.model" 'parallel.maxAgents' 'gh pr merge' 'Stopped: '; do
     grep -qF -- "$w" "$f" || { echo "FAIL: $f does not mention the subagent item: $w"; fail=1; }
   done
+  # iteration 121 (#548): the result block is the template's (templates/prompts/next-implementer.md, fix-fixer.md)
+  tpl=templates/prompts/$skill-$role.md
+  grep -qF -- 'Result: complete | partial | failed' "$tpl" || { echo "FAIL: $tpl does not mention the subagent item: Result: complete | partial | failed"; fail=1; }
 done
 for w in 'Cause:' 'Fix:' 'Test:'; do
   grep -qF -- "$w" skills/fix/SKILL.md || { echo "FAIL: skills/fix/SKILL.md: the fixer's result block lacks $w"; fail=1; }
@@ -777,9 +784,11 @@ echo "== /spec hands the writing to a subagent"
 # /spec launches a specWriter subagent on the configured model (iteration 14): the keys, the result block, the merge
 # command and the first line of the spec pull request's body, which /spec reads back when it resumes.
 f=skills/spec/SKILL.md
-for w in 'roles.specWriter.model' 'parallel.maxAgents' 'Result: complete | partial | failed' 'gh pr merge' 'Spec for #'; do
+for w in 'roles.specWriter.model' 'parallel.maxAgents' 'gh pr merge' 'Spec for #'; do
   grep -qF -- "$w" "$f" || { echo "FAIL: $f does not mention the subagent item: $w"; fail=1; }
 done
+# iteration 121 (#548): the result block is the template's
+grep -qF -- 'Result: complete | partial | failed' templates/prompts/spec-writer.md || { echo "FAIL: templates/prompts/spec-writer.md does not mention the subagent item: Result: complete | partial | failed"; fail=1; }
 # a spec pull request says Spec for, never Closes
 if grep -qF 'Closes #' "$f"; then
   echo "FAIL: $f tells the session to write 'Closes #'; a spec pull request says 'Spec for #'"; fail=1
@@ -947,7 +956,9 @@ fi
 for w in 'nightmill:tester' 'roles.tester.model'; do
   grep -qF -- "$w" skills/shared/tester.md || { echo "FAIL: skills/shared/tester.md does not mention the tester item: $w"; fail=1; }
 done
-for w in 'verification.benchRule' 'status --porcelain --untracked-files=all' \
+# iteration 121 (#548): the bench rule of the implementer's prompt is a placeholder of its template
+grep -qF -- '{bench' templates/prompts/next-implementer.md || { echo "FAIL: templates/prompts/next-implementer.md does not mention the tester item: {bench"; fail=1; }
+for w in 'status --porcelain --untracked-files=all' \
          'stash list' 'stash pop stash@{<n>}' 'git -C <slot> log origin/<git.baseBranch>..HEAD' \
          '-m "Unmet tests for #<issue>: <title>"' 'unmet: <path> (criterion <n>)'; do
   grep -qF -- "$w" "$nx" || { echo "FAIL: $nx does not mention the tester item: $w"; fail=1; }
@@ -960,7 +971,8 @@ echo "== a tester reproduces the bug before /fix"
 # the step name it reports. The wording of the prompts is the manual check's.
 fx=skills/fix/SKILL.md
 # iteration 112 (#539): the Test paths line and the two agent items are checked once, in skills/shared/tester.md
-for w in 'verification.benchRule' 'status --porcelain --untracked-files=all' \
+grep -qF -- '{bench' templates/prompts/fix-fixer.md || { echo "FAIL: templates/prompts/fix-fixer.md does not mention the tester item: {bench"; fail=1; }
+for w in 'status --porcelain --untracked-files=all' \
          'diff --name-only origin/<git.baseBranch>..HEAD' 'write-tests'; do
   grep -qF -- "$w" "$fx" || { echo "FAIL: $fx does not mention the tester item: $w"; fail=1; }
 done
@@ -1981,6 +1993,13 @@ echo "== every prompt template carries the data rule (iteration 121, #548)"
 # the data rule, and its rendering holds that line; the cases at its end break each rule once on a copy
 bash tests/test-prompt-templates.sh "$PWD" || fail=1
 
+echo "== the launches name a prompt file (iteration 121, #548)"
+# the four rules of tests/test-prompt-calls.sh: no skill of next, fix, spec or shared writes a prompt in a markdown fence, none
+# holds a piece of 60 characters or more of a template, every template is named by --template or --tail and every name so
+# named is a template, and the SKILL.md of next, fix and spec carries the Prompt files sentence; the cases at its end break
+# each rule once on a copy
+bash tests/test-prompt-calls.sh "$PWD" || fail=1
+
 echo "== /spec works in a slot"
 # Iteration 80 (#204): /spec takes a slot, reports its steps with skill spec, and frees the slot with --abandon.
 # Each pin is searched in the file with newlines made spaces and runs of spaces made one.
@@ -2008,8 +2027,10 @@ sp_need skills/spec/SKILL.md \
   'line.sh spec.no-slot-free' \
   'gh api -X POST repos/<owner>/<repo>/milestones' 'no free iteration number' \
   'Without slots, `/spec` runs as it does today' \
-  '--skip-warmup' 'worktrees.specWarmup' \
-  'Work in the checkout at <absolute slot path>' \
+  '--skip-warmup' 'worktrees.specWarmup'
+# iteration 121 (#548): the writer's prompt is the template templates/prompts/spec-writer.md; its placeholders stand for the <...> of the block
+sp_need templates/prompts/spec-writer.md \
+  'Work in the checkout at {dir}' \
   'do not create or switch branches, do not edit any other file'
 sp_gone skills/spec/SKILL.md '`/spec` takes no slot'
 # iteration 120 (#547): the two lines are records of scripts/lib/lines.txt (decision 9); the skill names their keys above

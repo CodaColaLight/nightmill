@@ -5,7 +5,8 @@
 Run only when the maintainer answered `extra round` to the proposal of the final message in the same session, by the
 typed answer or the `Extra round` option, or chose a resolution in every `Finding <i>` dialog of the decision case
 (**When the rounds are used up** in the `workflow` skill: the rule, the dialogs, the bound of one per pull request, the
-messages). A finding the maintainer decided goes to the <producer> as its blocking line followed by
+messages). A finding the maintainer decided goes to the <producer> in the value `findings` of `--tail tail-findings`
+(to the tester in the `findings` of its test-finding prompt call) as its blocking line followed by the line
 `  Decided by the maintainer: <label>: <description>`. It is fix
 round `review.maxFixRounds + 1` (`<k>`) and follows "The code review" step 4 for round `<k>` unchanged: the test findings
 first to the `tester` (report `test-finding-<k>`; a test finding answered `stands:` not again), then a fresh <producer>
