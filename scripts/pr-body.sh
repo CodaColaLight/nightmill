@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # scripts/pr-body.sh - the pull request body of /next and /fix, from code (nightmill, iteration 119, #546). The rules
-# and the texts are in docs/specs/iteration-119-pr-body-command.md (decisions 1 to 10, 12 and 13).
+# and the texts are in docs/specs/iteration-119-pr-body-command.md (decisions 1 to 10, 12 and 13); the line of the
+# implementer's launches in docs/specs/iteration-122-fewer-implementer-launches.md (decision 7).
 #
 #   pr-body.sh --start --dir <dir> --issue <n> --skill next --iteration <N> --of <c> [--part <p> --parts <m> --list <k,k,...|none>]
 #   pr-body.sh --start --dir <dir> --issue <n> --skill fix
@@ -181,7 +182,7 @@ if [ "$mode" = add ]; then
 fi
 
 # --- --build: the configuration (decision 5 of the facts: git.baseBranch, git.mergeFlags, review.maxFixRounds, the
-# budgets) ---
+# budgets; roles.implementer.criteriaPerLaunch, 1 when absent or not an integer from 1 to 6) ---
 # shellcheck source=scripts/lib/json.sh
 . "$here/lib/json.sh"
 # shellcheck source=scripts/lib/baseconfig.sh
@@ -190,7 +191,7 @@ TMPDIR=$work
 export TMPDIR
 base_config "$dir" || stop_read "$base_cfg_stop"
 [ -z "$base_cfg_note" ] || echo "$base_cfg_note" >&2
-bb=main; flags="--auto --squash"; maxr=3; b_check=0; b_step=0
+bb=main; flags="--auto --squash"; maxr=3; b_check=0; b_step=0; gpl=1
 if [ -f "$base_cfg_file" ]; then
   if ! err=$(json_load "$base_cfg_file" 2>&1); then stop_read "$err"; fi
   json_load "$base_cfg_file"
@@ -202,6 +203,8 @@ if [ -f "$base_cfg_file" ]; then
   [[ $v =~ ^[0-9]{1,5}$ ]] && [ "$((10#$v))" -le 86400 ] && b_check=$((10#$v))
   v=$(json_get verification.stepBudgetSeconds)
   [[ $v =~ ^[0-9]{1,5}$ ]] && [ "$((10#$v))" -le 86400 ] && b_step=$((10#$v))
+  v=$(json_get roles.implementer.criteriaPerLaunch)
+  case "$v" in [1-6]) gpl=$v ;; esac
 fi
 # duration <seconds>: as status.sh formats a budget
 duration() {
@@ -217,7 +220,7 @@ fi
 
 BAWK() {
   AWK -v SKILL="$f_skill" -v BRANCH="$branch" -v N="$f_iter" -v C="$f_of" -v P="$f_part" -v M="$f_parts" \
-    -v LIST="$f_list" -v MAXR="$maxr" -v MERGEFLAGS="$flags" -v BUDGET="$budget" "$@" "$results"
+    -v LIST="$f_list" -v MAXR="$maxr" -v MERGEFLAGS="$flags" -v BUDGET="$budget" -v GPL="$gpl" "$@" "$results"
 }
 
 # --- decision 10: a missing or malformed result ---

@@ -1,5 +1,6 @@
 # scripts/lib/prbody.awk - the computation of scripts/pr-body.sh (nightmill, iteration 119, #546). The rules are in
-# docs/specs/iteration-119-pr-body-command.md, decisions 3 to 10. POSIX awk, run with LC_ALL=C.
+# docs/specs/iteration-119-pr-body-command.md, decisions 3 to 10; the implementer's launches in
+# docs/specs/iteration-122-fewer-implementer-launches.md, decision 7. POSIX awk, run with LC_ALL=C.
 #
 #   MODE=add    the results file, then the entries (control characters but a tab already removed): the new results
 #               file on standard output, or the stop line of decision 3 and exit 2
@@ -9,13 +10,14 @@
 #
 # Variables (-v): ISSUE, SKILL (next|fix), BRANCH, N, C, P, M, LIST (the fields of line 1, "-" when absent), MAXR
 # (review.maxFixRounds), MERGEFLAGS, BUDGET (the step budget's text, "" when no budget is set), LINE2 (the criteria or
-# verdict line), DIFF (a file with the test's diff), DIFFPATHS (its paths, comma-separated).
+# verdict line), DIFF (a file with the test's diff), DIFFPATHS (its paths, comma-separated), GPL (the most criteria per
+# launch of the implementer, 1 to 6).
 
 function is_once(k) {
   return k ~ /^(title|model-tester|model-implementer|model-fixer|model-reviewer|implementer-tests|check|cause|fix|reproduced|fixer-result|lane|fast-test|dispute-set-aside|dispute-committed|resumed|manual|maintainer-asked|draft|note)$/
 }
 function is_many(k) {
-  return k ~ /^(tester-criteria|tester-failing|implementer-criterion|implementer-test|new-check-step|fast-test-file|round|sent|review|answer|revised|unmet|dispute|withheld|resumed-test|resumed-stash)$/
+  return k ~ /^(tester-criteria|tester-failing|implementer-criterion|implementer-test|new-check-step|fast-test-file|round|sent|review|answer|revised|unmet|dispute|withheld|resumed-test|resumed-stash|implementer-launch)$/
 }
 function is_k0(s) { return s ~ /^(0|[1-9]|[1-9][0-9]|[1-9][0-9][0-9])$/ }
 function is_k1(s) { return s ~ /^([1-9]|[1-9][0-9]|[1-9][0-9][0-9])$/ }
@@ -38,6 +40,7 @@ function valid(k, v) {
   }
   if (k == "answer" || k == "revised") { if (!split1(v)) return 0; return is_k0(W1) && WR != "" }
   if (k == "implementer-criterion" || k == "implementer-test") return v ~ /^[1-9][0-9]?[0-9]?[0-9]? /
+  if (k == "implementer-launch") return v == "none" || v ~ /^fix [1-9][0-9]?[0-9]?$/ || v ~ /^[1-9][0-9]?[0-9]?[0-9]?(,[1-9][0-9]?[0-9]?[0-9]?)*$/
   if (k == "reproduced") return v ~ /^(yes|no)$/
   if (k == "fixer-result") return v ~ /^(complete|partial|failed)$/
   if (k == "resumed") return v == "review" || v ~ /^[1-9][0-9]?[0-9]?[0-9]?$/
@@ -200,7 +203,7 @@ function check(   i, k, order, no, names, kk, line, n) {
     if (!(0 in revseen)) { if (!("review" in missing)) { missing["review"] = 1; nmiss++ } }
   }
   if (nmiss > 0) {
-    no = split("title model-tester model-implementer model-fixer model-reviewer tester-criteria tester-failing implementer-criterion implementer-test implementer-tests check new-check-step cause fix reproduced fixer-result lane fast-test fast-test-file round sent review answer revised unmet dispute dispute-set-aside dispute-committed resumed resumed-test resumed-stash manual maintainer-asked withheld draft note", order, " ")
+    no = split("title model-tester model-implementer model-fixer model-reviewer tester-criteria tester-failing implementer-criterion implementer-test implementer-launch implementer-tests check new-check-step cause fix reproduced fixer-result lane fast-test fast-test-file round sent review answer revised unmet dispute dispute-set-aside dispute-committed resumed resumed-test resumed-stash manual maintainer-asked withheld draft note", order, " ")
     names = ""
     for (i = 1; i <= no; i++) if (order[i] in missing) names = names (names == "" ? "" : ", ") order[i]
     printf "Stopped: pr-body.sh: the results of #%s lack %s. No body was written.\n", ISSUE, names
@@ -311,6 +314,7 @@ function body(   b, i, line, kk, mt, lines, withheld, nwh, manual, mk, mtext, me
     }
     b = derived(b)
     for (i = 1; i <= nrun; i++) if (run[i] in icrit) b = addl(b, "- Implementer, criterion " run[i] ": " icrit[run[i]])
+    b = launches(b)
     if ("implementer-tests" in has) b = addl(b, "- Implementer's tests: " get("implementer-tests"))
     b = addl(b, "- Check: " get("check"))
     if (BUDGET != "") {
@@ -357,6 +361,15 @@ function body(   b, i, line, kk, mt, lines, withheld, nwh, manual, mk, mtext, me
   for (i = 1; i <= nwh; i++) b = addl(b, wh[i])
   block(b)
   printf "%s\n", out
+}
+# the implementer's launches (iteration 122, decision 7): one line, only with an implementer-launch entry
+function launches(b,   i, a, f) {
+  if (cnt["implementer-launch"] == 0) return b
+  a = 0; f = 0
+  for (i = 1; i <= cnt["implementer-launch"]; i++) {
+    if (index(val["implementer-launch", i], "fix ") == 1) f++; else a++
+  }
+  return addl(b, "- Implementer launches" (fresh ? "" : " in this run") ": " (a + f) " (" a " for the criteria, at most " GPL " criteria per launch; " f " in fix rounds)")
 }
 # the lines derived from the tester's answers (both skills)
 function derived(b,   i) {

@@ -42,6 +42,8 @@ slot="$tmp/slot-1"
 maingit="$main/.git"
 slotgit="$maingit/worktrees/slot-1"
 CFG_MAIN='{ "github": { "owner": "acme", "repo": "widgets", "projectNumber": 7 }, "git": { "baseBranch": "main", "mergeFlags": "--auto --squash" }, "review": { "maxFixRounds": 2 } }'
+CFG_LAUNCH='{ "github": { "owner": "acme", "repo": "widgets", "projectNumber": 7 }, "git": { "baseBranch": "main", "mergeFlags": "--auto --squash" }, "review": { "maxFixRounds": 2 }, "roles": { "implementer": { "model": "opus", "criteriaPerLaunch": 2 } } }'
+CFG_LAUNCH9='{ "github": { "owner": "acme", "repo": "widgets", "projectNumber": 7 }, "git": { "baseBranch": "main", "mergeFlags": "--auto --squash" }, "review": { "maxFixRounds": 2 }, "roles": { "implementer": { "criteriaPerLaunch": 9 } } }'
 CFG_BUDGET='{ "github": { "owner": "acme", "repo": "widgets", "projectNumber": 7 }, "git": { "baseBranch": "main", "mergeFlags": "--auto --squash" }, "review": { "maxFixRounds": 2 }, "verification": { "stepBudgetSeconds": 120 } }'
 g init -q --bare -b main "$origin"
 g clone -q "$origin" "$main" 2>/dev/null
@@ -249,6 +251,8 @@ prep() {
       fresh_next 4 "3 4" ""; L2="Criteria met: 2 of 2 in part 2 of 2"; SA=(--skill next --iteration 119 --of 4 --part 2 --parts 2 --list "3,4") ;;
     next-part-none)
       fresh_next 2 "" ""; L2="Criteria met: 0 of 0 in part 1 of 2"; SA=(--skill next --iteration 119 --of 2 --part 1 --parts 2 --list none) ;;
+    next-launches)
+      fresh_next 3 "1 2 3" ""; set_origin_cfg "$CFG_LAUNCH"; L2="Criteria met: 3 of 3"; SA=(--skill next --iteration 119 --of 3) ;;
     next-budget)
       fresh_next 3 "1 2 3" ""; set_origin_cfg "$CFG_BUDGET"; L2="Criteria met: 3 of 3"; SA=(--skill next --iteration 119 --of 3) ;;
     next-*)
@@ -264,7 +268,7 @@ prep() {
     *) fail_ "prep: unknown case $1" ;;
   esac
 }
-CASES="next-all-met next-not-met next-findings next-extra-round next-blocking-open next-dispute next-manual-not-done next-manual-not-done-trigger next-maintainer-asked next-budget next-part-1-of-2 next-part-2-of-2 next-part-none next-resumed-review next-resumed-review-author next-resumed-criterion next-draft fix-verified fix-partial-dispute fix-long-diff fix-fast-lane fix-left-lane fix-draft"
+CASES="next-all-met next-not-met next-findings next-extra-round next-blocking-open next-dispute next-manual-not-done next-manual-not-done-trigger next-maintainer-asked next-budget next-part-1-of-2 next-part-2-of-2 next-part-none next-resumed-review next-resumed-review-author next-resumed-criterion next-draft next-launches fix-verified fix-partial-dispute fix-long-diff fix-fast-lane fix-left-lane fix-draft"
 
 do_start() { Q --start --dir "$slot" --issue 46 "${SA[@]}"; [ "$code" = 0 ] || fail_ "setup: --start exit $code: $out $err"; }
 do_add() { # do_add <entries file>
@@ -395,6 +399,12 @@ bad_add "withheld without the prefix" "withheld no prefix"
 bad_add "manual maybe" "manual maybe it was"
 bad_add "a key with no value" "check"
 bad_add "a note of another form" "note The rest is filed somewhere."
+bad_add "implementer-launch fix x" "implementer-launch fix x"
+bad_add "implementer-launch 1,,2" "implementer-launch 1,,2"
+bad_add "implementer-launch fix 0" "implementer-launch fix 0"
+bad_add "implementer-launch 0" "implementer-launch 0"
+bad_add "implementer-launch with a space" "implementer-launch 1, 2"
+bad_add "implementer-launch nothing" "implementer-launch fix"
 long="bogus $(printf 'a%.0s' $(seq 1 94))"
 bad_add "a line cut to 80 characters" "$long" "$(printf '%s' "$long" | cut -c1-80)"
 # no results yet, another branch, another issue
@@ -457,6 +467,30 @@ ck 0 "body${TAB}$BODY${NL}line${TAB}Criteria met: 2 of 3; not met: 3"
 cmp -s "$BODY" "$FX/next-note.md" || fail_ "next-note: the body differs from next-note.md: $(diff "$FX/next-note.md" "$BODY" | head -n 12)"
 cp "$BODY" "$tmp/bodies/next-note.md"
 printf '%s\n' "Criteria met: 2 of 3; not met: 3" > "$tmp/bodies/next-note.line"
+# the launches line (iteration 122, #549, decision 7): its words, a resumed run, <g> from the base configuration
+LL3='- Implementer launches: 3 (2 for the criteria, at most 2 criteria per launch; 1 in fix rounds)'
+launches_of() { # launches_of <label> <case> <configuration or ""> <extra entries file or ""> <the line expected>
+  prep "$2"
+  [ -z "$3" ] || set_origin_cfg "$3"
+  Q --start --dir "$slot" --issue 46 "${SA[@]}"
+  do_add "$FX/$2.entries"
+  [ -z "$4" ] || do_add "$4"
+  T "$1" --build --dir "$slot" --issue 46
+  [ "$code" = 0 ] || fail_ "$1: the build exit $code: $out"
+  [ "$(grep -c '^- Implementer launches' "$BODY")" = 1 ] || fail_ "$1: the body has $(grep -c '^- Implementer launches' "$BODY") launches lines, expected 1"
+  grep -qxF -- "$5" "$BODY" || fail_ "$1: the body lacks the line [$5]: $(grep 'launches' "$BODY")"
+}
+printf 'resumed 3\n' > "$tmp/resumed.entries"
+launches_of "launches, a resumed run" next-launches "" "$tmp/resumed.entries" "${LL3/Implementer launches:/Implementer launches in this run:}"
+launches_of "launches, no key in the configuration" next-launches "$CFG_MAIN" "" "${LL3/at most 2/at most 1}"
+launches_of "launches, the key 9" next-launches "$CFG_LAUNCH9" "" "${LL3/at most 2/at most 1}"
+printf 'implementer-launch none\n' > "$tmp/none.entries"
+launches_of "launches, the none launch of a part" next-part-none "" "$tmp/none.entries" "- Implementer launches: 1 (1 for the criteria, at most 1 criteria per launch; 0 in fix rounds)"
+for c in $CASES; do
+  [ "$c" = next-launches ] && continue
+  ! grep -q 'launches' "$FX/$c.md" || fail_ "$c: a body without implementer-launch entries has a launches line"
+done
+
 # the body ends with one line feed, holds no CR and no trailing space
 for f in "$tmp"/bodies/*.md; do
   [ "$(tail -c 1 "$f" | od -An -c | tr -d ' ')" = '\n' ] || fail_ "$(basename "$f"): the body does not end with a line feed"
