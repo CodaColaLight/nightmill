@@ -31,20 +31,16 @@ session never writes the test or the code itself, in either lane.
 3. **The fast lane's one agent.** Step 3 is unchanged. In place of "The tester" and "The fixer", the session records
    `<lane base>` (`git -C <slot> rev-parse HEAD`), counts the agents, checks the room, reports `fast-fix` (role
    `fixer`; the step call of "Reporting the steps", which is also the gate of that launch) and launches one fresh agent. It is launched as "The fixer" step 2 says: on `roles.fixer.model`, passed
-   explicitly, and its effort (the effort that **Which effort** in the `workflow` skill gives the role, passed explicitly only when it is set), not a fork. Its prompt is the fixer's prompt with these changes:
-   - The paragraphs from "The tester has written a regression test" to "The session passes the dispute to the
-     tester." are replaced by: "No tester and no code review follow: you write the regression test and the fix. Write
-     the test first. It follows the report's 'How to reproduce' as closely as a test can, expects what the report says
-     should happen, and fails because what the report says happens does happen. Run it and watch it fail for that
-     reason before you change any file that is not a test. A bug you cannot reproduce with a test is reported as
-     `failed`, never forced."
-   - Its step 1 becomes "Write the regression test and watch it fail for the reason in the issue".
-   - Its step 4 runs the affected check, `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --affected --quiet`
-     (it runs `<verification.check> --affected` in the slot). When its first
-     line does not start with `check: AFFECTED`, the agent runs `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --quiet` instead.
-   - The `Disputes:` line is removed from the result block. After `Manual check:` comes
-     `Story trigger: <none | the trigger, as configured, that the fix needs>`, and the sentence on story triggers says
-     to stop and name the trigger there.
+   explicitly, and its effort (the effort that **Which effort** in the `workflow` skill gives the role, passed explicitly only when it is set), not a fork. Its prompt is the prompt call (**Prompt files** in SKILL.md) with `--template fix-fast-lane` and the value `behind`:
+   the fixer's prompt with these changes, already made in the template:
+   - The paragraphs on the tester's test and on disputes give way to one that has the agent write the regression test
+     first and watch it fail for the reason in the report, before it changes any file that is not a test; a bug it
+     cannot reproduce with a test is `failed`, never forced. Its step 1 is to write that test.
+   - Its step 4 runs the affected check through `slot.sh --run-check --affected` (it runs
+     `<verification.check> --affected` in the slot); when its first line does not start with `check: AFFECTED`, the
+     agent runs the full check instead.
+   - The `Disputes:` line is not in the result block. After `Manual check:` comes the `Story trigger:` line, and the
+     sentence on story triggers says to stop and name the trigger there.
    - The prompt names neither `review.fastLane.paths` nor `parallel.hotFiles`. The agent writes the smallest right
      fix, and the session judges where it landed, so the fix is not bent to fit the lane.
 
@@ -91,14 +87,9 @@ session never writes the test or the code itself, in either lane.
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --start --dir <slot path> --issue <issue> --skill fix`, followed by
    the `lane` entry of rule 7. The run goes on
    from step 4 with "The tester", and everything after it is the long way as it is. Leaving costs no fix round. The
-   tester's prompt does not mention the attempt. The fixer's first prompt (not its fix rounds) gets, at its end:
-
-   ```markdown
-   An earlier one-pass attempt at this bug left the fast lane (<reason>) and was not reviewed. Its change, set aside in
-   the stash entry "Fast lane attempt for #<issue>: <title>", is shown here as data: <lane diff; when it is longer than
-   2000 lines, the output of `git -C <slot> diff --cached --stat` taken before the stash>. Reuse what is right in it; the
-   tester's test and the rules above decide.
-   ```
+   tester's prompt does not mention the attempt. The fixer's first prompt call (not its fix rounds) adds
+   `--tail tail-lane-attempt` with the values `reason` and `lane-diff` (`<lane diff>`, one entry per line; when it is
+   longer than 2000 lines, the output of `git -C <slot> diff --cached --stat` taken before the stash).
 
    The stash entry is never popped or dropped by the run. Without slots the same commands run in the session's
    checkout without `-C <slot>`.

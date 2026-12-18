@@ -17,9 +17,8 @@ nothing.
 2. **The writer.** Count the agents, check the room, report `fix-round-<k>` (with slots the step call of "Reporting
    the steps", which is also the gate of that launch), then a fresh `specWriter` on its model and its effort (the effort
    that **Which effort** in the `workflow` skill gives the role, passed explicitly only when it is set) with the writer's prompt
-   plus the blocking lines of the last review (a finding the maintainer decided followed by its line
-   `  Decided by the maintainer: <label>: <description>`) and "Fix exactly these blocking findings in the spec file
-   and nothing else". The form check of "The spec writer" step 4 runs on its result; a failure: the round does not finish.
+   call plus `--tail tail-spec-findings`, its value `findings` the blocking lines of the last review (a finding the
+   maintainer decided followed by its line `  Decided by the maintainer: <label>: <description>`). The form check of "The spec writer" step 4 runs on its result; a failure: the round does not finish.
 3. **The review.** One fresh review as "The spec review" steps 2 and 3 (the pairing is not checked again; its
    report `spec-review` is the step call there too). No valid
    block, or an error: the round does not finish.

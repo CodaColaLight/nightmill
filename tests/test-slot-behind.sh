@@ -38,13 +38,15 @@ parallel=$(join "$(cat "$W" 2>/dev/null)")
 has "workflow Parallel work: the line" "$parallel" 'Behind: '
 has "workflow Parallel work: after the take's own line" "$parallel" 'is yours'
 has "workflow Parallel work: repeated in the session's output" "$parallel" 'unchanged'
-has "workflow Parallel work: goes into the prompt of every role" "$parallel" 'prompt of every role'
+# iteration 121 (#548): the line is the behind value of every prompt call
+has "workflow Parallel work: goes into the prompt of every role" "$parallel" 'value of every prompt call'
 has "workflow Parallel work: a later take replaces it" "$parallel" 'later take'
 
 has "next names the Behind line" "$(join "$(cat "$N" 2>/dev/null)")" 'Behind: '
 has "fix names the Behind line" "$(join "$(cat "$F" 2>/dev/null)")" 'Behind: '
 has "spec names the Behind line" "$(join "$(cat "$P" 2>/dev/null)")" 'Behind: '
-has "spec writer prompt keeps the conditional up-to-date clause" "$(join "$(cat "$P" 2>/dev/null)")" 'it is up to date with <git.baseBranch>'
+# iteration 121 (#548): the writer's prompt is the template templates/prompts/spec-writer.md
+has "spec writer prompt keeps the conditional up-to-date clause" "$(join "$(cat templates/prompts/spec-writer.md 2>/dev/null)")" 'up to date with {base}'
 
 if [ "$fail" = 0 ]; then echo "OK: test-slot-behind"; fi
 exit "$fail"

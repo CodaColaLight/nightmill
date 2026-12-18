@@ -54,6 +54,7 @@ workflow.extra-round-not-finished	The extra review round did not finish: {reason
 workflow.withheld-guard	Auto-merge is not enabled: {guard}
 workflow.verdict-could-not-run	Stopped: verdict.sh could not run: {answer}
 workflow.pr-body-could-not-run	Stopped: pr-body.sh could not run: {answer}
+workflow.prompt-could-not-run	Stopped: prompt.sh could not run: {answer}
 workflow.resume-could-not-run	Stopped: resume.sh could not run: {answer}. Nothing was changed.
 workflow.tester-files-could-not-run	Stopped: tester-files.sh could not run: {answer}
 workflow.pairing-not-checked	Stopped: the pairing could not be checked: {reason}. Nothing was reviewed.

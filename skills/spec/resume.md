@@ -34,7 +34,7 @@ At **Spec**:
 | S1 | auto-merge as in step 4, only when its `autoMergeRequest` is empty and its body does not have `Auto-merge is not enabled`; step 5 with its watch; step 6 |
 | S2 | step 5; step 6 |
 | S4 | "The spec review" from step 1 (round 0, the full `review.maxFixRounds`), then steps 4 to 6 |
-| S5 | the writer with the resume paragraph of its prompt, the review, steps 4 to 6 |
+| S5 | the writer with the resume paragraph of its prompt (the prompt call's value `resume`: `committed` or `uncommitted`), the review, steps 4 to 6 |
 | S6 | the writer as today, the review, steps 4 to 6 |
 
 At **Spec review**:

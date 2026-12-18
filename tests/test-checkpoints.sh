@@ -75,6 +75,9 @@ readme=$(join "$(cat "$R" 2>/dev/null)")
 work=$(join "$(cat "$W" 2>/dev/null)")
 cp_raw=$(region "$N" '## The checkpoints' '## The tester')
 cp=$(join "$cp_raw")
+# iteration 121 (#548): the criterion paragraph and the implementer's prompt are templates; the skill names them
+tc=$(join "$(cat templates/prompts/tail-criterion.md 2>/dev/null)")
+ni=$(join "$(cat templates/prompts/next-implementer.md 2>/dev/null)")
 
 # next step 5: from '## 2. Implement the approved story', the first '5. ' line to the line before the first '6. ' line
 s5=''
@@ -95,22 +98,23 @@ fi
 s5=$(join "$s5")
 
 echo "== a checkpoint per criterion"
-has "next" "$next" 'This launch makes criterion <k> of <c> and no other'
+has "tail-criterion" "$tc" 'This launch makes criterion {k} of {c} and no other'
+has "next" "$next" '--tail tail-criterion'
 has "next" "$next" 'Tests not yet in a checkpoint of #<issue>'
 has "next" "$next" 'scripts/slot.sh" --run-check --slot <n>'
 has "next" "$next" 'git -C <slot path> push -u origin <branch>'
-has "next" "$next" 'run neither this stash push nor the pop below'
+has "tail-criterion" "$tc" 'run neither this stash push nor the pop below'
 has "next's tester's files" "$next_shared" 'The code review runs after the result of the last criterion launch'
 has "next's tester's files" "$next_shared" 'is not one of these rounds'
-has "checkpoints section" "$cp" 'This launch makes criterion <k> of <c> and no other'
-before "paragraph before the gate" "$cp" 'This launch makes criterion <k> of <c> and no other' 'point 5'
+has "checkpoints section" "$cp" '--tail tail-criterion'
+before "paragraph before the gate" "$cp" '--tail tail-criterion' 'point 5'
 before "gate before the push" "$cp" 'point 5' 'git -C <slot path> push -u origin <branch>'
-has "do this step 3 keeps the shared prompt" "$next" 'a message that names the story'
+has "do this step 3 keeps the shared prompt" "$ni" 'a message that names the story'
 
 echo "== stash entries are compared by their whole message"
 # The stash is shared by all worktrees: an entry of #1 must never be taken for one of #12.
 hasany "whole message compared" "$cp" 'whole message' 'message in full' 'equal to' 'equals' 'exactly the message' 'string equality'
-hasany "stash list is not matched by substring" "$cp" 'never a substring' 'not a substring' 'not by substring' 'not by a substring' 'no substring' 'ends with the message' 'end of the line'
+hasany "stash list is not matched by substring" "$cp $tc" 'never a substring' 'not a substring' 'not by substring' 'not by a substring' 'no substring' 'ends with the message' 'end of the line'
 lacks "no bare grep of the stash message" "$cp" 'grep "Tests not yet in a checkpoint of #<issue>"'
 lacks "no bare grep -F of the stash message" "$cp" "grep -F 'Tests not yet in a checkpoint of #<issue>'"
 hasany "recovery stashes only when no entry exists" "$next" 'only when no entry' 'only if no entry' 'only when there is no entry' 'second entry' 'no second entry'
@@ -216,22 +220,23 @@ fi
 s5=$(join "$s5")
 
 echo "== a checkpoint per criterion"
-has "next" "$next" 'This launch makes criterion <k> of <c> and no other'
+has "tail-criterion" "$tc" 'This launch makes criterion {k} of {c} and no other'
+has "next" "$next" '--tail tail-criterion'
 has "next" "$next" 'Tests not yet in a checkpoint of #<issue>'
 has "next" "$next" 'scripts/slot.sh" --run-check --slot <n>'
 has "next" "$next" 'git -C <slot path> push -u origin <branch>'
-has "next" "$next" 'run neither this stash push nor the pop below'
+has "tail-criterion" "$tc" 'run neither this stash push nor the pop below'
 has "next's tester's files" "$next_shared" 'The code review runs after the result of the last criterion launch'
 has "next's tester's files" "$next_shared" 'is not one of these rounds'
-has "checkpoints section" "$cp" 'This launch makes criterion <k> of <c> and no other'
-before "paragraph before the gate" "$cp" 'This launch makes criterion <k> of <c> and no other' 'point 5'
+has "checkpoints section" "$cp" '--tail tail-criterion'
+before "paragraph before the gate" "$cp" '--tail tail-criterion' 'point 5'
 before "gate before the push" "$cp" 'point 5' 'git -C <slot path> push -u origin <branch>'
-has "do this step 3 keeps the shared prompt" "$next" 'a message that names the story'
+has "do this step 3 keeps the shared prompt" "$ni" 'a message that names the story'
 
 echo "== stash entries are compared by their whole message"
 # The stash is shared by all worktrees: an entry of #1 must never be taken for one of #12.
 hasany "whole message compared" "$cp" 'whole message' 'message in full' 'equal to' 'equals' 'exactly the message' 'string equality'
-hasany "stash list is not matched by substring" "$cp" 'never a substring' 'not a substring' 'not by substring' 'not by a substring' 'no substring' 'ends with the message' 'end of the line'
+hasany "stash list is not matched by substring" "$cp $tc" 'never a substring' 'not a substring' 'not by substring' 'not by a substring' 'no substring' 'ends with the message' 'end of the line'
 lacks "no bare grep of the stash message" "$cp" 'grep "Tests not yet in a checkpoint of #<issue>"'
 lacks "no bare grep -F of the stash message" "$cp" "grep -F 'Tests not yet in a checkpoint of #<issue>'"
 hasany "recovery stashes only when no entry exists" "$next" 'only when no entry' 'only if no entry' 'only when there is no entry' 'second entry' 'no second entry'

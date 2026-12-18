@@ -135,8 +135,9 @@ differences (step 7 does not run: `/fix all` watches no pull request):
   bug's slot, so the red disputed test is never committed; in a single checkout without slots set those files aside
   with `git stash push --include-untracked -m "Tester files for #<issue>: <title>" -- <the paths>` before switching
   back to the base branch. Leave the status as it is (never set Ready), and say why in the report.
-  A `failed` fixer, each `Stopped:` line of "The tester" except a model or an effort that cannot be used, and a code review that
-  could not be had are skips of that bug too. A skip ends that bug only, and the run goes on: its slot stays held (see
+  A `failed` fixer, each `Stopped:` line of "The tester" except a model or an effort that cannot be used, a code review that
+  could not be had, and a prompt call that stops (**Prompt files**: its line, or the line of `workflow.prompt-could-not-run`)
+  are skips of that bug too; nothing is launched for it. A skip ends that bug only, and the run goes on: its slot stays held (see
   "Freeing the slot once the PR is open"), and the session reports `stopped` to it.
 - **The whole run stops** if the working tree is dirty at the start, `git` or `gh` fails on authentication
   or network, or the check is red on a clean base branch (that is not a bug fix: report it). It also stops on a model

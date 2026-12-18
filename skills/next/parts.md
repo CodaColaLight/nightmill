@@ -11,11 +11,12 @@ Without the section the story is one pull request and nothing here applies.
   `<git.featurePrefix><N>-p<k>-<slug>` (the same `<slug>` for every part) and its title
   `Iteration <N>, part <k> of <m>: <what> (#<issue>)`, `<what>` from the part line. The part line `<m>` is the
   **last part**, the one that closes the issue.
-- **The prompts** of the tester, the implementer and the code reviewer take as "the acceptance criteria" only those of
-  the part's `<list>`, verbatim, and add the line
-  `This run makes part <k> of <m> of the story: <what>. The other parts are not yours.` The result blocks have one
-  `Criteria` line per criterion of the part. A part whose list is `none` launches no tester; the implementer's prompt
-  then has the paragraph "The tester could test no acceptance criterion and wrote no test." as today.
+- **The prompts** of the tester (its three templates: the first launch, the dispute and the test findings), the
+  implementer and the code reviewer take as "the acceptance criteria" only those of the part's `<list>`, verbatim:
+  their prompt calls pass `--criteria <the part's list>` and `--tail tail-part` with the values `part` (`<k>`),
+  `parts` (`<m>`) and `what` (`<what>` of the part line). The result blocks have one `Criteria` line per criterion of
+  the part. A part whose list is `none` launches no tester; with no record of the tester's files, the implementer's
+  prompt then says that the tester wrote no test, as today.
 - **The pull request of a part that is not the last** (step 6) has the part title and, where the body of a story of
   one pull request has `Closes #<issue>`, the line `Part of #<issue> (part <k> of <m>).`; the lines under it are as
   today. Its title, body and commit messages hold no closing keyword (close, closes, closed, fix, fixes, fixed,

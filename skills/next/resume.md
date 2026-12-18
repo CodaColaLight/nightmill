@@ -49,8 +49,8 @@ A take that fails because the branch is checked out elsewhere stops with the tak
    a later subject of the same `<k>` replacing an earlier one. These are the earlier run's results per criterion. A
    criterion of the run that is met neither there nor by this run makes the run partial (steps 7 and 8), and at step 5
    the uncommitted tester files are its `unmet:` paths. Without such a subject the run resumes as today.
-3. **Where** is the `criterion` line: with one, the criterion launches go on from `<k'>`, with `not known (resumed
-   run)` for the tester's `Criteria` lines; then "The code review" from step 1 and steps 4 to 9. With `criterion -` the
+3. **Where** is the `criterion` line: with one, the criterion launches go on from `<k'>`, their prompt calls with
+   `tester-criteria not known (resumed run)` and `tests unknown` for the tester's `Criteria` lines; then "The code review" from step 1 and steps 4 to 9. With `criterion -` the
    run resumes at the code review as today.
 
 
@@ -67,7 +67,7 @@ A take that fails because the branch is checked out elsewhere stops with the tak
 
 From there they are guarded as today: nothing is checked before the first launch, the first check is rule 3's after
 the producer's first result, and no stop and no hand-over is added (in N1's check fix round neither). The code
-review's prompt gives `committed` and `not committed` from `--list` ("The code review", step 3). The record holds
+review's prompt call reads `committed` and `not committed` from `--list` itself ("The code review", step 3). The record holds
 files, not the tester's `Criteria` and `Failing` lines. Without slots `<slot path>` is the session's checkout, as
 everywhere in the file.
 
