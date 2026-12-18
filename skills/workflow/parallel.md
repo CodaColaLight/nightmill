@@ -31,11 +31,11 @@
   `not checked: unavailable` line once per run. Exit 1: say its `room: waiting` line, then run it again at once with
   the value of its `room: call again with` line (`--since <n>`; the script has paused), until another
   exit code; then count again before the start. Exit 3: start nothing and print
-  `Stopped: no room on this machine to start the <role, slot, manual check or check> after <w> min: <the details of its gave-up line>. Nothing was started.`
+  `line.sh workflow.no-room what=<role, slot, manual check or check> w=<w> details=<the details of its gave-up line>`
   The check itself commits, pushes, reverts, stops or releases nothing, and the board status stays. In `/next` and
   `/fix` the slot (taken or not), the branch and the files stay as they are; `/spec` does its clean-up of "The spec
   writer" step 5 (in a slot it frees the slot), as for its other `Stopped:` lines. Exit 2, or a script that cannot run: say once per run
-  `The room check failed: <its standard error on one line>; starting without it.` and start.
+  `line.sh workflow.room-check-failed error=<its standard error on one line>` and start.
   A `room: leftover process` line names a process an earlier run left behind (`scripts/strays.sh`): say it before
   that start, once per run for each process id, and go on; never stop it on your own: the maintainer decides,
   and a stop is a separate step, only when the maintainer asks for it by process id and confirms that id before it runs.
@@ -68,7 +68,7 @@ step, that is exactly:
    `<model>` the model passed in the Agent call (**Which model**); the gate records the launch with them. A value the
    result does not name is left out with its flag. When the result names no `tool_uses`, the gate still runs, without
    `--turns` (the launch is still recorded; the turns check is not made), and the skill says once per run
-   `the turns of a launch are not reported; limits.turnsPerRole is not checked`;
+   `line.sh workflow.turns-not-reported`;
 5. before every push, before every pull request is opened, and before every watch call of **Watching the checks**;
    where the session reports a step there (`pull-request`), the gate is that report's step call; for a watch call the
    step call is made by `scripts/watch-checks.sh` itself, first (**The watch call** in **CI and merging**), and the
@@ -81,7 +81,7 @@ step, that is exactly:
 
 - **0** (go): go on. `/fix all` takes `<k>` of the `gate: issues per run: <k>` line of its first gate call as part of
   its run limit: the smallest of `parallel.fixAllMaxBugs` (when not 0) and `<k>`.
-- **1** (the project is paused): stop the run with `Stopped: paused: <the gate's reason>. Nothing more was started.`
+- **1** (the project is paused): stop the run with `line.sh workflow.paused-stop reason=<the gate's reason>`
   No label, no comment, no status; the slot, branch and files stay as they are and the slot reports `stopped`. In
   `/fix all` it stops the whole run: no new start, no further step of any bug; agents already running are waited for
   and their results checked by that bug's rules.
@@ -89,7 +89,7 @@ step, that is exactly:
   a bug not yet started is listed as `not started` with the reason `paused: epic #<e> has the label paused`, a bug in
   flight stops where it is and is listed as `stopped` with that reason. The run goes on.
 - **2** (cannot check): as 1, with
-  `Stopped: the gate could not check the pause and the limits: <the reason>. Nothing more was started.` A gate that
+  `line.sh workflow.gate-cannot-check-reason reason=<the reason>` A gate that
   cannot run (a missing script, a shell error) is the same: a pause that cannot be read is never taken as no pause.
 - **3** (a limit is breached): the breach below for that issue. `/spec`, `/next` and `/fix <n>` then end the run; in
   `/fix all` it ends that bug only (a skip, with its slot held), and the run goes on.
@@ -99,10 +99,11 @@ step, that is exactly:
 1. One comment, `gh issue comment <n> --body-file <file>`, unless a comment of the agent's login
    (`gh api user --jq .login`) among the issue's comments (`gh issue view <n> --json comments`) already starts with
    `Stopped by a limit: ` and names the same config key:
-   `Stopped by a limit: <reason>. Labelled blocked; the board status (<status>) and the work (<the slot and branch | the branch | nothing>) are left as they are for the maintainer.`
+   `line.sh workflow.limit-comment reason=<reason> status=<status> work=<slot | branch | none>`
+   (with `s=<s>` and `branch=<branch>` for `slot`, `branch=<branch>` for `branch`)
 2. The label: `gh issue edit <n> --add-label blocked`; on failure print
-   `The label blocked could not be added: <the first line of gh's message>; /init creates it.` and go on.
-3. Stop: print `Stopped: limit: <reason>. Labelled blocked.`, report `stopped` to the slot when the run has one, and
+   `line.sh workflow.label-not-added message=<the first line of gh's message>` and go on.
+3. Stop: print `line.sh workflow.limit-stop reason=<reason>`, report `stopped` to the slot when the run has one, and
    end the issue's work as above.
 
 No status is set or added: the item stays at Spec, In progress or Review, the slot stays taken with its files, and
@@ -117,8 +118,8 @@ issue, from the ledger; `limits.turnsPerRole.<role>` the tool uses of one launch
 starts (in a driver step, `NIGHTMILL_ISSUES_LEFT` lowers it to what the driver run has left). A run on no issue
 (`/retro`, `/nightmill:triage`) passes `--started <seconds>` (its start, seconds since 1970) instead of `--issue`, and
 `limits.minutesPerIssue` then counts the whole minutes since that start; its exit 3 has no issue to comment on or
-label, so `/retro` only stops with `Stopped: limit: <reason>. Nothing more was filed.`
-`/nightmill:triage` stops with `Stopped: limit: <reason>. Nothing more was commented.`
+label, so `/retro` only stops with `line.sh workflow.limit-stop-filed reason=<reason>`
+`/nightmill:triage` stops with `line.sh workflow.limit-stop-commented reason=<reason>`
 
 **The step call** (#540). The bookkeeping of a step is one call,
 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/step.sh" --issue <n> [--slot <s> [--skill <skill> --role <role> --step <step>]] [--status "<status>" [--keep "<status>" | --again-after <seconds>]]`
@@ -136,4 +137,4 @@ stops at the first that fails; a failed report does not stop it. It never sets `
   and the `stopped` report (`slot.sh --report`) of the skill's other `Stopped:` lines. In `/fix all` 1 and 2 stop
   the whole run, and 4, 5 and 6 end that bug only, listed as `stopped` with the line's reason, as the gate's 4 does.
 - A call that cannot run, or a non-zero exit without a `Stopped:` line: as 2, with
-  `Stopped: the gate could not check the pause and the limits: <its standard error on one line>. Nothing more was started.`
+  `line.sh workflow.gate-cannot-check-error error=<its standard error on one line>`

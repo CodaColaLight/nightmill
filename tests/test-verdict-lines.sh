@@ -40,6 +40,8 @@ lacks() {
   case "$t" in *"$s"*) bad "$label: must not hold: $s" ;; esac
 }
 
+# iteration 120 (#547, decision 9): a line that left the skill is a record of scripts/lib/lines.txt; the skill names its key
+rec() { bash scripts/line.sh --list 2> /dev/null | awk -F'\t' -v k="$1" '$1 == k { print $2 }'; }
 has() {
   local label=$1 t=$2 s=$3
   [ -n "$t" ] || { bad "$label: text is empty"; return; }
@@ -190,8 +192,9 @@ has "next row N1" "$n1" "$nextw"
 has "next row N1" "$n1" 'gh pr comment'
 has "fix" "$fix" "nightmill guard: refused: "
 has "next" "$next" "nightmill guard: refused: "
-has "fix guard refusal" "$fix" "Auto-merge is not enabled: <the guard's line"
-has "next guard refusal" "$next" "Auto-merge is not enabled: <the guard's line"
+has "fix guard refusal" "$fix" 'line.sh workflow.withheld-guard'
+has "next guard refusal" "$next" 'line.sh workflow.withheld-guard'
+has "guard refusal record" "$(rec workflow.withheld-guard)" 'Auto-merge is not enabled: {guard}'
 has "workflow CI and merging" "$ci" 'its verdict line'
 has "workflow hard rules" "$hard" 'whose verdict'
 has "readme" "$readme" 'auto-merge of a pull request whose verdict'

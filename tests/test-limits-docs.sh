@@ -128,9 +128,14 @@ if [ ! -f "$wf" ]; then
 else
   # 'Stopped by a limit: ' starts the comment the driver looks for (scripts/drive.sh); tool_uses is the field of an
   # agent's result the skill passes as --turns
-  for w in 'scripts/gate.sh' 'Stopped by a limit: ' '--add-label blocked' 'tool_uses'; do
+  # iteration 120 (#547, decision 9): the comment's text is the record workflow.limit-comment of scripts/lib/lines.txt,
+  # and parallel.md names its key
+  for w in 'scripts/gate.sh' 'line.sh workflow.limit-comment' '--add-label blocked' 'tool_uses'; do
     grep -qF -- "$w" "$wf" || fail "skills/workflow/parallel.md: does not contain '$w'"
   done
+  lrec=$(bash "$root/scripts/line.sh" --list 2> /dev/null | awk -F'\t' '$1 == "workflow.limit-comment" { print $2 }')
+  case "$lrec" in 'Stopped by a limit: '*) ;; *) false ;; esac \
+    || fail "scripts/lib/lines.txt: the record workflow.limit-comment does not begin the comment with 'Stopped by a limit: '"
 fi
 # iteration 107 (#534): the gate call after a launch passes the model and the usage the harness reports, and a launch whose
 # result names no tool_uses is still recorded

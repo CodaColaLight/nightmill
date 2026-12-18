@@ -8,9 +8,9 @@ findings format, the rounds and the pairing rule are in **Findings and fix round
    (`bash "${CLAUDE_PLUGIN_ROOT}/scripts/validate-config.sh" --base`, run in the project's checkout: the configuration on
    the base branch, **The configuration** in the `workflow` skill; a stop of that rule is exit 2). When it reports a line
    on `roles.codeReviewer.model` with the text `ranks below`, stop with
-   `Stopped: the codeReviewer ranks below the <producer>: <the text of that line>. Nothing was reviewed; the status of #<issue> is In progress and the slot is taken.`
+   `line.sh shared.code-reviewer-ranks-below producer=<producer> text=<the text of that line> issue=<issue>`
    (the line may name the other producer, then name it). When the validator cannot run (exit code 2, missing
-   script), stop with `Stopped: the pairing could not be checked: <the reason>. Nothing was reviewed.` A reviewer
+   script), stop with `line.sh workflow.pairing-not-checked reason=<the reason>` A reviewer
    model that is not in `models.ranking` is only a warning of the validator and does not stop the run.
 2. **Count and launch.** Count the agents as for the <producer>. Then check the room on the machine
    (**Parallel work** in the `workflow` skill). One Agent call: `subagent_type`
@@ -105,7 +105,7 @@ findings format, the rounds and the pairing rule are in **Findings and fix round
      an existing file outside `<tester files>` stays unchanged. Every file the tester revised or created is recorded by
      rule 1 with `--round <k>`. Its `Answers` lines come one per test finding, in their order.
      When their number differs from the number of test findings sent (a missing or an extra line), the result is failed:
-     stop with `Stopped: the tester returned failed: <the reason>`, the reason naming both counts, as rule 5 stops
+     stop with `line.sh shared.tester-failed-count reason=<the reason>`, the reason naming both counts, as rule 5 stops
      (status In progress, slot taken; commit, push and revert nothing). A model that cannot be used stops with the line
      of **Agent roles and models** for `tester`, and an effort that cannot be used with the effort line of **Which
      effort** for `tester`, adding that the status of #<issue> is In progress and the slot is taken.
@@ -125,7 +125,7 @@ findings format, the rounds and the pairing rule are in **Findings and fix round
    message, || fixer: message of one bug,]] once the
    pull request is open [[implementer: (steps 6 || fixer: (step 6); in "Batch mode" only]] to [[implementer: 8).
    || fixer: the `PR` cell of the final table.]] No valid block, or an error: stop with
-   `Stopped: the code review could not be had: <the reason>. Nothing was opened.` [[implementer: || fixer: In "Batch
+   `line.sh shared.code-review-not-had reason=<the reason>` [[implementer: || fixer: In "Batch
    mode" this is a stop of
    that bug, handled like a `failed` <producer> (skipped), except for a model or an effort that cannot be used, which ends the run. A
    `Stopped:` line of the tester's launch for test findings is a skip of that bug in the same way; "Commit what exists"
@@ -203,7 +203,7 @@ findings format, the rounds and the pairing rule are in **Findings and fix round
    dialogs of that paragraph follow, as **Asking the maintainer** in the `workflow` skill says, their record on the
    pull request. [[implementer: A run resumed at an open pull request (row N1) that finds
    blocking findings open in its body says
-   `PR #<pr> has blocking review findings still open (see its Review section), so auto-merge is off; this run did not hold the review and proposes no extra round.` || fixer:]]
+   `line.sh workflow.resumed-findings-open pr=<pr>` || fixer:]]
    After an extra round the section also has `- Extra rounds used: 1 of 1, accepted by the maintainer` and the
    `fixed in the extra round:` lines, as the `workflow` skill gives them.
 

@@ -70,7 +70,10 @@ for name in workflow spec next fix story check; do
   grep -qxF -- "$want" "$f" || fail "skills/$name/SKILL.md: allowed-tools is not exactly the line $wantname (the base configuration's rules$([ "$wantname" = allowed_ask ] && echo ', then AskUserQuestion and Bash(printenv NIGHTMILL_RUN_STARTED)'))"
   if grep -F '!`cat .claude/nightmill.json' "$f" >/dev/null; then fail "skills/$name/SKILL.md: still injects the working tree's config with cat"; fi
 done
-need skills/workflow/SKILL.md 'git remote set-head origin --auto'
+need skills/workflow/SKILL.md 'line.sh workflow.origin-head-not-set'
+# iteration 120 (#547, decision 9): the stop is the record workflow.origin-head-not-set of scripts/lib/lines.txt
+ohrec=$(bash scripts/line.sh --list 2> /dev/null | awk -F'\t' '$1 == "workflow.origin-head-not-set" { print $2 }')
+case "$ohrec" in *'git remote set-head origin --auto'*) ;; *) fail "scripts/lib/lines.txt: the record workflow.origin-head-not-set does not say: git remote set-head origin --auto" ;; esac
 need skills/workflow/SKILL.md 'git show origin/<git.baseBranch>:.claude/nightmill.json'
 need skills/spec/SKILL.md 'validate-config.sh" --base'
 # iteration 112 (#539): the pairing check of /next and /fix is in the code review, one file both read

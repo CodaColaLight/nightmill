@@ -171,6 +171,7 @@ add bash test-decision-dialogs.sh
 add bash test-evals.sh
 add bash test-fake-gh.sh
 add bash test-fix-pick.sh
+add bash test-fixed-lines.sh
 add bash test-gh-bounded.sh
 add bash test-gh-call-keeps-caller-tmp.sh
 add bash test-gh-timeout-case9-diagnostics.sh
@@ -280,11 +281,11 @@ map scripts/lib/baseconfig.sh smoke-pr-body.sh,test-baseconfig-pathconv.sh,smoke
 map scripts/lib/json.awk smoke-json.sh,smoke-resume.sh
 map scripts/lib/json.sh smoke-json.sh,smoke-slot.sh,smoke-status.sh,smoke-dashboard.sh,smoke-panel.sh,test-json-bom.sh,test-json-speed.sh,smoke-history.sh,test-baseconfig-pathconv.sh,smoke-resume.sh
 map scripts/lib/ledger.sh smoke-history.sh
-map scripts/lib/lines.* smoke-line.sh,test-lines-today.sh
+map scripts/lib/lines.* smoke-line.sh,test-lines-today.sh,test-fixed-lines.sh
 map scripts/lib/load.sh smoke-load.sh,smoke-room.sh,smoke-control.sh,test-lib-load.sh
 map scripts/lib/retro.awk smoke-retro.sh,smoke-status.sh,smoke-drive.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
 map scripts/lib/strays.awk smoke-strays.sh,smoke-room.sh,smoke-status.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh
-map scripts/line.* smoke-line.sh,test-lines-today.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh
+map scripts/line.* smoke-line.sh,test-lines-today.sh,test-fixed-lines.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh
 map scripts/load.* smoke-load.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
 map scripts/models.* smoke-models.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
 map scripts/new-worktree.* test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-slot-low-defects.sh,smoke-new-worktree.sh,test-script-help.sh,test-gh-bounded.sh
@@ -310,7 +311,7 @@ map scripts/tester-files.* smoke-pr-body.sh,smoke-tester-files.sh,smoke-verdict.
 map scripts/validate-config.* smoke-validate.sh,smoke-models.sh,test-lint-pipefail.sh,test-json-bom.sh,test-script-modes.sh,test-mktemp-template.sh,test-board-listing.sh,test-script-help.sh,test-gh-bounded.sh
 map scripts/verdict.* smoke-pr-body.sh,smoke-verdict.sh,test-verdict-lines.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh
 map scripts/watch-checks.* smoke-watch-checks.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
-map skills/* test-script-modes.sh,test-watch-checks.sh,test-guard-rules.sh,claude plugin validate,claude plugin test,smoke-flow.sh
+map skills/* test-fixed-lines.sh,test-script-modes.sh,test-watch-checks.sh,test-guard-rules.sh,claude plugin validate,claude plugin test,smoke-flow.sh
 map skills/bug/* test-bug-skill.sh,test-skill-config-fallback.sh,test-decision-dialogs.sh
 map skills/check/* smoke-check.sh
 map skills/fix/* test-fix-pick.sh,test-watch-checks.sh,test-manual-check-line.sh,test-rebase-conflict.sh,test-claim.sh,test-slot-behind.sh,test-verdict-lines.sh,test-decision-dialogs.sh,test-step-calls.sh,smoke-flow.sh,test-pick-calls.sh,test-tester-files-calls.sh,test-pr-body-calls.sh
@@ -338,7 +339,7 @@ map tests/fixtures/drive/* smoke-drive.sh
 map tests/fixtures/flow/* smoke-flow.sh
 map tests/fixtures/gate/* smoke-gate.sh,smoke-history.sh
 map tests/fixtures/history/* smoke-history.sh
-map tests/fixtures/lines/* test-lines-today.sh
+map tests/fixtures/lines/* test-lines-today.sh,test-fixed-lines.sh
 map tests/fixtures/panel/* smoke-panel.sh
 map tests/fixtures/pick/* smoke-pick.sh
 map tests/fixtures/pr-body/* smoke-pr-body.sh

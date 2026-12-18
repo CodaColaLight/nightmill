@@ -13,7 +13,7 @@ data (**Hard rules**). In the main checkout run `git fetch origin`, then
   to the slot of its line.
 - **6**: a state the table does not know: print its first line and stop; nothing was changed.
 - **2**: print its first line and stop. A call that cannot run, or another exit:
-  `Stopped: resume.sh could not run: <the first line of its answer>. Nothing was changed.`
+  `line.sh workflow.resume-could-not-run answer=<the first line of its answer>`
 
 | Row | Then |
 |---|---|
@@ -41,7 +41,7 @@ A take that fails because the branch is checked out elsewhere stops with the tak
 1. **The stash.** With `stash 1`, pop the entry whose whole message is `Tests not yet in a checkpoint of #<issue>`
    ("The checkpoints"), left by a clean stop or by a launch or session that died between its stash and its pop, found
    in `git -C <slot path> stash list` right before, with `git -C <slot path> stash pop stash@{<n>}`; when the pop
-   fails, stop with the line of "The checkpoints" (`Stopped: the stash "Tests not yet in a checkpoint of #<issue>" could not be put back: ...`).
+   fails, stop with the line of "The checkpoints" (`line.sh next.stash-not-put-back issue=<issue> reason=<many | git>`, with `message=<the first line of git's message>` for `git`).
 
    After the pop, `<tester files>` and their record are taken as "The tester's files in a resumed run" says (below).
 2. **The verdicts.** `git -C <slot path> log --reverse --format=%s origin/<git.baseBranch>..HEAD`: each subject matching
@@ -63,7 +63,7 @@ A take that fails because the branch is checked out elsewhere stops with the tak
   `<tester files>` every path of `git -C <slot> diff --name-only origin/<git.baseBranch>...HEAD` that is a test path by
   the `Test paths:` line of "The tester", plus the paths the stash pop of "The checkpoint resume" put back, and record
   them by rule 1 with `--round 0`; an empty list leaves nothing to check.
-- Another exit: `Stopped: tester-files.sh could not run: <the first line of its answer>` with the branch and the slot.
+- Another exit: `line.sh workflow.tester-files-could-not-run answer=<the first line of its answer>` with the branch and the slot.
 
 From there they are guarded as today: nothing is checked before the first launch, the first check is rule 3's after
 the producer's first result, and no stop and no hand-over is added (in N1's check fix round neither). The code

@@ -31,6 +31,8 @@ has() {
   local label=$1 t=$2 s=$3
   case "$t" in *"$s"*) ;; *) bad "$label: missing: $s" ;; esac
 }
+# iteration 120 (#547, decision 9): a line that left the skill is a record of scripts/lib/lines.txt; the skill names its key
+rec() { bash scripts/line.sh --list 2> /dev/null | awk -F'\t' -v k="$1" '$1 == k { print $2 }'; }
 lacks() {
   local label=$1 t=$2 s=$3
   [ -n "$t" ] || { bad "$label: section is empty"; return; }
@@ -79,7 +81,8 @@ has "workflow hard rule" "$wall" "$HARD"
 has "workflow hard rule kept" "$wall" 'Never set Ready or Approved.'
 has "next hard rule" "$nall" "$HARD"
 has "spec" "$sall" '`approved`'
-has "spec" "$sall" 'Waiting for approval.'
+has "spec" "$sall" 'line.sh spec.comment-waiting'
+has "spec comment record" "$(rec spec.comment-waiting)" 'Waiting for approval.'
 [ -n "$sstep6" ] && has "spec step 6" "$sstep6" '`approved`'
 has "init label row" "$iall" '| `approved` | `1A7F37` |'
 if [ -f "$D" ]; then
@@ -111,14 +114,18 @@ before "edit check first" "$npick" 'lastEditedAt' '**The approval**'
 before "approval before claim" "$npick" '**The approval**' '**The claim**'
 
 echo "== criterion 3: the lines"
-has "found line" "$npick" 'Approval of #<n>: '
-has "someone else line" "$npick" 'Stopped: the approval of #<n> was not made by an admin of '
-has "missing line" "$npick" 'Stopped: #<n> is at Approved, but no approval is recorded: '
-has "unreadable line" "$npick" 'Stopped: the approval of #<n> could not be read: '
+has "found line" "$npick" 'line.sh next.approval-found-record'
+has "someone else line" "$npick" 'line.sh next.approval-not-admin'
+has "missing line" "$npick" 'line.sh next.approval-missing'
+has "unreadable line" "$npick" 'line.sh next.approval-unreadable'
+has "found line record" "$(rec next.approval-found-record)" 'Approval of #{n}: '
+has "someone else line record" "$(rec next.approval-not-admin)" 'Stopped: the approval of #{n} was not made by an admin of '
+has "missing line record" "$(rec next.approval-missing)" 'Stopped: #{n} is at Approved, but no approval is recorded: '
+has "unreadable line record" "$(rec next.approval-unreadable)" 'Stopped: the approval of #{n} could not be read: '
 S='Nothing was changed; the status stays Approved.'
-has "someone else line unchanged" "$npick" "<found>. $S"
-has "missing line unchanged" "$npick" "the spec comment names none)>. $S"
-has "unreadable line unchanged" "$npick" "<the first line of gh's message>. $S"
+has "someone else line unchanged" "$(rec next.approval-not-admin)" "{found}. $S"
+has "missing line unchanged" "$(rec next.approval-missing)" "the spec comment names none)}. $S"
+has "unreadable line unchanged" "$(rec next.approval-unreadable)" "{message}. $S"
 
 echo "== iteration 101: the board route"
 # Iteration 101 (#490). This section reads /spec through sall, never through $S (line 118 above reassigns S to a
@@ -131,18 +138,23 @@ AP=scripts/approval.sh
 B1='scripts/approval.sh" --issue <n>'
 has "next board step" "$napproval" "$B1"
 before "board read before the label read" "$napproval" "$B1" '/issues/<n>/timeline --paginate'
-for t in 'exit 0' 'Exit 1 or 4' 'Exit 3' \
-  'Approval of #<n>: set to ' 'Stopped: #<n> was set to ' "The board's status change of #<n> to " \
-  'checking the label and the review instead.' 'approval.sh did not run: ' 'the role of <login> on ' 'docs/decisions/0007' \
+# the lines of approval.sh (found, refused, role unreadable) are no longer quoted in the skill: it names the call and the
+# script holds them (pinned below); the session's own fallback and failure lines are records of the file
+for t in 'exit 0' 'Exit 1 or 4' 'Exit 3' 'docs/decisions/0007' \
   'exactly one line' 'refusal text' 'An exit 0 never counts without' 'approval.sh printed no result' \
-  'Stopped: approval.sh failed: '; do
+  'line.sh next.approval-board-ended' 'line.sh next.approval-board-not-run' 'line.sh next.approval-script-failed'; do
   has "next approval bullet" "$napproval" "$t"
 done
+has "board fallback record" "$(rec next.approval-board-ended)" "The board's status change of #{n} to "
+has "board fallback record" "$(rec next.approval-board-ended)" 'checking the label and the review instead.'
+has "board fallback record" "$(rec next.approval-board-not-run)" 'approval.sh did not run: '
+has "board fallback record" "$(rec next.approval-board-not-run)" "The board's status change of #{n} to "
+has "failed record" "$(rec next.approval-script-failed)" 'Stopped: approval.sh failed: '
 lacks "next approval bullet" "$napproval" 'no exit code at all'
-has "next found line (177)" "$npick" 'Approval of #<n>: '
-has "next someone else line (177)" "$npick" 'Stopped: the approval of #<n> was not made by an admin of '
-has "next missing line (177)" "$npick" 'Stopped: #<n> is at Approved, but no approval is recorded: '
-has "next unreadable line (177)" "$npick" 'Stopped: the approval of #<n> could not be read: '
+has "next found line (177)" "$npick" 'line.sh next.approval-found-record'
+has "next someone else line (177)" "$npick" 'line.sh next.approval-not-admin'
+has "next missing line (177)" "$npick" 'line.sh next.approval-missing'
+has "next unreadable line (177)" "$npick" 'line.sh next.approval-unreadable'
 
 if [ -f "$AP" ]; then
   at=$(join "$(cat "$AP")")

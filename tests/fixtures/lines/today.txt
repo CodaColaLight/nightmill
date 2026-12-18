@@ -575,6 +575,15 @@ arg work=branch
 arg branch=feat/120-widgets
 want The extra review round did not finish: the push was rejected: ! [rejected] (fetch first). PR #34 stays as it was opened, with auto-merge off; the branch feat/120-widgets keeps the round's work, not pushed.
 
+key workflow.extra-round-not-finished
+from skills/workflow/findings.md
+text The extra review round did not finish: <the reason>. PR #<pr> stays as it was opened, with auto-merge off; <the slot <s> | the branch <branch>>
+part the round's work is pushed
+arg reason=gh pr edit failed: HTTP 502
+arg pr=34
+arg work=pushed
+want The extra review round did not finish: gh pr edit failed: HTTP 502. PR #34 stays as it was opened, with auto-merge off; the round's work is pushed.
+
 key next.body-edited
 from skills/next/SKILL.md
 text Stopped: the body of #<issue> was edited after the spec comment (<lastEditedAt>). Nothing was changed; the status stays Approved.

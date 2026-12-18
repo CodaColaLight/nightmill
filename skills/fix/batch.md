@@ -11,8 +11,8 @@ differences (step 7 does not run: `/fix all` watches no pull request):
 - **It proposes no extra round.** It asks nothing, so it proposes no extra round (**When the rounds are used up** in
   the `workflow` skill). The final table's `PR` cell of a pull request whose last review has a blocking finding names
   the case instead of `auto-merge off: <why>` (the columns and their order do not change):
-  `#<pr>, auto-merge off: blocking review findings are still open, fixable: a revision is the next step` or
-  `#<pr>, auto-merge off: blocking review findings are still open, a decision is needed: <file>:<line> (<the reason>)`
+  `line.sh fix.table-cell-fixable pr=<pr>` or
+  `line.sh fix.table-cell-decision pr=<pr> file=<file> line=<line> reason=<the reason>`
   (several joined by `; `).
 
 - **In parallel, one slot per bug.** The session holds four lists: **waiting** (in order), **in flight** (bug, slot,
@@ -85,7 +85,7 @@ differences (step 7 does not run: `/fix all` watches no pull request):
   `parallel.fixAllMaxBugs`, read from the configuration once at the start of the run: the most bugs one run starts; 0,
   absent or `null` is no limit. It is used when it is a JSON number written as a whole number from 0 without sign,
   fraction or exponent; any other value (`-1`, `2.5`, `"3"`, `true`) stops the run before anything is started with
-  `Stopped: parallel.fixAllMaxBugs must be a whole number of at least 0 (0: no limit), got <the value as JSON>. Nothing was started.`
+  `line.sh fix.fix-all-max-bugs value=<the value as JSON>`
   A limit that cannot be read is never taken as no limit. A bug counts when its take succeeds (or, without slots, when
   its step 3 begins); a bug skipped as `needs a story` before a take does not count. With the limit reached no new
   start happens: bugs in flight finish, and every bug still waiting (also one that became Ready later) is listed as not
@@ -105,7 +105,7 @@ differences (step 7 does not run: `/fix all` watches no pull request):
   `origin/<git.baseBranch>`, not on top of the previous fix, and nothing waits for a merge. If a bug's PR changes a
   file an earlier PR of this run changed, say so in its PR as a comment, not in the body (the session types no line of
   the body, step 6): right after `gh pr create`,
-  `gh pr comment <pr> --body "overlaps #<N>, will conflict until that merges"`.
+  `gh pr comment <pr> --body "<the line>"`, the line of `line.sh fix.overlap-comment n=<N>`.
 - **Freeing the slot once the PR is open.** Right after step 6 (PR open, status Review read back, auto-merge decided)
   and its `done` report, free the bug's slot only when all of these hold, checked in this order:
   1. no agent of this bug is running (every Agent call of the bug has returned);
@@ -129,8 +129,8 @@ differences (step 7 does not run: `/fix all` watches no pull request):
   For a bug skipped at the tester, commit nothing: the tester's files stay uncommitted in the bug's slot; in a single
   checkout without slots set them aside with
   `git stash push --include-untracked -m "Tester files for #<issue>: <title>" -- <tester files>` before switching
-  back to the base branch. The stops `Stopped: the fixer changed the tester's tests: ...` and
-  `Stopped: the fixer returned failed: nothing committed and the dispute is still open: ...` are skips of that bug too,
+  back to the base branch. The stops `line.sh shared.producer-changed-tests producer=fixer paths=<paths>` and
+  `line.sh shared.producer-dispute-open producer=fixer disputes=<disputes>` are skips of that bug too,
   like a `failed` fixer, and "Commit what exists" does not apply to them: the round's work stays uncommitted in the
   bug's slot, so the red disputed test is never committed; in a single checkout without slots set those files aside
   with `git stash push --include-untracked -m "Tester files for #<issue>: <title>" -- <the paths>` before switching
@@ -159,8 +159,8 @@ differences (step 7 does not run: `/fix all` watches no pull request):
   |---|---|---|---|---|---|
   | #<n> <title> | pull request | #<pr>, auto-merge on | <s> freed | <the fixer's Cause line> | check green; manual check done |
   | #<n> <title> | pull request | #<pr>, auto-merge off: <why> | <s> held: <the check of decision 2 that failed> | <Cause> | <...> |
-  | #<n> <title> | pull request | #<pr>, auto-merge off: blocking review findings are still open, fixable: a revision is the next step | <s> freed | <Cause> | <...> |
-  | #<n> <title> | pull request | #<pr>, auto-merge off: blocking review findings are still open, a decision is needed: <file>:<line> (<the reason>) | <s> freed | <Cause> | <...> |
+  | #<n> <title> | pull request | <the line of line.sh fix.table-cell-fixable pr=<pr>> | <s> freed | <Cause> | <...> |
+  | #<n> <title> | pull request | <the line of line.sh fix.table-cell-decision pr=<pr> file=<file> line=<line> reason=<the reason>> | <s> freed | <Cause> | <...> |
   | #<n> <title> | skipped | - | <s> held: uncommitted files | not reproduced: <the reason> | - |
   | #<n> <title> | skipped | - | <s> held: local commits, not pushed | <why it was skipped> | <...> |
   | #<n> <title> | skipped | - | - | needs a story | - |

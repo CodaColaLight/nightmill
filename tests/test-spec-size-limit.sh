@@ -31,6 +31,8 @@ need() {
   done
 }
 
+# iteration 120 (#547, decision 9): a line that left the skill is a record of scripts/lib/lines.txt; the skill names its key
+rec() { bash scripts/line.sh --list 2> /dev/null | awk -F'\t' -v k="$1" '$1 == k { print $2 }'; }
 SCHEMA=schema/nightmill.schema.json
 EXAMPLE=templates/nightmill.example.json
 SPEC=skills/spec/SKILL.md
@@ -102,7 +104,8 @@ fi
 # Criterion 3: a spec that cannot fit: the writer's result lines /spec parses, the comment line it looks for on the
 # issue and the command that posts it
 step split
-need 3 "$SPEC" 'Result: split' 'Split:' 'Split proposed for #<issue>:' 'gh issue comment <issue> --body-file'
+need 3 "$SPEC" 'Result: split' 'Split:' 'line.sh spec.split-comment-opening' 'gh issue comment <issue> --body-file'
+case "$(rec spec.split-comment-opening)" in *'Split proposed for #{issue}:'*) ;; *) miss 3 "[${CASE}] the record spec.split-comment-opening of scripts/lib/lines.txt does not say: Split proposed for #{issue}:" ;; esac
 
 # Criterion 4: the spec template names what does not belong in a spec
 step template

@@ -31,6 +31,8 @@ before() {
   [ "$oa" -lt "$ob" ] || bad "$label: '$a' is not before '$b'"
 }
 
+# iteration 120 (#547, decision 9): a line that left the skill is a record of scripts/lib/lines.txt; the skill names its key
+rec() { bash scripts/line.sh --list 2> /dev/null | awk -F'\t' -v k="$1" '$1 == k { print $2 }'; }
 has() {
   local label=$1 t=$2 s=$3
   case "$t" in *"$s"*) ;; *) bad "$label: missing: $s" ;; esac
@@ -121,13 +123,15 @@ lacks "readme" "$readme" '26 + 25 × worktrees.slots'
 case "$readme" in *'22 + 22 × worktrees.slots'*) bad "readme still has 22 + 22 × worktrees.slots" ;; esac
 
 echo "== comment and label"
-has "comment" "$rule" 'Stopped by a rebase conflict: rebasing <branch> on origin/<git.baseBranch> conflicts in <files>.'
+has "comment" "$rule" 'line.sh workflow.rebase-conflict-comment'
+has "comment record" "$(rec workflow.rebase-conflict-comment)" 'Stopped by a rebase conflict: rebasing {branch} on origin/{base} conflicts in {files}.'
 has "comment" "$rule" 'gh issue comment <issue> --body-file -'
 has "label" "$rule" 'gh issue edit <issue> --add-label blocked'
 before "comment before label" "$rule" 'gh issue comment <issue> --body-file -' 'gh issue edit <issue> --add-label blocked'
 
 echo "== auto-merge withheld"
-has "withheld" "$rule" 'Auto-merge is not enabled: rebasing <branch> on origin/<git.baseBranch> conflicts in <files>;'
+has "withheld" "$rule" 'line.sh workflow.rebase-conflict-draft'
+has "withheld record" "$(rec workflow.rebase-conflict-draft)" 'Auto-merge is not enabled: rebasing {branch} on origin/{base} conflicts in {files};'
 has "withheld" "$rule" 'No auto-merge step runs for the draft'
 if [ -z "$rule_raw" ]; then
   bad "no gh pr merge: the rule section is empty"

@@ -6,6 +6,13 @@ allowed-tools: Bash(git symbolic-ref -q --short refs/remotes/origin/HEAD *), Bas
 
 # The nightmill workflow
 
+**Fixed lines.** `line.sh <key> <name>=<value>...` stands for
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/line.sh" <key> '<name>=<value>'...` (each argument in single quotes, a `'` in a
+value written `'\''`): print, post or pass on the lines it prints unchanged, byte for byte. When it exits other than 0,
+stop with the line it printed, or, when it printed none, with
+`Stopped: line.sh could not run: <the first line of its answer, or "exit <c>">`, as for the skill's other `Stopped:`
+lines.
+
 Project configuration on the base branch (`origin/HEAD:.claude/nightmill.json`; the first line names the base ref; see **The configuration** below):
 
 !`git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null || git for-each-ref --count=1 --format="NO origin/HEAD, but %(refname)" refs/remotes/origin; MSYS_NO_PATHCONV=1 git show origin/HEAD:.claude/nightmill.json 2>/dev/null || echo "NO BASE CONFIG: read .claude/nightmill.json of the working tree (cat .claude/nightmill.json); without it, run /nightmill:init first"`
@@ -21,17 +28,17 @@ being changed (#111): a pull request's change to `.claude/nightmill.json` govern
 rule, the same for the skills and the scripts (`scripts/lib/baseconfig.*`): (1) the base ref is `origin/HEAD`, local
 repository state no pull request can change; its first line above names it (`origin/<X>`). (2) A line
 `NO origin/HEAD, but refs/remotes/origin/...` means the repository has a branch of origin but no `origin/HEAD`: stop
-with `Stopped: origin/HEAD is not set, so the base branch's configuration cannot be found; run git remote set-head origin --auto once. Nothing was changed.`
+with `line.sh workflow.origin-head-not-set`
 Without any branch of origin (no `origin`, never fetched), only the `NO BASE CONFIG` line is shown: read the working
 tree's file (`cat .claude/nightmill.json`) and say once
 `nightmill: no branch of origin is known; the configuration is read from the working tree.` (3) When `origin/HEAD`
 is named but the `NO BASE CONFIG` line follows (the base has no config yet, before the `/init` pull request merged):
 read the working tree's file and say once
 `nightmill: origin/HEAD has no .claude/nightmill.json; the configuration is read from the working tree.` A
-configuration that is not valid JSON stops with `Stopped: the configuration on <ref> is not valid JSON: <the reason>. Nothing was changed.`
+configuration that is not valid JSON stops with `line.sh workflow.config-not-json ref=<ref> reason=<the reason>`
 (4) When `git.baseBranch` (`<B>`, default `main`) of that configuration is not `<X>`, the configuration is
 `git show origin/<git.baseBranch>:.claude/nightmill.json` instead; when that fails, stop with
-`Stopped: origin/<B> has no .claude/nightmill.json (git.baseBranch of the configuration on origin/HEAD). Nothing was changed.`
+`line.sh workflow.no-base-config base=<B>`
 `git.baseBranch` of that second file is not followed. (5) Nothing is fetched for it: a change takes effect once it is
 on `origin/<git.baseBranch>` here, after it merged and was fetched; an uncommitted edit, or one on another branch, does
 not govern a run. A skill never takes a value from the working tree's file except in the fallbacks of (2) and (3). The

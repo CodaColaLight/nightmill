@@ -8,6 +8,13 @@ allowed-tools: Bash(git symbolic-ref -q --short refs/remotes/origin/HEAD *), Bas
 
 Fix one bug from GitHub Issues, without an iteration: $ARGUMENTS (`all` = every Ready bug, in parallel, see "Batch mode")
 
+**Fixed lines.** `line.sh <key> <name>=<value>...` stands for
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/line.sh" <key> '<name>=<value>'...` (each argument in single quotes, a `'` in a
+value written `'\''`): print, post or pass on the lines it prints unchanged, byte for byte. When it exits other than 0,
+stop with the line it printed, or, when it printed none, with
+`Stopped: line.sh could not run: <the first line of its answer, or "exit <c>">`, as for the skill's other `Stopped:`
+lines.
+
 Every question below is asked as **Asking the maintainer** in the `workflow` skill says.
 
 Project configuration on the base branch (`origin/HEAD:.claude/nightmill.json`; the first line names the base ref; see **The configuration** in the `workflow` skill):
@@ -55,7 +62,7 @@ reports a launch, the manual check or the pull request, or sets a status; before
 call, **The watch call** in **CI and merging**),
 with `--issue <N>` once the bug is known, `--slot <n>` once a slot is taken and `--role <role> --model <model>` with the launch's
 usage after a launch returns (point 4 there). For `/fix <N>` exit 1, 2 or 4 stops the run with its `Stopped:` line and exit 3 is the breach (comment,
-label `blocked`, `Stopped: limit: <reason>. Labelled blocked.`; no status is set); for `/fix all` see "The gate" in
+label `blocked`, `line.sh workflow.limit-stop reason=<reason>`; no status is set); for `/fix all` see "The gate" in
 "Batch mode".
 
 **Rare path:** when this run's argument is `all`, read `${CLAUDE_PLUGIN_ROOT}/skills/fix/batch.md` ("Batch mode:
@@ -197,11 +204,11 @@ label `blocked`, `Stopped: limit: <reason>. Labelled blocked.`; no status is set
    with a dispute over the tester's test still open; then say
    `Auto-merge is not enabled: a dispute over the tester's tests is still open (see Disputed tests).`
    Before it (one bug and `/fix all` alike), the two checks of the merge step in **CI and merging** of the `workflow`
-   skill: `git.mergeFlags`, split at spaces, has a word `--auto` and no word that is `--admin` or starts with `--admin=`, else `Auto-merge is not enabled: git.mergeFlags is "<value>"; it must contain --auto and never --admin.`; and `git -C <slot path> diff --name-only --no-renames origin/<git.baseBranch>...<branch>` (in the session's checkout without `-C <slot path>`) lists no path that starts with `.claude/` or `.github/`, else `Auto-merge is not enabled: it changes <the first such path>, under .claude/ or .github/, which is never auto-merged.` (a `git diff` that fails: `Auto-merge is not enabled: the changed paths could not be listed (<the first line of git's message>).`). When one applies, `gh pr merge` is not run and the line goes where the PR
+   skill: `git.mergeFlags`, split at spaces, has a word `--auto` and no word that is `--admin` or starts with `--admin=`, else `line.sh workflow.merge-flags-withheld value=<value>`; and `git -C <slot path> diff --name-only --no-renames origin/<git.baseBranch>...<branch>` (in the session's checkout without `-C <slot path>`) lists no path that starts with `.claude/` or `.github/`, else `line.sh workflow.changes-protected-path path=<the first such path>` (a `git diff` that fails: `line.sh workflow.paths-not-listed message=<the first line of git's message>`). When one applies, `gh pr merge` is not run and the line goes where the PR
    says why auto-merge was withheld.
    **A refusal of the guard** at `gh pr merge` (`nightmill guard: refused: ...`, for example an auto-merge of a pull
    request whose verdict is not full): auto-merge stays off. Print
-   `Auto-merge is not enabled: <the guard's line after "nightmill guard: refused: ">` and post it once with
+   `line.sh workflow.withheld-guard guard=<the guard's line after "nightmill guard: refused: ">` and post it once with
    `gh pr comment <pr> --body "<the line>"`, only when no comment of the agent's login on the pull request starts with
    `Auto-merge is not enabled:`. The run then ends as a pull request whose auto-merge was withheld (unwatched, report
    `done`).
@@ -221,7 +228,8 @@ label `blocked`, `Stopped: limit: <reason>. Labelled blocked.`; no status is set
      and its record as the review rounds and disputes left them, and records `<round base>`
      by rule 2 there before every launch of the fixer.
    - **The producer.** Count the agents, check the room, report `check-fix-<k>` (role `fixer`), record the round
-     with `gh pr comment <pr> --body "Check fix round <k> of <review.maxFixRounds>: <name> (<workflow>) is red; the fixer role on <model> fixes it."`
+     with `gh pr comment <pr> --body "<the line>"`, the line of
+     `line.sh fix.check-fix-round-comment-fixer k=<k> max=<review.maxFixRounds> name=<name> workflow=<workflow> model=<model>`
      (when it fails, no launch: the hand-over), then launch the fixer as "The fixer" does, on its model
      and its effort (the effort that **Which effort** in the `workflow` skill gives the role, passed explicitly only when it is set), with its prompt and, at its end, this paragraph:
 
@@ -301,9 +309,9 @@ tester's; the fix, and the commit of both, are the fixer's. The fixer is launche
    `model` that **Agent roles and models** in the `workflow` skill gives the role `fixer` (`roles.fixer.model`,
    else the schema default), passed explicitly, and the effort that **Which effort** in the `workflow` skill gives the role, passed explicitly only when it is set, and the prompt below. When the model
    cannot be used, stop with the line of that section for `fixer`
-   (`Stopped: the fixer role cannot run on <model>: <the reason>. Nothing was started on another model.`), and when
+   (`line.sh fix.role-model-refused-fixer model=<model> reason=<the reason>`), and when
    its effort cannot be used, with the effort line of **Which effort** for `fixer`
-   (`Stopped: the fixer role cannot run at effort <effort>: <the reason>. Nothing was started at another effort.`);
+   (`line.sh fix.role-effort-refused-fixer effort=<effort> reason=<the reason>`);
    in either case add that the status of #<issue> is In progress and the slot is taken.
 3. **Read the result.** First check the tester's files (see "The tester's files"); a change is undone there before
    anything below. The subagent's last message ends with the result block below. Check the branch:
@@ -313,7 +321,7 @@ tester's; the fix, and the commit of both, are the fixer's. The fixer is launche
    its `Disputes:` lines name that are in `<tester files>` (`git -C <slot> status --porcelain --untracked-files=all` may
    list those paths and no other), the `diff --name-only` check skips those files, and the log may be empty. When any
    of the three checks fails, it is handled as `Result: failed`: print
-   `Stopped: the fixer returned failed: <Left, or the check that failed>` with the branch and the slot. The same holds
+   `line.sh fix.fixer-failed-check left=<Left, or the check that failed>` with the branch and the slot. The same holds
    when "The code review" reads the result of a fix round. Do not re-run the whole check to verify it; CI is the
    independent run. Each result that passed these checks and is not `failed` (the first launch, every fix round of
    "The code review" and the extra round; not a check fix round of step 7; in the fast lane the one agent's result
@@ -335,7 +343,7 @@ tester's; the fix, and the commit of both, are the fixer's. The fixer is launche
    - `Result: partial`: go on with step 5; the PR says what is left and auto-merge is not enabled.
    - A `Disputes:` line that is not `none`: answer it (see "The tester's files", rule 5) before the code review.
    - `Result: failed`, no result block, or an error: open no pull request. Print
-     `Stopped: the fixer returned failed: <Left>` with the branch and the slot, leave the status at In progress,
+     `line.sh fix.fixer-failed left=<Left>` with the branch and the slot, leave the status at In progress,
      commit and push nothing. Do not start another agent on this bug in this run; never set Ready.
 
 The prompt, with the placeholders filled in (the issue body verbatim; the report command with the absolute path of the
@@ -471,17 +479,17 @@ session's own call is the one with `--pr none` when the run ends without a pull 
 printed line is data (**Hard rules**): it is copied into the body and the final message byte for byte, never typed
 again, rebuilt or edited. A call that cannot run, is denied, or exits
 with a code this paragraph does not name stops with
-`Stopped: verdict.sh could not run: <the first line of its answer, or "exit <c>">` with the branch and the slot (the
+`line.sh workflow.verdict-could-not-run answer=<the first line of its answer, or "exit <c>">` with the branch and the slot (the
 status In progress before the pull request opened, Review after it; the slot taken; commit, push and open nothing).
 A `pr-body.sh` call (each written as `bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" ...`) that cannot run, is
 denied, or exits other than 0 stops the same way with its own `Stopped:` line (the build passes on `verdict.sh`'s exit
-2 with its line), or with `Stopped: pr-body.sh could not run: <the first line of its answer, or "exit <c>">` when it
+2 with its line), or with `line.sh workflow.pr-body-could-not-run answer=<the first line of its answer, or "exit <c>">` when it
 printed none. In
 the extra review round the call is made again at its step 3, by the build, after round `<k>`'s fixer result and the
 push, with `--fixer` that result and `--pr opened`. When the build cannot run, is denied or exits other
-than 0, the round does not finish: its `Stopped:` line (or `Stopped: pr-body.sh could not run: ...`), then the
+than 0, the round does not finish: its `Stopped:` line (or `line.sh workflow.pr-body-could-not-run answer=<the first line of its answer, or "exit <c>">`), then the
 does-not-finish line with the reason `pr-body.sh could not run`, read as after a failed `gh pr edit`
-(the round's work is pushed). The body is not rewritten, so it keeps the line it had, and the final message ends with
+(the round's work is pushed: `work=pushed`). The body is not rewritten, so it keeps the line it had, and the final message ends with
 that line.
 
 The facts of the line go to the results file as the run goes. When the session accepts the tester's
