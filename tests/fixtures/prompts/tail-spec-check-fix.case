@@ -1,0 +1,16 @@
+template tail-spec-check-fix
+from skills/spec/SKILL.md
+text spec file exists; change only what the failing check needs
+text The pull request #
+text is open and its check
+text ) is red (check fix round
+text ). The end of its job's log (at most 200 lines):
+text Fix the cause in the spec file and run the check; do not commit, the session commits. The local check may skip the step that failed in CI (it runs what the machine can run); say so under Left when it did. If the failure is not caused by this change (the base branch, the CI runner, a flaky check), change nothing and return `failed` with the reason under Left.
+value pr 44
+value check-name smoke-linux
+value workflow CI
+value k 1
+value max-rounds 2
+value log npm ERR! test failed
+value log   1) export writes a file
+value log Error: ENOENT: no such file or directory, open 'out/widgets.json'

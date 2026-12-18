@@ -1976,6 +1976,11 @@ echo "== fixed lines come from one place (iteration 120, #547)"
 # reads the workflow or shared folders; the cases at its end break each rule once on a copy
 bash tests/test-fixed-lines.sh "$PWD" || fail=1
 
+echo "== every prompt template carries the data rule (iteration 121, #548)"
+# the three rules of tests/test-prompt-templates.sh: prompt.sh --check passes, every main template has a line that begins with
+# the data rule, and its rendering holds that line; the cases at its end break each rule once on a copy
+bash tests/test-prompt-templates.sh "$PWD" || fail=1
+
 echo "== /spec works in a slot"
 # Iteration 80 (#204): /spec takes a slot, reports its steps with skill spec, and frees the slot with --abandon.
 # Each pin is searched in the file with newlines made spaces and runs of spaces made one.
@@ -2072,7 +2077,9 @@ else
     case "$pr_b" in *"$t"*) ;; *) echo "FAIL: skills/workflow/stories-and-bugs.md: the bullet with 'only the last one says' lacks: $t"; fail=1 ;; esac
   done
 fi
-pr_need skills/init/SKILL.md '15 rules' 'the fifteen scripts of nightmill'
+pr_need skills/init/SKILL.md '16 rules' 'the sixteen scripts of nightmill'
+# iteration 121 (#548): the sixteenth script, prompt; the old counts are gone
+case "$(pr_flat skills/init/SKILL.md)" in *'15 rules'*|*'the fifteen scripts of nightmill'*) echo "FAIL: skills/init/SKILL.md still says 15 rules or the fifteen scripts of nightmill"; fail=1 ;; esac
 case "$(pr_flat skills/init/SKILL.md)" in *'`parts`'*|*' parts,'*|*', parts'*|*' parts '*) ;; *) echo "FAIL: skills/init/SKILL.md does not name parts in group D"; fail=1 ;; esac
 case "$(pr_flat skills/init/SKILL.md)" in *'`approval`'*|*' approval,'*|*', approval'*|*' approval '*) ;; *) echo "FAIL: skills/init/SKILL.md does not name approval in group D"; fail=1 ;; esac
 case "$(pr_flat skills/init/SKILL.md)" in *'`step`'*|*' step,'*|*', step'*|*' step '*) ;; *) echo "FAIL: skills/init/SKILL.md does not name step in group D"; fail=1 ;; esac
@@ -2083,7 +2090,9 @@ case "$(pr_flat skills/init/SKILL.md)" in *'`tester-files`'*|*' tester-files,'*|
 case "$(pr_flat skills/init/SKILL.md)" in *'`verdict`'*|*' verdict,'*|*', verdict'*|*' verdict '*) ;; *) echo "FAIL: skills/init/SKILL.md does not name verdict in group D"; fail=1 ;; esac
 case "$(pr_flat skills/init/SKILL.md)" in *'`pr-body`'*|*' pr-body,'*|*', pr-body'*|*' pr-body '*) ;; *) echo "FAIL: skills/init/SKILL.md does not name pr-body in group D"; fail=1 ;; esac
 case "$(pr_flat skills/init/SKILL.md)" in *'`line`'*|*' line,'*|*', line'*|*' line '*) ;; *) echo "FAIL: skills/init/SKILL.md does not name line in group D"; fail=1 ;; esac
-pr_need README.md '**Fifteen scripts**'
+case "$(pr_flat skills/init/SKILL.md)" in *'`prompt`'*) ;; *) echo "FAIL: skills/init/SKILL.md does not name prompt in group D"; fail=1 ;; esac
+pr_need README.md '**Sixteen scripts**'
+case "$(pr_flat README.md)" in *'**Fifteen scripts**'*) echo "FAIL: README.md still says **Fifteen scripts**"; fail=1 ;; esac
 [ -f docs/decisions/0005-a-story-in-several-pull-requests.md ] || { echo "FAIL: docs/decisions/0005-a-story-in-several-pull-requests.md does not exist"; fail=1; }
 for f in scripts/parts.sh scripts/lib/parts.awk tests/smoke-parts.sh; do
   [ -f "$f" ] || { echo "FAIL: $f does not exist"; fail=1; }

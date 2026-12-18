@@ -1,0 +1,11 @@
+template tail-change
+from skills/shared/code-review.md
+role implementer
+text The change, as `git diff
+value range origin/main...feat/12-export
+value change diff --git a/src/export.sh b/src/export.sh
+value change --- a/src/export.sh
+value change +++ b/src/export.sh
+value change @@ -1 +1 @@
+value change -old
+value change +new

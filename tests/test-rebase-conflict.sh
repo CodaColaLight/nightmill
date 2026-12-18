@@ -108,8 +108,10 @@ echo "== abort allowed"
 init=$(join "$(cat "$I")"); readme=$(join "$(cat "$R")")
 has "init" "$init" 'Bash(git rebase --abort)'
 has "init" "$init" 'Bash(git -C <S> rebase --abort)'
-has "init" "$init" '35 + 20 × worktrees.slots'
-has "readme" "$readme" '35 + 20 × worktrees.slots'
+has "init" "$init" '36 + 20 × worktrees.slots'
+has "readme" "$readme" '36 + 20 × worktrees.slots'
+lacks "init" "$init" '35 + 20 × worktrees.slots'
+lacks "readme" "$readme" '35 + 20 × worktrees.slots'
 lacks "init" "$init" '34 + 20 × worktrees.slots'
 lacks "readme" "$readme" '34 + 20 × worktrees.slots'
 lacks "init" "$init" '33 + 20 × worktrees.slots'

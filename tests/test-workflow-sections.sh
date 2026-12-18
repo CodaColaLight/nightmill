@@ -57,9 +57,11 @@ headings_of() {
 }
 
 # opens <file> <name>: a line of the file starts (after spaces and an optional "- " or "<digits>. ") with **<name>** or **<name>.**
+# awk reads to the end: an early exit would close the pipe on tr, and with pipefail tr's SIGPIPE on a file larger than
+# the pipe buffer would make a found name fail under load
 opens() {
-  tr -d '\r' < "$1" | N=$2 awk '{ sub(/^[[:space:]]*(- |[0-9]+\. )?/, ""); n = ENVIRON["N"]
-    if (index($0, "**" n "**") == 1 || index($0, "**" n ".**") == 1) { f = 1; exit } } END { exit f ? 0 : 1 }'
+  tr -d '\r' < "$1" | N=$2 awk 'f { next } { sub(/^[[:space:]]*(- |[0-9]+\. )?/, ""); n = ENVIRON["N"]
+    if (index($0, "**" n "**") == 1 || index($0, "**" n ".**") == 1) f = 1 } END { exit f ? 0 : 1 }'
 }
 
 # cites_of <file>: every name the file cites of the workflow skill, one per line (the citation pattern of the spec)

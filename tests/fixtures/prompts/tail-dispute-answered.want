@@ -1,0 +1,5 @@
+The tester has answered the dispute:
+writes_file_on_export: revised: it now stubs the network
+lists_every_widget: stands: it already covers a full widget list
+A revised test is in its file, uncommitted; a test that stands is unchanged. Make them pass without changing them, run
+the check, commit. If you still believe a test is wrong, report it under Disputes again.

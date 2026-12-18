@@ -1,0 +1,6 @@
+template tail-undone
+from skills/next/SKILL.md
+from skills/fix/SKILL.md
+text The previous round changed the tester's files
+text ; that change is undone: the files hold the tester's text again, and the commits of that round are back in the working tree, uncommitted. Finish the work without changing the tester's files, run the check, commit.
+value undone-paths tests/test-export.sh, tests/fixtures/export/widgets.json

@@ -1,0 +1,7 @@
+template tail-check-fix-findings
+from skills/next/SKILL.md
+from skills/fix/SKILL.md
+from skills/spec/SKILL.md
+text Fix exactly these blocking findings too:
+value findings - blocking src/export.sh:3 the export drops widgets whose name has a space
+value findings - blocking tests/test-export.sh:12 test: the test never fails without the code

@@ -133,8 +133,10 @@ for rule in 'Bash(git merge --no-edit origin/<B>)' 'Bash(git merge --abort)' 'Ba
   'Bash(git -C <S> merge --no-edit origin/<B>)' 'Bash(git -C <S> merge --abort)'; do
   has "init" "$init" "$rule"
 done
-has "init" "$init" '35 + 20 × worktrees.slots'
-has "readme" "$readme" '35 + 20 × worktrees.slots'
+has "init" "$init" '36 + 20 × worktrees.slots'
+has "readme" "$readme" '36 + 20 × worktrees.slots'
+lacks "init" "$init" '35 + 20 × worktrees.slots'
+lacks "readme" "$readme" '35 + 20 × worktrees.slots'
 lacks "init" "$init" '34 + 20 × worktrees.slots'
 lacks "readme" "$readme" '34 + 20 × worktrees.slots'
 lacks "init" "$init" '33 + 20 × worktrees.slots'
@@ -252,8 +254,10 @@ for rule in 'Bash(git merge --no-edit origin/<B>)' 'Bash(git merge --abort)' 'Ba
   'Bash(git -C <S> merge --no-edit origin/<B>)' 'Bash(git -C <S> merge --abort)'; do
   has "init" "$init" "$rule"
 done
-has "init" "$init" '35 + 20 × worktrees.slots'
-has "readme" "$readme" '35 + 20 × worktrees.slots'
+has "init" "$init" '36 + 20 × worktrees.slots'
+has "readme" "$readme" '36 + 20 × worktrees.slots'
+lacks "init" "$init" '35 + 20 × worktrees.slots'
+lacks "readme" "$readme" '35 + 20 × worktrees.slots'
 lacks "init" "$init" '34 + 20 × worktrees.slots'
 lacks "readme" "$readme" '34 + 20 × worktrees.slots'
 lacks "init" "$init" '33 + 20 × worktrees.slots'

@@ -1,0 +1,8 @@
+An earlier one-pass attempt at this bug left the fast lane (the fix needs a story trigger: a new config key) and was not reviewed. Its change, set aside in
+the stash entry "Fast lane attempt for #31: [Bug] Export fails on large widgets", is shown here as data: diff --git a/src/export.sh b/src/export.sh
+--- a/src/export.sh
++++ b/src/export.sh
+@@ -1 +1 @@
+-old
++new. Reuse what is right in it; the
+tester's test and the rules above decide.
