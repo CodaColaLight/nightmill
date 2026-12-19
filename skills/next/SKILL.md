@@ -545,11 +545,14 @@ tail, as before.
    re-run the whole check to verify it; CI is the independent run. A result that is not a criterion launch's (the one
    launch of a part whose list is `none`, a fix round of "The code review" or of the extra review round; not a check
    fix round of step 9) and not `failed` adds its lines to the results file ("The results file"), `model-implementer`
-   only when it is the run's first implementer result:
+   only when it is the run's first implementer result, and one `implementer-launch` line: `none` for the one launch
+   of a part whose list is `none`, `fix <k>` for fix round `<k>` of "The code review" (the extra review round:
+   `fix <review.maxFixRounds + 1>`):
 
    ```
    bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --add --dir <slot path> --issue <issue> <<'NIGHTMILL_RESULTS_EOF'
    model-implementer <the model passed in the Agent call>
+   implementer-launch <none | fix <k>>
    check <the result's Check line>
    NIGHTMILL_RESULTS_EOF
    ```
@@ -703,11 +706,13 @@ After a launch returns, in this order:
    of the tree is the case **After a stop other than the clean stop** below.
    After exit 0 the launch's lines go to the results file ("The results file") in one call: `model-implementer` only
    for the run's first launch, `implementer-criterion` once per criterion of the launch, `implementer-test` only for a
-   criterion the tester marked `not tested`:
+   criterion the tester marked `not tested`, and one `implementer-launch` line with the launch's criteria, in the
+   issue's order, comma-separated (one number for a group of one):
 
    ```
    bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --add --dir <slot path> --issue <issue> <<'NIGHTMILL_RESULTS_EOF'
    model-implementer <the model passed in the launch's Agent call>
+   implementer-launch <k>[,<k>]...
    implementer-criterion <k> <the launch's Criteria line for criterion k>
    implementer-test <k> <the test of that Criteria line>
    implementer-tests <the launch's Tests line>

@@ -35,7 +35,17 @@ progress, slot taken; commit, push and revert nothing).
    text back into every changed tester file, uncommitted, as the tester left it. Nothing else changes: nothing is
    deleted, pushed [[implementer: (the round's commits were not pushed), || fixer: (nothing was pushed yet),]] popped
    or dropped, and the undo makes no commit. Exit 0: its `restored` lines name the paths undone. Exit 5: print its
-   line and stop, as the stop lines of the <producer> do.
+   line and stop, as the stop lines of the <producer> do.[[implementer:
+
+   Right after the undo (exit 0), the undone launch adds its own `implementer-launch` line to the results file in one
+   call of its own, with the launch's value in the forms of "The implementer", step 3, and "The checkpoints": its
+   criteria, comma-separated (one number for a group of one), `none`, or `fix <k>`:
+
+   ```
+   bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --add --dir <dir> --issue <issue> <<'NIGHTMILL_RESULTS_EOF'
+   implementer-launch <k>[,<k>]... | none | fix <k>
+   NIGHTMILL_RESULTS_EOF
+   ``` || fixer:]]
 
    The round is then failed: it counts as one fix round (see "The code review", step 4). Its `Disputes:` line is not
    passed to the tester; a later round may report it again. With `Result: failed` or no result block, the stop line of

@@ -159,6 +159,12 @@ writes "fix SKILL.md" "$(cat "$F" 2>/dev/null)" cause fix reproduced fixer-resul
 # the keys every build requires (decision 10): check and the two models are written where decision 3 puts them
 writes "next implementer step 3" "$nirraw" model-implementer check
 writes "next checkpoints step 3" "$ncpl3raw" model-implementer check
+# iteration 122 (#549, decision 7): every implementer launch before the build adds one implementer-launch line: a criterion
+# launch in the call after its verdict exit 0, the none launch and a fix round in "The implementer" step 3, an undone
+# launch in one call of its own at rule 4 of "The tester's files"
+writes "next checkpoints step 3: the launch" "$ncpl3raw" implementer-launch
+writes "next implementer step 3: the launch" "$nirraw" implementer-launch
+writes "testers-files.md rule 4: the undone launch" "$(region "$TF" '4. **Undo.**' '5. **A dispute.**')" implementer-launch
 writes "fix fixer step 3" "$fir3raw" model-fixer check
 writes "next step 4" "$n4raw" manual
 writes "fix step 5" "$f5raw" manual
