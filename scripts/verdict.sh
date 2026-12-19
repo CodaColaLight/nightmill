@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
 # scripts/verdict.sh - the lines the guard reads, from code (nightmill, iteration 118, #545). The rules and the texts are
-# in docs/specs/iteration-118-checkpoint-lines.md (decisions 1 to 6 and 9).
+# in docs/specs/iteration-118-checkpoint-lines.md (decisions 1 to 6 and 9); --checkpoints in
+# docs/specs/iteration-122-fewer-implementer-launches.md (decision 4).
 #
 #   verdict.sh --checkpoint --dir <dir> --issue <n> --iteration <N> --criterion <k> --of <c> --text <text> --base <round base> --result complete|partial
+#   verdict.sh --checkpoints --dir <dir> --issue <n> --iteration <N> --of <c> --base <round base> --result complete|partial|failed
+#              # the group on standard input, one "<k> <text>" line per criterion
 #   verdict.sh --criteria --dir <dir> --iteration <N> --of <c> [--part <p> --parts <m> --list <k,k,...|none>] [--head <ref>]
 #   verdict.sh --verdict --reproduced yes|no --fixer complete|partial|failed|none --pr opened|none
 #   verdict.sh -h | --help        # print the usage line on standard output and exit 0, in any position
 #
 # --checkpoint checks a criterion launch's checkpoint against the rules of "The checkpoints" (decision 3) and prints
-# pass<TAB><hash> (or pass<TAB>none), or fail<TAB><rule> and the stop line. --criteria prints the Criteria met line of a
+# pass<TAB><hash> (or pass<TAB>none), or fail<TAB><rule> and the stop line. --checkpoints checks the checkpoints of a
+# launch of 2 to 6 criteria, one commit per criterion in ascending order, and prints pass<TAB><the criteria with a
+# checkpoint | none><TAB><HEAD's hash | none>, or fail<TAB><rule> and the stop line. --criteria prints the Criteria met line of a
 # story's branch (decision 4). --verdict prints the Verdict line of a bug (decision 5).
 # Exit: 0 done or pass; 1 a rule of --checkpoint failed; 2 a usage error (standard error), facts that cannot occur, or a
 # stop that could not read. Every line goes to standard output, but the usage error.
@@ -21,7 +26,7 @@ export LC_ALL
 # git status may refresh the index; a read must not write it
 GIT_OPTIONAL_LOCKS=0
 export GIT_OPTIONAL_LOCKS
-usage_text="usage: verdict.sh --checkpoint --dir <dir> --issue <n> --iteration <N> --criterion <k> --of <c> --text <text> --base <round base> --result complete|partial | --criteria --dir <dir> --iteration <N> --of <c> [--part <p> --parts <m> --list <k,k,...|none>] [--head <ref>] | --verdict --reproduced yes|no --fixer complete|partial|failed|none --pr opened|none"
+usage_text="usage: verdict.sh --checkpoint --dir <dir> --issue <n> --iteration <N> --criterion <k> --of <c> --text <text> --base <round base> --result complete|partial | --checkpoints --dir <dir> --issue <n> --iteration <N> --of <c> --base <round base> --result complete|partial|failed | --criteria --dir <dir> --iteration <N> --of <c> [--part <p> --parts <m> --list <k,k,...|none>] [--head <ref>] | --verdict --reproduced yes|no --fixer complete|partial|failed|none --pr opened|none"
 for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
 
 usage() { echo "$usage_text" >&2; exit 2; }
@@ -42,7 +47,7 @@ part=""; parts=""; list=""; head=""; repro=""; fixer=""; pr=""
 seen=" "
 while [ $# -gt 0 ]; do
   case "$1" in
-    --checkpoint|--criteria|--verdict)
+    --checkpoint|--checkpoints|--criteria|--verdict)
       [ -z "$mode" ] || usage
       mode=${1#--} ;;
     --dir|--issue|--iteration|--criterion|--of|--text|--base|--result|--part|--parts|--list|--head|--reproduced|--fixer|--pr)
@@ -62,7 +67,7 @@ while [ $# -gt 0 ]; do
           case "$v" in ' '*|*' '|*'  '*) usage ;; esac
           text=$v ;;
         --base) [[ $v =~ $re_base40 ]] || [[ $v =~ $re_base64 ]] || usage; base=$v ;;
-        --result) case "$v" in complete|partial) result=$v ;; *) usage ;; esac ;;
+        --result) case "$v" in complete|partial|failed) result=$v ;; *) usage ;; esac ;;
         --part) case "$v" in [1-9]) part=$v ;; *) usage ;; esac ;;
         --parts) case "$v" in [2-9]) parts=$v ;; *) usage ;; esac ;;
         --list) { [ "$v" = none ] || [[ $v =~ $re_list ]]; } || usage; list=$v ;;
@@ -97,7 +102,27 @@ case "$mode" in
   checkpoint)
     only --dir --issue --iteration --criterion --of --text --base --result
     for f in --dir --issue --iteration --criterion --of --text --base --result; do has "$f" || usage; done
+    [ "$result" != failed ] || usage
     [ "$((10#$crit))" -le "$((10#$of))" ] || usage ;;
+  checkpoints)
+    only --dir --issue --iteration --of --base --result
+    for f in --dir --issue --iteration --of --base --result; do has "$f" || usage; done
+    # the group (decision 4): 2 to 6 lines "<k> <text>", <k> ascending and at most --of, <text> of the --text form
+    gks=(); gtexts=(); prev=0
+    while IFS= read -r line || [ -n "$line" ]; do
+      line=${line%$'\r'}
+      [ "${#gks[@]}" -lt 6 ] || usage
+      case "$line" in *' '*) ;; *) usage ;; esac
+      k=${line%% *}; t=${line#* }
+      [[ $k =~ $re_num4 ]] || usage
+      [[ $t =~ $re_text ]] || usage
+      case "$t" in ' '*|*' '|*'  '*) usage ;; esac
+      k=$((10#$k))
+      [ "$k" -gt "$prev" ] && [ "$k" -le "$((10#$of))" ] || usage
+      prev=$k
+      gks+=("$k"); gtexts+=("$t")
+    done
+    [ "${#gks[@]}" -ge 2 ] || usage ;;
   criteria)
     only --dir --iteration --of --part --parts --list --head
     for f in --dir --iteration --of; do has "$f" || usage; done
@@ -225,7 +250,7 @@ if [ "$mode" = criteria ]; then
   exit 0
 fi
 
-# --- --checkpoint (decision 3) ---
+# --- --checkpoint (decision 3) and --checkpoints (iteration 122, decision 4) ---
 # the record of the tester's files
 bash "$(dirname "${BASH_SOURCE[0]}")/tester-files.sh" --list --dir "$dir" --issue "$issue" \
   > "$work/list" 2> "$work/list.e" < /dev/null
@@ -245,8 +270,8 @@ while IFS= read -r line || [ -n "$line" ]; do
   tester+=("${p%%"$TAB"*}")
 done < "$work/list"
 
-# rule 1, commits: the subjects since the round base, in git log's order
-G log --format=%s "$base..HEAD"
+# rule 1, commits: the subjects since the round base, in git log's order (--checkpoints: oldest first)
+if [ "$mode" = checkpoints ]; then G log --reverse --format=%s "$base..HEAD"; else G log --format=%s "$base..HEAD"; fi
 [ "$G_RC" = 0 ] || git_failed log
 subjects=()
 while IFS= read -r line || [ -n "$line" ]; do
@@ -265,58 +290,114 @@ detail_subjects() {
 }
 fail_rule() { # fail_rule <rule> <detail>
   printf 'fail\t%s\n' "$1"
-  printf 'Stopped: the implementer returned failed: its commits are not the checkpoint of criterion %s: %s\n' "$crit" "$2"
+  if [ "$mode" = checkpoints ]; then
+    local ks="" k
+    for k in "${gks[@]}"; do ks="${ks:+$ks, }$k"; done
+    printf 'Stopped: the implementer returned failed: its commits are not the checkpoints of criteria %s: %s\n' "$ks" "$2"
+  else
+    printf 'Stopped: the implementer returned failed: its commits are not the checkpoint of criterion %s: %s\n' "$crit" "$2"
+  fi
   exit 1
 }
 
-if [ "$n" -gt 1 ] || { [ "$n" = 0 ] && [ "$result" = complete ]; }; then
-  detail_subjects
-  fail_rule commits "$DETAIL"
-fi
-
-# rule 2, message
-if [ "$n" = 1 ]; then
-  if [ "$result" = complete ]; then
-    want="Iteration $iter: criterion $crit of $of: $text (#$issue)"
-  else
-    want="Iteration $iter: criterion $crit of $of not met: $text (#$issue)"
+if [ "$mode" = checkpoints ]; then
+  # each subject: the met or the not-met message of a criterion of the group (sk, sm), or foreign (sk 0)
+  sk=(); sm=(); foreign=""; last=0; order=ok; nmet=0
+  i=0
+  while [ "$i" -lt "$n" ]; do
+    s=${subjects[$i]}
+    k=0; m=""
+    j=0
+    while [ "$j" -lt "${#gks[@]}" ]; do
+      gk=${gks[$j]}; gt=${gtexts[$j]}
+      if [ "$s" = "Iteration $((10#$iter)): criterion $gk of $((10#$of)): $gt (#$issue)" ]; then k=$gk; m=met; break; fi
+      if [ "$s" = "Iteration $((10#$iter)): criterion $gk of $((10#$of)) not met: $gt (#$issue)" ]; then k=$gk; m=not; break; fi
+      j=$((j + 1))
+    done
+    if [ "$k" = 0 ]; then
+      foreign=1
+    else
+      [ "$k" -gt "$last" ] || order=bad
+      last=$k
+      [ "$m" = met ] && nmet=$((nmet + 1))
+      sk+=("$k"); sm+=("$m")
+    fi
+    i=$((i + 1))
+  done
+  g1=${#gks[@]}
+  # rule 1, commits: at most one subject per criterion, ascending; complete: one met subject per criterion
+  if [ "$n" -gt "$g1" ] || [ "$order" = bad ] ||
+     { [ "$result" = complete ] && { [ "$n" != "$g1" ] || [ "${#sk[@]}" != "$nmet" ]; }; }; then
+    detail_subjects
+    fail_rule commits "$DETAIL"
   fi
-  if [ "${subjects[0]}" != "$want" ]; then
+  # rule 2, message
+  if [ -n "$foreign" ]; then
     detail_subjects
     fail_rule message "$DETAIL"
   fi
+else
+  if [ "$n" -gt 1 ] || { [ "$n" = 0 ] && [ "$result" = complete ]; }; then
+    detail_subjects
+    fail_rule commits "$DETAIL"
+  fi
+
+  # rule 2, message
+  if [ "$n" = 1 ]; then
+    if [ "$result" = complete ]; then
+      want="Iteration $iter: criterion $crit of $of: $text (#$issue)"
+    else
+      want="Iteration $iter: criterion $crit of $of not met: $text (#$issue)"
+    fi
+    if [ "${subjects[0]}" != "$want" ]; then
+      detail_subjects
+      fail_rule message "$DETAIL"
+    fi
+  fi
 fi
 
-# rule 3, tree: every path of the status is a tester file
-G status --porcelain=v1 -z --untracked-files=all
-[ "$G_RC" = 0 ] || git_failed status
-others=""
-is_tester() {
-  local t
-  for t in ${tester[@]+"${tester[@]}"}; do [ "$t" != "$1" ] || return 0; done
-  return 1
-}
-note_path() {
-  local p=${1//$'\r'/}
-  is_tester "$p" && return 0
-  clean "$p"
-  others="${others:+$others, }$CLEAN"
-}
-second=""
-while IFS= read -r -d '' entry; do
-  if [ -n "$second" ]; then
-    second=""
-    note_path "$entry"
-    continue
-  fi
-  [ -n "$entry" ] || continue
-  xy=${entry:0:2}
-  note_path "${entry:3}"
-  case "$xy" in R*|C*|?R|?C) second=1 ;; esac
-done < "$work/o"
-[ -z "$others" ] || fail_rule tree "its tree has other files: $others"
+# rule 3, tree: every path of the status is a tester file (--checkpoints: not for a failed launch)
+if [ "$result" != failed ]; then
+  G status --porcelain=v1 -z --untracked-files=all
+  [ "$G_RC" = 0 ] || git_failed status
+  others=""
+  is_tester() {
+    local t
+    for t in ${tester[@]+"${tester[@]}"}; do [ "$t" != "$1" ] || return 0; done
+    return 1
+  }
+  note_path() {
+    local p=${1//$'\r'/}
+    is_tester "$p" && return 0
+    clean "$p"
+    others="${others:+$others, }$CLEAN"
+  }
+  second=""
+  while IFS= read -r -d '' entry; do
+    if [ -n "$second" ]; then
+      second=""
+      note_path "$entry"
+      continue
+    fi
+    [ -n "$entry" ] || continue
+    xy=${entry:0:2}
+    note_path "${entry:3}"
+    case "$xy" in R*|C*|?R|?C) second=1 ;; esac
+  done < "$work/o"
+  [ -z "$others" ] || fail_rule tree "its tree has other files: $others"
+fi
 
-if [ "$n" = 1 ]; then
+if [ "$mode" = checkpoints ]; then
+  if [ "$n" = 0 ]; then
+    printf 'pass\tnone\tnone\n'
+  else
+    ks=""
+    for k in "${sk[@]}"; do ks="${ks:+$ks,}$k"; done
+    G rev-parse HEAD
+    [ "$G_RC" = 0 ] || git_failed rev-parse
+    printf 'pass\t%s\t%s\n' "$ks" "$G_OUT"
+  fi
+elif [ "$n" = 1 ]; then
   G rev-parse HEAD
   [ "$G_RC" = 0 ] || git_failed rev-parse
   printf 'pass\t%s\n' "$G_OUT"

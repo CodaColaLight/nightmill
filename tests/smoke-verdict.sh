@@ -29,7 +29,7 @@ export REAL_GIT
 g() { "$REAL_GIT" "$@"; }
 TAB=$'\t'
 CR=$'\r'
-USAGE='usage: verdict.sh --checkpoint --dir <dir> --issue <n> --iteration <N> --criterion <k> --of <c> --text <text> --base <round base> --result complete|partial | --criteria --dir <dir> --iteration <N> --of <c> [--part <p> --parts <m> --list <k,k,...|none>] [--head <ref>] | --verdict --reproduced yes|no --fixer complete|partial|failed|none --pr opened|none'
+USAGE='usage: verdict.sh --checkpoint --dir <dir> --issue <n> --iteration <N> --criterion <k> --of <c> --text <text> --base <round base> --result complete|partial | --checkpoints --dir <dir> --issue <n> --iteration <N> --of <c> --base <round base> --result complete|partial|failed | --criteria --dir <dir> --iteration <N> --of <c> [--part <p> --parts <m> --list <k,k,...|none>] [--head <ref>] | --verdict --reproduced yes|no --fixer complete|partial|failed|none --pr opened|none'
 
 # --- the project
 origin="$tmp/origin.git"
@@ -123,14 +123,16 @@ verify_log() {
   done < "$LOG"
 }
 
-# T <label> <args...>: runs the script under the shim between two snapshots; sets code, out, err
+# T <label> <args...>: runs the script under the shim between two snapshots; sets code, out, err. STDIN names the file
+# it reads (default /dev/null)
+STDIN=""
 T() {
   LABEL=$1
   shift
   : > "$LOG"
   rm -f "$FAKE_GIT_MARK"
   snap before
-  GIT_LOG="$LOG" PATH="$tmp/bin:$PATH" bash "$VS" "$@" > "$tmp/o" 2> "$tmp/e" < /dev/null
+  GIT_LOG="$LOG" PATH="$tmp/bin:$PATH" bash "$VS" "$@" > "$tmp/o" 2> "$tmp/e" < "${STDIN:-/dev/null}"
   code=$?
   snap after
   out=$(cat "$tmp/o")
@@ -545,6 +547,133 @@ verdict_bad no failed opened
 verdict_bad no none opened
 verdict_bad no complete none
 verdict_bad no partial none
+
+# ---------------------------------------------------------------------------------------------------------------
+echo "== --checkpoints (iteration 122, #549, decision 4)"
+# the group on standard input, one "<k> <text>" line per criterion; the subjects of <round base>..HEAD oldest first
+GRP="$tmp/group"
+group() { printf '%s\n' "$@" > "$GRP"; } # group <line>...: the group's lines
+G3=("1 Does 1" "2 Does 2" "3 Does 3")
+CPS_DEF=(--dir "$slot" --issue 45 --iteration 118 --of 3 --base "$BASE" --result complete)
+cpscall() { # cpscall <label> [flag value]...: the --checkpoints call, the group of $GRP on standard input
+  local label=$1
+  shift
+  mkargs --checkpoints "${CPS_DEF[@]}" -- "$@"
+  STDIN="$GRP" T "$label" "${ARGS[@]}"
+}
+s_of() { if [ "$3" = met ]; then printf 'Iteration 118: criterion %s of %s: Does %s (#45)' "$1" "$2" "$1"; else printf 'Iteration 118: criterion %s of %s not met: Does %s (#45)' "$1" "$2" "$1"; fi; }
+failtxts() { # failtxts <kind> <criteria> <detail>: the two lines of failed checkpoints
+  printf 'fail%s%s\nStopped: the implementer returned failed: its commits are not the checkpoints of criteria %s: %s' "$TAB" "$1" "$2" "$3"
+}
+# passes
+group "${G3[@]}"
+fresh; crit 1 3 met; crit 2 3 met; crit 3 3 met
+cpscall "complete, the met messages of 1, 2 and 3 in order"
+ck 0 "pass${TAB}1,2,3${TAB}$(head_hash)"
+fresh; crit 1 3 met; crit 3 3 not
+cpscall "partial, 1 met and 3 not met" --result partial
+ck 0 "pass${TAB}1,3${TAB}$(head_hash)"
+fresh
+cpscall "partial with no commit" --result partial
+ck 0 "pass${TAB}none${TAB}none"
+fresh; crit 1 3 met; printf 'x\n' > "$slot/notes.txt"; printf 'readme2\n' > "$slot/README"
+cpscall "failed with 1 and a dirty tree" --result failed
+ck 0 "pass${TAB}1${TAB}$(head_hash)"
+fresh
+cpscall "failed with no commit" --result failed
+ck 0 "pass${TAB}none${TAB}none"
+fresh; crit 2 3 met; rb=$(head_hash); crit 3 3 met
+group "1 Does 1" "3 Does 3"
+cpscall "a later round base, a group with a gap" --base "$rb" --result partial
+ck 0 "pass${TAB}3${TAB}$(head_hash)"
+# failures
+group "${G3[@]}"
+fresh; crit 1 3 met; crit 2 3 met
+cpscall "complete with only 1 and 2"
+ck 1 "$(failtxts commits "1, 2, 3" "$(s_of 1 3 met); $(s_of 2 3 met)")"
+group "1 Does 1" "2 Does 2"
+fresh; crit 2 3 met; crit 1 3 met
+cpscall "2 before 1"
+ck 1 "$(failtxts commits "1, 2" "$(s_of 2 3 met); $(s_of 1 3 met)")"
+group "${G3[@]}"
+fresh; crit 1 3 met; crit 2 3 met; crit 2 3 met
+cpscall "a repeated 2"
+ck 1 "$(failtxts commits "1, 2, 3" "$(s_of 1 3 met); $(s_of 2 3 met); $(s_of 2 3 met)")"
+fresh; crit 2 3 met; crit 2 3 not
+cpscall "partial with 2 met, then 2 not met" --result partial
+ck 1 "$(failtxts commits "1, 2, 3" "$(s_of 2 3 met); $(s_of 2 3 not)")"
+fresh; crit 1 3 met; crit 2 3 not; crit 3 3 met
+cpscall "complete with a not-met message"
+ck 1 "$(failtxts commits "1, 2, 3" "$(s_of 1 3 met); $(s_of 2 3 not); $(s_of 3 3 met)")"
+fresh
+cpscall "complete with no commit"
+ck 1 "$(failtxts commits "1, 2, 3" "no commit")"
+fresh; crit 1 3 met; mkc "Some other work (#45)"; crit 3 3 met
+cpscall "a foreign subject"
+ck 1 "$(failtxts message "1, 2, 3" "$(s_of 1 3 met); Some other work (#45); $(s_of 3 3 met)")"
+fresh; mkc "Iteration 118: criterion 2 of 3: Does another thing (#45)"
+cpscall "partial, a subject with another text" --result partial
+ck 1 "$(failtxts message "1, 2, 3" "Iteration 118: criterion 2 of 3: Does another thing (#45)")"
+group "1 Does 1" "2 Does 2"
+fresh; crit 1 3 met; crit 3 3 met
+cpscall "a subject of a criterion outside the group" --result partial
+ck 1 "$(failtxts message "1, 2" "$(s_of 1 3 met); $(s_of 3 3 met)")"
+group "${G3[@]}"
+fresh; crit 1 3 met; crit 2 3 met; crit 3 3 met; printf 'x\n' > "$slot/notes.txt"
+cpscall "a file that is not a tester file left in the tree"
+ck 1 "$(failtxts tree "1, 2, 3" "its tree has other files: notes.txt")"
+fresh; crit 1 3 met; printf 'readme2\n' > "$slot/README"
+cpscall "partial, an edited tracked file" --result partial
+ck 1 "$(failtxts tree "1, 2, 3" "its tree has other files: README")"
+fresh; crit 1 3 met; mkc "Iteration 118: criterion 2 of 3:${TAB}x${CR}y (#45)"
+cpscall "a subject with a tab and a CR is printed without them" --result partial
+ck 1 "$(failtxts message "1, 2, 3" "$(s_of 1 3 met); Iteration 118: criterion 2 of 3:xy (#45)")"
+fresh; crit 2 3 met; crit 1 3 met; printf 'x\n' > "$slot/notes.txt"
+cpscall "rule order: an order fault and a dirty tree" --result partial
+ck 1 "$(failtxts commits "1, 2, 3" "$(s_of 2 3 met); $(s_of 1 3 met)")"
+# usage errors: nothing on standard output, no git call
+fresh
+cpsu() { local label=$1; shift; cpscall "$label" "$@"; ck_usage; }
+group "1 Does 1"
+cpsu "a group of one line"
+group "2 Does 2" "1 Does 1"
+cpsu "a group not ascending"
+group "1 Does 1" "1 Does 1"
+cpsu "a group with a repeat"
+group "1 Does 1" "2 Does 2" "3 Does 3" "4 Does 4" "5 Does 5" "6 Does 6" "7 Does 7"
+cpsu "a group of 7 lines" --of 7
+group "1 Does 1" '2 Does "2"'
+cpsu "a text with a quote mark"
+group "1 Does 1" "2 Does  2"
+cpsu "a text with two spaces"
+group "1 Does 1" "2"
+cpsu "a line without a text"
+group "1 Does 1" "4 Does 4"
+cpsu "a criterion above of"
+group "1 Does 1" "0 Does 0"
+cpsu "a criterion 0"
+group "1 Does 1" "" "2 Does 2"
+cpsu "an empty line"
+: > "$GRP"
+cpsu "no group"
+group "${G3[@]}"
+cpsu "--criterion given" --criterion 2
+cpsu "--text given" --text "Does 1"
+cpsu "--head given" --head HEAD
+cpsu "--result missing" --result @drop
+cpsu "--base missing" --base @drop
+cpsu "--of missing" --of @drop
+cpsu "--result other" --result finished
+T "checkpoint and checkpoints" --checkpoint --checkpoints --dir "$slot"
+ck_usage
+# errors
+group "1 Does 1" "2 Does 2"
+fresh; crit 1 3 met
+cpscall "no record of the issue" --issue 46 --result partial
+ck 2 "Stopped: verdict.sh could not read $slot: no record of the tester's files of #46. Nothing was changed."
+cpscall "dir outside a repository" --dir "$tmp/outside"
+ck 2 "Stopped: verdict.sh could not read $tmp/outside: not the top of a git working tree. Nothing was changed."
+STDIN=""
 
 # ---------------------------------------------------------------------------------------------------------------
 echo "== 7: it changes nothing (every call above ran between two snapshots and under the log's rule)"
