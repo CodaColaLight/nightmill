@@ -1,0 +1,23 @@
+# the comparison of the last-trial fixture (a test input, not a measurement)
+# the rules are in docs/specs/iteration-123-role-defaults-follow-measurements.md
+role	trial	arm	model	effort	issue	tokens	fixRounds	verdict
+implementer	t-old	base	opus	-	541	100000	1	full
+implementer	t-old	base	opus	-	542	100000	1	full
+implementer	t-old	base	opus	-	543	100000	1	full
+implementer	t-old	base	opus	-	544	100000	1	full
+implementer	t-old	base	opus	-	545	100000	1	full
+implementer	t-old	candidate	sonnet	-	541	80000	1	full
+implementer	t-old	candidate	sonnet	-	542	80000	1	full
+implementer	t-old	candidate	sonnet	-	543	80000	1	full
+implementer	t-old	candidate	sonnet	-	544	80000	1	full
+implementer	t-old	candidate	sonnet	-	545	80000	1	full
+implementer	t-new	base	opus	-	546	100000	1	full
+implementer	t-new	base	opus	-	547	100000	1	full
+implementer	t-new	base	opus	-	548	100000	1	full
+implementer	t-new	base	opus	-	549	100000	1	full
+implementer	t-new	base	opus	-	550	100000	1	full
+implementer	t-new	candidate	sonnet	-	546	80000	1	full
+implementer	t-new	candidate	sonnet	-	547	80000	1	full
+implementer	t-new	candidate	sonnet	-	548	80000	1	partial
+implementer	t-new	candidate	sonnet	-	549	80000	1	full
+implementer	t-new	candidate	sonnet	-	550	80000	1	full

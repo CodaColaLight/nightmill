@@ -1,0 +1,3 @@
+# the comparison of the empty fixture (a test input, not a measurement)
+# the rules are in docs/specs/iteration-123-role-defaults-follow-measurements.md
+role	trial	arm	model	effort	issue	tokens	fixRounds	verdict

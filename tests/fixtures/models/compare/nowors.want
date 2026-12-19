@@ -1,0 +1,15 @@
+comparison: nowors.tsv, 10 rows, 1 trials
+role           trial         arm        model   effort  issues  tokens/issue  fixRounds  verdicts  result
+implementer    t-next-1      base       opus    -            5        120000          4  5/0/0     base
+implementer    t-next-1      candidate  sonnet  -            5         90000          4  5/0/0     no worse
+
+defaults:
+specWriter     opus    -       not compared yet
+specReviewer   opus    -       not compared yet
+tester         sonnet  -       not compared yet
+implementer    sonnet  -       changed in t-next-1: no worse than opus - on 5 issues
+codeReviewer   opus    -       not compared yet
+fixer          opus    -       not compared yet
+worker         haiku   -       not compared yet
+retrospective  opus    -       not compared yet
+pairings: ok

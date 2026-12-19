@@ -204,6 +204,7 @@ add bash test-render-quoting.sh
 add bash test-restricted-path-git.sh
 add bash test-resume-calls.sh
 add bash test-resume-stuck.sh
+add bash test-role-defaults-lint.sh
 add bash test-schema-described.sh
 add bash test-script-help.sh
 add bash test-script-modes.sh
@@ -273,6 +274,7 @@ map agents/worker.md test-worker-merge.sh
 map evals/* test-evals.sh
 map hooks/* claude plugin validate,claude plugin test
 map hooks/hooks.json smoke-hook.sh,smoke-guard.sh,test-guard-rules.sh
+map docs/comparisons/* lint,smoke-models.sh
 map schema/nightmill.schema.json smoke-json.sh,smoke-validate.sh,smoke-template-board.sh,smoke-check.sh,test-watch-checks.sh,test-gh-timeout.sh,test-schema-described.sh
 map scripts/approval.* smoke-approval.sh,test-approval.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
 map scripts/control.* smoke-control.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
@@ -287,6 +289,7 @@ map scripts/lib/json.sh smoke-json.sh,smoke-slot.sh,smoke-status.sh,smoke-dashbo
 map scripts/lib/ledger.sh smoke-history.sh
 map scripts/lib/lines.* smoke-line.sh,test-lines-today.sh,test-fixed-lines.sh
 map scripts/lib/load.sh smoke-load.sh,smoke-room.sh,smoke-control.sh,test-lib-load.sh
+map scripts/lib/role-compare.awk smoke-models.sh
 map scripts/lib/retro.awk smoke-retro.sh,smoke-status.sh,smoke-drive.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
 map scripts/lib/strays.awk smoke-strays.sh,smoke-room.sh,smoke-status.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh
 map scripts/line.* smoke-line.sh,test-lines-today.sh,test-fixed-lines.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh
@@ -348,6 +351,7 @@ map tests/fixtures/gate/* smoke-gate.sh,smoke-history.sh
 map tests/fixtures/history/* smoke-history.sh
 map tests/fixtures/lines/* test-lines-today.sh,test-fixed-lines.sh
 map tests/fixtures/panel/* smoke-panel.sh
+map tests/fixtures/models/* smoke-models.sh,test-role-defaults-lint.sh
 map tests/fixtures/pick/* smoke-pick.sh
 map tests/fixtures/pr-body/* smoke-pr-body.sh
 map tests/fixtures/prompts/* test-prompts-today.sh

@@ -1,0 +1,18 @@
+# the comparison of the worse-verdict fixture (a test input, not a measurement)
+# the rules are in docs/specs/iteration-123-role-defaults-follow-measurements.md
+role	trial	arm	model	effort	issue	tokens	fixRounds	verdict
+implementer	t-wv	base	opus	-	541	100000	1	full
+implementer	t-wv	base	opus	-	542	100000	1	full
+implementer	t-wv	base	opus	-	543	100000	1	full
+implementer	t-wv	base	opus	-	544	100000	1	full
+implementer	t-wv	base	opus	-	545	100000	1	full
+implementer	t-wv	candidate	sonnet	-	541	80000	1	full
+implementer	t-wv	candidate	sonnet	-	542	80000	1	full
+implementer	t-wv	candidate	sonnet	-	543	80000	1	full
+implementer	t-wv	candidate	sonnet	-	544	80000	1	partial
+implementer	t-wv	candidate	sonnet	-	545	80000	1	full
+implementer	t-wv	candidate	opus	low	544	90000	1	none
+implementer	t-wv	candidate	opus	low	542	90000	1	partial
+implementer	t-wv	candidate	opus	low	541	90000	1	full
+implementer	t-wv	candidate	opus	low	543	90000	1	full
+implementer	t-wv	candidate	opus	low	545	90000	1	full

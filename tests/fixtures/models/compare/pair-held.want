@@ -1,0 +1,14 @@
+comparison: pair-held.tsv, 10 rows, 1 trials
+role           trial         arm        model   effort  issues  tokens/issue  fixRounds  verdicts  result
+codeReviewer   t-cr          base       opus    -            5        100000          -  5/0/0     base
+codeReviewer   t-cr          candidate  sonnet  -            5         80000          -  5/0/0     no worse
+
+defaults:
+specWriter     opus    -       not compared yet
+specReviewer   opus    -       not compared yet
+tester         sonnet  -       not compared yet
+implementer    opus    -       not compared yet
+fixer          opus    -       not compared yet
+worker         haiku   -       not compared yet
+retrospective  opus    -       not compared yet
+pairings: ok

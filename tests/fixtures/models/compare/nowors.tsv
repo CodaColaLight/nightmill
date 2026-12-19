@@ -1,0 +1,13 @@
+# the comparison of the nowors fixture (a test input, not a measurement)
+# the rules are in docs/specs/iteration-123-role-defaults-follow-measurements.md
+role	trial	arm	model	effort	issue	tokens	fixRounds	verdict
+implementer	t-next-1	base	opus	-	541	120000	1	full
+implementer	t-next-1	base	opus	-	542	120000	0	full
+implementer	t-next-1	base	opus	-	543	120000	2	full
+implementer	t-next-1	base	opus	-	544	120000	0	full
+implementer	t-next-1	base	opus	-	545	120000	1	full
+implementer	t-next-1	candidate	sonnet	-	541	90000	1	full
+implementer	t-next-1	candidate	sonnet	-	542	90000	0	full
+implementer	t-next-1	candidate	sonnet	-	543	90000	2	full
+implementer	t-next-1	candidate	sonnet	-	544	90000	0	full
+implementer	t-next-1	candidate	sonnet	-	545	90000	1	full

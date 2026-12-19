@@ -1,0 +1,15 @@
+comparison: four.tsv, 8 rows, 1 trials
+role           trial         arm        model   effort  issues  tokens/issue  fixRounds  verdicts  result
+implementer    t-four        base       opus    -            4        100000          4  4/0/0     base
+implementer    t-four        candidate  sonnet  -            4         80000          4  4/0/0     too little data (4 issues)
+
+defaults:
+specWriter     opus    -       not compared yet
+specReviewer   opus    -       not compared yet
+tester         sonnet  -       not compared yet
+implementer    opus    -       kept in t-four: no candidate is no worse on 5 issues or more
+codeReviewer   opus    -       not compared yet
+fixer          opus    -       not compared yet
+worker         haiku   -       not compared yet
+retrospective  opus    -       not compared yet
+pairings: ok

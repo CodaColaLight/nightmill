@@ -1,0 +1,17 @@
+{
+  "properties": {
+    "roles": {
+      "properties": {
+        "specWriter": { "properties": { "model": { "type": "string", "default": "opus" }, "effort": { "type": "string", "default": "" } } },
+        "specReviewer": { "properties": { "model": { "type": "string", "default": "opus" }, "effort": { "type": "string", "default": "" } } },
+        "tester": { "properties": { "model": { "type": "string", "default": "sonnet" }, "effort": { "type": "string", "default": "" } } },
+        "implementer": { "properties": { "model": { "type": "string", "default": "opus" }, "effort": { "type": "string", "default": "" } } },
+        "codeReviewer": { "properties": { "model": { "type": "string", "default": "opus" }, "effort": { "type": "string", "default": "" } } },
+        "fixer": { "properties": { "model": { "type": "string", "default": "opus" }, "effort": { "type": "string", "default": "" } } },
+        "worker": { "properties": { "model": { "type": "string", "default": "haiku" }, "effort": { "type": "string", "default": "" } } },
+        "retrospective": { "properties": { "model": { "type": "string", "default": "opus" }, "effort": { "type": "string", "default": "" } } }
+      }
+    },
+    "models": { "properties": { "ranking": { "type": "array", "default": ["haiku", "sonnet", "opus", "fable"] } } }
+  }
+}
