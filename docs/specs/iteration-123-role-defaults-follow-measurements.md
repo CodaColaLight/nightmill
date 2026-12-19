@@ -18,8 +18,8 @@ maintainer ran (decision 9) and changes the defaults that the command then propo
 `tests/check.sh` (two map lines), the fixtures under `tests/fixtures/models/compare/` (new) and `CHANGELOG.md`. Part 2
 changes the rows of the `.tsv` file and, only for a role whose default the command changes, that role's schema default
 and "why" sentence. It also changes the README row, `templates/nightmill.example.json`, the `model:` line of the
-role's file under `agents/`, the default list of `tests/lint.sh` line 432, the default rows of `tests/smoke-models.sh`
-and `CHANGELOG.md`.
+role's file under `agents/`, the defaults the tests name (`tests/lint.sh`, `tests/smoke-models.sh`,
+`tests/smoke-validate.sh`, `tests/test-checkpoints.sh`) and `CHANGELOG.md`.
 
 ## Story trigger and manual check
 
@@ -70,13 +70,13 @@ These facts were read on `6aea4e2` (branch `spec/123-role-defaults-follow-measur
 - **This project's own setting** (`.claude/nightmill.json` lines 52 to 61) names every role's model explicitly, with
   the values of today's defaults, and no effort. So a changed default never changes what this repository's own runs
   use.
-- **What the record holds** (`<worktrees.root>/.slots/ledger.tsv` of this project): 578 lines, of them 127 `launch`
-  lines from 2026-12-09 to 2026-12-19, for 12 issues (#540 to #549, #587, #588). There are no `run` and no `tokens`
+- **What the record holds** (`<worktrees.root>/.slots/ledger.tsv` of this project): 584 lines, of them 128 `launch`
+  lines from 2026-12-09 to 2026-12-19, for 13 issues (#540 to #550, #587, #588). There are no `run` and no `tokens`
   lines: no driver run happened in that time. The launches by role, model and tokens:
 
   | role | model | launches | with tokens |
   |---|---|---|---|
-  | specWriter | opus | 27 | 6 |
+  | specWriter | opus | 28 | 6 |
   | specReviewer | opus | 26 | 0 |
   | tester | sonnet | 21 | 6 |
   | implementer | opus | 41 | 18 |
@@ -88,6 +88,9 @@ These facts were read on `6aea4e2` (branch `spec/123-role-defaults-follow-measur
   `launch` line is empty (no driver step). Iteration 107 decision 7 therefore leaves all 127 out of the role rows of
   `history.sh` and counts them only in its note. `history.sh --compare` finds no issue either, because a period's
   issues are those of `usage` lines.
+- **The implementer's launches** (iteration 122). `roles.implementer.criteriaPerLaunch` (default 1, at most 6) sets
+  how many criteria one implementer launch makes, so it changes the implementer's tokens per issue as much as a model
+  can. The pull request body counts the launches from the `implementer-launch` entries of the results file.
 - **What the record does not hold.** A `launch` line has no effort field (iteration 107 decision 4, 11 fields). A
   `step` line names the role that reported but not its model. No line holds a verdict: `Criteria met: <k> of <n>`
   and `Verdict: reproduced <...>, fixed <...>` are only in the pull request bodies (`scripts/verdict.sh`). The fix
@@ -261,7 +264,9 @@ with a comparison that gives it (criterion 2).
 
 - **The trial copy.** The maintainer makes a private repository and board with `/nightmill:init`, outside this
   repository. Its `.claude/nightmill.json` names every role's model and effort explicitly, so that an arm is a
-  config change. It also holds copies of the trial issues as they stood when they were delivered. The agent neither
+  config change. It sets no `roles.implementer.criteriaPerLaunch`, so every arm of every trial runs at its default 1
+  and the implementer's tokens differ only by the arm. It also holds copies of the trial issues as they stood when they
+  were delivered. The agent neither
   creates it nor spends its tokens: both are outward-facing and cost money (Left 1).
 - **The trial sets.** `specWriter` and `specReviewer`: 5 stories, from Ready. `tester`, `implementer` and
   `codeReviewer`: 5 stories, from Approved, with the spec as approved. `fixer`: 5 bugs, from Ready. `worker`: the
@@ -373,17 +378,23 @@ Part 2:
 
 - `docs/comparisons/role-defaults.tsv`: the rows of the trials (decision 9).
 - For each role whose default the command changes: its schema `default`, the schema and README reason, the README
-  row, `templates/nightmill.example.json`, `agents/<role>.md` `model:` where the role has an agent file,
-  `role_defaults` of `tests/lint.sh` line 432, and the default rows of `tests/smoke-models.sh`
-  (`DEF_ROWS`, lines 77 to 78, and the literal table, lines 91 to 98). Every other role changes only in its reason.
+  row, `templates/nightmill.example.json`, `agents/<role>.md` `model:` where the role has an agent file, and every
+  test that names the old default:
+  - `tests/lint.sh`: `role_defaults` (line 432) and, for `retrospective`, the literal `opus` of line 755;
+  - `tests/smoke-models.sh`: `DEF_ROWS` (lines 77 to 78), the literal table (lines 91 to 98) and the example's role
+    lines it edits (`SW`, `SR`, `CR`, lines 85 to 86);
+  - `tests/smoke-validate.sh` and `tests/test-checkpoints.sh`: the example's role lines their `edit` and `sed` calls
+    match (lines 137, 153, 155, 164 to 165 and 187; lines 345 and 350), so that each still matches the example.
+
+  Every other role changes only in its reason.
 - `CHANGELOG.md`, under `Unreleased`:
   `- Iteration 123, part 2 (#550): the comparison of every role is recorded in docs/comparisons/role-defaults.tsv; the defaults change to <role> <model> <effort>, ... (each no worse on its trial's issues); a project that sets roles.<role>.model or .effort keeps its own value.` The list names
   each changed default. If none changes, the bullet says `no default changes`.
 
 ## Pull requests
 
-1. The comparison's format, `models.sh --compare`, the lint tie and the reasons, with no default changed (criteria 2, 3, 5)
-2. The trials recorded and the defaults they give (criteria 1, 4)
+1. The comparison's format, `models.sh --compare`, the lint tie and the reasons, with no default changed; `Part of #550`, the story stays In progress (decision 0005) (criteria 2, 3, 5)
+2. The trials recorded and the defaults they give; `Closes #550` (criteria 1, 2, 4)
 
 ## Risks
 
@@ -414,12 +425,14 @@ about 40 rows, plus about 10 lines per changed default. This is why there are tw
 - No command that writes the rows. Part 2 copies them from the trial copy's record, from `history.sh` and from the
   pull request bodies.
 - No new eval case. The eval suite cannot reach a board or vary effort (Facts).
+- No trial of `roles.implementer.criteriaPerLaunch` and no change of its default; every arm runs at 1 (decision 9).
+- No default for the `session` row of `models.sh`; it is not a role, and its model is the session's own (iteration 108).
 - No project config is touched. This repository's own `.claude/nightmill.json` keeps its explicit models.
 - No PowerShell file.
 
 ## Left
 
-1. **No comparison data exists, and the agent cannot make it.** All 127 recorded launches ran on the defaults
+1. **No comparison data exists, and the agent cannot make it.** All 128 recorded launches ran on the defaults
    (Facts). Decision 9 needs a private trial repository and board, and runs that cost tokens. Both are
    outward-facing and cost money, so they are for the maintainer to set up and start. Part 1 can be implemented now.
    Part 2, and with it criteria 1 and 4, waits until the trial copy's record and its pull requests can be read. When
@@ -430,7 +443,9 @@ about 40 rows, plus about 10 lines per changed default. This is why there are tw
 3. **The reviewers' and the retrospective's verdicts are judged by the maintainer** (decision 3), not computed. A
    reviewer's quality is whether it finds the real blocking problems, and no line in the record says that. If the
    maintainer wants these roles kept out of the comparison, their defaults stay, with `not compared yet`.
-4. **The numbers are choices**: 5 issues, the two candidates per role, the last trial deciding, and rank before
-   tokens (decisions 4, 5 and 9). The maintainer can change them by approving the spec with other values.
-5. **Changing a default as a story trigger.** This spec reads a changed default of an existing key as no trigger
+4. **The minimum of 5 shared issues** (decision 4) is a choice; the maintainer confirms it or approves another number.
+5. **The two candidate arms per role** (the next lower model, and the base model at `low`; decision 9) are a choice.
+6. **The last trial of a role decides** (decision 5), not all its trials together; a choice to confirm.
+7. **Rank before tokens** (decision 5): a lower-ranked model wins even when it spends more tokens; a choice to confirm.
+8. **Changing a default as a story trigger.** This spec reads a changed default of an existing key as no trigger
    (Story trigger). If the maintainer reads it as one, part 2 is opened without `--auto` and merged by hand.
