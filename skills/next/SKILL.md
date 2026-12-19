@@ -658,7 +658,8 @@ the text after `On <branch>: ` is equal to `Tests not yet in a checkpoint of #<i
 by a substring match: the entry of #12 is not one of #1. Every pop names that entry,
 `git -C <slot path> stash pop stash@{<n>}`, never the top entry without looking.
 
-"Do not push" of the prompt stays. A `Result: complete` launch makes exactly one commit, with the met message.
+"Do not push" of the prompt stays. A `Result: complete` launch makes exactly one commit, with the met message; a
+`Result: complete` group launch makes exactly one per criterion of the group, each with its met message, in order.
 
 **The push after each checkpoint.** Before every criterion launch the session reads `git -C <slot path> stash list`;
 an entry whose whole message is `Tests not yet in a checkpoint of #<issue>` (a stale one: the stash is shared by all
@@ -684,8 +685,8 @@ After a launch returns, in this order:
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/verdict.sh" --checkpoints --dir <slot path> --issue <issue> --iteration <N> --of <c> --base <round base> --result <complete | partial>`,
    the group on standard input, one `<k> <text>` line per criterion, in a quoted here-document whose end marker is
    `NIGHTMILL_GROUP_EOF` (as the results file's call quotes its own). Exit 0 prints
-   `pass<TAB><the criteria with a checkpoint, comma-separated | none><TAB><HEAD's hash | none>`; `none` has nothing to
-   push. Exit 1, any other exit and a call that cannot run are read as for `--checkpoint`.
+   `pass<TAB><the criteria with a checkpoint, ascending, comma-separated | none><TAB><HEAD's hash | none>`; `none` has
+   nothing to push. Exit 1, any other exit and a call that cannot run are read as for `--checkpoint`.
    After exit 0 the launch's lines go to the results file ("The results file") in one call: `model-implementer` only
    for the run's first launch, `implementer-criterion` once per criterion of the launch, `implementer-test` only for a
    criterion the tester marked `not tested`:
@@ -715,9 +716,10 @@ After a launch returns, in this order:
    `--tail tail-undone`. Fix rounds of the code review and of the checks are not
    checkpoints: their commits name the story and are pushed where they are today (step 5, step 9, the extra round).
 
-**The result blocks.** No line is added to the implementer's block: per launch, `Criteria:` holds the line of its
-criterion and `Commits:` its one checkpoint. The session keeps each launch's block. The pull request takes the
-`Criteria` line of the last launch of each criterion, and the `Check:` and `New check steps:` lines of the last launch.
+**The result blocks.** No line is added to the implementer's block: per launch, `Criteria:` holds the line of each
+criterion of the launch and `Commits:` one line per checkpoint (one for a criterion launch). The session keeps each
+launch's block. The pull request takes the `Criteria` line of the last launch of each criterion, and the `Check:` and
+`New check steps:` lines of the last launch.
 Step 5's set-aside and "How verified" take the `unmet:` paths and the open `Disputes:` of every criterion that has no
 met checkpoint at the end. The run is partial when a criterion of the run has no met checkpoint, and steps 7 and 8
 apply as for `Result: partial`. The code review runs once, after the last criterion's last launch ("The tester's
