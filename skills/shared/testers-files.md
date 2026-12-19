@@ -101,9 +101,9 @@ The code review runs after [[implementer: the result of the last criterion launc
 one launch)
 and after the result of || fixer:]] every [[implementer: fix round || fixer: result]] of the [[implementer: code review,
 every check fix round and the extra round, each when it || fixer: <producer> that]] is
-not undone and not answered by a dispute [[implementer: exchange. A relaunch of a criterion after an undo or a dispute
-counts against
-`review.maxFixRounds` but is not one of these rounds: it ends with that criterion's checkpoint, and the code review
+not undone and not answered by a dispute [[implementer: exchange. A relaunch of a criterion or a group after an undo or a
+dispute counts against
+`review.maxFixRounds` but is not one of these rounds: it ends with its checkpoints, and the code review
 waits for the last criterion's last launch. So || fixer: exchange, so]] the last result is always reviewed and a
 [[implementer: story || fixer: bug]] is still reviewed at
 most `1 + review.maxFixRounds` times.

@@ -507,6 +507,27 @@ IN="$V_IMPL${NL}k 2${NL}iteration 121${NL}text The file lists every widget${NL}t
 T "tail-criterion, tests unknown" --template next-implementer --tail tail-criterion "${A[@]}" --criteria all
 ck_ok next-implementer
 hasflat "tests unknown" "Its tests: not known (resumed run): find them among the tester's files that are not committed and name them in your Criteria line."
+# the criteria of a group launch (tail-criteria with the group {2, 3}; iteration 122, #549, decision 3)
+V_GROUP="group 2 The file lists every widget${NL}group 3 A failed export names the cause${NL}group-tests 2 2. The file lists every widget -> lists_every_widget (tests/test-b.sh)${NL}group-tests 3 unknown${NL}iteration 121${NL}done 1"
+IN="$V_IMPL${NL}$V_GROUP${NL}"
+T "tail-criteria, the group 2, 3" --template next-implementer --tail tail-criteria "${A[@]}" --criteria all
+ck_ok next-implementer
+hasline "the group's first line" "This launch makes criteria 2, 3 of 3 and no others, one checkpoint commit for each, in this order:"
+hasline "criterion 2 of the group" "- Criterion 2: - [x] The file lists every widget. Its tests: 2. The file lists every widget -> lists_every_widget (tests/test-b.sh). Met message: \`Iteration 121: criterion 2 of 3: The file lists every widget (#12)\`. Not-met message: \`Iteration 121: criterion 2 of 3 not met: The file lists every widget (#12)\`."
+hasline "criterion 3 of the group, tests unknown" "- Criterion 3: - [ ] A failed export names the cause. Its tests: not known (resumed run): find them among the tester's files that are not committed and name them in your Criteria line. Met message: \`Iteration 121: criterion 3 of 3: A failed export names the cause (#12)\`. Not-met message: \`Iteration 121: criterion 3 of 3 not met: A failed export names the cause (#12)\`."
+[ "$(grep -c '^- Criterion ' "$PFILE")" = 2 ] || fail_ "tail-criteria: the file has $(grep -c '^- Criterion ' "$PFILE") lines - Criterion, expected 2"
+has "the committed criteria" "Criteria 1 are committed on the branch."
+has "the stash message of the issue" 'Tests not yet in a checkpoint of #12'
+has "the stash entry from {{ and }}" 'stash@{<n>}'
+has "the check of the slot" "scripts/slot.sh\" --run-check --slot 1 --quiet"
+has "one commit per criterion" "Make at most one commit per criterion, in the order above; never commit red, never amend and never reorder a commit."
+lacks "no criterion tail" "This launch makes criterion 2 of 3 and no other:"
+IN="$V_IMPL${NL}group 2 The file lists every widget${NL}group 3 A failed export names the cause${NL}group-tests 2 2. The file lists every widget -> lists_every_widget (tests/test-b.sh)${NL}group-tests 3 unknown${NL}iteration 121${NL}done 1${NL}"
+setargs next none
+T "tail-criteria, slot none" --template next-implementer --tail tail-criteria "${A[@]}" --criteria all
+ck_ok next-implementer
+has "slot none, the check line of the group" "Run the check, \`cd $slot && bash tests/check.sh\`."
+setargs next
 # the bug's title without [Bug]
 IN="$V_TESTER${NL}"
 GH_MODE=bug
@@ -652,6 +673,42 @@ IN="$V_IMPL${NL}k 4${NL}iteration 121${NL}text x${NL}tests none${NL}done none${N
 T "k 4 of 3" --template next-implementer --tail tail-criterion "${A[@]}" --criteria all
 ck_stop_like 6 "Stopped: prompt.sh: " ". Nothing was written."
 case "$out" in *" could not be read: "*) ;; *) fail_ "k 4 of 3: the line lacks 'could not be read': [$out]" ;; esac
+# the values of a group launch (iteration 122, #549, decision 3): a fault exits 4 with the value's line, k above c 6
+gstop() { # gstop <label> <value name> <the bad entry> <group and group-tests lines>
+  IN="$V_IMPL${NL}$4${NL}iteration 121${NL}done 1${NL}"
+  T "$1" --template next-implementer --tail tail-criteria "${A[@]}" --criteria all
+  ck_stop 4 "Stopped: prompt.sh: next-implementer: $2 is not of its form: \"$3\". Nothing was written."
+}
+GT23="group-tests 2 x${NL}group-tests 3 y"
+gstop "group with one entry" group "2 The file lists every widget" "group 2 The file lists every widget${NL}group-tests 2 x"
+gstop "group with 7 entries" group "7 g" "group 1 a${NL}group 2 b${NL}group 3 c${NL}group 4 d${NL}group 5 e${NL}group 6 f${NL}group 7 g${NL}group-tests 1 a${NL}group-tests 2 b${NL}group-tests 3 c${NL}group-tests 4 d${NL}group-tests 5 e${NL}group-tests 6 f${NL}group-tests 7 g"
+gstop "group descending" group "2 b" "group 3 c${NL}group 2 b${NL}group-tests 3 y${NL}group-tests 2 x"
+gstop "group with a repeat" group "2 b" "group 2 b${NL}group 2 b${NL}group-tests 2 x${NL}group-tests 2 x"
+gstop "group with a bad text" group "3 Adds \"the\" line" "group 2 b${NL}group 3 Adds \"the\" line${NL}$GT23"
+gstop "group with a text of two spaces" group "3 Adds  the line" "group 2 b${NL}group 3 Adds  the line${NL}$GT23"
+gstop "group with a long bad text, cut to 40" group "3 Adds the line: a text that is far too " "group 2 b${NL}group 3 Adds the line: a text that is far too long to be shown whole${NL}$GT23"
+gstop "group with no text" group "3" "group 2 b${NL}group 3${NL}$GT23"
+gstop "group-tests naming other numbers" group-tests "1 y" "group 2 b${NL}group 3 c${NL}group-tests 2 x${NL}group-tests 1 y"
+gstop "group-tests with one entry less" group-tests "2 x" "group 2 b${NL}group 3 c${NL}group-tests 2 x"
+gstop "group-tests with an empty line" group-tests "3" "group 2 b${NL}group 3 c${NL}group-tests 2 x${NL}group-tests 3"
+IN="$V_IMPL${NL}group 3 c${NL}group 4 d${NL}group-tests 3 x${NL}group-tests 4 y${NL}iteration 121${NL}done 1${NL}"
+T "group k 4 of 3" --template next-implementer --tail tail-criteria "${A[@]}" --criteria all
+ck_stop 6 "Stopped: prompt.sh: criterion 4 of #12 could not be read: the body has 3 criteria. Nothing was written."
+IN="$V_IMPL${NL}iteration 121${NL}done 1${NL}"
+T "tail-criteria without its group" --template next-implementer --tail tail-criteria "${A[@]}" --criteria all
+ck_stop 4 "Stopped: prompt.sh: next-implementer lacks group, group-tests. Nothing was written."
+IN="$V_IMPL${NL}$V_GROUP${NL}group-ks 2, 3${NL}"
+T "an entry for the fact group-ks" --template next-implementer --tail tail-criteria "${A[@]}" --criteria all
+ck_stop 4 "Stopped: prompt.sh: group-ks is read by the command, not passed. Nothing was written."
+IN="$V_IMPL${NL}group 2 b${NL}group 3 c${NL}"
+T "group without tail-criteria" --template next-implementer "${A[@]}" --criteria all
+ck_stop 4 "Stopped: prompt.sh: next-implementer has no placeholder group. Nothing was written."
+IN="$V_IMPL${NL}$V_GROUP${NL}k 2${NL}text x${NL}tests none${NL}"
+T "tail-criterion and tail-criteria together" --template next-implementer --tail tail-criterion --tail tail-criteria "${A[@]}" --criteria all
+ck_usage
+IN="group-ks 2, 3${NL}"
+T "--render with both tails" --render next-implementer --tail tail-criteria --tail tail-criterion
+ck_usage
 # the body edited after the spec comment
 IN="$V_TESTER${NL}"
 T "the body edited after --not-edited-after" --template next-tester "${A[@]}" --not-edited-after 2026-12-01T00:00:00Z

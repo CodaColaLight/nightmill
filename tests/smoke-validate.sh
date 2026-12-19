@@ -134,7 +134,7 @@ echo "== roles, models and review"
 check "new keys clean" "$ex" 0 "" "0 errors, 0 warnings"
 check "new keys clean strict" "$ex" 0 "--strict" "0 errors, 0 warnings"
 check "no new keys" '{"github":{"owner":"o","repo":"r","projectNumber":1},"maintainer":{"name":"M"},"verification":{"check":"true"}}' 0 "" "0 errors, 0 warnings"
-check "model not a string" "$(edit "$ex" '"implementer": { "model": "opus", "effort": "" }' '"implementer": { "model": 3, "effort": "" }')" 1 "" "error: roles.implementer.model: expected string, got integer"
+check "model not a string" "$(edit "$ex" '"implementer": { "model": "opus", "effort": "", "criteriaPerLaunch": 1 }' '"implementer": { "model": 3, "effort": "", "criteriaPerLaunch": 1 }')" 1 "" "error: roles.implementer.model: expected string, got integer"
 roles_open='"roles": {'; models_open='"models"'
 case "$ex" in *"$roles_open"*) ;; *) fail "fixture: the roles block is not in the example" ;; esac
 roles_before=${ex%%"$roles_open"*}; models_after=${ex#*"$models_open"}
@@ -150,7 +150,7 @@ check "two fix rounds" "$(edit "$ex" '"maxFixRounds": 3' '"maxFixRounds": 2')" 0
 rolecase=$(edit "$ex" '"codeReviewer"' '"codereviewer"')
 check "role key wrong case" "$rolecase" 0 "" 'warning: roles.codereviewer: unknown key (did you mean "codeReviewer"?)'
 check "role key wrong case strict" "$rolecase" 1 "--strict" 'warning: roles.codereviewer: unknown key (did you mean "codeReviewer"?)'
-check "unknown key in a role" "$(edit "$ex" '"implementer": { "model": "opus", "effort": "" }' '"implementer": { "model": "opus", "effort": "", "thinking": "high" }')" 0 "" "warning: roles.implementer.thinking: unknown key"
+check "unknown key in a role" "$(edit "$ex" '"implementer": { "model": "opus", "effort": "", "criteriaPerLaunch": 1 }' '"implementer": { "model": "opus", "effort": "", "criteriaPerLaunch": 1, "thinking": "high" }')" 0 "" "warning: roles.implementer.thinking: unknown key"
 # the Agent tool takes only the aliases, so a full model id in a role is an error the validator reports
 printf '%s\n' "$(edit "$ex" '"codeReviewer": { "model": "opus", "effort": "" }' '"codeReviewer": { "model": "claude-opus-5-5", "effort": "" }')" > "$tmp/fullid.json"
 set +e; out=$(bash "$V" "$tmp/fullid.json" 2>&1); rc=$?; set -e
@@ -184,7 +184,7 @@ nosonnet='"ranking": ["haiku", "opus", "fable"]'
 unr=$(edit "$(edit "$ex" "$RK" "$nosonnet")" "$SR" '"specReviewer": { "model": "sonnet", "effort": "" }')
 check "unranked reviewer" "$unr" 0 "" 'warning: roles.specReviewer.model: model "sonnet" is not in models.ranking, so specReviewer cannot be compared' "0 errors, 1 warning"
 check "unranked reviewer strict" "$unr" 1 "--strict" 'warning: roles.specReviewer.model: model "sonnet" is not in models.ranking, so specReviewer cannot be compared'
-check "unranked producer" "$(edit "$(edit "$ex" "$RK" "$nosonnet")" '"implementer": { "model": "opus", "effort": "" }' '"implementer": { "model": "sonnet", "effort": "" }')" 0 "" \
+check "unranked producer" "$(edit "$(edit "$ex" "$RK" "$nosonnet")" '"implementer": { "model": "opus", "effort": "", "criteriaPerLaunch": 1 }' '"implementer": { "model": "sonnet", "effort": "", "criteriaPerLaunch": 1 }')" 0 "" \
   'warning: roles.implementer.model: model "sonnet" is not in models.ranking, so implementer cannot be compared' "0 errors, 1 warning"
 check "tester and worker are not compared" "$(edit "$(edit "$ex" "$RK" '"ranking": ["sonnet", "opus", "fable"]')" '"tester": { "model": "sonnet", "effort": "" }' '"tester": { "model": "haiku", "effort": "" }')" 0 "" "0 errors, 0 warnings"
 check "defaults fill a missing role" "$bare"',"roles":{"specReviewer":{"model":"sonnet"}}}' 1 "" \
@@ -211,7 +211,7 @@ check "effort strict" "$(edit "$ex" "$T" '"tester": { "model": "sonnet", "effort
 check "an empty effort is not set" "$ex" 0 "" "0 errors, 0 warnings"
 EP='error: roles.%s.effort: must match the pattern ^(low|medium|high|xhigh|max)?$, got "%s"'
 # shellcheck disable=SC2059
-check "effort outside the set" "$(edit "$ex" '"implementer": { "model": "opus", "effort": "" }' '"implementer": { "model": "opus", "effort": "huge" }')" 1 "" "$(printf "$EP" implementer huge)" "1 error, 0 warnings"
+check "effort outside the set" "$(edit "$ex" '"implementer": { "model": "opus", "effort": "", "criteriaPerLaunch": 1 }' '"implementer": { "model": "opus", "effort": "huge", "criteriaPerLaunch": 1 }')" 1 "" "$(printf "$EP" implementer huge)" "1 error, 0 warnings"
 # shellcheck disable=SC2059
 check "effort in another case" "$(edit "$ex" "$CR" '"codeReviewer": { "model": "opus", "effort": "High" }')" 1 "" "$(printf "$EP" codeReviewer High)"
 # shellcheck disable=SC2059
@@ -220,6 +220,15 @@ check "effort not a string" "$(edit "$ex" '"worker": { "model": "haiku", "effort
 check "effort is not compared" "$(edit "$(edit "$ex" "$SW" '"specWriter": { "model": "opus", "effort": "max" }')" "$SR" '"specReviewer": { "model": "opus", "effort": "low" }')" 0 "" "0 errors, 0 warnings"
 check "a weak model with a high effort still ranks below" "$(edit "$ex" "$CR" '"codeReviewer": { "model": "haiku", "effort": "max" }')" 1 "" \
   'error: roles.codeReviewer.model: codeReviewer on "haiku" ranks below fixer on "opus"' 'error: roles.codeReviewer.model: codeReviewer on "haiku" ranks below implementer on "opus"'
+
+echo "== the criteria per implementer launch (iteration 122, #549)"
+IM='"implementer": { "model": "opus", "effort": "", "criteriaPerLaunch": 1 }'
+for v in 1 3 6; do
+  check "criteriaPerLaunch $v" "$(edit "$ex" "$IM" "\"implementer\": { \"model\": \"opus\", \"effort\": \"\", \"criteriaPerLaunch\": $v }")" 0 "--strict" "0 errors, 0 warnings"
+done
+check "criteriaPerLaunch 0" "$(edit "$ex" "$IM" '"implementer": { "model": "opus", "effort": "", "criteriaPerLaunch": 0 }')" 1 "" \
+  "error: roles.implementer.criteriaPerLaunch: must be at least 1, got 0"
+check "criteriaPerLaunch absent" "$(edit "$ex" "$IM" '"implementer": { "model": "opus", "effort": "" }')" 0 "--strict" "0 errors, 0 warnings"
 
 echo "== the session of the driver (iteration 108, #535)"
 # with_session <session object text>: the example with its unattended line replaced, whether or not the example holds a session
