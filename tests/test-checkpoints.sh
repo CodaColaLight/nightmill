@@ -307,4 +307,62 @@ has "scripts/resume.sh" "$resume_sh" 'Tests not yet in a checkpoint of #'
 has "next" "$next" '^Iteration <N>: criterion ([1-9][0-9]*) of ([1-9][0-9]*)( not met)?: '
 has "next" "$next" 'log --reverse --format=%s origin/<git.baseBranch>..HEAD'
 
+# iteration 122 (#549, part 2): roles.implementer.criteriaPerLaunch groups the run's criteria into launches
+echo "== the key"
+tmp122=$(mktemp -d "${TMPDIR:-/tmp}/nm-checkpoints.XXXXXX") || exit 1
+trap 'rm -rf "$tmp122"' EXIT
+. scripts/lib/json.sh
+kp=properties.roles.properties.implementer.properties.criteriaPerLaunch
+if json_load schema/nightmill.schema.json; then
+  [ "$(json_get $kp.type)" = integer ] || bad "schema: criteriaPerLaunch is not an integer"
+  [ "$(json_get $kp.minimum)" = 1 ] || bad "schema: criteriaPerLaunch minimum is not 1"
+  [ "$(json_get $kp.maximum)" = 6 ] || bad "schema: criteriaPerLaunch maximum is not 6"
+  [ "$(json_get $kp.default)" = 1 ] || bad "schema: criteriaPerLaunch default is not 1"
+  [ -n "$(json_get $kp.description)" ] || bad "schema: criteriaPerLaunch has no description"
+else
+  bad "schema/nightmill.schema.json is not valid JSON"
+fi
+if json_load templates/nightmill.example.json; then
+  [ "$(json_get roles.implementer.criteriaPerLaunch)" = 1 ] || bad "example config: roles.implementer.criteriaPerLaunch is not 1"
+else
+  bad "templates/nightmill.example.json is not valid JSON"
+fi
+has "readme" "$readme" 'roles.implementer.criteriaPerLaunch'
+has "readme" "$readme" 'one launch per criterion or, with `roles.implementer.criteriaPerLaunch`, per group of criteria'
+has "next" "$next" 'roles.implementer.criteriaPerLaunch'
+has "next" "$next" 'min(g, 6 − p, r)'
+has "next" "$next" '--tail tail-criteria'
+has "next" "$next" 'verdict.sh" --checkpoints'
+has "checkpoints section" "$cp" '--tail tail-criteria'
+has "checkpoints section" "$cp" 'verdict.sh" --checkpoints'
+has "checkpoints section" "$cp" 'A crash or a full context loses at most one launch of work'
+lacks "checkpoints section" "$cp" 'loses at most one criterion of work'
+has "next's tester's files" "$next_shared" 'A relaunch of a criterion or a group after an undo or a dispute'
+has "next's tester's files" "$next_shared" 'its checkpoints'
+lacks "next's tester's files" "$next_shared" "that criterion's checkpoint"
+# the validator accepts the key at the values of its range and refuses one below it (--strict makes an unknown key an error)
+for v in 1 3 6; do
+  sed 's/"implementer": { "model": "opus", "effort": "", "criteriaPerLaunch": 1 }/"implementer": { "model": "opus", "effort": "", "criteriaPerLaunch": '"$v"' }/' \
+    templates/nightmill.example.json > "$tmp122/cfg$v.json"
+  bash scripts/validate-config.sh --strict "$tmp122/cfg$v.json" > "$tmp122/out$v" 2>&1 \
+    || bad "validate-config --strict refuses criteriaPerLaunch $v: $(tail -n 2 "$tmp122/out$v" | tr '\n' ' ')"
+done
+sed 's/"implementer": { "model": "opus", "effort": "", "criteriaPerLaunch": 1 }/"implementer": { "model": "opus", "effort": "", "criteriaPerLaunch": 0 }/' \
+  templates/nightmill.example.json > "$tmp122/cfg0.json"
+if bash scripts/validate-config.sh "$tmp122/cfg0.json" > "$tmp122/out0" 2>&1; then
+  bad "validate-config accepts criteriaPerLaunch 0"
+elif ! grep -q 'criteriaPerLaunch' "$tmp122/out0"; then
+  bad "validate-config refuses criteriaPerLaunch 0 without naming the key"
+fi
+bash scripts/validate-config.sh templates/nightmill.example.json > "$tmp122/outex" 2>&1 || bad "validate-config refuses the example config"
+
+echo "== a stop part way"
+has "checkpoints section" "$cp" '--result failed'
+has "checkpoints section" "$cp" 'line.sh next.checkpoints-kept'
+before "kept line before the failed line" "$cp" 'line.sh next.checkpoints-kept' 'line.sh next.implementer-failed'
+has "implementer step 3" "$next" "commit nothing; a group launch's checkpoints are pushed as"
+lacks "implementer step 3" "$next" 'commit and push nothing'
+krec=$(bash scripts/line.sh --list 2> /dev/null | awk -F'\t' '$1 == "next.checkpoints-kept" { print $2 }')
+has "record next.checkpoints-kept" "$krec" 'Criteria {list} of #{issue} were committed as checkpoints before the implementer stopped; {branch} is pushed at {hash}.'
+
 [ "${fail}" = 0 ] && echo "CHECKPOINTS OK" || { echo "CHECKPOINTS FAILED"; exit 1; }

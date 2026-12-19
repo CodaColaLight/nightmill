@@ -565,7 +565,8 @@ tail, as before.
    - A `Disputes:` line that is not `none`: answer it (see "The tester's files", rule 5) before the code review.
    - `Result: failed`, no result block, or an error: open no pull request. Print
      `line.sh next.implementer-failed left=<Left>` with the branch and the slot, leave the status at
-     In progress, commit and push nothing. Do not start another agent on this story in this run; never set Ready.
+     In progress, commit nothing; a group launch's checkpoints are pushed as "The checkpoints" says. Do not start
+     another agent on this story in this run; never set Ready.
 
 **The prompt call** (**Prompt files** above) with `--template next-implementer --criteria all` (for a part
 `--criteria <the part's list>` and `--tail tail-part`, "A story in several pull requests") and the values `spec` (the
@@ -679,14 +680,27 @@ After a launch returns, in this order:
    (`<text>` the one of "The message"; without slots `--dir` is the session's checkout). Exit 0 `pass<TAB><hash>` is a
    checkpoint; `pass<TAB>none` is a partial launch with no commit, which has nothing to push. Exit 1: print its second
    line and stop, with the branch and the slot. Any other exit, or a call that cannot run or is denied, is the stop of
-   "The criteria line", **Where it goes** (`line.sh workflow.verdict-could-not-run answer=<the first line of its answer, or "exit <c>">`). A `Result: failed` launch, or a
-   missing block, stops with the line of "The implementer", step 3; the checkpoints pushed before it stay on `origin`.
+   "The criteria line", **Where it goes** (`line.sh workflow.verdict-could-not-run answer=<the first line of its answer, or "exit <c>">`). A criterion launch whose result is
+   `failed`, or a missing block, stops with the line of "The implementer", step 3; the checkpoints pushed before it stay on `origin`.
    A group launch whose result is not `failed` is checked instead with
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/verdict.sh" --checkpoints --dir <slot path> --issue <issue> --iteration <N> --of <c> --base <round base> --result <complete | partial>`,
    the group on standard input, one `<k> <text>` line per criterion, in a quoted here-document whose end marker is
    `NIGHTMILL_GROUP_EOF` (as the results file's call quotes its own). Exit 0 prints
    `pass<TAB><the criteria with a checkpoint, ascending, comma-separated | none><TAB><HEAD's hash | none>`; `none` has
    nothing to push. Exit 1, any other exit and a call that cannot run are read as for `--checkpoint`.
+   **A group launch that stops part way** (its result `failed`, no result block, or an error) has had the set-aside
+   and rule 3 of "The tester's files" as every launch (a tester file it changed is undone by rule 4, and the reset
+   takes back its commits too); then it is checked with the same call and `--result failed`,
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/verdict.sh" --checkpoints --dir <slot path> --issue <issue> --iteration <N> --of <c> --base <round base> --result failed`,
+   the group on standard input as above. Exit 0 naming criteria: the session runs the gate and the push of point 4
+   (a gate stop or a rejected push stops with its own line, and the commits stay in the slot), then prints
+   `line.sh next.checkpoints-kept issue=<issue> list=<the criteria of the pass line, comma-separated> hash=<short hash> branch=<branch>`
+   and then `line.sh next.implementer-failed left=<Left>`, and stops as "The implementer", step 3 says (status In
+   progress, slot taken, no pull request). Exit 0 with `none`: the stop of "The implementer", step 3, as for any
+   failed launch. Exit 1: push nothing, print the call's second line in place of `next.implementer-failed`, and stop.
+   Any other exit, or a call that cannot run or is denied: the stop of "The criteria line", *A call that fails*. The
+   checkpoints so kept are read by "The criteria line" and "The checkpoint resume" as any others; the uncommitted rest
+   of the tree is the case **After a stop other than the clean stop** below.
    After exit 0 the launch's lines go to the results file ("The results file") in one call: `model-implementer` only
    for the run's first launch, `implementer-criterion` once per criterion of the launch, `implementer-test` only for a
    criterion the tester marked `not tested`:
