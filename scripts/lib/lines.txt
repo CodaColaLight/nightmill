@@ -79,6 +79,7 @@ next.rest-filed-note	The rest is filed as #{new} ({title}), a new story under th
 next.role-model-refused-implementer	Stopped: the implementer role cannot run on {model}: {reason}. Nothing was started on another model.
 next.role-effort-refused-implementer	Stopped: the implementer role cannot run at effort {effort}: {reason}. Nothing was started at another effort.
 next.implementer-failed	Stopped: the implementer returned failed: {left}
+next.checkpoints-kept	Criteria {list} of #{issue} were committed as checkpoints before the implementer stopped; {branch} is pushed at {hash}.
 next.stash-leftover	Stopped: a stash entry "Tests not yet in a checkpoint of #{issue}" from an earlier run is still there; the maintainer pops or drops it. The status of #{issue} is In progress and the slot is taken.
 next.stash-not-put-back	Stopped: the stash "Tests not yet in a checkpoint of #{issue}" could not be put back: {reason:many=more than one entry|git={message}}. The status of #{issue} is In progress and the slot is taken.
 next.clean-stop	Stopped: checkpoint after criterion {k} of {c} of #{issue}: this run pushed 6 checkpoints, the most one run makes before its context is nearly used. {branch} is pushed at {hash}; {aside:set-aside=the tester's tests not yet committed are set aside in stash "Tests not yet in a checkpoint of #{issue}"|none=no test is set aside}. The status of #{issue} is In progress and the slot is taken; /next {issue} goes on at criterion {next} {resume:stalled=once slot {s} reads stalled, {minutes} minutes after this line|now=now (no slot)}.

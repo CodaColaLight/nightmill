@@ -50,7 +50,7 @@
     "specWriter": { "model": "opus", "effort": "" },
     "specReviewer": { "model": "opus", "effort": "" },
     "tester": { "model": "sonnet", "effort": "" },
-    "implementer": { "model": "opus", "effort": "" },
+    "implementer": { "model": "opus", "effort": "", "criteriaPerLaunch": 1 },
     "codeReviewer": { "model": "opus", "effort": "" },
     "fixer": { "model": "opus", "effort": "" },
     "worker": { "model": "haiku", "effort": "" },

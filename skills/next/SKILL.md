@@ -238,9 +238,10 @@ written below.
 3. **Have the tests written first, then hand the coding to the implementer.**
    The session never writes the tests or the code itself. A subagent in the role `tester` writes the failing tests
    from the spec (see "The tester" below); then a subagent in the role `implementer` writes the code that makes them
-   pass (see "The implementer" below), launched once per acceptance criterion of the run, in the issue's order: each
-   launch makes its criterion green and commits it as one checkpoint, and the session pushes the branch after each,
-   before the pull request (see "The checkpoints" below). For each launch, count the agents, launch it, read its
+   pass (see "The implementer" below), launched once per group of the run's acceptance criteria, in the issue's order
+   (**The groups** in "The checkpoints": at most `g` criteria each, `g` from `roles.implementer.criteriaPerLaunch`; with
+   the default 1, once per criterion): each launch makes each of its criteria green and commits it as one checkpoint,
+   and the session pushes the branch after each launch, before the pull request (see "The checkpoints" below). For each launch, count the agents, launch it, read its
    result. For a part of a story in several pull requests the prompts take only the part's criteria ("A story in
    several pull requests" below).
 4. **Have the change reviewed** by a different agent, the `codeReviewer` (see "The code review" below), and let
@@ -520,8 +521,9 @@ for the tester's first launch.
 The session keeps the picking line, the board statuses, the slot, the manual check, the CHANGELOG entry, the
 pull request and every hard rule. The failing tests are the tester's; the code, and a test for a criterion the tester
 did not test, are the implementer's, and so is the commit of both. The implementer is launched only after "The tester"
-went on. For a run with at least one criterion it is launched once per criterion, and each such criterion launch adds
-the tail of "The checkpoints" to the prompt call below; a part whose list is `none` launches it once, without that
+went on. For a run with at least one criterion it is launched once per group of criteria (**The groups** in "The
+checkpoints"; with the default `roles.implementer.criteriaPerLaunch` of 1, once per criterion), and each such criterion
+launch adds the tail of "The checkpoints" to the prompt call below; a part whose list is `none` launches it once, without that
 tail, as before.
 
 1. **Count.** Before the launch count the agents running (the workflow rule: subagents, slot builds, your own
@@ -537,17 +539,20 @@ tail, as before.
    (`line.sh next.role-effort-refused-implementer effort=<effort> reason=<the reason>`);
    in either case add that the status of #<issue> is In progress and the slot is taken.
 3. **Read the result.** First check the tester's files (see "The tester's files"); a change is undone there before
-   anything below. A criterion launch is then read by "The checkpoints" (the stash, the checks on a launch's result,
+   anything below. A launch of the run's criteria (a criterion launch or a group launch) is then read by "The checkpoints" (the stash, the checks on a launch's result,
    the push), not by the branch check here. The subagent's last message ends with the result block below. Check the branch:
    `git -C <slot> status --short` is empty and `git -C <slot> log origin/<git.baseBranch>..HEAD` is not. Do not
-   re-run the whole check to verify it; CI is the independent run. A result that is not a criterion launch's (the one
+   re-run the whole check to verify it; CI is the independent run. A result that is not a criterion launch's or a group launch's (the one
    launch of a part whose list is `none`, a fix round of "The code review" or of the extra review round; not a check
    fix round of step 9) and not `failed` adds its lines to the results file ("The results file"), `model-implementer`
-   only when it is the run's first implementer result:
+   only when it is the run's first implementer result, and one `implementer-launch` line: `none` for the one launch
+   of a part whose list is `none`, `fix <k>` for fix round `<k>` of "The code review" (the extra review round:
+   `fix <review.maxFixRounds + 1>`):
 
    ```
    bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --add --dir <slot path> --issue <issue> <<'NIGHTMILL_RESULTS_EOF'
    model-implementer <the model passed in the Agent call>
+   implementer-launch <none | fix <k>>
    check <the result's Check line>
    NIGHTMILL_RESULTS_EOF
    ```
@@ -563,7 +568,8 @@ tail, as before.
    - A `Disputes:` line that is not `none`: answer it (see "The tester's files", rule 5) before the code review.
    - `Result: failed`, no result block, or an error: open no pull request. Print
      `line.sh next.implementer-failed left=<Left>` with the branch and the slot, leave the status at
-     In progress, commit and push nothing. Do not start another agent on this story in this run; never set Ready.
+     In progress, commit nothing; a group launch's checkpoints are pushed as "The checkpoints" says. Do not start
+     another agent on this story in this run; never set Ready.
 
 **The prompt call** (**Prompt files** above) with `--template next-implementer --criteria all` (for a part
 `--criteria <the part's list>` and `--tail tail-part`, "A story in several pull requests") and the values `spec` (the
@@ -585,12 +591,26 @@ lines), and the blocking findings of an earlier review that are still to fix are
 
 ## The checkpoints
 
-A crash or a full context loses at most one criterion of work. For a run with at least one criterion (all the issue's
-acceptance criteria, or for a part the criteria of its list), step 3 launches the implementer once per criterion, in
-the issue's order, after the tester. Each launch makes its criterion green and commits it as one **checkpoint
-commit**, whose message names the criterion; the session then pushes the branch, before any pull request exists. A
+A crash or a full context loses at most one launch of work. For a run with at least one criterion (all the issue's
+acceptance criteria, or for a part the criteria of its list), step 3 launches the implementer once per group of
+criteria (**The groups** below), in the issue's order, after the tester. Each launch makes each of its criteria green
+and commits it as one **checkpoint commit**, whose message names the criterion; the session then pushes the branch,
+before any pull request exists. A
 part whose list is `none` launches the implementer once, as "The implementer" says: its commit names the story and is
 not a checkpoint. Without slots every command of this section runs without `-C <slot path>`.
+
+**The groups.** `g` is `roles.implementer.criteriaPerLaunch` of the base-branch configuration; a value that is absent
+or not an integer from 1 to 6 counts as 1, with no note (the validator reports a wrong value). Before every first
+launch of the run's criteria, the session forms the next group from the run's criteria not yet launched, in the
+issue's order: all the issue's criteria, a part's list, or, for a resumed run, the list from `<k'>`. The group holds the
+next `min(g, 6 − p, r)` criteria, where `p` is the checkpoints this run has pushed (the count of "The clean stop") and
+`r` the criteria left; when `6 − p` is 0 or less, the clean stop runs. So no group has more than 6 criteria and none
+spans two parts. With `g` = 1 every group is one criterion; 5 criteria and `g` = 2 give {1, 2}, {3, 4}, {5}. **A group
+of one criterion is a criterion launch** as below: `--tail tail-criterion`, `verdict.sh --checkpoint`, the same
+lines. A group of 2 to 6 criteria is a group launch (**A group launch** below). Relaunches: after an undo (rule 4 of
+"The tester's files") the same group is launched again, since the reset took back every commit of the launch; after a
+dispute (rule 5) the criteria of the group whose last checkpoint is not met, or that have none, are launched again as
+one group, in order (one left: a single launch). The clean stop is not checked between a launch and its relaunches.
 
 **The launch.** Every launch is a fresh agent ("The implementer", steps 1 and 2; report `implement` before it, and rule
 2 of "The tester's files" records `<round base>`) with the prompt call of "The implementer", word for word, plus
@@ -602,6 +622,14 @@ criteria, also in a part; `<c>` is the number of the issue's acceptance criteria
 command counts itself.
 The implementer commits; the session pushes, because the gate before a push and rule 3 of "The tester's files" are the
 session's, and both come before a push.
+
+**A group launch** (2 to 6 criteria) is the launch above with `--tail tail-criteria` in place of `--tail tail-criterion`
+and the values `group` (one entry `<k> <text>` per criterion, `<text>` that of "The message"), `group-tests` (one entry
+`<k> <the tester's Criteria line for it | unknown>` per criterion), `iteration` (N) and `done`. The command writes each
+criterion verbatim with both its messages. The launch takes the criteria one at a time, in that order, and commits each
+on its own green check before it starts the next; what is green and what is committed below holds per criterion, so a
+tester file holding tests of two criteria of the group is committed with the later one. Its result block keeps its
+lines: `Criteria:` holds one line per criterion of the group, and `Commits:` one line per checkpoint.
 
 **What is green and what is committed.** A criterion is green when its tests pass and the check (or the affected
 check, which the workflow skill allows before a commit) is green. Its tests are the tests its `Criteria` line names:
@@ -634,9 +662,10 @@ the text after `On <branch>: ` is equal to `Tests not yet in a checkpoint of #<i
 by a substring match: the entry of #12 is not one of #1. Every pop names that entry,
 `git -C <slot path> stash pop stash@{<n>}`, never the top entry without looking.
 
-"Do not push" of the prompt stays. A `Result: complete` launch makes exactly one commit, with the met message.
+"Do not push" of the prompt stays. A `Result: complete` launch makes exactly one commit, with the met message; a
+`Result: complete` group launch makes exactly one per criterion of the group, each with its met message, in order.
 
-**The push after each checkpoint.** Before every criterion launch the session reads `git -C <slot path> stash list`;
+**The push after each checkpoint.** Before every criterion launch and every group launch the session reads `git -C <slot path> stash list`;
 an entry whose whole message is `Tests not yet in a checkpoint of #<issue>` (a stale one: the stash is shared by all
 worktrees) stops the run, changing nothing, with
 `line.sh next.stash-leftover issue=<issue>`
@@ -654,14 +683,36 @@ After a launch returns, in this order:
    (`<text>` the one of "The message"; without slots `--dir` is the session's checkout). Exit 0 `pass<TAB><hash>` is a
    checkpoint; `pass<TAB>none` is a partial launch with no commit, which has nothing to push. Exit 1: print its second
    line and stop, with the branch and the slot. Any other exit, or a call that cannot run or is denied, is the stop of
-   "The criteria line", **Where it goes** (`line.sh workflow.verdict-could-not-run answer=<the first line of its answer, or "exit <c>">`). A `Result: failed` launch, or a
-   missing block, stops with the line of "The implementer", step 3; the checkpoints pushed before it stay on `origin`.
+   "The criteria line", **Where it goes** (`line.sh workflow.verdict-could-not-run answer=<the first line of its answer, or "exit <c>">`). A criterion launch whose result is
+   `failed`, or a missing block, stops with the line of "The implementer", step 3; the checkpoints pushed before it stay on `origin`.
+   A group launch whose result is not `failed` is checked instead with
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/verdict.sh" --checkpoints --dir <slot path> --issue <issue> --iteration <N> --of <c> --base <round base> --result <complete | partial>`,
+   the group on standard input, one `<k> <text>` line per criterion, in a quoted here-document whose end marker is
+   `NIGHTMILL_GROUP_EOF` (as the results file's call quotes its own). Exit 0 prints
+   `pass<TAB><the criteria with a checkpoint, ascending, comma-separated | none><TAB><HEAD's hash | none>`; `none` has
+   nothing to push. Exit 1, any other exit and a call that cannot run are read as for `--checkpoint`.
+   **A group launch that stops part way** (its result `failed`, no result block, or an error) has had the set-aside
+   and rule 3 of "The tester's files" as every launch (a tester file it changed is undone by rule 4, and the reset
+   takes back its commits too); then it is checked with the same call and `--result failed`,
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/verdict.sh" --checkpoints --dir <slot path> --issue <issue> --iteration <N> --of <c> --base <round base> --result failed`,
+   the group on standard input as above. Exit 0 naming criteria: the session runs the gate and the push of point 4
+   (a gate stop or a rejected push stops with its own line, and the commits stay in the slot), then prints
+   `line.sh next.checkpoints-kept issue=<issue> list=<the criteria of the pass line, comma-separated> hash=<short hash> branch=<branch>`
+   and then `line.sh next.implementer-failed left=<Left>`, and stops as "The implementer", step 3 says (status In
+   progress, slot taken, no pull request). Exit 0 with `none`: the stop of "The implementer", step 3, as for any
+   failed launch. Exit 1: push nothing, print the call's second line in place of `next.implementer-failed`, and stop.
+   Any other exit, or a call that cannot run or is denied: the stop of "The criteria line", *A call that fails*. The
+   checkpoints so kept are read by "The criteria line" and "The checkpoint resume" as any others; the uncommitted rest
+   of the tree is the case **After a stop other than the clean stop** below.
    After exit 0 the launch's lines go to the results file ("The results file") in one call: `model-implementer` only
-   for the run's first launch, `implementer-test` only for a criterion the tester marked `not tested`:
+   for the run's first launch, `implementer-criterion` once per criterion of the launch, `implementer-test` only for a
+   criterion the tester marked `not tested`, and one `implementer-launch` line with the launch's criteria, in the
+   issue's order, comma-separated (one number for a group of one):
 
    ```
    bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --add --dir <slot path> --issue <issue> <<'NIGHTMILL_RESULTS_EOF'
    model-implementer <the model passed in the launch's Agent call>
+   implementer-launch <k>[,<k>]...
    implementer-criterion <k> <the launch's Criteria line for criterion k>
    implementer-test <k> <the test of that Criteria line>
    implementer-tests <the launch's Tests line>
@@ -678,15 +729,16 @@ After a launch returns, in this order:
    on the pushed branch, so the check of the launch is the only check a checkpoint gets until step 5's check and the
    pull request's CI.
 5. **Then** a dispute exchange (rule 5 of "The tester's files"), or the next launch. A dispute is exchanged after the
-   launch's checkpoint was pushed and counts as a fix round; the same criterion is then launched again with
+   launch's checkpoint was pushed and counts as a fix round; the same criterion (of a group, its criteria as **The groups** says) is then launched again with
    `--tail tail-dispute-answered`, so one criterion can have a not-met checkpoint followed by a met one. An undone
-   launch counts as a fix round as today; while a round is left the same criterion is launched again with
+   launch counts as a fix round as today; while a round is left the same criterion (of a group, the same group) is launched again with
    `--tail tail-undone`. Fix rounds of the code review and of the checks are not
    checkpoints: their commits name the story and are pushed where they are today (step 5, step 9, the extra round).
 
-**The result blocks.** No line is added to the implementer's block: per launch, `Criteria:` holds the line of its
-criterion and `Commits:` its one checkpoint. The session keeps each launch's block. The pull request takes the
-`Criteria` line of the last launch of each criterion, and the `Check:` and `New check steps:` lines of the last launch.
+**The result blocks.** No line is added to the implementer's block: per launch, `Criteria:` holds the line of each
+criterion of the launch and `Commits:` one line per checkpoint (one for a criterion launch). The session keeps each
+launch's block. The pull request takes the `Criteria` line of the last launch of each criterion, and the `Check:` and
+`New check steps:` lines of the last launch.
 Step 5's set-aside and "How verified" take the `unmet:` paths and the open `Disputes:` of every criterion that has no
 met checkpoint at the end. The run is partial when a criterion of the run has no met checkpoint, and steps 7 and 8
 apply as for `Result: partial`. The code review runs once, after the last criterion's last launch ("The tester's
@@ -700,9 +752,9 @@ NIGHTMILL_RESULTS_EOF
 ```
 
 **The clean stop: six checkpoints per run.** The session cannot measure its own context, and an implementer's context
-is bounded by one criterion; the stand-in for "the context is nearly used" is a fixed count. A run that has pushed 6
-checkpoints (met or not met, a relaunched criterion's included) stops cleanly when its next step is the first launch
-of a criterion of the run: after the last push and after the dispute exchanges and relaunches of the criterion just
+is bounded by one launch (at most 6 criteria); the stand-in for "the context is nearly used" is a fixed count. A run that has pushed 6
+checkpoints (met or not met, a relaunched criterion's included; a group launch adds the number of criteria its pass
+line names, the `p` of **The groups**) stops cleanly when its next step is the first launch of a criterion of the run: after the last push and after the dispute exchanges and relaunches of the criterion just
 pushed, never between them. It runs, in order:
 
 1. `git -C <slot path> stash push -m "Tests not yet in a checkpoint of #<issue>" --include-untracked -- <every path git -C <slot path> status --porcelain --untracked-files=all lists>`.

@@ -675,6 +675,21 @@ cpscall "dir outside a repository" --dir "$tmp/outside"
 ck 2 "Stopped: verdict.sh could not read $tmp/outside: not the top of a git working tree. Nothing was changed."
 STDIN=""
 
+# criterion 3 (iteration 122, #549, decision 6): the checkpoints of one group launch are read by --criteria as today
+echo "== --criteria reads the checkpoints of a group launch"
+group "${G3[@]}"
+fresh; crit 1 3 met; crit 2 3 met; crit 3 3 not
+cpscall "a group launch, 1 and 2 met and 3 not met, is a partial launch" --result partial
+ck 0 "pass${TAB}1,2,3${TAB}$(head_hash)"
+crcall "criteria line of one group's commit sequence"
+ckl "Criteria met: 2 of 3; not met: 3"
+fresh; crit 1 3 met; crit 2 3 met
+cpscall "a group launch that stopped after 2" --result failed
+ck 0 "pass${TAB}1,2${TAB}$(head_hash)"
+crcall "criteria line of a group launch that stopped after its second commit"
+ckl "Criteria met: 2 of 3; not met: 3"
+STDIN=""
+
 # ---------------------------------------------------------------------------------------------------------------
 echo "== 7: it changes nothing (every call above ran between two snapshots and under the log's rule)"
 nlines=$(grep -c . "$LINES")

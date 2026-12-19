@@ -1,0 +1,21 @@
+template tail-criteria
+from skills/next/SKILL.md
+text This launch makes criteria
+text and no others, one checkpoint commit for each, in this order:
+text are committed on the branch. In this launch these rules replace steps 1 and 3 of "Do this", the sentences on committing and setting aside the tester's files, and the stash message "Unmet tests for #
+text Take steps 1 to 3 for one criterion at a time, in the order above, and make its commit before you start the next: 1. Run the tests of the criterion and watch them fail;
+text stash push --include-untracked -m "Tests not yet in a checkpoint of #
+text (the files you changed or created for this criterion, and every tester file whose tests all pass now, whole and unchanged; never `-A`, `.` or a directory), then `git -C
+text commit -m "<the criterion's met message>"`. When you cannot meet the criterion, commit what you wrote for it the same way, only on a green check, with `-m "<the criterion's not-met message>"`, and list its tester files under Left as `unmet: <path> (criterion <k>)`.
+text stash pop stash@{<n>}`. Make at most one commit per criterion, in the order above; never commit red, never amend and never reorder a commit. When your turns or your context run out before every criterion is committed, stop after your last commit and say under Left which criteria you did not reach: each commit you made stays a checkpoint.
+value group-ks 2, 3
+value c 3
+value group-criteria - Criterion 2: - [x] The file lists every widget. Its tests: 2. The file lists every widget -> lists_every_widget (tests/test-export.sh). Met message: `Iteration 12: criterion 2 of 3: The file lists every widget (#12)`. Not-met message: `Iteration 12: criterion 2 of 3 not met: The file lists every widget (#12)`.
+value group-criteria - Criterion 3: - [ ] A failed export names the cause. Its tests: not known (resumed run): find them among the tester's files that are not committed and name them in your Criteria line. Met message: `Iteration 12: criterion 3 of 3: A failed export names the cause (#12)`. Not-met message: `Iteration 12: criterion 3 of 3 not met: A failed export names the cause (#12)`.
+value done 1
+value issue 12
+value title Widgets can be exported
+value dir /work/widgets/slot-1
+value slot 1
+value root /opt/nightmill
+value check bash tests/check.sh

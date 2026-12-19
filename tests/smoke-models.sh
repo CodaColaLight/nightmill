@@ -138,7 +138,7 @@ echo "== a model that is not in the ranking is flagged"
 case5a=$(edit "$ex" "$SR" '"specReviewer": { "model": "mystery", "effort": "" }')
 run "unranked reviewer" "$case5a" "$(table 'specWriter|opus|config|3|-' 'specReviewer|mystery|config|-|NOT RANKED' 'tester|sonnet|config|2|-' \
   'implementer|opus|config|3|-' 'codeReviewer|opus|config|3|ok' 'fixer|opus|config|3|-' 'worker|haiku|config|1|-' 'retrospective|opus|config|3|-')"$'\n\n'"$RK_CFG"$'\npairings: 0 below, 1 not ranked'
-case5b=$(edit "$ex" '"implementer": { "model": "opus", "effort": "" }' '"implementer": { "model": "mystery", "effort": "" }')
+case5b=$(edit "$ex" '"implementer": { "model": "opus", "effort": "", "criteriaPerLaunch": 1 }' '"implementer": { "model": "mystery", "effort": "", "criteriaPerLaunch": 1 }')
 run "unranked producer" "$case5b" "$(table 'specWriter|opus|config|3|-' 'specReviewer|opus|config|3|ok' 'tester|sonnet|config|2|-' \
   'implementer|mystery|config|-|NOT RANKED' 'codeReviewer|opus|config|3|ok' 'fixer|opus|config|3|-' 'worker|haiku|config|1|-' 'retrospective|opus|config|3|-')"$'\n\n'"$RK_CFG"$'\npairings: 0 below, 1 not ranked'
 

@@ -21,7 +21,7 @@ data (**Hard rules**). In the main checkout run `git fetch origin`, then
 | N2a | In progress set when it is not, read back (the step call `bash "${CLAUDE_PLUGIN_ROOT}/scripts/step.sh" --issue <n> [--slot <s>] --status "<board.statuses.inProgress>"`); with the line `branch none`, step 2.2 (the take of the part's branch) and steps 3 to 9; otherwise the rows after it |
 | N6 | the slot (below), then the row after it |
 | N8 | step 3 as today, then steps 4 to 9 |
-| N9 | "The checkpoint resume" (below), the tester's files (below), then the criterion launches from `<k'>` of its `criterion` line, then "The code review" from step 1 (round 0, the full `review.maxFixRounds`), steps 4 to 9 |
+| N9 | "The checkpoint resume" (below), the tester's files (below), then the criterion launches and group launches from `<k'>` of its `criterion` line, then "The code review" from step 1 (round 0, the full `review.maxFixRounds`), steps 4 to 9 |
 
 **The slot** (N6). A slot that holds the branch (the `slot` line names it) is reused as it is: no take. With `slot
 none` the branch is taken with `--take <branch> --issue <n> --kind story`, `<n>` the story's issue number (the take
@@ -49,7 +49,7 @@ A take that fails because the branch is checked out elsewhere stops with the tak
    a later subject of the same `<k>` replacing an earlier one. These are the earlier run's results per criterion. A
    criterion of the run that is met neither there nor by this run makes the run partial (steps 7 and 8), and at step 5
    the uncommitted tester files are its `unmet:` paths. Without such a subject the run resumes as today.
-3. **Where** is the `criterion` line: with one, the criterion launches go on from `<k'>`, their prompt calls with
+3. **Where** is the `criterion` line: with one, the criterion launches and group launches go on from `<k'>`, their prompt calls with
    `tester-criteria not known (resumed run)` and `tests unknown` for the tester's `Criteria` lines; then "The code review" from step 1 and steps 4 to 9. With `criterion -` the
    run resumes at the code review as today.
 

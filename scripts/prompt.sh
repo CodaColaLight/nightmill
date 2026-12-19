@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # scripts/prompt.sh - the prompt of a launch of /next, /fix and /spec, from a template of templates/prompts/ (nightmill,
-# iteration 121, #548). The rules are in docs/specs/iteration-121-role-prompt-files.md (decisions 1 to 8).
+# iteration 121, #548). The rules are in docs/specs/iteration-121-role-prompt-files.md (decisions 1 to 8); the group
+# launch's tail-criteria in docs/specs/iteration-122-fewer-implementer-launches.md (decision 3).
 #
 #   prompt.sh --template <name> [--tail <name>]... --dir <dir> --issue <n> --skill next|fix|spec --root <dir>
 #             --slot <n>|none [--criteria all|none|<list>] [--not-edited-after <time>]
@@ -17,7 +18,10 @@
 # Exit: 0 done; 1 --check found a fault (one line per fault); 2 a usage error (the usage line on standard error); 3 a
 # template that is not in the folder; 4 a value missing, an entry no template uses, an entry for a fact, a value not of
 # its form; 5 a template that cannot be read or is not well formed; 6 a fact that cannot be read; 7 the body edited after
-# --not-edited-after; 8 the file cannot be written. Every line but the usage error goes to standard output; on a failure
+# --not-edited-after; 8 the file cannot be written. With --tail tail-criteria the session passes group (one entry
+# "<k> <text>" per criterion, 2 to 6, ascending), group-tests (one entry "<k> <tests | unknown>" per criterion of
+# group) and iteration; the command reads them into the facts group-ks and group-criteria (a <k> above the issue's
+# criteria exits 6). tail-criterion and tail-criteria in one call are a usage error. Every line but the usage error goes to standard output; on a failure
 # nothing but its one line is printed and nothing is written. --render, --check and --list read only the templates: no
 # git, no gh, no configuration, and they write no file. The only git commands are symbolic-ref, rev-parse and diff (and
 # those of lib/baseconfig.sh and of tester-files.sh --list); every gh call reads. The rendering is in lib/prompt.awk.
@@ -44,9 +48,9 @@ re_slot='^[1-9][0-9]{0,3}$'
 re_list='^[1-9][0-9]{0,3}(,[1-9][0-9]{0,3})*$'
 re_num='^[0-9]{1,9}$'
 # the order the tails are written in (decision 1), whatever the order of the call
-TAIL_ORDER="tail-part tail-findings-answered tail-findings tail-dispute-answered tail-undone tail-criterion tail-lane-attempt tail-check-fix tail-spec-findings tail-spec-check-fix tail-check-fix-findings tail-change"
+TAIL_ORDER="tail-part tail-findings-answered tail-findings tail-dispute-answered tail-undone tail-criterion tail-criteria tail-lane-attempt tail-check-fix tail-spec-findings tail-spec-check-fix tail-check-fix-findings tail-change"
 # the names the command reads itself (decision 4); an entry for one of them is refused
-FACTS="issue slot root dir branch owner repo base check max-rounds bench invariants spec-dir decisions-dir changelog specs-path decisions-path triggers triggers-lines manual-paths max-spec-lines budget title title-plain body criteria c criterion epic epic-body comments tester-files tester-part change"
+FACTS="issue slot root dir branch owner repo base check max-rounds bench invariants spec-dir decisions-dir changelog specs-path decisions-path triggers triggers-lines manual-paths max-spec-lines budget title title-plain body criteria c criterion epic epic-body comments tester-files tester-part change group-ks group-criteria"
 
 # --- the words: a usage error is decided from them alone
 mode=""; main=""; tails=" "; seen=" "
@@ -89,6 +93,8 @@ while [ $# -gt 0 ]; do
   shift
 done
 [ -n "$mode" ] || usage
+# a launch makes one criterion or a group, never both
+case " $main $tails " in *" tail-criterion "*) case " $main $tails " in *" tail-criteria "*) usage ;; esac ;; esac
 case "$mode" in
   check|list) [ "$tails" = " " ] && [ "$seen" = " " ] || usage ;;
   render) [ "$seen" = " " ] || usage ;;
@@ -184,6 +190,23 @@ for t in "$main" $tails; do
 done
 call_files
 
+# the values of a group launch (iteration 122, decision 3): group, group-tests and iteration are read here, not
+# rendered; each into $work/v.<name>, one line per entry
+grouped=""
+case "$tails" in *" tail-criteria "*) grouped=1 ;; esac
+if [ -n "$grouped" ]; then
+  cp "$work/in" "$work/in.raw"
+  awk '{ l = $0; if (substr(l, length(l), 1) == "\r") l = substr(l, 1, length(l) - 1)
+    sp = index(l, " "); nm = (sp > 0) ? substr(l, 1, sp - 1) : l
+    if (nm != "group" && nm != "group-tests" && nm != "iteration") print l }' "$work/in.raw" > "$work/in"
+  for n in group group-tests iteration; do
+    NM_N=$n awk 'BEGIN { n = ENVIRON["NM_N"] } { l = $0; if (substr(l, length(l), 1) == "\r") l = substr(l, 1, length(l) - 1)
+      sp = index(l, " "); nm = (sp > 0) ? substr(l, 1, sp - 1) : l
+      if (nm == n) { print (sp > 0) ? substr(l, sp + 1) : ""; found = 1 } }
+      END { exit found ? 0 : 1 }' "$work/in.raw" > "$work/v.$n" || rm -f "$work/v.$n"
+  done
+fi
+
 # --- the checks that need no fact (exits 5 and 4); the facts the templates use, one per line
 NM_PROMPT_MODE=pre NM_PROMPT_FILES=$files NM_PROMPT_FACTNAMES=" $FACTS " awk -f "$AWK_FILE" < "$work/in" > "$work/pre"
 rc=$?
@@ -193,6 +216,38 @@ if [ "$rc" != 0 ]; then
   exit "$rc"
 fi
 needed=" $(tr '\n' ' ' < "$work/pre")"
+if [ -n "$grouped" ]; then
+  miss=""
+  for n in group group-tests iteration; do [ -f "$work/v.$n" ] || miss="${miss:+$miss, }$n"; done
+  [ -z "$miss" ] || { echo "Stopped: prompt.sh: $main lacks $miss. Nothing was written."; exit 4; }
+  not_form() { echo "Stopped: prompt.sh: $main: $1 is not of its form: \"${2:0:40}\". Nothing was written."; exit 4; }
+  re_gk='^[1-9][0-9]{0,3}$'
+  re_gtext="^[A-Za-z0-9 .,;()+=_']{1,60}\$"
+  gks=(); gtexts=(); prev=0; gl=""
+  while IFS= read -r gl || [ -n "$gl" ]; do
+    [ "${#gks[@]}" -lt 6 ] || not_form group "$gl"
+    case "$gl" in *' '*) ;; *) not_form group "$gl" ;; esac
+    gk=${gl%% *}; gt=${gl#* }
+    [[ $gk =~ $re_gk ]] && [[ $gt =~ $re_gtext ]] || not_form group "$gl"
+    case "$gt" in ' '*|*' '|*'  '*) not_form group "$gl" ;; esac
+    [ "$((10#$gk))" -gt "$prev" ] || not_form group "$gl"
+    prev=$((10#$gk))
+    gks+=("$prev"); gtexts+=("$gt")
+  done < "$work/v.group"
+  [ "${#gks[@]}" -ge 2 ] || not_form group "$(sed -n '1p' "$work/v.group")"
+  gtests=(); i=0; gl=""; glast=""
+  while IFS= read -r gl || [ -n "$gl" ]; do
+    [ "$i" -lt "${#gks[@]}" ] || not_form group-tests "$gl"
+    case "$gl" in *' '?*) ;; *) not_form group-tests "$gl" ;; esac
+    gk=${gl%% *}
+    [[ $gk =~ $re_gk ]] && [ "$((10#$gk))" = "${gks[$i]}" ] || not_form group-tests "$gl"
+    gtests+=("${gl#* }")
+    glast=$gl
+    i=$((i + 1))
+  done < "$work/v.group-tests"
+  [ "$i" = "${#gks[@]}" ] || not_form group-tests "$glast"
+  giter=$(sed -n '1p' "$work/v.iteration")
+fi
 needs() { case "$needed" in *" $1 "*) return 0 ;; esac; return 1; }
 needs_any() { local n; for n in "$@"; do needs "$n" && return 0; done; return 1; }
 # entry <name>: the session's value of <name> (its first line)
@@ -229,7 +284,7 @@ fi
 # --- the configuration of the base branch
 if needs_any owner repo base check max-rounds bench invariants spec-dir decisions-dir changelog specs-path \
   decisions-path triggers triggers-lines manual-paths max-spec-lines budget title title-plain body criteria c criterion \
-  epic epic-body comments; then
+  epic epic-body comments group-ks group-criteria; then
   # shellcheck source=scripts/lib/json.sh
   . "$here/lib/json.sh"
   # shellcheck source=scripts/lib/baseconfig.sh
@@ -304,7 +359,7 @@ ghc() {
     cant_read "$what" "$e"
   fi
 }
-if needs_any title title-plain body criteria c criterion epic epic-body; then
+if needs_any title title-plain body criteria c criterion epic epic-body group-ks group-criteria; then
   [ -n "$owner" ] || cant_read github.owner "it is not set"
   [ -n "$repo" ] || cant_read github.repo "it is not set"
   q='query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { title body lastEditedAt parent { number body } } } }'
@@ -328,7 +383,7 @@ if needs_any title title-plain body criteria c criterion epic epic-body; then
   fact title "$title"
   fact title-plain "${title#\[Bug\] }"
   # the criteria (decision 4)
-  if needs_any criteria c criterion; then
+  if needs_any criteria c criterion group-ks group-criteria; then
     awk '$0 == "### Acceptance criteria" { on = 1; next }
       on && substr($0, 1, 4) == "### " { on = 0 }
       on && $0 ~ /^- \[[ xX]\] / { print }' "$work/f.body" > "$work/crit"
@@ -359,6 +414,23 @@ if needs_any title title-plain body criteria c criterion epic epic-body; then
       k=$((10#$k))
       [ "$k" -le "$c" ] || cant_read "criterion $k of #$issue" "the body has $c criteria"
       fact criterion "$(sed -n "${k}p" "$work/crit")"
+    fi
+    # the group's facts (iteration 122, decision 3)
+    if [ -n "$grouped" ] && needs_any group-ks group-criteria; then
+      ks=""; out=""; i=0
+      unknown="not known (resumed run): find them among the tester's files that are not committed and name them in your Criteria line"
+      while [ "$i" -lt "${#gks[@]}" ]; do
+        k=${gks[$i]}
+        [ "$k" -le "$c" ] || cant_read "criterion $k of #$issue" "the body has $c criteria"
+        tl=${gtests[$i]}
+        [ "$tl" != unknown ] || tl=$unknown
+        ks="${ks:+$ks, }$k"
+        one="- Criterion $k: $(sed -n "${k}p" "$work/crit"). Its tests: $tl. Met message: \`Iteration $giter: criterion $k of $c: ${gtexts[$i]} (#$issue)\`. Not-met message: \`Iteration $giter: criterion $k of $c not met: ${gtexts[$i]} (#$issue)\`."
+        out="$out${out:+$LF}$one"
+        i=$((i + 1))
+      done
+      fact group-ks "$ks"
+      fact group-criteria "$out"
     fi
   fi
   # the epic: the parent, else the first Epic: #<k> of the body

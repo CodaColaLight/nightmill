@@ -1,6 +1,6 @@
 # Iteration 122: /next gives one implementer launch up to `roles.implementer.criteriaPerLaunch` criteria, one checkpoint commit each
 
-Status: draft, awaiting approval (#549)
+Status: delivered in iteration 122 (PR #622)
 
 Story #549 of epic #533 (reducing the tokens spent). It depends on #534 (iteration 107), whose `launch` records let the
 two ways be compared. Today `/next` launches the implementer once per acceptance criterion ("The checkpoints",

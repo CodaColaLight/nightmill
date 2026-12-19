@@ -742,6 +742,15 @@ text Stopped: the implementer returned failed: <Left>
 arg left=criterion 2 cannot be met: the API is gone
 want Stopped: the implementer returned failed: criterion 2 cannot be met: the API is gone
 
+key next.checkpoints-kept
+from skills/next/SKILL.md
+text Criteria <list> of #<issue> were committed as checkpoints before the implementer stopped; <branch> is pushed at <hash>.
+arg issue=12
+arg list=1,2
+arg hash=abc1234
+arg branch=feat/122-widgets
+want Criteria 1,2 of #12 were committed as checkpoints before the implementer stopped; feat/122-widgets is pushed at abc1234.
+
 key next.stash-leftover
 from skills/next/SKILL.md
 text Stopped: a stash entry "Tests not yet in a checkpoint of #<issue>" from an earlier run is still there; the maintainer pops or drops it. The status of #<issue> is In progress and the slot is taken.
