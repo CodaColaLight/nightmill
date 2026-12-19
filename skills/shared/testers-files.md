@@ -17,7 +17,7 @@ progress, slot taken; commit, push and revert nothing).
    revised path's content replaces its recorded one, a new path is added, and the content each path was first recorded
    with is kept. Exit 4 prints its `Stopped:` line: print it and stop as the
    tester's stops do.
-2. **Before every launch of the <producer>** [[implementer: (every criterion launch || fixer: (the first]] and every fix
+2. **Before every launch of the <producer>** [[implementer: (every criterion launch, every group launch || fixer: (the first]] and every fix
    round) record `<round base>`, the output of
    `git -C <slot> rev-parse HEAD`.
 3. **Check.** After every result of the <producer> (the first launch and every fix round, whatever the `Result:`
@@ -107,7 +107,7 @@ progress, slot taken; commit, push and revert nothing).
    A named path that exists and is not in `<tester files>` is not a disputed file: the check that every listed path not
    in `<tester files>` is untracked keeps it unchanged.
 
-The code review runs after [[implementer: the result of the last criterion launch (for a part whose list is `none`, its
+The code review runs after [[implementer: the result of the last criterion launch or group launch (for a part whose list is `none`, its
 one launch)
 and after the result of || fixer:]] every [[implementer: fix round || fixer: result]] of the [[implementer: code review,
 every check fix round and the extra round, each when it || fixer: <producer> that]] is

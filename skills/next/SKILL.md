@@ -539,10 +539,10 @@ tail, as before.
    (`line.sh next.role-effort-refused-implementer effort=<effort> reason=<the reason>`);
    in either case add that the status of #<issue> is In progress and the slot is taken.
 3. **Read the result.** First check the tester's files (see "The tester's files"); a change is undone there before
-   anything below. A criterion launch is then read by "The checkpoints" (the stash, the checks on a launch's result,
+   anything below. A launch of the run's criteria (a criterion launch or a group launch) is then read by "The checkpoints" (the stash, the checks on a launch's result,
    the push), not by the branch check here. The subagent's last message ends with the result block below. Check the branch:
    `git -C <slot> status --short` is empty and `git -C <slot> log origin/<git.baseBranch>..HEAD` is not. Do not
-   re-run the whole check to verify it; CI is the independent run. A result that is not a criterion launch's (the one
+   re-run the whole check to verify it; CI is the independent run. A result that is not a criterion launch's or a group launch's (the one
    launch of a part whose list is `none`, a fix round of "The code review" or of the extra review round; not a check
    fix round of step 9) and not `failed` adds its lines to the results file ("The results file"), `model-implementer`
    only when it is the run's first implementer result, and one `implementer-launch` line: `none` for the one launch
@@ -665,7 +665,7 @@ by a substring match: the entry of #12 is not one of #1. Every pop names that en
 "Do not push" of the prompt stays. A `Result: complete` launch makes exactly one commit, with the met message; a
 `Result: complete` group launch makes exactly one per criterion of the group, each with its met message, in order.
 
-**The push after each checkpoint.** Before every criterion launch the session reads `git -C <slot path> stash list`;
+**The push after each checkpoint.** Before every criterion launch and every group launch the session reads `git -C <slot path> stash list`;
 an entry whose whole message is `Tests not yet in a checkpoint of #<issue>` (a stale one: the stash is shared by all
 worktrees) stops the run, changing nothing, with
 `line.sh next.stash-leftover issue=<issue>`
@@ -729,9 +729,9 @@ After a launch returns, in this order:
    on the pushed branch, so the check of the launch is the only check a checkpoint gets until step 5's check and the
    pull request's CI.
 5. **Then** a dispute exchange (rule 5 of "The tester's files"), or the next launch. A dispute is exchanged after the
-   launch's checkpoint was pushed and counts as a fix round; the same criterion is then launched again with
+   launch's checkpoint was pushed and counts as a fix round; the same criterion (of a group, its criteria as **The groups** says) is then launched again with
    `--tail tail-dispute-answered`, so one criterion can have a not-met checkpoint followed by a met one. An undone
-   launch counts as a fix round as today; while a round is left the same criterion is launched again with
+   launch counts as a fix round as today; while a round is left the same criterion (of a group, the same group) is launched again with
    `--tail tail-undone`. Fix rounds of the code review and of the checks are not
    checkpoints: their commits name the story and are pushed where they are today (step 5, step 9, the extra round).
 
@@ -752,7 +752,7 @@ NIGHTMILL_RESULTS_EOF
 ```
 
 **The clean stop: six checkpoints per run.** The session cannot measure its own context, and an implementer's context
-is bounded by one criterion; the stand-in for "the context is nearly used" is a fixed count. A run that has pushed 6
+is bounded by one launch (at most 6 criteria); the stand-in for "the context is nearly used" is a fixed count. A run that has pushed 6
 checkpoints (met or not met, a relaunched criterion's included; a group launch adds the number of criteria its pass
 line names, the `p` of **The groups**) stops cleanly when its next step is the first launch of a criterion of the run: after the last push and after the dispute exchanges and relaunches of the criterion just
 pushed, never between them. It runs, in order:
