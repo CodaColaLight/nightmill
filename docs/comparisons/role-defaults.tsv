@@ -1,0 +1,3 @@
+# The recorded comparison of the default model and effort of each agent role: per role and trial, the base arm and the candidate arms on the same issues, with the tokens, the fix rounds and the verdict per issue (bash scripts/models.sh --compare docs/comparisons/role-defaults.tsv).
+# The rules (the fields, "no worse" on at least 5 shared issues, the default it gives) are in docs/specs/iteration-123-role-defaults-follow-measurements.md.
+role	trial	arm	model	effort	issue	tokens	fixRounds	verdict

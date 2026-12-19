@@ -82,7 +82,7 @@ not a conversation.
 | `scripts/prompt.sh` | The prompt of each launch of /next, /fix and /spec, from a template of templates/prompts/: --template <name> [--tail <name>]... writes it to a file in the checkout's git folder with the facts it reads (the configuration, the issue, git, the tester's record) and the values on standard input, and prints the path and the line the launch passes; a missing value stops with one line. --render, --check and --list for the tests. Changes nothing else. |
 | `scripts/line.sh` | The fixed lines of /next, /fix, /spec and the workflow rules, from one file: line.sh <key> <name>=<value>... prints the line of each key of scripts/lib/lines.txt with its values, or stops with one line naming the unknown key or the missing value; --check checks the file, --list prints it. Changes nothing. |
 | `scripts/status.sh` | Read-only: the table behind `/nightmill:status`, also as `--porcelain` or `--json`. |
-| `scripts/models.sh` | Read-only: the table behind `/nightmill:models`. |
+| `scripts/models.sh` | Read-only: the table behind `/nightmill:models`; `--compare <file> [--check]` gives each role's default from the recorded comparison `docs/comparisons/role-defaults.tsv`. |
 | `scripts/parts.sh` | Read-only: `--spec <file>` lists the pull requests of a story delivered in several (the spec's `## Pull requests`); `--scan --issue N` finds a closing keyword next to #N in a pull request's title, body and commit messages. No network, no file written. |
 | `scripts/validate-config.sh` | Checks a config against the schema: an error per wrong value, a warning per unknown key (an error with `--strict`); `--base` checks the one on the base branch. |
 | `scripts/guard.sh` | The PreToolUse hook: refuses a status edit to Ready or Approved, a merge without `--auto`, an auto-merge of a pull request whose verdict is not full, a force push, a push to the base branch and the other commands the workflow forbids, also wrapped in `sh -c`, `bash -c` or `eval`; fails closed for `gh`, `git` and shell commands; `--self-test` says whether it runs. |
@@ -582,16 +582,27 @@ and an empty string for a label, a status name or `verification.manualCheckText`
 Eight agent roles each run on a model the config names. All of `roles`, `models` and `review` are optional, and
 so is every key inside them: a role that is absent, or whose `model` is empty, takes its default.
 
-| Role | Does | Default model | Default effort |
-|---|---|---|---|
-| `specWriter` | Writes the spec of a Ready story | `opus` | not set |
-| `specReviewer` | Reviews a spec before it goes to Spec review | `opus` | not set |
-| `tester` | Writes the failing tests from the approved spec, before the implementer, and a bug's regression test from the report, before the fixer | `sonnet` | not set |
-| `implementer` | Writes the code of an Approved story | `opus` | not set |
-| `codeReviewer` | Reviews the change before the pull request opens | `opus` | not set |
-| `fixer` | Fixes a bug | `opus` | not set |
-| `worker` | Does mechanical, fully specified jobs (the `worker` agent) | `haiku` | not set |
-| `retrospective` | Reviews the code or the CI time for `/nightmill:retro` and reports findings, read-only (the `retrospective` agent); not compared with any role | `opus` | not set |
+| Role | Does | Default model | Default effort | Why |
+|---|---|---|---|---|
+| `specWriter` | Writes the spec of a Ready story | `opus` | not set | not compared yet |
+| `specReviewer` | Reviews a spec before it goes to Spec review | `opus` | not set | not compared yet |
+| `tester` | Writes the failing tests from the approved spec, before the implementer, and a bug's regression test from the report, before the fixer | `sonnet` | not set | not compared yet |
+| `implementer` | Writes the code of an Approved story | `opus` | not set | not compared yet |
+| `codeReviewer` | Reviews the change before the pull request opens | `opus` | not set | not compared yet |
+| `fixer` | Fixes a bug | `opus` | not set | not compared yet |
+| `worker` | Does mechanical, fully specified jobs (the `worker` agent) | `haiku` | not set | not compared yet |
+| `retrospective` | Reviews the code or the CI time for `/nightmill:retro` and reports findings, read-only (the `retrospective` agent); not compared with any role | `opus` | not set | not compared yet |
+
+A default changes only when `models.sh --compare` gives it. The recorded comparison is
+`docs/comparisons/role-defaults.tsv`: for each role, a base arm (its default) and cheaper candidate arms (another model
+or effort), run on the same issues, with the tokens, the fix rounds and the verdict per issue.
+`bash scripts/models.sh --compare docs/comparisons/role-defaults.tsv` applies the rule: a candidate is no worse when it
+shares at least 5 issues with the base, no verdict is lower and its fix rounds sum no higher; the role's last trial
+decides, and among the base and its no-worse candidates the lowest-ranked model wins, then the fewest tokens per issue,
+then the base. `--check` fails when a schema default differs from what the comparison gives, and the lint ties the
+schema, this table (the `Why` column is the reason the command prints) and the example config to it. It reads no config:
+a project's own `roles.<role>.model` and `.effort` always win over a default. The rules are in
+`docs/specs/iteration-123-role-defaults-follow-measurements.md`.
 
 `specReviewer` reviews `specWriter`; `codeReviewer` reviews `implementer` and `fixer`. A reviewer should rank at
 least as high as each role it reviews. The rank comes from `models.ranking`, the models from weakest to

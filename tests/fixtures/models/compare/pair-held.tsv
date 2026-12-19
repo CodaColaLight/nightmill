@@ -1,0 +1,13 @@
+# the comparison of the pair-held fixture (a test input, not a measurement)
+# the rules are in docs/specs/iteration-123-role-defaults-follow-measurements.md
+role	trial	arm	model	effort	issue	tokens	fixRounds	verdict
+codeReviewer	t-cr	base	opus	-	541	100000	-	full
+codeReviewer	t-cr	base	opus	-	542	100000	-	full
+codeReviewer	t-cr	base	opus	-	543	100000	-	full
+codeReviewer	t-cr	base	opus	-	544	100000	-	full
+codeReviewer	t-cr	base	opus	-	545	100000	-	full
+codeReviewer	t-cr	candidate	sonnet	-	541	80000	-	full
+codeReviewer	t-cr	candidate	sonnet	-	542	80000	-	full
+codeReviewer	t-cr	candidate	sonnet	-	543	80000	-	full
+codeReviewer	t-cr	candidate	sonnet	-	544	80000	-	full
+codeReviewer	t-cr	candidate	sonnet	-	545	80000	-	full

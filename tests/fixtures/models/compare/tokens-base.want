@@ -1,0 +1,16 @@
+comparison: tokens-base.tsv, 15 rows, 1 trials
+role           trial         arm        model   effort  issues  tokens/issue  fixRounds  verdicts  result
+implementer    t-tokb        base       opus    -            5        100000          5  5/0/0     base
+implementer    t-tokb        candidate  opus    low          5        110000          5  5/0/0     no worse
+implementer    t-tokb        candidate  opus    medium       5        120000          5  5/0/0     no worse
+
+defaults:
+specWriter     opus    -       not compared yet
+specReviewer   opus    -       not compared yet
+tester         sonnet  -       not compared yet
+implementer    opus    -       kept in t-tokb: the base has the fewest tokens of its rank
+codeReviewer   opus    -       not compared yet
+fixer          opus    -       not compared yet
+worker         haiku   -       not compared yet
+retrospective  opus    -       not compared yet
+pairings: ok

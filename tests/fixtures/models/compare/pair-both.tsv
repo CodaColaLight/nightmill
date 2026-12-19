@@ -1,0 +1,33 @@
+# the comparison of the pair-both fixture (a test input, not a measurement)
+# the rules are in docs/specs/iteration-123-role-defaults-follow-measurements.md
+role	trial	arm	model	effort	issue	tokens	fixRounds	verdict
+implementer	t-imp	base	opus	-	541	100000	1	full
+implementer	t-imp	base	opus	-	542	100000	1	full
+implementer	t-imp	base	opus	-	543	100000	1	full
+implementer	t-imp	base	opus	-	544	100000	1	full
+implementer	t-imp	base	opus	-	545	100000	1	full
+implementer	t-imp	candidate	sonnet	-	541	80000	1	full
+implementer	t-imp	candidate	sonnet	-	542	80000	1	full
+implementer	t-imp	candidate	sonnet	-	543	80000	1	full
+implementer	t-imp	candidate	sonnet	-	544	80000	1	full
+implementer	t-imp	candidate	sonnet	-	545	80000	1	full
+fixer	t-fix	base	opus	-	541	100000	1	full
+fixer	t-fix	base	opus	-	542	100000	1	full
+fixer	t-fix	base	opus	-	543	100000	1	full
+fixer	t-fix	base	opus	-	544	100000	1	full
+fixer	t-fix	base	opus	-	545	100000	1	full
+fixer	t-fix	candidate	sonnet	-	541	80000	1	full
+fixer	t-fix	candidate	sonnet	-	542	80000	1	full
+fixer	t-fix	candidate	sonnet	-	543	80000	1	full
+fixer	t-fix	candidate	sonnet	-	544	80000	1	full
+fixer	t-fix	candidate	sonnet	-	545	80000	1	full
+codeReviewer	t-cr	base	opus	-	541	100000	-	full
+codeReviewer	t-cr	base	opus	-	542	100000	-	full
+codeReviewer	t-cr	base	opus	-	543	100000	-	full
+codeReviewer	t-cr	base	opus	-	544	100000	-	full
+codeReviewer	t-cr	base	opus	-	545	100000	-	full
+codeReviewer	t-cr	candidate	sonnet	-	541	80000	-	full
+codeReviewer	t-cr	candidate	sonnet	-	542	80000	-	full
+codeReviewer	t-cr	candidate	sonnet	-	543	80000	-	full
+codeReviewer	t-cr	candidate	sonnet	-	544	80000	-	full
+codeReviewer	t-cr	candidate	sonnet	-	545	80000	-	full

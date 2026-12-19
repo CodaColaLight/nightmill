@@ -1,0 +1,19 @@
+comparison: pair-both.tsv, 30 rows, 3 trials
+role           trial         arm        model   effort  issues  tokens/issue  fixRounds  verdicts  result
+implementer    t-imp         base       opus    -            5        100000          5  5/0/0     base
+implementer    t-imp         candidate  sonnet  -            5         80000          5  5/0/0     no worse
+codeReviewer   t-cr          base       opus    -            5        100000          -  5/0/0     base
+codeReviewer   t-cr          candidate  sonnet  -            5         80000          -  5/0/0     no worse
+fixer          t-fix         base       opus    -            5        100000          5  5/0/0     base
+fixer          t-fix         candidate  sonnet  -            5         80000          5  5/0/0     no worse
+
+defaults:
+specWriter     opus    -       not compared yet
+specReviewer   opus    -       not compared yet
+tester         sonnet  -       not compared yet
+implementer    sonnet  -       changed in t-imp: no worse than opus - on 5 issues
+codeReviewer   sonnet  -       changed in t-cr: no worse than opus - on 5 issues
+fixer          sonnet  -       changed in t-fix: no worse than opus - on 5 issues
+worker         haiku   -       not compared yet
+retrospective  opus    -       not compared yet
+pairings: ok

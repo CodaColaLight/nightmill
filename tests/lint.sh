@@ -17,7 +17,7 @@ fail=0
 # runs it on many throwaway copies, the whole lint only once); `--words` runs only the section "forbidden words"
 # (iteration 88: tests/test-lint-words.sh); `--schema` runs only the section "every schema key is described" (iteration 93:
 # tests/test-schema-described.sh); with no argument every section runs.
-case "${1:-}" in ''|--specs|--words|--schema) ;; *) echo "usage: bash tests/lint.sh [--specs | --words | --schema]" >&2; exit 2 ;; esac
+case "${1:-}" in ''|--specs|--words|--schema|--role-defaults) ;; *) echo "usage: bash tests/lint.sh [--specs | --words | --schema | --role-defaults]" >&2; exit 2 ;; esac
 lint_specs() {
 echo "== specs follow the template"
 # Specs are written from templates/spec.md (iteration 40): the title, a status line and seven required headings, once
@@ -263,6 +263,73 @@ if [ "${1:-}" = --words ]; then
 fi
 if [ "${1:-}" = --schema ]; then
   lint_schema
+  [ "$fail" = 0 ] && echo "LINT OK" || { echo "LINT FAILED"; exit 1; }
+  exit 0
+fi
+lint_role_defaults() {
+echo "== the role defaults follow the comparison"
+# Iteration 123 (#550). A role's default model and effort are the ones docs/comparisons/role-defaults.tsv gives through
+# `models.sh --compare`: the command's --check passes (the schema default of every role equals what the comparison
+# gives), and for every role the README row (Default model, Default effort, Why), the end of the schema description of
+# the role and the example config say the same, with the reason the command prints. Tests: tests/smoke-models.sh and
+# tests/test-role-defaults-lint.sh (this section on scratch copies, each broken once).
+# shellcheck source=scripts/lib/json.sh
+. scripts/lib/json.sh
+rd_file=docs/comparisons/role-defaults.tsv
+if ! rd_chk=$(bash scripts/models.sh --compare "$rd_file" --check 2>&1 >/dev/null); then
+  echo "FAIL: bash scripts/models.sh --compare $rd_file --check fails: $(printf '%s' "$rd_chk" | tr '\n' ';')"; fail=1
+fi
+if ! rd_text=$(bash scripts/models.sh --compare "$rd_file" 2>/dev/null) || [ -z "$rd_text" ]; then
+  echo "FAIL: bash scripts/models.sh --compare $rd_file prints no defaults"; fail=1; return 0
+fi
+rd_roles="specWriter specReviewer tester implementer codeReviewer fixer worker retrospective"
+json_load schema/nightmill.schema.json
+rd_schema=""
+for r in $rd_roles; do
+  p=properties.roles.properties.$r.properties
+  rd_schema="$rd_schema$r	$(json_get "$p.model.default")	$(json_get "$p.effort.default")	$(json_get "properties.roles.properties.$r.description")
+"
+done
+json_load templates/nightmill.example.json
+rd_example=""
+for r in $rd_roles; do
+  rd_example="$rd_example$r	$(json_get "roles.$r.model")	$(json_get "roles.$r.effort")
+"
+done
+for r in $rd_roles; do
+  rd_line=$(printf '%s\n' "$rd_text" | awk -v r="$r" '$0 == "defaults:" { on = 1; next } on && $1 == r { print; exit }')
+  if [ -z "$rd_line" ]; then echo "FAIL: roles.$r: the comparison prints no default for it"; fail=1; continue; fi
+  rd_model=$(printf '%s\n' "$rd_line" | awk '{ print $2 }'); rd_eff=$(printf '%s\n' "$rd_line" | awk '{ print $3 }')
+  rd_reason=$(printf '%s\n' "$rd_line" | sed -E 's/^[^ ]+ +[^ ]+ +[^ ]+ +//')
+  rd_eff_set=$rd_eff; [ "$rd_eff" != - ] || rd_eff_set=""
+  # the README row: | `role` | Does | `model` | `effort` or not set | Why |
+  rd_cells=$(awk -F'|' -v r="$r" '$2 ~ ("^ *`" r "` *$") { for (i = 4; i <= 6; i++) { c = $i; gsub(/^ +| +$/, "", c); if (i < 6) gsub(/`/, "", c); printf "%s%s", c, (i < 6 ? "\t" : "\n") } exit }' README.md)
+  if [ -z "$rd_cells" ]; then echo "FAIL: README.md: roles.$r has no row in the table of the agent roles"; fail=1
+  else
+    IFS=$'\t' read -r c_model c_eff c_why <<<"$rd_cells"
+    c_eff_cmp=$c_eff; [ "$c_eff" != "not set" ] || c_eff_cmp=""
+    [ "$c_model" = "$rd_model" ] || { echo "FAIL: README.md: roles.$r: the Default model is '$c_model', the comparison gives '$rd_model'"; fail=1; }
+    [ "$c_eff_cmp" = "$rd_eff_set" ] || { echo "FAIL: README.md: roles.$r: the Default effort is '$c_eff', the comparison gives '${rd_eff_set:-not set}'"; fail=1; }
+    [ "$c_why" = "$rd_reason" ] || { echo "FAIL: README.md: roles.$r: the Why cell is '$c_why', the comparison gives '$rd_reason'"; fail=1; }
+  fi
+  rd_srow=$(printf '%s' "$rd_schema" | awk -F'\t' -v r="$r" '$1 == r { print; exit }')
+  s_model=$(printf '%s' "$rd_srow" | awk -F'\t' '{ print $2 }'); s_eff=$(printf '%s' "$rd_srow" | awk -F'\t' '{ print $3 }')
+  s_desc=$(printf '%s' "$rd_srow" | awk -F'\t' '{ print $4 }')
+  [ "$s_model" = "$rd_model" ] || { echo "FAIL: schema: roles.$r.model default is '$s_model', the comparison gives '$rd_model'"; fail=1; }
+  [ "$s_eff" = "$rd_eff_set" ] || { echo "FAIL: schema: roles.$r.effort default is '$s_eff', the comparison gives '${rd_eff_set:-not set}'"; fail=1; }
+  case "$s_desc" in
+    *"Its default: $rd_reason ($rd_file).") ;;
+    *) echo "FAIL: schema: the description of roles.$r does not end with 'Its default: $rd_reason ($rd_file).'"; fail=1 ;;
+  esac
+  rd_erow=$(printf '%s' "$rd_example" | awk -F'\t' -v r="$r" '$1 == r { print; exit }')
+  e_model=$(printf '%s' "$rd_erow" | awk -F'\t' '{ print $2 }'); e_eff=$(printf '%s' "$rd_erow" | awk -F'\t' '{ print $3 }')
+  [ "$e_model" = "$rd_model" ] || { echo "FAIL: templates/nightmill.example.json: roles.$r.model is '$e_model', the comparison gives '$rd_model'"; fail=1; }
+  [ "$e_eff" = "$rd_eff_set" ] || { echo "FAIL: templates/nightmill.example.json: roles.$r.effort is '$e_eff', the comparison gives '${rd_eff_set:-not set}'"; fail=1; }
+done
+json_load schema/nightmill.schema.json # the state the sections after this one expect
+}
+if [ "${1:-}" = --role-defaults ]; then
+  lint_role_defaults
   [ "$fail" = 0 ] && echo "LINT OK" || { echo "LINT FAILED"; exit 1; }
   exit 0
 fi
@@ -531,6 +598,8 @@ unattended_row=$(grep -F '| `unattended` |' README.md || true)
 for w in 'session.model' 'session.effort'; do
   grep -qF -- "$w" <<<"$unattended_row" || { echo "FAIL: the unattended row of the README table does not name $w"; fail=1; }
 done
+
+lint_role_defaults
 
 echo "== agent roles are defined in the workflow skill"
 # The workflow skill names every role of the schema and the key and schema path a model is resolved from (iteration

@@ -1,0 +1,16 @@
+comparison: tokens.tsv, 15 rows, 1 trials
+role           trial         arm        model   effort  issues  tokens/issue  fixRounds  verdicts  result
+implementer    t-tok         base       opus    -            5        100000          5  5/0/0     base
+implementer    t-tok         candidate  opus    low          5         80000          5  5/0/0     no worse
+implementer    t-tok         candidate  opus    medium       5        120000          5  5/0/0     no worse
+
+defaults:
+specWriter     opus    -       not compared yet
+specReviewer   opus    -       not compared yet
+tester         sonnet  -       not compared yet
+implementer    opus    low     changed in t-tok: no worse than opus - on 5 issues
+codeReviewer   opus    -       not compared yet
+fixer          opus    -       not compared yet
+worker         haiku   -       not compared yet
+retrospective  opus    -       not compared yet
+pairings: ok

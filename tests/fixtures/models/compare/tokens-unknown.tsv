@@ -1,0 +1,18 @@
+# the comparison of the tokens-unknown fixture (a test input, not a measurement)
+# the rules are in docs/specs/iteration-123-role-defaults-follow-measurements.md
+role	trial	arm	model	effort	issue	tokens	fixRounds	verdict
+implementer	t-tokq	base	opus	-	541	?	1	full
+implementer	t-tokq	base	opus	-	542	?	1	full
+implementer	t-tokq	base	opus	-	543	?	1	full
+implementer	t-tokq	base	opus	-	544	?	1	full
+implementer	t-tokq	base	opus	-	545	?	1	full
+implementer	t-tokq	candidate	opus	low	541	?	1	full
+implementer	t-tokq	candidate	opus	low	542	?	1	full
+implementer	t-tokq	candidate	opus	low	543	?	1	full
+implementer	t-tokq	candidate	opus	low	544	?	1	full
+implementer	t-tokq	candidate	opus	low	545	?	1	full
+implementer	t-tokq	candidate	opus	medium	541	?	1	full
+implementer	t-tokq	candidate	opus	medium	542	?	1	full
+implementer	t-tokq	candidate	opus	medium	543	?	1	full
+implementer	t-tokq	candidate	opus	medium	544	?	1	full
+implementer	t-tokq	candidate	opus	medium	545	?	1	full

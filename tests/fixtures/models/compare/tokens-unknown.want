@@ -1,0 +1,5 @@
+comparison: tokens-unknown.tsv, 15 rows, 1 trials
+role           trial         arm        model   effort  issues  tokens/issue  fixRounds  verdicts  result
+implementer    t-tokq        base       opus    -            5             ?          5  5/0/0     base
+implementer    t-tokq        candidate  opus    low          5             ?          5  5/0/0     no worse
+implementer    t-tokq        candidate  opus    medium       5             ?          5  5/0/0     no worse

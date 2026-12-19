@@ -1,0 +1,18 @@
+# the comparison of the tokens-base fixture (a test input, not a measurement)
+# the rules are in docs/specs/iteration-123-role-defaults-follow-measurements.md
+role	trial	arm	model	effort	issue	tokens	fixRounds	verdict
+implementer	t-tokb	base	opus	-	541	100000	1	full
+implementer	t-tokb	base	opus	-	542	100000	1	full
+implementer	t-tokb	base	opus	-	543	100000	1	full
+implementer	t-tokb	base	opus	-	544	100000	1	full
+implementer	t-tokb	base	opus	-	545	100000	1	full
+implementer	t-tokb	candidate	opus	low	541	110000	1	full
+implementer	t-tokb	candidate	opus	low	542	110000	1	full
+implementer	t-tokb	candidate	opus	low	543	110000	1	full
+implementer	t-tokb	candidate	opus	low	544	110000	1	full
+implementer	t-tokb	candidate	opus	low	545	110000	1	full
+implementer	t-tokb	candidate	opus	medium	541	120000	1	full
+implementer	t-tokb	candidate	opus	medium	542	120000	1	full
+implementer	t-tokb	candidate	opus	medium	543	120000	1	full
+implementer	t-tokb	candidate	opus	medium	544	120000	1	full
+implementer	t-tokb	candidate	opus	medium	545	120000	1	full

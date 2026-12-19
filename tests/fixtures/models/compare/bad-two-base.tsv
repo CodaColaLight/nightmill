@@ -1,0 +1,3 @@
+role	trial	arm	model	effort	issue	tokens	fixRounds	verdict
+implementer	t-m	base	opus	-	541	100	1	full
+implementer	t-m	base	sonnet	-	542	100	1	full

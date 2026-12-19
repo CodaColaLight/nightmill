@@ -1,0 +1,11 @@
+# the comparison of the four fixture (a test input, not a measurement)
+# the rules are in docs/specs/iteration-123-role-defaults-follow-measurements.md
+role	trial	arm	model	effort	issue	tokens	fixRounds	verdict
+implementer	t-four	base	opus	-	541	100000	1	full
+implementer	t-four	base	opus	-	542	100000	1	full
+implementer	t-four	base	opus	-	543	100000	1	full
+implementer	t-four	base	opus	-	544	100000	1	full
+implementer	t-four	candidate	sonnet	-	541	80000	1	full
+implementer	t-four	candidate	sonnet	-	542	80000	1	full
+implementer	t-four	candidate	sonnet	-	543	80000	1	full
+implementer	t-four	candidate	sonnet	-	544	80000	1	full
