@@ -5,8 +5,8 @@
 # and effort each role gets from it with the reason, and the pairing line. With RC_CHECK=1 it also compares every
 # role's schema default with the default the comparison gives, on standard error. The format, the rule "no worse",
 # the choice of the default and the texts are in docs/specs/iteration-123-role-defaults-follow-measurements.md
-# (decisions 2, 4, 5 and 7). Only reads; reads no config (a project's setting has no part in the defaults).
-# Exit code 0, 1 when RC_CHECK=1 and a role differs, 2 (message on standard error, nothing on standard output) when
+# (decisions 2, 4, 5, 6 and 7). Only reads; reads no config (a project's setting has no part in the defaults).
+# Exit code 0, 1 when RC_CHECK=1 and a role differs or a reviewer's default ranks below a producer it reviews, 2 (message on standard error, nothing on standard output) when
 # the schema cannot be read or a line of the file is malformed.
 # Only POSIX awk: no gensub, no length(array), no regex intervals.
 
@@ -93,6 +93,35 @@ function rcfewer(tx, tb) {
   if (tx == "?") return 0
   if (tb == "?") return 1
   return (tx + 0 < tb + 0)
+}
+
+# the default of role r by decision 5, among only the arms of its last trial whose model ranks at least minr (0: every
+# arm), in dm[r], de[r] and dwhy[r]; returns 0 when no arm of the trial is left (then dm, de and dwhy are not set)
+function rcpick(r, minr,   t, rt, b, best, besttok, bestrank, nnw, j, c, cr) {
+  t = rlast[r]; rt = r SUBSEP t
+  b = (rt in tbid) ? tbid[rt] : 0
+  if (b && rcrank(amodel[b]) < minr) b = 0
+  best = b; besttok = b ? btok[rt] : "?"; bestrank = b ? rcrank(amodel[b]) : 0
+  nnw = 0
+  for (j = 1; j <= tna[rt]; j++) {
+    c = tcand[rt, j]
+    if (cresult[c] != "no worse") continue
+    cr = rcrank(amodel[c])
+    if (cr < minr) continue
+    nnw++
+    if (!best || cr < bestrank || (cr == bestrank && rcfewer(ctoks[c], besttok))) { best = c; bestrank = cr; besttok = ctoks[c] }
+  }
+  if (!best) {
+    if (minr) return 0
+    dm[r] = sdm[r]; de[r] = sde[r]; dwhy[r] = "kept in " t ": no candidate is no worse on 5 issues or more"
+    return 1
+  }
+  dm[r] = amodel[best]; de[r] = aeff[best]
+  if (best == b) {
+    if (nnw == 0) dwhy[r] = "kept in " t ": no candidate is no worse on 5 issues or more"
+    else dwhy[r] = "kept in " t ": the base has the fewest tokens of its rank"
+  } else dwhy[r] = "changed in " t ": no worse than " amodel[tbid[rt]] " " aeff[tbid[rt]] " on " cshared[best] " issues"
+  return 1
 }
 
 function rcrow(role, trial, arm, m, e, n, tok, fr, vd, res) {
@@ -196,32 +225,35 @@ BEGIN {
   }
 
   # the default of every role (decision 5): the last trial of the role decides
+  # first every role on its own (the producers' defaults are final here), then the reviewers under the pairing
+  # (decision 6): only the arms whose model ranks at least as high as every producer the reviewer reviews
   for (i = 1; i <= nroles; i++) {
     r = roles[i]
     if (!(r in rlast)) { dm[r] = sdm[r]; de[r] = sde[r]; dwhy[r] = "not compared yet"; continue }
-    t = rlast[r]; rt = r SUBSEP t
-    b = (rt in tbid) ? tbid[rt] : 0
-    best = b; besttok = b ? btok[rt] : "?"; bestrank = b ? rcrank(amodel[b]) : 0
-    nnw = 0
-    for (j = 1; j <= tna[rt]; j++) {
-      c = tcand[rt, j]
-      if (cresult[c] != "no worse") continue
-      nnw++
-      cr = rcrank(amodel[c])
-      if (!best || cr < bestrank || (cr == bestrank && rcfewer(ctoks[c], besttok))) { best = c; bestrank = cr; besttok = ctoks[c] }
-    }
-    if (!best) { dm[r] = sdm[r]; de[r] = sde[r]; dwhy[r] = "kept in " t ": no candidate is no worse on 5 issues or more"; continue }
-    dm[r] = amodel[best]; de[r] = aeff[best]
-    if (best == b) {
-      if (nnw == 0) dwhy[r] = "kept in " t ": no candidate is no worse on 5 issues or more"
-      else dwhy[r] = "kept in " t ": the base has the fewest tokens of its rank"
-    } else if (b) dwhy[r] = "changed in " t ": no worse than " amodel[b] " " aeff[b] " on " cshared[best] " issues"
+    rcpick(r, 0)
+  }
+  prods["specReviewer"] = "specWriter"; prods["codeReviewer"] = "implementer fixer"
+  nbroken = 0
+  for (i = 1; i <= nroles; i++) {
+    r = roles[i]
+    if (!(r in prods)) continue
+    np = split(prods[r], pl, " ")
+    minr = 0
+    for (j = 1; j <= np; j++) if (rcrank(dm[pl[j]]) > minr) minr = rcrank(dm[pl[j]])
+    if (rcrank(dm[r]) >= minr) continue
+    # decision 5's first choice ranks below a producer: the producers it ranks below, for the suffix or the line
+    below = ""
+    for (j = 1; j <= np; j++) if (rcrank(dm[r]) < rcrank(dm[pl[j]])) below = below (below == "" ? "" : ", ") pl[j]
+    if ((r in rlast) && rcpick(r, minr)) dwhy[r] = dwhy[r] " (the pairing with " below ")"
+    else { nbroken++; broken[nbroken] = r " below " below }
   }
 
   print ""
   print "defaults:"
   for (i = 1; i <= nroles; i++) { r = roles[i]; printf "%-14s %-7s %-7s %s\n", r, dm[r], de[r], dwhy[r] }
-  print "pairings: ok"
+  if (nbroken == 0) print "pairings: ok"
+  for (k = 1; k <= nbroken; k++) print "pairings: " broken[k]
+  if (rccheck && nbroken > 0) rcexit = 1
 
   if (rccheck) {
     for (i = 1; i <= nroles; i++) {
