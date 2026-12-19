@@ -292,7 +292,7 @@ with a comparison that gives it (criterion 2).
 | # | Acceptance criterion | Rule (decision or section) |
 |---|---|---|
 | 1 | For each role a comparison on the same issues is recorded: tokens, fix rounds and the verdict per model and effort tried | Decisions 1, 2, 3 and 9 (the rows in part 2) |
-| 2 | A default changes only where the comparison shows no worse results | Decisions 4, 5, 7 (`--check`) and 8 (the lint) |
+| 2 | A default changes only where the comparison shows no worse results | Decisions 4, 5, 7 (`--check`) and 8 (the lint), all in part 1; part 2 changes defaults only through them |
 | 3 | The reviewer pairing rule still holds for the defaults | Decision 6 |
 | 4 | The README table and the schema show the new defaults and the reason | Decision 8 (the text in part 1, the new defaults in part 2) |
 | 5 | A project's own setting is not changed | Decision 7 (`--compare` reads no config and writes nothing); Story trigger (**Compatible**) |
@@ -394,7 +394,7 @@ Part 2:
 ## Pull requests
 
 1. The comparison's format, `models.sh --compare`, the lint tie and the reasons, with no default changed; `Part of #550`, the story stays In progress (decision 0005) (criteria 2, 3, 5)
-2. The trials recorded and the defaults they give; `Closes #550` (criteria 1, 2, 4)
+2. The trials recorded and the defaults they give; `Closes #550` (criteria 1, 4)
 
 ## Risks
 
