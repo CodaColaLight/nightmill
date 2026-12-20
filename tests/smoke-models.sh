@@ -363,11 +363,21 @@ echo "== --compare: a reviewer never ranks below a producer it reviews (criterio
 # pair-held: codeReviewer's candidate sonnet is no worse, but implementer and fixer stay opus, so the default stays opus
 cmp --compare pair-held.tsv
 [ "$crc" = 0 ] || fail "pair-held: expected exit code 0, got $crc: $cerr"
-grep -Eq '^codeReviewer +opus +- +kept in t-cr: .* \(the pairing with implementer, fixer\)$' <<<"$cout" \
-  || fail "pair-held: the codeReviewer default is not 'opus -' with the suffix ' (the pairing with implementer, fixer)' in: $cout"
+grep -Eq '^codeReviewer +opus +- +kept in t-cr: .* \(the reviewer pairing\)$' <<<"$cout" \
+  || fail "pair-held: the codeReviewer default is not 'opus -' with the suffix ' (the reviewer pairing)' in: $cout"
 same_text "pair-held (every other line)" "$(printf '%s\n' "$cout" | grep -Ev '^codeReviewer +opus +- +kept in ')" "$(cat "$CMP/pair-held.want")"
 cmp --compare pair-held.tsv --check --schema schema-defaults.json
 [ "$crc" = 0 ] || fail "pair-held --check: the default stays and the pairing holds, expected exit code 0, got $crc: $cerr"
+# pair-held: the reason says what happened, not that no candidate was no worse (#625)
+grep -Eq '^codeReviewer +opus +- +kept in t-cr: a candidate was no worse on 5 issues, but it would rank below implementer, fixer \(the reviewer pairing\)$' <<<"$cout" \
+  || fail "pair-held: the codeReviewer reason does not say a candidate was no worse on 5 issues but the pairing excluded it, in: $cout"
+grep -q 'no candidate is no worse' <<<"$(grep '^codeReviewer ' <<<"$cout")" \
+  && fail "pair-held: the codeReviewer reason says no candidate is no worse, which is false: $cout"
+# a broken pairing alone fails --check (the schema equals the comparison, so no default differs)
+cmp --compare empty.tsv --check --schema schema-pair-schema-broken.json
+[ "$crc" = 1 ] || fail "a broken pairing in the schema alone: --check expected exit code 1, got $crc"
+grep -qx 'pairings: codeReviewer below implementer' <<<"$cout" || fail "a broken pairing in the schema alone: no pairings line in: $cout"
+grep -q 'the schema default is' <<<"$cerr" && fail "a broken pairing in the schema alone: no default differs, got: $cerr"
 # pair-both: implementer, fixer and codeReviewer all go to sonnet together
 compare_case pair-both
 cmp --compare pair-both.tsv --check --schema schema-pair-both.json
