@@ -2152,10 +2152,18 @@ i_kill_all() { # the whole group of every job, and the hook of cases 5 and 6, th
 }
 fail() { i_kill_all; if [ -n "$reader_pid" ]; then : > "$tmp/let-go"; fi; claim_stop; echo "FAIL: $*" >&2; exit 1; }
 i_pidgate() { echo "echo \$\$ > '$tmp/gate.pid'; $gate_cmd"; } # the gate warm-up, writing its own pid first
+# A file started with INT ignored (a background job of a shell without job control) passes the ignore on to every take,
+# set -m or not, and bash cannot trap or reset a signal ignored on entry (bug #602): then perl, which can, sets INT back
+# to its default and execs the take (same pid). The probe is a bash that sends itself INT and must catch it.
+i_reset=()
+if ! bash -c 'trap "exit 0" INT; kill -INT $$; exit 1' 2>/dev/null; then
+  command -v perl >/dev/null 2>&1 || fail "interruption: INT is ignored here and perl, which resets it for the takes, is missing"
+  i_reset=(perl -e '$SIG{INT} = "DEFAULT"; exec { $ARGV[0] } @ARGV or die "exec $ARGV[0]: $!\n"')
+fi
 i_start() { # i_start <name> <take arguments...>: the take as a job of its own; its pid (and group) is left in $i_p
   local name=$1; shift
   set -m
-  NIGHTMILL_CLAIM_GATE="$i_gate" bash "$S" "$@" >"$tmp/$name.out" 2>"$tmp/$name.err" </dev/null &
+  NIGHTMILL_CLAIM_GATE="$i_gate" ${i_reset[@]+"${i_reset[@]}"} bash "$S" "$@" >"$tmp/$name.out" 2>"$tmp/$name.err" </dev/null &
   i_p=$!
   set +m
   i_pids+=("$i_p"); bg_pids+=("$i_p")
