@@ -96,18 +96,19 @@ function rcfewer(tx, tb) {
 }
 
 # the default of role r by decision 5, among only the arms of its last trial whose model ranks at least minr (0: every
-# arm), in dm[r], de[r] and dwhy[r]; returns 0 when no arm of the trial is left (then dm, de and dwhy are not set)
-function rcpick(r, minr,   t, rt, b, best, besttok, bestrank, nnw, j, c, cr) {
+# arm), in dm[r], de[r] and dwhy[r]; returns 0 when no arm of the trial is left (then dm, de and dwhy are not set);
+# with minr, below names the producers the first choice ranks below, for the pairing's part of the reason
+function rcpick(r, minr, below,   t, rt, b, best, besttok, bestrank, nnw, nx, j, c, cr) {
   t = rlast[r]; rt = r SUBSEP t
   b = (rt in tbid) ? tbid[rt] : 0
   if (b && rcrank(amodel[b]) < minr) b = 0
   best = b; besttok = b ? btok[rt] : "?"; bestrank = b ? rcrank(amodel[b]) : 0
-  nnw = 0
+  nnw = 0; nx = 0
   for (j = 1; j <= tna[rt]; j++) {
     c = tcand[rt, j]
     if (cresult[c] != "no worse") continue
     cr = rcrank(amodel[c])
-    if (cr < minr) continue
+    if (cr < minr) { if (!nx) nx = cshared[c]; continue }
     nnw++
     if (!best || cr < bestrank || (cr == bestrank && rcfewer(ctoks[c], besttok))) { best = c; bestrank = cr; besttok = ctoks[c] }
   }
@@ -118,9 +119,12 @@ function rcpick(r, minr,   t, rt, b, best, besttok, bestrank, nnw, j, c, cr) {
   }
   dm[r] = amodel[best]; de[r] = aeff[best]
   if (best == b) {
+    # a no-worse candidate left out only by the pairing: say so, not that no candidate was no worse
+    if (nnw == 0 && nx) { dwhy[r] = "kept in " t ": a candidate was no worse on " nx " issues, but it would rank below " below " (the reviewer pairing)"; return 1 }
     if (nnw == 0) dwhy[r] = "kept in " t ": no candidate is no worse on 5 issues or more"
     else dwhy[r] = "kept in " t ": the base has the fewest tokens of its rank"
   } else dwhy[r] = "changed in " t ": no worse than " amodel[tbid[rt]] " " aeff[tbid[rt]] " on " cshared[best] " issues"
+  if (minr) dwhy[r] = dwhy[r] " (the pairing with " below ")"
   return 1
 }
 
@@ -244,8 +248,7 @@ BEGIN {
     # decision 5's first choice ranks below a producer: the producers it ranks below, for the suffix or the line
     below = ""
     for (j = 1; j <= np; j++) if (rcrank(dm[r]) < rcrank(dm[pl[j]])) below = below (below == "" ? "" : ", ") pl[j]
-    if ((r in rlast) && rcpick(r, minr)) dwhy[r] = dwhy[r] " (the pairing with " below ")"
-    else { nbroken++; broken[nbroken] = r " below " below }
+    if (!((r in rlast) && rcpick(r, minr, below))) { nbroken++; broken[nbroken] = r " below " below }
   }
 
   print ""

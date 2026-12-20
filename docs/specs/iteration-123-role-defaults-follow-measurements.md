@@ -197,7 +197,9 @@ A role with no row gets the schema default, with the reason `not compared yet`. 
 **6. The pairing holds for the defaults.** The producers' defaults (`specWriter`, `implementer`, `fixer`) are taken
 first. A reviewer's default is then the arm chosen by decision 5 among only those of its arms whose model ranks at
 least as high as every producer it reviews. When decision 5's first choice was skipped for this reason, the reason
-gains ` (the pairing with <producer>[, <producer>])`. If no arm of the reviewer holds the pairing, the command prints
+gains ` (the pairing with <producer>[, <producer>])`, unless the base is kept and every no-worse candidate was left
+out by the pairing: then the reason is `kept in <trial>: a candidate was no worse on <n> issues, but it would rank
+below <producer>[, <producer>] (the reviewer pairing)`, with no suffix. If no arm of the reviewer holds the pairing, the command prints
 `pairings: <reviewer> below <producer>` and `--check` fails. Otherwise it prints `pairings: ok`. Decision 5 only
 lowers a producer, and today's base reviewers hold the pairing, so this happens only when a trial's base was not the
 default. The validator's pairing check of the effective models (Facts) stays as it is, and with no role in the config
@@ -238,7 +240,8 @@ pairings: ok
   - `kept in <trial>: no candidate is no worse on 5 issues or more`
   - `kept in <trial>: the base has the fewest tokens of its rank`
   - `changed in <trial>: no worse than <base model> <base effort> on <n> issues`
-  Each of these can carry the pairing suffix of decision 6.
+  - `kept in <trial>: a candidate was no worse on <n> issues, but it would rank below <producer>[, <producer>] (the reviewer pairing)`
+  The first four can carry the pairing suffix of decision 6; the last one is decision 6's own.
 - `--check` compares each role's schema default with the default the comparison gives. The schema's effort `""` is
   `-`. For each role where they differ, it prints
   `models.sh: roles.<role>: the schema default is <m> <e>, the comparison gives <m'> <e'>` on stderr. It exits 1
@@ -331,7 +334,8 @@ expected stdout is a file beside it, `<name>.want`.
     The lint runs on scratch copies, as `test-evals.sh` does.
 - **Criterion 3**, the pairing (decision 6):
   - `pair-held.tsv`: `codeReviewer`'s candidate `sonnet -` is no worse, but `implementer` and `fixer` stay `opus`. The
-    `codeReviewer` default stays `opus -`, with the suffix ` (the pairing with implementer, fixer)`, and the run prints
+    `codeReviewer` default stays `opus -`, with the reason `kept in t-cr: a candidate was no worse on 5 issues, but it
+    would rank below implementer, fixer (the reviewer pairing)`, and the run prints
     `pairings: ok`.
   - `pair-both.tsv`: `implementer`, `fixer` and `codeReviewer` all have `sonnet -` no worse. All three get `sonnet`,
     and the run prints `pairings: ok`.
