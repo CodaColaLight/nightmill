@@ -1477,4 +1477,4 @@ request has to satisfy. Report a security problem privately, as described in `SE
 
 ## Status and license
 
-Version 1.2.0. Apache License 2.0, see `LICENSE`.
+Version 1.3.0. Apache License 2.0, see `LICENSE`.
