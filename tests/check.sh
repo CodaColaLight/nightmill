@@ -219,6 +219,7 @@ add bash test-smoke-release-locale.sh
 add bash test-smoke-slot-locale.sh
 add bash test-smoke-slot-private-var-spelling.sh
 add bash test-smoke-slot-tmp-spelling.sh
+add bash test-spec-114-status.sh
 add bash test-spec-size-bash32.sh
 add bash test-spec-template.sh first
 add bash test-status-controls.sh

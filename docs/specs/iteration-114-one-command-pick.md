@@ -1,6 +1,6 @@
 # Iteration 114: one command, scripts/pick.sh, picks and claims the issue and prints it as data
 
-Status: draft, awaiting approval (#541)
+Status: delivered in iteration 114 (PR #593)
 
 Story #541 of epic #533 (reducing the tokens spent), after #540 (iteration 113, `scripts/step.sh`). Today the session
 picks and claims its issue from prose: rules 1 to 3 and 5 of "Picking an issue" (`skills/workflow/picking.md`, the
