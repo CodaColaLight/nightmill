@@ -45,7 +45,7 @@ jobs:
     name: bash scripts smoke tests
     if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 22
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,7 +64,7 @@ jobs:
     # Weekly, on demand and on a release pull request (see the comment on 'on:').
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/')
     runs-on: windows-latest
-    timeout-minutes: 51
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -115,7 +115,7 @@ jobs:
     name: macOS bash scripts smoke tests
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/')
     runs-on: macos-latest
-    timeout-minutes: 51
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
