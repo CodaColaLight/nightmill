@@ -222,6 +222,7 @@ add bash test-smoke-slot-interruption.sh
 add bash test-smoke-slot-locale.sh
 add bash test-smoke-slot-private-var-spelling.sh
 add bash test-smoke-slot-tmp-spelling.sh
+add bash test-smoke-tester-files-spelling.sh
 add bash test-spec-114-status.sh
 add bash test-spec-size-bash32.sh
 add bash test-spec-template.sh first
@@ -377,6 +378,7 @@ map tests/smoke-history.sh test-restricted-path-git.sh
 map tests/smoke-release.sh test-smoke-release-locale.sh
 map tests/smoke-resume.sh test-smoke-resume-slot-spelling.sh
 map tests/smoke-slot.sh test-smoke-slot-interruption.sh,test-smoke-slot-tmp-spelling.sh,test-smoke-slot-private-var-spelling.sh
+map tests/smoke-tester-files.sh test-smoke-tester-files-spelling.sh
 map tests/test-ci-parts.sh smoke-check.sh,test-lintcopy-output.sh,test-ci-parts-sed-portable.sh
 map tests/test-gh-timeout.sh test-gh-timeout-slack.sh
 map tests/test-spec-template.sh test-lintcopy-output.sh
