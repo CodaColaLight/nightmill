@@ -297,7 +297,7 @@ for r in $rd_roles; do
 "
 done
 for r in $rd_roles; do
-  rd_line=$(printf '%s\n' "$rd_text" | awk -v r="$r" '$0 == "defaults:" { on = 1; next } on && $1 == r { print; exit }')
+  rd_line=$(awk -v r="$r" '$0 == "defaults:" { on = 1; next } on && $1 == r { print; exit }' <<<"$rd_text")
   if [ -z "$rd_line" ]; then echo "FAIL: roles.$r: the comparison prints no default for it"; fail=1; continue; fi
   rd_model=$(printf '%s\n' "$rd_line" | awk '{ print $2 }'); rd_eff=$(printf '%s\n' "$rd_line" | awk '{ print $3 }')
   rd_reason=$(printf '%s\n' "$rd_line" | sed -E 's/^[^ ]+ +[^ ]+ +[^ ]+ +//')
@@ -312,7 +312,7 @@ for r in $rd_roles; do
     [ "$c_eff_cmp" = "$rd_eff_set" ] || { echo "FAIL: README.md: roles.$r: the Default effort is '$c_eff', the comparison gives '${rd_eff_set:-not set}'"; fail=1; }
     [ "$c_why" = "$rd_reason" ] || { echo "FAIL: README.md: roles.$r: the Why cell is '$c_why', the comparison gives '$rd_reason'"; fail=1; }
   fi
-  rd_srow=$(printf '%s' "$rd_schema" | awk -F'\t' -v r="$r" '$1 == r { print; exit }')
+  rd_srow=$(awk -F'\t' -v r="$r" '$1 == r { print; exit }' <<<"$rd_schema")
   s_model=$(printf '%s' "$rd_srow" | awk -F'\t' '{ print $2 }'); s_eff=$(printf '%s' "$rd_srow" | awk -F'\t' '{ print $3 }')
   s_desc=$(printf '%s' "$rd_srow" | awk -F'\t' '{ print $4 }')
   [ "$s_model" = "$rd_model" ] || { echo "FAIL: schema: roles.$r.model default is '$s_model', the comparison gives '$rd_model'"; fail=1; }
@@ -321,7 +321,7 @@ for r in $rd_roles; do
     *"Its default: $rd_reason ($rd_file).") ;;
     *) echo "FAIL: schema: the description of roles.$r does not end with 'Its default: $rd_reason ($rd_file).'"; fail=1 ;;
   esac
-  rd_erow=$(printf '%s' "$rd_example" | awk -F'\t' -v r="$r" '$1 == r { print; exit }')
+  rd_erow=$(awk -F'\t' -v r="$r" '$1 == r { print; exit }' <<<"$rd_example")
   e_model=$(printf '%s' "$rd_erow" | awk -F'\t' '{ print $2 }'); e_eff=$(printf '%s' "$rd_erow" | awk -F'\t' '{ print $3 }')
   [ "$e_model" = "$rd_model" ] || { echo "FAIL: templates/nightmill.example.json: roles.$r.model is '$e_model', the comparison gives '$rd_model'"; fail=1; }
   [ "$e_eff" = "$rd_eff_set" ] || { echo "FAIL: templates/nightmill.example.json: roles.$r.effort is '$e_eff', the comparison gives '${rd_eff_set:-not set}'"; fail=1; }
@@ -1436,7 +1436,7 @@ else
     esac
   done
   # the bash lines in name order (decision 2): the first that is not after the one before it
-  chk_order=$(printf '%s\n' "$chk_block" | LC_ALL=C awk '$2 == "bash" { if (prev != "" && !($3 > prev)) { print $3 " comes after " prev; exit } prev = $3 }')
+  chk_order=$(LC_ALL=C awk '$2 == "bash" { if (prev != "" && !($3 > prev)) { print $3 " comes after " prev; exit } prev = $3 }' <<<"$chk_block")
   [ -z "$chk_order" ] || { echo "FAIL: tests/check.sh: the bash steps of the step list are not in name order: $chk_order"; fail=1; }
   while read -r _ k b _; do
     case $k in bash) [ -f "tests/$b" ] || { echo "FAIL: tests/check.sh runs tests/$b, which does not exist"; fail=1; } ;; esac
