@@ -186,6 +186,7 @@ add bash test-json-speed.sh
 add bash test-lib-load.sh
 add bash test-lib-low-defects.sh
 add bash test-lines-today.sh
+add bash test-lint-first-match-pipe.sh
 add bash test-lint-pipefail.sh
 add bash test-lint-words.sh
 add bash test-lintcopy-output.sh slow nogitbash
