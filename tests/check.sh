@@ -216,6 +216,7 @@ add bash test-slot-issue-claim.sh
 add bash test-slot-low-defects.sh
 add bash test-slot-number.sh
 add bash test-smoke-release-locale.sh
+add bash test-smoke-resume-slot-spelling.sh
 add bash test-smoke-slot-interruption.sh
 add bash test-smoke-slot-locale.sh
 add bash test-smoke-slot-private-var-spelling.sh
@@ -308,7 +309,7 @@ map scripts/pr-body.* smoke-pr-body.sh,test-pr-body-calls.sh,test-lint-pipefail.
 map scripts/prompt.* smoke-prompt.sh,test-prompts-today.sh,test-prompt-templates.sh,test-prompt-calls.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh
 map scripts/release.* smoke-release.sh,test-lint-pipefail.sh,test-release-resume.sh,test-release-low-defects.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
 map scripts/render-templates.* smoke-render.sh,test-lint-pipefail.sh,test-render-quoting.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
-map scripts/resume.* smoke-resume.sh,test-resume-calls.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
+map scripts/resume.* smoke-resume.sh,test-resume-calls.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh,test-smoke-resume-slot-spelling.sh
 map scripts/retro.* smoke-retro.sh,smoke-status.sh,smoke-drive.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
 map scripts/room.* smoke-room.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,smoke-drive.sh,test-script-help.sh,test-gh-bounded.sh
 map scripts/session-start.* smoke-hook.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-gh-bounded.sh
@@ -373,6 +374,7 @@ map tests/lint.sh smoke-release.sh,smoke-validate.sh,smoke-status.sh,smoke-check
 map tests/smoke-check.sh test-lintcopy-output.sh
 map tests/smoke-history.sh test-restricted-path-git.sh
 map tests/smoke-release.sh test-smoke-release-locale.sh
+map tests/smoke-resume.sh test-smoke-resume-slot-spelling.sh
 map tests/smoke-slot.sh test-smoke-slot-interruption.sh,test-smoke-slot-tmp-spelling.sh,test-smoke-slot-private-var-spelling.sh
 map tests/test-ci-parts.sh smoke-check.sh,test-lintcopy-output.sh,test-ci-parts-sed-portable.sh
 map tests/test-gh-timeout.sh test-gh-timeout-slack.sh

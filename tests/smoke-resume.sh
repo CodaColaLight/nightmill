@@ -297,6 +297,9 @@ want_rows() {
   [ "$got" = "$want" ] || fail "$label: the rows are [$got], [$want] expected"
 }
 has_line() { grep -qxF -- "$2" "$c/out.txt" || fail "$1: no line [$2] in: $out"; }
+# gitpath <dir>: the worktree folder as git spells it, the way resume.sh prints it (C:/Users/... in Git Bash, where the
+# shell spells it /c/Users/...; bug 632)
+gitpath() { g -C "$1" rev-parse --show-toplevel; }
 lacks_line() { if grep -qxF -- "$2" "$c/out.txt"; then fail "$1: the line [$2] is there"; fi; }
 no_facts() { # no fact line on a refusal: only the first line, the rows and the evidence
   if awk -F '\t' 'NR > 1 && $1 != "row" && $1 != "evidence" { found = 1 } END { exit !found }' "$c/out.txt"; then
@@ -420,7 +423,7 @@ nx Review
 resumes "N1 at Review" "Resuming #7 at Review: branch $B, slot 1 (stalled, last report $STALE), pull request #21 open." N1
 has_line "N1" "iteration${TAB}12"
 has_line "N1" "branch${TAB}$B${TAB}local"
-has_line "N1" "slot${TAB}1${TAB}$root/slot-1${TAB}stalled${TAB}code-review${TAB}$STALE"
+has_line "N1" "slot${TAB}1${TAB}$(gitpath "$root/slot-1")${TAB}stalled${TAB}code-review${TAB}$STALE"
 has_line "N1" "pr${TAB}21${TAB}open${TAB}closing${TAB}off${TAB}not withheld"
 has_line "N1" "part${TAB}-"
 has_line "N1" "criterion${TAB}-"
@@ -565,7 +568,7 @@ mkbranch "$B" both "work"
 mkslot 1 "$B" unknown
 nx "In progress"
 resumes "an unknown agent" "Resuming #7 at the code review: branch $B, slot 1 (unknown, no report), no pull request." N6 N9
-has_line "an unknown agent" "slot${TAB}1${TAB}$root/slot-1${TAB}unknown${TAB}-${TAB}-"
+has_line "an unknown agent" "slot${TAB}1${TAB}$(gitpath "$root/slot-1")${TAB}unknown${TAB}-${TAB}-"
 reset_world
 mkbranch "$B" origin "work"
 nx "In progress"
@@ -815,7 +818,7 @@ printf '# draft\n' > "$root/slot-1/docs/specs/iteration-12-demo.md"
 sp Spec
 resumes "S5, uncommitted in the slot" "Resuming #7 at the spec writer: branch $SB, slot 1 (stalled, last report $STALE), spec file docs/specs/iteration-12-demo.md uncommitted, no pull request." S5
 has_line "S5 uncommitted" "spec${TAB}docs/specs/iteration-12-demo.md${TAB}uncommitted"
-has_line "S5 uncommitted" "slot${TAB}1${TAB}$root/slot-1${TAB}stalled${TAB}writing${TAB}$STALE"
+has_line "S5 uncommitted" "slot${TAB}1${TAB}$(gitpath "$root/slot-1")${TAB}stalled${TAB}writing${TAB}$STALE"
 # a committed spec file that is then changed in the slot is uncommitted
 reset_world
 issue_set OPEN iteration-12
@@ -875,13 +878,13 @@ issue_set OPEN iteration-12
 mkbranch "$SB" both
 g -C "$main" checkout -q "$SB"
 sp Spec
-refuses "the branch is checked out in the main checkout" 5 "#7: $SB is checked out in $main; another run may be working there. Switch that checkout away from it and run /spec 7 again. Nothing was changed." worktree
+refuses "the branch is checked out in the main checkout" 5 "#7: $SB is checked out in $(gitpath "$main"); another run may be working there. Switch that checkout away from it and run /spec 7 again. Nothing was changed." worktree
 use B noslots
 issue_set OPEN iteration-12
 mkbranch "$SB" both
 g -C "$main" worktree add -q "$W/extra" "$SB"
 sp Spec
-refuses "the branch is checked out in a third worktree" 5 "#7: $SB is checked out in $W/extra; another run may be working there. Switch that checkout away from it and run /spec 7 again. Nothing was changed." worktree
+refuses "the branch is checked out in a third worktree" 5 "#7: $SB is checked out in $(gitpath "$W/extra"); another run may be working there. Switch that checkout away from it and run /spec 7 again. Nothing was changed." worktree
 use A slots
 issue_set OPEN iteration-12
 mkbranch "$SB" both "@docs/specs/iteration-12-demo.md|docs: iteration 12 spec (#7), unfinished"
