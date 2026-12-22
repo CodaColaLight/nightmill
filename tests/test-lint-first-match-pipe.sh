@@ -5,7 +5,7 @@
 # the command substitution fails and errexit ends the lint before it prints LINT OK or LINT FAILED. The case below makes
 # the description of the last role (retrospective) about a megabyte long, so awk exits at the first row while printf is
 # still writing the rest: the lint must still end with LINT OK (the sentence at the end of the description is kept),
-# print no "Broken pipe", and exit 0. Needs bash, awk, sed, head and cp. Time: a few seconds.
+# print no "Broken pipe", and exit 0. Needs bash, awk and cp. Time: a few seconds.
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/nightmill-test-lint-first-match-pipe.XXXXXX")
@@ -21,9 +21,12 @@ cp "$here/templates/nightmill.example.json" "$d/templates/"
 cp "$here/README.md" "$d/"
 [ ! -f "$here/docs/comparisons/role-defaults.tsv" ] || cp "$here/docs/comparisons/role-defaults.tsv" "$d/docs/comparisons/"
 
-pad=$(head -c 1000000 /dev/zero | tr '\0' x) || fail "fixture: no padding"
-sed -e "s/\"description\": \"Reviews the code or the CI time for/\"description\": \"$pad Reviews the code or the CI time for/" \
-  "$here/schema/nightmill.schema.json" > "$d/schema/nightmill.schema.json" || fail "fixture: sed failed"
+# The padding is built inside awk: one argument longer than 128 KB is refused on Linux ("Argument list too long").
+awk 'BEGIN { pad = "x"; while (length(pad) < 1000000) pad = pad pad }
+  { key = "\"description\": \"Reviews the code or the CI time for"
+    i = index($0, key)
+    if (i) $0 = substr($0, 1, i - 1) "\"description\": \"" pad " Reviews the code or the CI time for" substr($0, i + length(key))
+    print }' "$here/schema/nightmill.schema.json" > "$d/schema/nightmill.schema.json" || fail "fixture: awk failed"
 cmp -s "$here/schema/nightmill.schema.json" "$d/schema/nightmill.schema.json" && fail "fixture: the schema did not change"
 
 out=$(cd "$d" && bash tests/lint.sh --role-defaults 2>&1); rc=$?
