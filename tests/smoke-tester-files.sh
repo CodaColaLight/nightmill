@@ -582,10 +582,12 @@ ck 1 "changed${TAB}$PA${TAB}edited"
 printf 'a1\n' > "$slot/$PA"
 # a record whose first line is changed
 sed -e '1s/^nightmill tester files 1/nightmill tester files 9/' "$recfile" > "$tmp/rec.bad" && cp "$tmp/rec.bad" "$recfile"
+# tester-files.sh prints the record's path as git spells it (C:/Users/... in Git Bash, where $tmp says /c/Users/...)
+gitrecfile="$(g -C "$slot" rev-parse --path-format=absolute --git-path nightmill)/tester-files-12.tsv"
 T "list of a record of another version" --list --dir "$slot" --issue 12
-ck 2 "Stopped: tester-files.sh cannot read $recfile: it is not a record of this version. Nothing was changed."
+ck 2 "Stopped: tester-files.sh cannot read $gitrecfile: it is not a record of this version. Nothing was changed."
 T "check of a record of another version" --check --dir "$slot" --issue 12
-ck 2 "Stopped: tester-files.sh cannot read $recfile: it is not a record of this version. Nothing was changed."
+ck 2 "Stopped: tester-files.sh cannot read $gitrecfile: it is not a record of this version. Nothing was changed."
 # without slots: the main checkout
 rm -rf "$maingit/nightmill"
 printf 'm1\n' > "$main/tests/m.test.sh"

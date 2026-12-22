@@ -128,7 +128,7 @@ add bash smoke-approval.sh
 add bash smoke-check.sh alone
 add bash smoke-control.sh
 add bash smoke-dashboard.sh
-add bash smoke-drive.sh
+add bash smoke-drive.sh alone
 add bash smoke-flow.sh
 add bash smoke-gate.sh
 add bash smoke-guard.sh
@@ -174,12 +174,13 @@ add bash test-fake-gh.sh
 add bash test-fix-pick.sh
 add bash test-fixed-lines.sh
 add bash test-gh-bounded.sh
-add bash test-gh-call-keeps-caller-tmp.sh
+add bash test-gh-call-keeps-caller-tmp.sh alone
 add bash test-gh-timeout-case9-diagnostics.sh
 add bash test-gh-timeout-slack.sh
 add bash test-gh-timeout-slow-teardown.sh
 add bash test-gh-timeout-watchdog-sleep.sh
 add bash test-gh-timeout.sh
+add bash test-gitbash-part-times.sh
 add bash test-guard-rules.sh alone
 add bash test-json-bom.sh
 add bash test-json-speed.sh
@@ -222,6 +223,7 @@ add bash test-smoke-slot-interruption.sh
 add bash test-smoke-slot-locale.sh
 add bash test-smoke-slot-private-var-spelling.sh
 add bash test-smoke-slot-tmp-spelling.sh
+add bash test-smoke-tester-files-spelling.sh
 add bash test-spec-114-status.sh
 add bash test-spec-size-bash32.sh
 add bash test-spec-template.sh first
@@ -377,6 +379,7 @@ map tests/smoke-history.sh test-restricted-path-git.sh
 map tests/smoke-release.sh test-smoke-release-locale.sh
 map tests/smoke-resume.sh test-smoke-resume-slot-spelling.sh
 map tests/smoke-slot.sh test-smoke-slot-interruption.sh,test-smoke-slot-tmp-spelling.sh,test-smoke-slot-private-var-spelling.sh
+map tests/smoke-tester-files.sh test-smoke-tester-files-spelling.sh
 map tests/test-ci-parts.sh smoke-check.sh,test-lintcopy-output.sh,test-ci-parts-sed-portable.sh
 map tests/test-gh-timeout.sh test-gh-timeout-slack.sh
 map tests/test-spec-template.sh test-lintcopy-output.sh
