@@ -128,7 +128,7 @@ add bash smoke-approval.sh
 add bash smoke-check.sh alone
 add bash smoke-control.sh
 add bash smoke-dashboard.sh
-add bash smoke-drive.sh
+add bash smoke-drive.sh alone
 add bash smoke-flow.sh
 add bash smoke-gate.sh
 add bash smoke-guard.sh
@@ -174,12 +174,13 @@ add bash test-fake-gh.sh
 add bash test-fix-pick.sh
 add bash test-fixed-lines.sh
 add bash test-gh-bounded.sh
-add bash test-gh-call-keeps-caller-tmp.sh
+add bash test-gh-call-keeps-caller-tmp.sh alone
 add bash test-gh-timeout-case9-diagnostics.sh
 add bash test-gh-timeout-slack.sh
 add bash test-gh-timeout-slow-teardown.sh
 add bash test-gh-timeout-watchdog-sleep.sh
 add bash test-gh-timeout.sh
+add bash test-gitbash-part-times.sh
 add bash test-guard-rules.sh alone
 add bash test-json-bom.sh
 add bash test-json-speed.sh
