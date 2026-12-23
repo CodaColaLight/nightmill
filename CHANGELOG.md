@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Iteration 125 (#646): `tests/check.sh --affected` no longer runs the full check when a pull request only adds a test to the step list: a change to `tests/check.sh` whose only difference is added `add bash <name>` lines between `# steps: begin` and `# steps: end`, each naming a bash step of the list, selects those steps (`affected: tests/check.sh -> <names>`); any other change to `tests/check.sh` stays shared and runs the full check, and a `NIGHTMILL_CHECK_PATHS` run still treats it as shared.
+
 ## 1.3.0 (2026-12-21)
 
 - Iteration 123, part 1 (#550): a role's default model and effort now follow a recorded comparison, docs/comparisons/role-defaults.tsv (the base and the candidate arms of each role on the same issues, with tokens, fix rounds and verdict per issue); models.sh --compare <file> [--check] applies the rule (no worse on at least 5 issues, the cheapest such arm, the reviewer pairing kept), and the lint ties the schema, the README and the example to it. No default changes yet: no role has been compared.
