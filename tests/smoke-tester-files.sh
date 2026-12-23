@@ -275,12 +275,29 @@ for p in "$PA" "$PB" "$PC" "$PS" "$PD" "$PR"; do
   b=$(blob "$p")
   h=$(headblob "$p")
   m=100644
-  [ "$p" = "$PC" ] && m=100755
+  # run-c.sh was made with chmod 755: its mode is what git reports for it (100755, but 100644 in a checkout that
+  # keeps no executable bit, Git Bash on Windows, #638), from the source tester-files.sh reads
+  if [ "$p" = "$PC" ]; then
+    if [ "$h" = none ]; then m=$(g -C "$slot" diff --no-index -- /dev/null "$p" | sed -n 's/^new file mode //p')
+    else m=$(g -C "$slot" ls-tree HEAD -- "$p" | cut -d' ' -f1); fi
+  fi
   expect="$expect"$'\n'"$p${TAB}$b${TAB}$h${TAB}$m${TAB}$b${TAB}0${TAB}-"
   g -C "$slot" cat-file -e "$b" 2>/dev/null || fail_ "the blob of $p is not in the object store"
 done
-[ "$(cat "$recfile" 2>/dev/null)" = "$expect" ] || fail_ "the record's lines are not the expected ones: $(cat "$recfile" 2>/dev/null)"
+[ "$(cat "$recfile" 2>/dev/null)" = "$expect" ] || fail_ "the record's lines are not the expected ones: $(cat "$recfile" 2>/dev/null); expected: $expect"
 [ "$(headblob "$PB")" != none ] || fail_ "fixture: b is not on HEAD"
+# a checkout that keeps no executable bit (Git Bash on Windows): the record holds the mode git reports for the file
+# as it is, 100644 here, never 100755 assumed from the fact that the test ran chmod +x
+chmod 644 "$slot/$PC"
+KIND=rec
+T "record round 0, no executable bit" --record --dir "$slot" --issue 12 --round 0 -- "$PC"
+ck 0 "recorded${TAB}1${TAB}1"
+cline=$(grep -F "$PC" "$recfile")
+cmode=$(g -C "$slot" diff --no-index -- /dev/null "$PC" | sed -n 's/^new file mode //p')
+[ -n "$cmode" ] || cmode=100644
+[ "$cline" = "$PC${TAB}$(blob "$PC")${TAB}none${TAB}$cmode${TAB}$(blob "$PC")${TAB}0${TAB}-" ] || fail_ "a file without the executable bit is not recorded with the mode git reports ($cmode): $cline"
+case "$cmode" in 100644) ;; *) fail_ "fixture: git reports $cmode for a file with mode 644" ;; esac
+chmod 755 "$slot/$PC"
 # a missing path: exit 4, the old record unchanged
 before_sum=$(cksum "$recfile")
 T "record a missing path" --record --dir "$slot" --issue 12 --round 0 -- "$PA" tests/gone.test.sh
