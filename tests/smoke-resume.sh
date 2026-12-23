@@ -145,6 +145,21 @@ mkbranch() {
   [ "$where" != origin ] || g -C "$main" branch -q -D "$b"
   g -C "$main" fetch -q origin
 }
+# take_pid: the pid a real take records (slot.sh my_pid): the Windows id in Git Bash, else $$
+take_pid() { if [ -r "/proc/$$/winpid" ]; then cat "/proc/$$/winpid"; else printf '%s' "$$"; fi; }
+# taking_diag <want>: when the first line is not <want>, the marker's pid, its liveness as slot.sh pid_alive sees it and
+# whether /proc/$$/winpid exists, on standard error before the FAIL line (#638)
+taking_diag() {
+  local p alive=dead win=no
+  [ "$(sed -n 1p "$c/out.txt")" = "$1" ] && return 0
+  p=$(sed -n 's/^ *"pid": *\([0-9]*\).*/\1/p' "$root/.slots/slot-1.json")
+  [ -r "/proc/$$/winpid" ] && win=yes
+  if [ "$win" = yes ]; then /usr/bin/kill -0 -W "$p" > /dev/null 2>&1 && alive=live
+  elif [ -d /proc/self ]; then [ -d "/proc/$p" ] && alive=live
+  elif command -v ps > /dev/null 2>&1; then ps -p "$p" > /dev/null 2>&1 && alive=live
+  else alive=live; fi
+  echo "diagnostics: marker pid [${p}], pid_alive: $alive, /proc/$$/winpid readable: $win, \$\$=$$" >&2
+}
 # mkslot <n> <branch> <stalled|running|unknown|taking|take-died> [step]: the worktree of slot n on the branch (WT=<other
 # branch> or WT=DETACH for another one) and its marker
 mkslot() {
@@ -159,7 +174,7 @@ mkslot() {
     stalled) json_marker_report "$n" "$b" 2026-11-08T08:00:00 next implementer "$step" "$STALE" ;;
     running) json_marker_report "$n" "$b" 2026-11-10T11:00:00 next implementer "$step" "$RECENT" ;;
     unknown) json_marker "$n" "$b" 2026-11-08T08:00:00 ;;
-    taking) json_marker_taking "$n" "$b" 2026-11-10T11:55:00 "$$" ;;
+    taking) json_marker_taking "$n" "$b" 2026-11-10T11:55:00 "$(take_pid)" ;;
     take-died) json_marker_taking "$n" "$b" 2026-11-10T11:55:00 "" ;;
   esac > "$root/.slots/slot-$n.json"
 }
@@ -545,6 +560,7 @@ for st in taking take-died running; do
     running) want="#7: slot 1 ($B) is running (last report $RECENT, step code-review); another run is working on it. Nothing was changed." ;;
   esac
   nx "In progress"
+  [ "$st" != taking ] || taking_diag "$want"
   refuses "slot $st" 5 "$want" at-work
 done
 reset_world
@@ -909,6 +925,7 @@ for st in taking take-died running; do
     running) want="#7: slot 1 ($SB) is running (last report $RECENT, step writing); another run is working on it. Nothing was changed." ;;
   esac
   sp Spec
+  [ "$st" != taking ] || taking_diag "$want"
   refuses "/spec, slot $st" 5 "$want" at-work
 done
 
