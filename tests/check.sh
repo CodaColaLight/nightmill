@@ -30,6 +30,8 @@
 #                  shared <pattern>, lintonly <pattern>; a pattern is a case pattern on the whole path, a changed
 #                  tests/<step> runs itself; a bash step that no map line names runs for every path, iteration 75).
 #                  A shared path, a path in no line of the map, or no merge base runs the full check instead. Never prints the line of a passed full check unless it ran the full check.
+#                  A changed tests/check.sh whose only change against the merge base is added 'add bash' lines inside
+#                  the step list selects the added steps instead of running the full check (iteration 125).
 #   --within a,b   with --affected only (iteration 60; CI's smoke jobs on a pull request): of the named steps, those the
 #                  changed paths select (the lint only when it is named). Where
 #                  --affected alone would run the full check, it runs --only a,b instead. With --summary, the section
@@ -258,7 +260,8 @@ add bash test-worker-merge.sh
 # the steps; shared <pattern>: a changed path that matches runs the full check; lintonly <pattern>: a changed path
 # that matches and matches no map line runs the lint alone. A pattern is a case pattern on the whole path ('*' also
 # matches '/'); a script is scripts/<x>.*. The map lines name
-# the repository paths each test file names.
+# the repository paths each test file names. A changed tests/check.sh whose only change against the merge base is
+# added 'add bash' lines inside the step list selects the added steps instead of running the full check (iteration 125).
 affects_map() {
   cat <<'MAP'
 # affects: begin
@@ -531,8 +534,49 @@ if [ "$mode" = affected ]; then
       aff_reason="the changed paths are unknown (no merge base with origin/$base)"; paths=""
     fi
   fi
+  # step_list_additions (iteration 125, decision 1): prints ',<name>,<name>,', the steps that the added lines of
+  # tests/check.sh name, when its only change against the merge base is added 'add bash' lines strictly inside the step
+  # list of the working-tree file, each naming a bash step of the list in use; fails otherwise (the path is shared)
+  step_list_additions() {
+    local d l nl=0 begin=0 end=0 nb=0 ne=0 ln=0 hunk="" added="," nadd=0 h i hit
+    local re='^add bash ([A-Za-z0-9._-]+)( (first|slow|jq|nogitbash|alone))*$'
+    [ "$aff_ref" != NIGHTMILL_CHECK_PATHS ] && [ -n "${mb:-}" ] || return 1
+    d=$(git -c core.quotepath=off diff --no-color --no-ext-diff --no-renames --unified=0 "$mb" -- tests/check.sh 2>/dev/null) || return 1
+    while IFS= read -r l || [ -n "$l" ]; do
+      l=${l%$'\r'}; nl=$((nl + 1))
+      case $l in
+        '# steps: begin') begin=$nl; nb=$((nb + 1)) ;;
+        '# steps: end') end=$nl; ne=$((ne + 1)) ;;
+      esac
+    done < tests/check.sh
+    [ "$nb" = 1 ] && [ "$ne" = 1 ] || return 1
+    while IFS= read -r l; do
+      l=${l%$'\r'}
+      if [ -z "$hunk" ]; then case $l in '@@'*) hunk=1 ;; *) continue ;; esac; fi
+      case $l in
+        '@@'*)
+          h=${l#@@ -* +}; h=${h%% *}; h=${h%%,*}
+          [[ "$h" =~ ^[0-9]+$ ]] || return 1
+          ln=$h ;;
+        '\'*) ;;
+        +*)
+          [[ "${l#+}" =~ $re ]] || return 1
+          [ "$ln" -gt "$begin" ] && [ "$ln" -lt "$end" ] || return 1
+          hit=""
+          for ((i = 0; i < n; i++)); do
+            if [ "${k_kind[i]}" = bash ] && [ "${k_name[i]}" = "${BASH_REMATCH[1]}" ]; then hit=1; break; fi
+          done
+          [ -n "$hit" ] || return 1
+          added="$added${BASH_REMATCH[1]},"; nadd=$((nadd + 1)); ln=$((ln + 1)) ;;
+        *) return 1 ;;
+      esac
+    done <<<"$d"
+    [ "$nadd" -gt 0 ] || return 1
+    printf '%s\n' "$added"
+  }
   # each path in sorted order (decision 4): a shared path or a path in no line of the map makes the run the full
-  # check, the first such path names the reason
+  # check, the first such path names the reason; a shared tests/check.sh that is a step-list addition (iteration 125)
+  # takes the added names, as if a map line named them
   while IFS= read -r p; do
     [ -n "$p" ] || continue
     aff_c=$((aff_c + 1))
@@ -549,8 +593,12 @@ if [ "$mode" = affected ]; then
       esac
     done
     if [ -n "$is_shared" ]; then
-      [ -n "$aff_reason" ] || aff_reason="$p is shared by many steps"
-      continue
+      if [ "$p" = tests/check.sh ] && sl_added=$(step_list_additions); then
+        names="$names${sl_added#,}"
+      else
+        [ -n "$aff_reason" ] || aff_reason="$p is shared by many steps"
+        continue
+      fi
     fi
     case $p in tests/*) names="$names${p#tests/}," ;; esac
     got=""

@@ -1431,7 +1431,7 @@ the marks on the lines of the step list in `tests/check.sh` say which steps run 
 and every CI job takes its steps from that list, so a new test is one line there; a test that no map line names runs in every
 selective `--affected` run, and a map line in `tests/check.sh` makes it run only for the paths it names. On a pull request each CI smoke job runs
 `tests/check.sh --affected --within <its list>`: the steps of its list that the changed paths select, or all of them
-when a path is shared or unknown; a push to `main` runs every step. Every required job runs on every event. `bash tests/check.sh --summary <file>` (`check.ps1 -Summary <file>`)
+when a path is shared or unknown, except that a change to `tests/check.sh` that only adds lines to its step list selects the added steps; a push to `main` runs every step. Every required job runs on every event. `bash tests/check.sh --summary <file>` (`check.ps1 -Summary <file>`)
 appends the check's wall time and its five slowest steps to a Markdown file; each CI run's summary page shows every
 job's wall time and its five slowest workflow steps (read from the jobs API by the final job, the one job with
 `actions: read`), and each check's five slowest steps. `tests/check.sh` runs the same steps on every platform (the
