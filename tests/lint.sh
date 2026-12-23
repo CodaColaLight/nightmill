@@ -13,11 +13,22 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 fail=0
-# `bash tests/lint.sh --specs` runs only the section "specs follow the template" (bug #280: tests/test-spec-template.sh
-# runs it on many throwaway copies, the whole lint only once); `--words` runs only the section "forbidden words"
-# (iteration 88: tests/test-lint-words.sh); `--schema` runs only the section "every schema key is described" (iteration 93:
-# tests/test-schema-described.sh); with no argument every section runs.
-case "${1:-}" in ''|--specs|--words|--schema|--role-defaults) ;; *) echo "usage: bash tests/lint.sh [--specs | --words | --schema | --role-defaults]" >&2; exit 2 ;; esac
+# Section flags (iteration 124, #631): `bash tests/lint.sh [flag...]` runs only the sections named, once each and in the
+# order of the full run, then prints LINT OK or LINT FAILED; with no flag every section runs (the Lint job and
+# tests/check.sh). The flags: --words "forbidden words" (iteration 88), --release-metadata "release metadata agrees",
+# --schema-keywords "schema keywords are supported", --schema "every schema key is described" (iteration 93),
+# --role-defaults "the role defaults follow the comparison", --agent-roles "agent roles are defined in the workflow
+# skill", --status-wired "status is wired", --specs "specs follow the template" (bug #280). The smoke tests run one
+# section on a small copy of the repository. Any other argument prints the usage line and exits 2.
+lint_sel=" "
+for lint_arg in "$@"; do
+  case "$lint_arg" in
+    --specs|--words|--release-metadata|--schema-keywords|--schema|--role-defaults|--agent-roles|--status-wired)
+      case "$lint_sel" in *" $lint_arg "*) ;; *) lint_sel="$lint_sel$lint_arg " ;; esac ;;
+    *) echo "usage: bash tests/lint.sh [--specs] [--words] [--release-metadata] [--schema-keywords] [--schema] [--role-defaults] [--agent-roles] [--status-wired]" >&2; exit 2 ;;
+  esac
+done
+lint_on() { case "$lint_sel" in *" $1 "*) return 0 ;; esac; return 1; } # lint_on <flag>: the flag was given
 lint_specs() {
 echo "== specs follow the template"
 # Specs are written from templates/spec.md (iteration 40): the title, a status line and seven required headings, once
@@ -100,13 +111,6 @@ else
   echo "exempt: $spec_old specs below iteration 40 (written before the template)"
 fi
 }
-if [ "${1:-}" = --specs ]; then
-  # shellcheck source=scripts/lib/json.sh
-  . scripts/lib/json.sh
-  lint_specs
-  [ "$fail" = 0 ] && echo "LINT OK" || { echo "LINT FAILED"; exit 1; }
-  exit 0
-fi
 
 
 lint_words() {
@@ -256,16 +260,6 @@ if ! SCH_OUT=$sch_out LC_ALL=C awk -F '\t' -v R=README.md '
 fi
 [ "$sch_bad" = 1 ] || echo "schema: $sch_desc properties described, $sch_def optional leaves with a default"
 }
-if [ "${1:-}" = --words ]; then
-  lint_words
-  [ "$fail" = 0 ] && echo "LINT OK" || { echo "LINT FAILED"; exit 1; }
-  exit 0
-fi
-if [ "${1:-}" = --schema ]; then
-  lint_schema
-  [ "$fail" = 0 ] && echo "LINT OK" || { echo "LINT FAILED"; exit 1; }
-  exit 0
-fi
 lint_role_defaults() {
 echo "== the role defaults follow the comparison"
 # Iteration 123 (#550). A role's default model and effort are the ones docs/comparisons/role-defaults.tsv gives through
@@ -328,8 +322,101 @@ for r in $rd_roles; do
 done
 json_load schema/nightmill.schema.json # the state the sections after this one expect
 }
-if [ "${1:-}" = --role-defaults ]; then
-  lint_role_defaults
+lint_release_metadata() {
+echo "== release metadata agrees"
+# The version in plugin.json, the first version heading of CHANGELOG.md below "## Unreleased" and the
+# README's "Version X.Y.Z." line must name the same version, and the heading must carry a date (iteration 5).
+pj_version=$(grep -E '^[[:space:]]*"version":[[:space:]]*"[0-9]+\.[0-9]+\.[0-9]+"' .claude-plugin/plugin.json | head -1 | sed -E 's/.*"([0-9]+\.[0-9]+\.[0-9]+)".*/\1/')
+cl_heading=$(awk '/^## Unreleased[[:space:]]*$/ { u = 1; next } u && /^## / { print; exit }' CHANGELOG.md)
+cl_version=$(printf '%s\n' "$cl_heading" | sed -nE 's/^## ([0-9]+\.[0-9]+\.[0-9]+) \([0-9]{4}-[0-9]{2}-[0-9]{2}\)[[:space:]]*$/\1/p')
+rd_version=$(sed -nE 's/^Version ([0-9]+\.[0-9]+\.[0-9]+)\..*/\1/p' README.md | head -1)
+if [ -z "$pj_version" ] || [ "$pj_version" != "$cl_version" ] || [ "$pj_version" != "$rd_version" ]; then
+  echo "FAIL: versions disagree: plugin.json='$pj_version' CHANGELOG.md='$cl_version' (heading: '$cl_heading') README.md='$rd_version'"; fail=1
+fi
+}
+lint_schema_keywords() {
+echo "== schema keywords are supported"
+# scripts/validate-config.* understand type, properties, required, items, minimum, minItems,
+# additionalProperties, enum, pattern and not (iteration 48). A schema that gains another constraint would be silently
+# ignored by them. `maximum` is allowed (iteration 53): the validator ignores it and the script that reads the key
+# (scripts/gate.*) checks the upper end, as slot and room do.
+for kw in '$ref' anyOf oneOf allOf if format const maxItems uniqueItems minLength maxLength dependencies; do
+  if grep -qF "\"$kw\"" schema/nightmill.schema.json; then
+    echo "FAIL: schema/nightmill.schema.json uses \"$kw\", which scripts/validate-config.* does not support"; fail=1
+  fi
+done
+# not is supported only as an object whose one key is pattern, and a pattern holds only characters that ECMA-262, POSIX
+# ERE (awk) and .NET read the same way: letters, digits, space and -=_.*()?|^$ (no backslash, no class). A key named
+# pattern or not directly under properties is a property, not the keyword.
+schema_flat=$(JSON_MODE=flat JSON_FILE=schema/nightmill.schema.json LC_ALL=C awk -f scripts/lib/json.awk) || schema_flat=""
+while IFS="$(printf '\t')" read -r sk_path sk_kind sk_val; do
+  case "$sk_path" in *properties.not|*properties.pattern) continue ;; esac
+  case "$sk_path" in
+    not|*.not)
+      if [ "$sk_kind" != object ]; then
+        echo "FAIL: schema/nightmill.schema.json: $sk_path is not an object with the one key pattern"; fail=1
+      else
+        sk_keys=$(printf '%s\n' "$schema_flat" | SK_P="$sk_path." LC_ALL=C awk -F '\t' 'index($1, ENVIRON["SK_P"]) == 1 { r = substr($1, length(ENVIRON["SK_P"]) + 1); if (r !~ /[.[]/) print r }')
+        [ "$sk_keys" = pattern ] || { echo "FAIL: schema/nightmill.schema.json: $sk_path has a key other than pattern (only not: { pattern } is supported)"; fail=1; }
+      fi ;;
+    pattern|*.pattern)
+      if [ "$sk_kind" != string ]; then
+        echo "FAIL: schema/nightmill.schema.json: $sk_path is not a string"; fail=1
+      elif printf '%s\n' "$sk_val" | LC_ALL=C grep '[^A-Za-z0-9 =_.*()?|^$-]' >/dev/null; then
+        echo "FAIL: schema/nightmill.schema.json: $sk_path holds a character outside letters, digits, space and -=_.*()?|^\$: $sk_val"; fail=1
+      fi ;;
+  esac
+done <<SKEOF
+$schema_flat
+SKEOF
+}
+lint_agent_roles() {
+echo "== agent roles are defined in the workflow skill"
+# The workflow skill names every role of the schema and the key and schema path a model is resolved from (iteration
+# 11), and the worker agent's own model is the schema default. The wording of the rules is the manual check's.
+# shellcheck source=scripts/lib/json.sh
+. scripts/lib/json.sh
+wf=skills/workflow/roles.md
+json_load schema/nightmill.schema.json
+while IFS= read -r r; do
+  [ -n "$r" ] || continue
+  grep -qF -- "\`$r\`" "$wf" || { echo "FAIL: $wf does not name the role $r"; fail=1; }
+done < <(json_keys properties.roles.properties)
+for w in 'roles.<role>.model' 'properties.roles.properties.R.properties.model' 'schema/nightmill.schema.json'; do
+  grep -qF -- "$w" "$wf" || { echo "FAIL: $wf does not say: $w"; fail=1; }
+done
+grep -qF -e 'roles.<role>.effort' -e 'roles.R.effort' "$wf" || { echo "FAIL: $wf does not name the key roles.<role>.effort"; fail=1; }
+worker_default=$(json_get properties.roles.properties.worker.properties.model.default)
+worker_model=$(sed -n 's/^model:[[:space:]]*//p' agents/worker.md | head -1)
+[ "$worker_model" = "$worker_default" ] || { echo "FAIL: agents/worker.md has model '$worker_model', the schema default of roles.worker.model is '$worker_default'"; fail=1; }
+}
+lint_status_wired() {
+echo "== status is wired"
+# /status (iteration 8): the skill, both scripts and both smoke tests exist, the README names the skill, and the
+# scripts only read: no board edit, merge, comment or GraphQL mutation anywhere in them.
+for f in skills/status/SKILL.md scripts/status.sh scripts/lib/status.awk tests/smoke-status.sh; do
+  [ -f "$f" ] || { echo "FAIL: $f is missing"; fail=1; }
+done
+grep -qF '/nightmill:status' README.md || { echo "FAIL: README.md does not mention /nightmill:status"; fail=1; }
+for f in scripts/status.sh scripts/lib/status.awk; do
+  if [ -f "$f" ] && grep -nE 'item-edit|item-add|item-archive|item-delete|pr merge|issue edit|issue comment|issue close|mutation' "$f" | grep -v -E '^[0-9]+:[[:space:]]*#' | grep . >/dev/null; then
+    echo "FAIL: $f changes something; /status only reads"; fail=1
+  fi
+done
+}
+if [ "$lint_sel" != " " ]; then
+  if lint_on --words; then lint_words; fi
+  if lint_on --release-metadata; then lint_release_metadata; fi
+  if lint_on --schema-keywords; then lint_schema_keywords; fi
+  if lint_on --schema; then lint_schema; fi
+  if lint_on --role-defaults; then lint_role_defaults; fi
+  if lint_on --agent-roles; then lint_agent_roles; fi
+  if lint_on --status-wired; then lint_status_wired; fi
+  if lint_on --specs; then
+    # shellcheck source=scripts/lib/json.sh
+    . scripts/lib/json.sh
+    lint_specs
+  fi
   [ "$fail" = 0 ] && echo "LINT OK" || { echo "LINT FAILED"; exit 1; }
   exit 0
 fi
@@ -421,16 +508,7 @@ for id in shell os claude_code_version nightmill_version config; do
 done
 [ -f .github/pull_request_template.md ] || { echo "FAIL: .github/pull_request_template.md is missing"; fail=1; }
 
-echo "== release metadata agrees"
-# The version in plugin.json, the first version heading of CHANGELOG.md below "## Unreleased" and the
-# README's "Version X.Y.Z." line must name the same version, and the heading must carry a date (iteration 5).
-pj_version=$(grep -E '^[[:space:]]*"version":[[:space:]]*"[0-9]+\.[0-9]+\.[0-9]+"' .claude-plugin/plugin.json | head -1 | sed -E 's/.*"([0-9]+\.[0-9]+\.[0-9]+)".*/\1/')
-cl_heading=$(awk '/^## Unreleased[[:space:]]*$/ { u = 1; next } u && /^## / { print; exit }' CHANGELOG.md)
-cl_version=$(printf '%s\n' "$cl_heading" | sed -nE 's/^## ([0-9]+\.[0-9]+\.[0-9]+) \([0-9]{4}-[0-9]{2}-[0-9]{2}\)[[:space:]]*$/\1/p')
-rd_version=$(sed -nE 's/^Version ([0-9]+\.[0-9]+\.[0-9]+)\..*/\1/p' README.md | head -1)
-if [ -z "$pj_version" ] || [ "$pj_version" != "$cl_version" ] || [ "$pj_version" != "$rd_version" ]; then
-  echo "FAIL: versions disagree: plugin.json='$pj_version' CHANGELOG.md='$cl_version' (heading: '$cl_heading') README.md='$rd_version'"; fail=1
-fi
+lint_release_metadata
 
 echo "== config validates"
 # The example and this repository's own config pass the validator with --strict (iteration 6).
@@ -454,40 +532,7 @@ elif ! printf '%s\n' "$out" | grep -F 'ranks below' >/dev/null; then
 fi
 rm -f "$pair_cfg"
 
-echo "== schema keywords are supported"
-# scripts/validate-config.* understand type, properties, required, items, minimum, minItems,
-# additionalProperties, enum, pattern and not (iteration 48). A schema that gains another constraint would be silently
-# ignored by them. `maximum` is allowed (iteration 53): the validator ignores it and the script that reads the key
-# (scripts/gate.*) checks the upper end, as slot and room do.
-for kw in '$ref' anyOf oneOf allOf if format const maxItems uniqueItems minLength maxLength dependencies; do
-  if grep -qF "\"$kw\"" schema/nightmill.schema.json; then
-    echo "FAIL: schema/nightmill.schema.json uses \"$kw\", which scripts/validate-config.* does not support"; fail=1
-  fi
-done
-# not is supported only as an object whose one key is pattern, and a pattern holds only characters that ECMA-262, POSIX
-# ERE (awk) and .NET read the same way: letters, digits, space and -=_.*()?|^$ (no backslash, no class). A key named
-# pattern or not directly under properties is a property, not the keyword.
-schema_flat=$(JSON_MODE=flat JSON_FILE=schema/nightmill.schema.json LC_ALL=C awk -f scripts/lib/json.awk) || schema_flat=""
-while IFS="$(printf '\t')" read -r sk_path sk_kind sk_val; do
-  case "$sk_path" in *properties.not|*properties.pattern) continue ;; esac
-  case "$sk_path" in
-    not|*.not)
-      if [ "$sk_kind" != object ]; then
-        echo "FAIL: schema/nightmill.schema.json: $sk_path is not an object with the one key pattern"; fail=1
-      else
-        sk_keys=$(printf '%s\n' "$schema_flat" | SK_P="$sk_path." LC_ALL=C awk -F '\t' 'index($1, ENVIRON["SK_P"]) == 1 { r = substr($1, length(ENVIRON["SK_P"]) + 1); if (r !~ /[.[]/) print r }')
-        [ "$sk_keys" = pattern ] || { echo "FAIL: schema/nightmill.schema.json: $sk_path has a key other than pattern (only not: { pattern } is supported)"; fail=1; }
-      fi ;;
-    pattern|*.pattern)
-      if [ "$sk_kind" != string ]; then
-        echo "FAIL: schema/nightmill.schema.json: $sk_path is not a string"; fail=1
-      elif printf '%s\n' "$sk_val" | LC_ALL=C grep '[^A-Za-z0-9 =_.*()?|^$-]' >/dev/null; then
-        echo "FAIL: schema/nightmill.schema.json: $sk_path holds a character outside letters, digits, space and -=_.*()?|^\$: $sk_val"; fail=1
-      fi ;;
-  esac
-done <<SKEOF
-$schema_flat
-SKEOF
+lint_schema_keywords
 
 lint_schema
 
@@ -601,35 +646,9 @@ done
 
 lint_role_defaults
 
-echo "== agent roles are defined in the workflow skill"
-# The workflow skill names every role of the schema and the key and schema path a model is resolved from (iteration
-# 11), and the worker agent's own model is the schema default. The wording of the rules is the manual check's.
-wf=skills/workflow/roles.md
-json_load schema/nightmill.schema.json
-while IFS= read -r r; do
-  [ -n "$r" ] || continue
-  grep -qF -- "\`$r\`" "$wf" || { echo "FAIL: $wf does not name the role $r"; fail=1; }
-done < <(json_keys properties.roles.properties)
-for w in 'roles.<role>.model' 'properties.roles.properties.R.properties.model' 'schema/nightmill.schema.json'; do
-  grep -qF -- "$w" "$wf" || { echo "FAIL: $wf does not say: $w"; fail=1; }
-done
-grep -qF -e 'roles.<role>.effort' -e 'roles.R.effort' "$wf" || { echo "FAIL: $wf does not name the key roles.<role>.effort"; fail=1; }
-worker_default=$(json_get properties.roles.properties.worker.properties.model.default)
-worker_model=$(sed -n 's/^model:[[:space:]]*//p' agents/worker.md | head -1)
-[ "$worker_model" = "$worker_default" ] || { echo "FAIL: agents/worker.md has model '$worker_model', the schema default of roles.worker.model is '$worker_default'"; fail=1; }
+lint_agent_roles
 
-echo "== status is wired"
-# /status (iteration 8): the skill, both scripts and both smoke tests exist, the README names the skill, and the
-# scripts only read: no board edit, merge, comment or GraphQL mutation anywhere in them.
-for f in skills/status/SKILL.md scripts/status.sh scripts/lib/status.awk tests/smoke-status.sh; do
-  [ -f "$f" ] || { echo "FAIL: $f is missing"; fail=1; }
-done
-grep -qF '/nightmill:status' README.md || { echo "FAIL: README.md does not mention /nightmill:status"; fail=1; }
-for f in scripts/status.sh scripts/lib/status.awk; do
-  if [ -f "$f" ] && grep -nE 'item-edit|item-add|item-archive|item-delete|pr merge|issue edit|issue comment|issue close|mutation' "$f" | grep -v -E '^[0-9]+:[[:space:]]*#' | grep . >/dev/null; then
-    echo "FAIL: $f changes something; /status only reads"; fail=1
-  fi
-done
+lint_status_wired
 
 echo "== template board is wired"
 # /init copies nightmill's template board when it can and builds the board field by field when it cannot
