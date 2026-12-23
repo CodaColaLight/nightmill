@@ -324,17 +324,57 @@ echo "== this repository's own config passes with --strict"
 bash "$V" --strict "$here/.claude/nightmill.json" >/dev/null || fail "the repository's own config does not validate"
 
 echo "== the lint notices a schema keyword the validator does not support"
-cp_dir="$tmp/repocopy"; mkdir -p "$cp_dir"
-( cd "$here" && tar -cf - --exclude=.git . ) | ( cd "$cp_dir" && tar -xf - )
-sed 's/^\(  "title":\)/  "format": "x",\n\1/' "$cp_dir/schema/nightmill.schema.json" > "$cp_dir/s.tmp" && mv "$cp_dir/s.tmp" "$cp_dir/schema/nightmill.schema.json"
-if out=$(cd "$cp_dir" && bash tests/lint.sh 2>&1); then fail "the lint accepted a schema with a format keyword"; fi
-case "$out" in *format*) ;; *) fail "the lint did not name the keyword: $out" ;; esac
+# Only the section runs (--schema-keywords), on a copy that holds only what it reads (#631). On a failure of the
+# unchanged copy the lint's FAIL: lines (else its whole output) follow, so a CI log names the rule (#217).
+cp_dir="$tmp/repocopy"
+for f in tests/lint.sh schema/nightmill.schema.json scripts/lib/json.awk; do
+  mkdir -p "$cp_dir/$(dirname "$f")"; cp "$here/$f" "$cp_dir/$f"
+done
+if ! out=$(cd "$cp_dir" && bash tests/lint.sh --schema-keywords 2>&1); then
+  fail "the lint fails on an unchanged copy of the repository
+$(printf '%s\n' "$out" | grep 'FAIL:' || printf '%s\n' "$out")"
+fi
+awk '/^  "title":/ && !d { print "  \"format\": \"x\","; d = 1 } { print }' "$cp_dir/schema/nightmill.schema.json" > "$tmp/s.tmp"
+mv "$tmp/s.tmp" "$cp_dir/schema/nightmill.schema.json"
+set +e
+out=$(cd "$cp_dir" && bash tests/lint.sh --schema-keywords 2>&1); rc=$?
+set -e
+[ "$rc" = 1 ] || fail "the lint did not fail with exit 1 on a schema with a format keyword (exit $rc): $out"
+case "
+$out
+" in *"
+== schema keywords are supported
+"*) ;; *) fail "the lint did not run its schema keyword section: $out" ;; esac
+case "
+$out
+" in *'
+FAIL: schema/nightmill.schema.json uses "format", which scripts/validate-config.* does not support
+'*) ;; *) fail "the lint did not name the keyword: $out" ;; esac
 
 echo "== the lint notices a role the workflow skill does not name"
-cp_dir2="$tmp/repocopy2"; mkdir -p "$cp_dir2"
-( cd "$here" && tar -cf - --exclude=.git . ) | ( cd "$cp_dir2" && tar -xf - )
-sed 's/fixer/fix-er/g' "$cp_dir2/skills/workflow/roles.md" > "$cp_dir2/w.tmp" && mv "$cp_dir2/w.tmp" "$cp_dir2/skills/workflow/roles.md"
-if out=$(cd "$cp_dir2" && bash tests/lint.sh 2>&1); then fail "the lint accepted a workflow skill without the fixer role"; fi
-case "$out" in *fixer*) ;; *) fail "the lint did not name the role: $out" ;; esac
+# Only the section runs (--agent-roles), on a copy that holds only what it reads (#631).
+cp_dir2="$tmp/repocopy2"
+for f in tests/lint.sh skills/workflow/roles.md agents/worker.md schema/nightmill.schema.json scripts/lib/json.sh scripts/lib/json.awk; do
+  mkdir -p "$cp_dir2/$(dirname "$f")"; cp "$here/$f" "$cp_dir2/$f"
+done
+if ! out=$(cd "$cp_dir2" && bash tests/lint.sh --agent-roles 2>&1); then
+  fail "the lint fails on an unchanged copy of the repository
+$(printf '%s\n' "$out" | grep 'FAIL:' || printf '%s\n' "$out")"
+fi
+sed 's/fixer/fix-er/g' "$cp_dir2/skills/workflow/roles.md" > "$tmp/w.tmp" && mv "$tmp/w.tmp" "$cp_dir2/skills/workflow/roles.md"
+set +e
+out=$(cd "$cp_dir2" && bash tests/lint.sh --agent-roles 2>&1); rc=$?
+set -e
+[ "$rc" = 1 ] || fail "the lint did not fail with exit 1 on a workflow skill without the fixer role (exit $rc): $out"
+case "
+$out
+" in *"
+== agent roles are defined in the workflow skill
+"*) ;; *) fail "the lint did not run its agent role section: $out" ;; esac
+case "
+$out
+" in *"
+FAIL: skills/workflow/roles.md does not name the role fixer
+"*) ;; *) fail "the lint did not name the role: $out" ;; esac
 
 echo "VALIDATE OK"
