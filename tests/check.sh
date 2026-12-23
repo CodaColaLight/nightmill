@@ -142,7 +142,7 @@ add bash smoke-new-worktree.sh
 add bash smoke-panel.sh
 add bash smoke-parts.sh
 add bash smoke-pick.sh
-add bash smoke-pr-body.sh
+add bash smoke-pr-body.sh alone
 add bash smoke-prompt.sh
 add bash smoke-release.sh alone
 add bash smoke-render.sh
@@ -180,6 +180,7 @@ add bash test-gh-timeout-slack.sh
 add bash test-gh-timeout-slow-teardown.sh
 add bash test-gh-timeout-watchdog-sleep.sh
 add bash test-gh-timeout.sh
+add bash test-gitbash-part-estimates.sh
 add bash test-gitbash-part-times.sh
 add bash test-guard-rules.sh alone
 add bash test-json-bom.sh
@@ -223,7 +224,7 @@ add bash test-smoke-slot-interruption.sh
 add bash test-smoke-slot-locale.sh
 add bash test-smoke-slot-private-var-spelling.sh
 add bash test-smoke-slot-tmp-spelling.sh
-add bash test-smoke-tester-files-spelling.sh
+add bash test-smoke-tester-files-spelling.sh alone
 add bash test-spec-114-status.sh
 add bash test-spec-size-bash32.sh
 add bash test-spec-template.sh first

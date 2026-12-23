@@ -60,7 +60,7 @@ jobs:
   smoke-gitbash-part:
     # The bash steps in Git Bash on Windows runners, in parts (iterations 64, 66 and 69; decision record 0004); the
     # job smoke-gitbash below carries the required name and fails unless every part succeeded.
-    name: Git Bash smoke part ${{ matrix.part }} of 9
+    name: Git Bash smoke part ${{ matrix.part }} of 11
     # Weekly, on demand and on a release pull request (see the comment on 'on:').
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/')
     runs-on: windows-latest
@@ -69,7 +69,7 @@ jobs:
       fail-fast: false
       matrix:
         # Part <k> runs the group @gitbash-<k> of tests/check.sh: its steps marked alone, one part each, then the rest.
-        part: [1, 2, 3, 4, 5, 6, 7, 8, 9]
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
