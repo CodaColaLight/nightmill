@@ -703,16 +703,16 @@ badmarks order "alone jq" bash
 badmarks lintmark "jq" lint
 badmarks unknown "fast" bash
 grep -qF 'the seventh field is a subset of jq nogitbash alone, in that order, not fast' <<<"$err" || fail "groups, unknown mark: no 'the seventh field is a subset' line: $err"
-# on the real list: nine parts
+# on the real list: eleven parts
 run_real() { # run_real <args...>: out, err, rc of the real tests/check.sh
   set +e
   out=$(bash "$here/tests/check.sh" "$@" 2>"$tmp/err.txt"); rc=$?
   set -e
   err=$(cat "$tmp/err.txt")
 }
-run_real --only @gitbash-10
-[ "$rc" = 2 ] || fail "groups, real list: --only @gitbash-10 exit $rc, wanted 2: $out $err"
-grep -qxF 'check: no Git Bash part 10 (the step list makes 9)' <<<"$err" || fail "groups, real list: no 'no Git Bash part 10 (the step list makes 9)' line: $err"
+run_real --only @gitbash-12
+[ "$rc" = 2 ] || fail "groups, real list: --only @gitbash-12 exit $rc, wanted 2: $out $err"
+grep -qxF 'check: no Git Bash part 12 (the step list makes 11)' <<<"$err" || fail "groups, real list: no 'no Git Bash part 12 (the step list makes 11)' line: $err"
 
 echo "== two checks at once"
 mkdir -p "$tmp/tmpshared"
