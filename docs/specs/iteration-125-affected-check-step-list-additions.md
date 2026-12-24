@@ -1,6 +1,6 @@
 # Iteration 125: a change to tests/check.sh that only adds step lines selects the new steps in --affected
 
-Status: draft, awaiting approval (#646)
+Status: delivered in iteration 125 (PR #655)
 
 Story #646, epic #645 (findings of the retrospective of 2026-12-23, code review and CI time). Today a changed
 `tests/check.sh` matches `shared tests/check.sh` in the map of `--affected` and makes the run the full check. A pull
