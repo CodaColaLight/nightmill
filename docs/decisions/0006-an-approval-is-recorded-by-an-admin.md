@@ -2,7 +2,7 @@
 
 Date: 2026-12-02
 
-Status: accepted by the maintainer's approval of the spec of iteration 97 (#177); its route part (which records count) superseded by 0007
+Status: accepted by the maintainer's approval of the spec of iteration 97 (#177); its route part (which records count) superseded by 0007; who sets Approved amended by 0009 for a project with approval.byRule on
 
 ## Question
 

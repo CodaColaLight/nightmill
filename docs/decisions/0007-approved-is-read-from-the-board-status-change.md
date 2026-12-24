@@ -2,7 +2,7 @@
 
 Date: 2026-12-02
 
-Status: accepted by the maintainer's approval of the spec of iteration 101 (#490)
+Status: accepted by the maintainer's approval of the spec of iteration 101 (#490); who sets Approved amended by 0009 for a project with approval.byRule on
 
 Supersedes: the route part of 0006 (which records count); 0006's admin rule and its other rules stand
 
