@@ -60,7 +60,7 @@ not a conversation.
 | `workflow` skill | The process rules. Claude loads it when it touches an issue, a spec, a slot or a PR. |
 | `worker` agent | A cheap subagent for mechanical, fully specified jobs. |
 | `retrospective` agent | Reviews the code or the CI time for `/nightmill:retro` and reports findings in a fixed form; it can only read. |
-| `scripts/slot.sh` | Permanent worktree slots: `--take <branch> [--issue N --kind story\|bug]`, `--release N`, `--abandon N`, `--reap`, `--status`, `--capacity`, `--report <step>`, `--run-check --slot N [--affected] [--quiet]`. |
+| `scripts/slot.sh` | Permanent worktree slots: `--take <branch> [--issue N --kind story\|bug]`, `--release N`, `--abandon N`, `--reap`, `--status`, `--capacity`, `--report <step>`, `--run-check --slot N [--affected] [--quiet]`, `--run-check --slot N --quiet --docs-since <ref>`. |
 | `scripts/stages.sh` | Read-only: the time a story spent in each stage, from the slots' record `ledger.tsv`, for one issue (`--issue N`) or the last N takes (`--last N`). |
 | `scripts/history.sh` | Read-only: how the work went in a window - time per board status, fix rounds and check fix rounds, cost and tokens per issue (or two periods compared, `--compare`), slot utilisation - from `ledger.tsv` and the board's status changes, as text, JSON (`--json`) or one static page (`--html <dir>`). |
 | `scripts/load.sh` | Read-only: measures CPU load and free memory over a short window, shows the agent limit and the slots in use, and suggests an agent limit with the reason. Changes nothing. |
@@ -748,6 +748,11 @@ With `--quiet` (the form the skills write) the check runs the same, but its whol
 (at most 40 per step and 200 in all; for a check without nightmill's step lines, the last 80 lines of a red run), the
 line `check: the whole output is in <file> (<n> lines)` and the check's summary line, with the check's exit code. The
 file stays until the next quiet run in that slot replaces it; a session reads it only for a failure.
+`slot.sh --run-check --slot N --quiet --docs-since <ref>` is the docs pass: when every path changed since `<ref>`
+(committed, staged, unstaged or untracked) is a docs path, it runs the affected check of those paths alone
+(`NIGHTMILL_CHECK_PATHS` names a file of them), otherwise the affected check of the branch, and with no changed path
+it runs nothing. A docs path is `iterations.changelog`, a file under `iterations.specDir` or `iterations.decisionsDir`,
+or `README.md`, and never a path under `.claude/` or `.github/`.
 `/status` and the dashboard flag a busy slot **stale: busy, no open PR** when its agent is stalled or unknown and it
 has no pull request 2 hours after its take; a running slot is not flagged for that, while a merged or closed pull
 request is flagged whatever the agent does.

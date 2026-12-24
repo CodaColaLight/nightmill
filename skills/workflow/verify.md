@@ -19,3 +19,13 @@ runs before a release, and CI runs every test on the base branch. A run counts a
 first line starts with `check: AFFECTED`. When it does not (a check without the mode), the agent runs the check
 instead for the rest of its task.
 
+Before a commit that follows a green commit of the same run, and before the pull request as `/next` step 5 says, the
+docs pass may stand for the check: `slot.sh --run-check --slot <n> --quiet --docs-since <ref>` runs the affected check
+of only the paths changed since `<ref>` when each is a docs path (the changelog, a file under the spec or decisions
+folder, `README.md`; never under `.claude/` or `.github/`), and the affected check of the branch otherwise. It counts as
+green when its last line is `AFFECTED CHECK PASSED` (or a passed full check's line, when the affected check ran the
+full check) or, for an unchanged tree, `DOCS PASS: nothing to check`. It counts as a docs pass only when its first line
+starts with `check: DOCS PASS:` and, except for the unchanged tree, its second line starts with `check: AFFECTED`; when
+not (a check command without the affected mode), the agent runs the check instead, as for the affected check. A
+`Check:` line may report its last line. The full check still runs before a release, and CI runs every test.
+

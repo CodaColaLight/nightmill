@@ -364,8 +364,11 @@ written below.
       `Status: delivered in iteration <N> (PR #<pr>)`, only when it is not exactly that line (a line naming another
       number, a placeholder or the draft line is replaced; the right line is left). When the file then has no change
       against HEAD (`git -C <slot path> status --porcelain -- <the spec>` prints nothing), nothing more happens here.
-   3. Otherwise check the room on the machine, then run the check as in step 5:
-      `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --quiet` (or `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --affected --quiet`).
+   3. Otherwise check the room on the machine, then run the docs pass of the check:
+      `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --quiet --docs-since HEAD`. The spec is the
+      only path this step changes, so the docs pass runs the affected check of that path alone (the lint, in nightmill's own repository),
+      or none when nothing changed since HEAD; any other changed path makes it the affected check of the branch. Green
+      and red are read as `skills/workflow/verify.md` says for the docs pass.
    4. Green: `git -C <slot path> add <the spec>`,
       `git -C <slot path> commit -m "docs: iteration <N> delivered in PR #<pr> (#<issue>)"`, then
       `git -C <slot path> push -u origin <branch>`, a fast-forward of the pull request's branch: a new commit, never
