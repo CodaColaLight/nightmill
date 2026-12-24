@@ -153,7 +153,7 @@ add bash smoke-retro.sh
 add bash smoke-room.sh
 add bash smoke-slot.sh first alone
 add bash smoke-stages.sh
-add bash smoke-status.sh alone
+add bash smoke-status.sh first alone
 add bash smoke-step.sh
 add bash smoke-strays.sh
 add bash smoke-template-board.sh
