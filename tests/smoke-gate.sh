@@ -16,7 +16,14 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 cat > "$tmp/bin/gh" <<'GH'
 #!/usr/bin/env bash
 echo "$*" >> "$GH_LOG"
+# iteration 130 (#446): GH_RATE=1 makes api graphql answer with a rate-limit message; GH_RATE_FIX=<file> is the answer
+# of api rate_limit, else that call fails
+if [ "${1:-} ${2:-}" = "api rate_limit" ]; then
+  if [ -n "${GH_RATE_FIX:-}" ]; then cat "$GH_RATE_FIX"; exit 0; fi
+  echo "HTTP 500: boom" >&2; exit 1
+fi
 if [ "${1:-} ${2:-}" = "api graphql" ]; then
+  if [ -n "${GH_RATE:-}" ]; then echo "GraphQL: API rate limit already exceeded for user ID 1." >&2; exit 1; fi
   if [ -n "${GH_FAIL:-}" ]; then echo "fake gh: boom" >&2; exit 1; fi
   cat "$EPIC"
   exit 0
@@ -566,6 +573,49 @@ spent_after=$(grep '^gate: spent on #21:' "$c/out.txt")
 [ "$spent_before" = "$spent_after" ] || fail "spent: [$spent_before] before, [$spent_after] with tokens and launch lines"
 gate --issue 21 --slot 1; want_code 0 "working minutes, with tokens and launch lines"
 reset_ledger
+
+echo "== rate limit (iteration 130, #446)"
+# the clock is T0 + 60 s; a GraphQL reset 720 s later is 12 min away
+rl_now=$((T0 + 60))
+rl_stamp() { # the UTC stamp of $1 seconds since 1970, from a fixed base
+  local d=$(( $1 - 1794297600 )) h m s
+  h=$(( 8 + d / 3600 )); m=$(( (d % 3600) / 60 )); s=$(( d % 60 ))
+  printf '2026-11-10T%02d:%02d:%02dZ' "$h" "$m" "$s"
+}
+rl_gate() { # rl_gate <rate_limit answer file or empty>: the gate for #7 against a rate-limited graphql
+  local before after
+  before=$(snap); : > "$GH_LOG"
+  (cd "$main" && PATH="$tmp/bin:$PATH" GH_RATE=1 GH_RATE_FIX="$1" bash "$G" --issue 7) > "$c/out.txt" 2> "$c/err.txt"
+  code=$?
+  err=$(cat "$c/err.txt"); out=$(cat "$c/out.txt")
+  after=$(snap)
+  [ "$before" = "$after" ] || fail "rate limit: the tree, the ledger or a ref changed"
+}
+rl_want() { # rl_want <case> <text after the colon> <calls...>
+  local what=$1 text=$2 calls
+  shift 2
+  [ "$code" = 2 ] || fail "$what: exit $code, 2 expected ($out / $err)"
+  [ "$err" = "gate: cannot check: the epic of #7 could not be read: $text" ] || fail "$what: standard error is [$err]"
+  calls=$(printf '%s\n' "$@")
+  [ "$(awk '{ print $1, $2 }' "$GH_LOG")" = "$calls" ] || fail "$what: the calls are [$(tr '\n' ';' < "$GH_LOG")]"
+}
+printf '{"resources":{"core":{"limit":5000,"remaining":4000,"reset":%s,"used":1},"graphql":{"limit":5000,"remaining":0,"reset":%s,"used":5000}}}\n' $((rl_now + 3000)) $((rl_now + 720)) > "$c/rl.json"
+rl_gate "$c/rl.json"
+rl_want "graphql limit" "GitHub rate limit exceeded (the GraphQL limit); it resets at $(rl_stamp $((rl_now + 720))), in 12 min" "api graphql" "api rate_limit"
+printf '{"resources":{"core":{"limit":5000,"remaining":0,"reset":%s,"used":5000},"graphql":{"limit":5000,"remaining":10,"reset":%s,"used":1}}}\n' $((rl_now + 300)) $((rl_now + 3000)) > "$c/rl.json"
+rl_gate "$c/rl.json"
+rl_want "rest limit" "GitHub rate limit exceeded (the REST limit); it resets at $(rl_stamp $((rl_now + 300))), in 5 min" "api graphql" "api rate_limit"
+printf '{"resources":{"core":{"limit":5000,"remaining":10,"reset":%s,"used":1},"graphql":{"limit":5000,"remaining":10,"reset":%s,"used":1}}}\n' $((rl_now + 300)) $((rl_now + 3000)) > "$c/rl.json"
+rl_gate "$c/rl.json"
+rl_want "secondary limit" "GitHub rate limit exceeded (a secondary limit; GitHub names no time, 60 s assumed); it resets at $(rl_stamp $((rl_now + 60))), in 1 min" "api graphql" "api rate_limit"
+rl_gate ""
+rl_want "no rate_limit answer" "GitHub rate limit exceeded (the reset time could not be read; 60 s assumed); it resets at $(rl_stamp $((rl_now + 60))), in 1 min" "api graphql" "api rate_limit"
+# a failure that is not a limit keeps today's reason and makes no rate_limit call
+: > "$GH_LOG"
+(cd "$main" && PATH="$tmp/bin:$PATH" GH_FAIL=1 bash "$G" --issue 7) > "$c/out.txt" 2> "$c/err.txt"; code=$?
+[ "$code" = 2 ] || fail "plain failure: exit $code"
+grep -q 'could not be read: fake gh: boom' "$c/err.txt" || fail "plain failure: the reason changed: $(cat "$c/err.txt")"
+! grep -q rate_limit "$GH_LOG" || fail "plain failure: api rate_limit was called"
 
 echo "== usage"
 gate --turns 3; want_code 2 "turns without role"

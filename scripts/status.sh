@@ -23,6 +23,8 @@
 # usage error, a missing or unreadable config, a missing gh or a failed gh call.
 # Every gh call goes through scripts/lib/gh.sh: one that has not answered within github.ghTimeoutSeconds (default 60)
 # is stopped and fails with 'no answer from gh <command> within <N> s (github.ghTimeoutSeconds)' (iteration 90).
+# A call that GitHub refuses with a rate limit ends the script with exit 2 and one line, 'status.sh: <command>: GitHub
+# rate limit exceeded (<kind>); it resets at <time>, in <m> min', after one gh api rate_limit (iteration 130, #446).
 # A busy slot whose since is not YYYY-MM-DDTHH:MM:SS shows the Since cell ? and, unless its PR is merged or closed,
 # the flag "stale: busy, since unreadable" (iteration 57, #329).
 # The check time (iteration 74): with verification.checkBudgetSeconds or verification.stepBudgetSeconds set (1 to
@@ -134,8 +136,14 @@ flat() { JSON_MODE=flat JSON_FILE="$1" LC_ALL=C awk -f "$here/lib/json.awk"; }
 run() { # run <what> <output file> <command...>: a failed call ends the script with the reason
   local what=$1 out=$2
   shift 2
-  "$@" > "$out" 2> "$tmp/err" || die "$what failed: $(tr '\n' ' ' < "$tmp/err")"
+  "$@" > "$out" 2> "$tmp/err" && return 0
+  # a rate limit (iteration 130, #446): one line with the reset time, after one call of gh api rate_limit, and no more
+  if gh_rate_limited "$tmp/err"; then gh_rate_line "$now"; die "$what: $GH_RATE_TEXT"; fi
+  die "$what failed: $(tr '\n' ' ' < "$tmp/err")"
 }
+
+# the clock, read before the first gh call (the rate-limit line counts from it)
+if [ -n "${NIGHTMILL_NOW:-}" ]; then now=$NIGHTMILL_NOW; nowl=""; else now=$(date +%s); nowl=$(date +%Y-%m-%dT%H:%M:%S); fi
 
 run "gh project item-list" "$tmp/items.json" gh_call project item-list "$number" --owner "$owner" --limit 200 --format json
 flat "$tmp/items.json" > "$tmp/items.flat" || die "gh project item-list gave no valid JSON"
@@ -179,7 +187,6 @@ if json_has worktrees; then
   capline="capacity: $(sed -n 's/^slots: /slots /p' "$tmp/capacity.txt"), $(sed -n 's/^agents: /agents /p' "$tmp/capacity.txt")"
 fi
 
-if [ -n "${NIGHTMILL_NOW:-}" ]; then now=$NIGHTMILL_NOW; nowl=""; else now=$(date +%s); nowl=$(date +%Y-%m-%dT%H:%M:%S); fi
 
 ST_ALL=$all ST_PORCELAIN=$porcelain ST_JSON=$json ST_CAPACITY="${capline#capacity: }" ST_NOW=$now ST_NOWL=$nowl ST_SPECPREFIX=$(json_get git.specPrefix spec/) ST_EPIC=$(json_text labels.epic epic) \
   ST_ORDER=$order ST_ITEMS="$tmp/items.flat" ST_PRS="$tmp/prs.flat" ST_AGEFILES="${agefiles# }" ST_SLOTS="$tmp/slots.tsv" \

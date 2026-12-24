@@ -12,7 +12,8 @@
 # NIGHTMILL_ISSUES_LEFT (the issues the driver run may still start), and with --issue one gh api graphql query (the
 # issue's epic and its labels; through scripts/lib/gh.sh: a query that has not answered within github.ghTimeoutSeconds,
 # default 60, is stopped and the epic cannot be read: 'no answer from gh api graphql within <N> s
-# (github.ghTimeoutSeconds)', exit 2; iteration 90). It fetches nothing and changes nothing on GitHub; it writes nothing but, with --role and --model, the one launch
+# (github.ghTimeoutSeconds)', exit 2; iteration 90; a query refused with a rate limit adds one gh api rate_limit and
+# the reason 'GitHub rate limit exceeded (<kind>); it resets at <time>, in <m> min', exit 2; iteration 130). It fetches nothing and changes nothing on GitHub; it writes nothing but, with --role and --model, the one launch
 # line of iteration 107 (docs/specs/iteration-107-token-records.md decisions 4 and 5): launch, the stamp, the driver
 # step's start (NIGHTMILL_RUN_STARTED) or empty, the slot, the role, the model, the turns, --tokens, --ms, the issue and
 # an empty cost, appended to the record right after the config is loaded. --model, --tokens and --ms are read in any
@@ -218,6 +219,8 @@ if [ -n "$issue" ]; then
   if ! gh_call api graphql -f query="$q" > "$out" 2> "$out.err"; then
     tmpfiles+=("$out.err")
     why=$(tr '\r\n' '  ' < "$out.err" | sed -e 's/  */ /g' -e 's/^ //' -e 's/ $//')
+    # a rate limit (iteration 130, #446): the reset time from one gh api rate_limit, instead of gh's raw error
+    if gh_rate_limited "$out.err"; then ledger_clock; gh_rate_line "$ledger_s"; why=$GH_RATE_TEXT; fi
     cannot "the epic of #$issue could not be read: ${why:-gh api graphql failed}"
   fi
   tmpfiles+=("$out.err")
