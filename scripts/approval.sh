@@ -3,7 +3,7 @@
 # repository? The board route of /next's approval check (nightmill, iteration 101, #490). The rules and the lines are
 # in docs/specs/iteration-101-approval-status-event.md (decisions 2 to 7, rule 3); docs/decisions/0007 records them.
 #
-#   approval.sh --issue <n>
+#   approval.sh --issue <n> [--by-rule]
 #   approval.sh -h | --help    # print the usage line on standard output and exit 0, in any position
 #
 # Run it from inside any checkout of the project. It reads the base branch's .claude/nightmill.json
@@ -23,6 +23,12 @@
 #   3 fall back  The board's status change of #<n> to <A> cannot be used (<reason>); checking the label and the review instead.
 #   4 role       Stopped: the approval of #<n> could not be read: the role of <login> on <o>/<r>: <gh's message>. ...
 #   2 a usage error or a configuration that cannot be read (the message on standard error only).
+#
+# --by-rule (iteration 129, #653; docs/specs/iteration-129-auto-approve-by-rule.md, docs/decisions/0009) applies the
+# rule of approval.byRule. The key is on only when approval.byRule.enabled is the boolean true in the base branch's
+# configuration (scripts/lib/baseconfig.sh); absent, false or any other value is off, and the working tree's file is
+# never read for it. Off, it makes no gh call and prints, exit 5:
+#   5 not passed #<n> waits for the maintainer: approval.byRule is off (approval.byRule).
 set -uo pipefail
 usage_text="usage: approval.sh --issue <n>"
 for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
@@ -30,6 +36,7 @@ for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
 usage() { echo "$usage_text" >&2; exit 2; }
 
 issue=""
+by_rule=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --issue)
@@ -38,6 +45,9 @@ while [ $# -gt 0 ]; do
       [ -z "$issue" ] || usage
       issue=$2
       shift ;;
+    --by-rule)
+      [ -z "$by_rule" ] || usage
+      by_rule=1 ;;
     *) usage ;;
   esac
   shift
@@ -76,6 +86,16 @@ A=$(json_get board.statuses.approved Approved)
 [[ "$project" =~ ^[1-9][0-9]*$ ]] || cannot "github.projectNumber is not a number in $base_cfg_from"
 [ -n "$A" ] || A=Approved
 or="$owner/$repo"
+
+# --- iteration 129, decision 1: approval.byRule is on only as the boolean true on the base branch ---
+rule_on=""
+[ "$(json_kind approval.byRule.enabled)" = boolean ] && [ "$(json_get approval.byRule.enabled)" = true ] && rule_on=1
+if [ -n "$by_rule" ]; then
+  wait_line() { printf '#%s waits for the maintainer: %s (approval.byRule).\n' "$issue" "$1"; exit 5; }
+  [ -n "$rule_on" ] || wait_line "approval.byRule is off"
+  # The conditions after "on" (decision 3) are not applied yet: nothing is set, the story waits for the maintainer.
+  wait_line "the conditions of approval.byRule are not checked by this version"
+fi
 
 errf=$(mktemp "${TMPDIR:-/tmp}/nightmill-approval.XXXXXX") || cannot "cannot make a temporary file"
 tmpfiles+=("$errf")

@@ -280,7 +280,7 @@ map CHANGELOG.md smoke-release.sh,test-release-resume.sh,test-release-low-defect
 map CONTRIBUTING.md smoke-check.sh
 map README.md smoke-release.sh,smoke-check.sh,test-release-resume.sh,test-release-low-defects.sh,test-resume-stuck.sh,test-story-dedup.sh,test-spec-template.sh,test-watch-checks.sh,test-guard-rules.sh,test-rebase-conflict.sh,test-claim.sh,test-schema-described.sh,test-approval.sh,test-checkpoints.sh,test-verdict-lines.sh,test-bug-skill.sh,test-triage-skill.sh
 map agents/* test-script-modes.sh,test-guard-rules.sh,claude plugin validate,claude plugin test
-map agents/spec-reviewer.md test-spec-template.sh
+map agents/spec-reviewer.md test-spec-template.sh,test-approval.sh
 map agents/worker.md test-worker-merge.sh
 map evals/* test-evals.sh
 map hooks/* claude plugin validate,claude plugin test
@@ -348,7 +348,7 @@ map templates/ISSUE_TEMPLATE/* smoke-render.sh,test-render-quoting.sh
 map templates/board-template.json smoke-template-board.sh
 map templates/nightmill.example.json smoke-json.sh,smoke-validate.sh,smoke-models.sh,smoke-check.sh,test-json-bom.sh,test-board-listing.sh,test-watch-checks.sh
 map templates/prompts/* test-prompts-today.sh,test-prompt-templates.sh,test-prompt-calls.sh
-map templates/spec.md test-spec-template.sh
+map templates/spec.md test-spec-template.sh,test-approval.sh
 map tests/*.sh test-lint-pipefail.sh,test-mktemp-template.sh,test-restricted-path-git.sh
 map tests/ci-jobs-summary.sh test-ci-summary.sh
 map tests/fake-gh.sh smoke-status.sh,smoke-template-board.sh,test-fake-gh.sh,smoke-flow.sh,smoke-approval.sh,smoke-step.sh,smoke-pick.sh,smoke-watch-checks.sh,smoke-resume.sh
