@@ -11,7 +11,8 @@ when every one of them is a docs path (decision 2), and the affected check of th
 `/next` uses it for the status-line commit (decision 3) and for the check before the pull request when a producer ran
 in the run and the rebase or merge and the CHANGELOG entry changed only docs paths (decision 4). Changes
 `scripts/slot.sh`, `skills/next/SKILL.md`, `skills/workflow/verify.md`, `tests/smoke-slot.sh`,
-`tests/test-next-status-line.sh`, `tests/check.sh` (one map entry), `README.md` and `CHANGELOG.md`.
+`tests/test-next-status-line.sh`, `tests/check.sh` (one map entry and its header comment), `README.md` and
+`CHANGELOG.md`.
 
 ## Story trigger and manual check
 
@@ -68,6 +69,11 @@ as `--affected` and `--quiet` are today. A skill writes the command as `--run-ch
    (`path` for 1, `paths` otherwise), writes the paths, one per line, to `<root>/.slots/slot-<N>.docs-paths` (written
    to a temporary file in that folder and moved into place; removed by the EXIT trap of `--run-check`), and runs
    `verification.check` with ` --affected` appended and `NIGHTMILL_CHECK_PATHS` set to that file in its environment.
+   **This changes a rule of iteration 59**: its decision 2 has `NIGHTMILL_CHECK_PATHS` "For the tests only"; from this
+   iteration it is also set in real runs, by the docs pass of `slot.sh --run-check` and by nothing else. What
+   `tests/check.sh` does with it is unchanged (the paths read from the file, git not called, `<ref>` in its lines
+   `NIGHTMILL_CHECK_PATHS`), and CI still does not set it. The header comment of `tests/check.sh` says so (Files
+   touched); `docs/specs/iteration-59-affected-steps-check.md` is not edited, as a delivered spec is not.
 5. A path that is not a docs path: prints
    `check: DOCS PASS: <the first such path, in sorted order> is not a docs path; the affected check of the branch follows`
    and runs `verification.check --affected` as `--affected` does today, `NIGHTMILL_CHECK_PATHS` not set.
@@ -190,7 +196,9 @@ What only the manual check shows: that a real `/next` run takes the docs pass at
 - `tests/smoke-slot.sh`: the section of Tests.
 - `tests/test-next-status-line.sh`: the section of Tests.
 - `tests/check.sh`: `test-next-status-line.sh` appended to the `map skills/workflow/*` line, so a change to
-  `verify.md` runs it.
+  `verify.md` runs it; and in the header comment, the sentence `NIGHTMILL_CHECK_PATHS names a file whose lines are the
+  changed paths of --affected; git is then not called.` gains `slot.sh --run-check --docs-since sets it (iteration
+  126).` after it (decision 1, step 4). `CI sets none of them.` stays.
 - `README.md`: the `scripts/slot.sh` row of the scripts table keeps `--run-check --slot N [--affected] [--quiet]` (the
   lint greps that string) and gains `--run-check --slot N --quiet --docs-since <ref>` after it;
   the `slot.sh --run-check` paragraph gains two sentences: the docs pass and what a docs path is.
@@ -210,7 +218,7 @@ What only the manual check shows: that a real `/next` run takes the docs pass at
 ## Size estimate
 
 M: `scripts/slot.sh` about 60 lines, `tests/smoke-slot.sh` about 80, `tests/test-next-status-line.sh` about 20,
-`skills/next/SKILL.md` about 15, `skills/workflow/verify.md` about 8, `README.md` about 5, `tests/check.sh` 1,
+`skills/next/SKILL.md` about 15, `skills/workflow/verify.md` about 8, `README.md` about 5, `tests/check.sh` 3,
 `CHANGELOG.md` 1: about 190 changed lines.
 
 ## Not done
