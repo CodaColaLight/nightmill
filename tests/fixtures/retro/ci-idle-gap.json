@@ -1,0 +1,25 @@
+[
+  {
+    "number": 110,
+    "headRefName": "feat/110-idle-gap",
+    "mergedAt": "2026-11-12T06:00:00Z",
+    "closingIssuesReferences": [],
+    "statusCheckRollup": [
+      {"__typename":"CheckRun","name":"lint","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-12T05:00:00Z","completedAt":"2026-11-12T05:02:00Z"},
+      {"__typename":"CheckRun","name":"build","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-12T05:01:00Z","completedAt":"2026-11-12T05:03:00Z"},
+      {"__typename":"CheckRun","name":"validate","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-12T05:00:10Z","completedAt":"2026-11-12T05:00:30Z"},
+      {"__typename":"CheckRun","name":"tests","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-12T05:30:00Z","completedAt":"2026-11-12T05:40:00Z"},
+      {"__typename":"CheckRun","name":"part ${{ matrix.part }} of 7","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-12T05:29:50Z","completedAt":"2026-11-12T04:59:55Z"},
+      {"__typename":"CheckRun","name":"macos","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-12T05:29:50Z","completedAt":"2026-11-12T05:29:50Z"}
+    ]
+  },
+  {
+    "number": 111,
+    "headRefName": "feat/111-all-skipped",
+    "mergedAt": "2026-11-12T07:00:00Z",
+    "closingIssuesReferences": [],
+    "statusCheckRollup": [
+      {"__typename":"CheckRun","name":"skipped","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-12T06:30:00Z","completedAt":"2026-11-12T06:30:00Z"}
+    ]
+  }
+]

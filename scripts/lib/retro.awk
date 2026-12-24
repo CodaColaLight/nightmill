@@ -27,6 +27,8 @@
 
 function isstamp(x) { return x ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z$/ }
 function cistamp(x) { return isstamp(x) && x != "0001-01-01T00:00:00Z" }
+# a check ran when both stamps are valid and it completed later than it started (iteration 128)
+function ran(i, j) { return cistamp(est[i, j]) && cistamp(ect[i, j]) && epoch(ect[i, j]) > epoch(est[i, j]) }
 # epoch: a copy of the one in lib/stages.awk
 function epoch(x,    y, m, d, era, yoe, doy, doe) {
   y = substr(x, 1, 4) + 0; m = substr(x, 6, 2) + 0; d = substr(x, 9, 2) + 0
@@ -288,15 +290,23 @@ END {
   nc = 0
   for (i = 0; i < np; i++) {
     if (!isstamp(merged[i]) || !(starts(head[i], feat) || starts(head[i], fix))) continue
-    lo = ""; hi = ""
+    # iteration 128: the busy time, the union of the intervals of the checks that ran (completedAt later than
+    # startedAt); an idle gap counts zero, overlapping checks count once, a skipped check is left out
+    nv = 0
     for (j = 0; j < ne[i]; j++) {
-      if (!cistamp(est[i, j]) || !cistamp(ect[i, j])) continue
+      if (!ran(i, j)) continue
       a = epoch(est[i, j]); b = epoch(ect[i, j])
-      if (lo == "" || a < lo) lo = a
-      if (hi == "" || b > hi) hi = b
+      # insertion sort by start
+      for (q = nv; q >= 1 && va[q] > a; q--) { va[q + 1] = va[q]; vb[q + 1] = vb[q] }
+      va[q + 1] = a; vb[q + 1] = b; nv++
     }
-    if (lo == "") continue
-    t = hi - lo; if (t < 0) t = 0
+    if (nv == 0) continue
+    t = 0; lo = va[1]; hi = vb[1]
+    for (q = 2; q <= nv; q++) {
+      if (va[q] <= hi) { if (vb[q] > hi) hi = vb[q]; continue }
+      t += hi - lo; lo = va[q]; hi = vb[q]
+    }
+    t += hi - lo
     # insert, newest merge first (the larger number first on a tie)
     for (k = nc; k >= 1 && (merged[ord[k]] < merged[i] || (merged[ord[k]] == merged[i] && num[ord[k]] + 0 < num[i] + 0)); k--) ord[k + 1] = ord[k]
     ord[k + 1] = i; nc++
@@ -310,7 +320,7 @@ END {
       # the checks, longest first (stable)
       nk = 0
       for (j = 0; j < ne[i]; j++) {
-        if (!cistamp(est[i, j]) || !cistamp(ect[i, j])) continue
+        if (!ran(i, j)) continue
         d = epoch(ect[i, j]) - epoch(est[i, j])
         for (q = nk; q >= 1 && cd[q] < d; q--) { cd[q + 1] = cd[q]; cn[q + 1] = cn[q] }
         cd[q + 1] = d; cn[q + 1] = (ename[i, j] != "" ? ename[i, j] : "?"); nk++
