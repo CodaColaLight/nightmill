@@ -142,5 +142,35 @@ for want in 'never in a commit of its own' 'the only docs commit after the pull 
   case "$s5" in *"$want"*) ;; *) bad "delivery docs: step 5 does not name: $want" ;; esac
 done
 
+echo "== one check and one commit per step (iteration 126)"
+# count <text> <string>: the number of non-overlapping occurrences
+count() {
+  local t=$1 s=$2 n=0
+  while case "$t" in *"$s"*) true ;; *) false ;; esac; do
+    t=${t#*"$s"}; n=$((n + 1))
+  done
+  printf '%s' "$n"
+}
+C5='git -C <slot path> commit -m "<message>"'
+n=$(count "$s5" "$C5")
+[ "$n" = 1 ] || bad "one commit: step 5 has $n commands '$C5', not 1"
+n=$(count "$s5" 'commit -m "')
+[ "$n" = 1 ] || bad "one commit: step 5 has $n 'commit -m' commands, not 1"
+n=$(count "$s5" "$DOCS5")
+[ "$n" = 1 ] || bad "one check: step 5 has $n docs passes '$DOCS5', not 1"
+if case "$s5" in *"$C5"*) true ;; *) false ;; esac; then
+  after5=${s5##*"$C5"}
+  case "$after5" in *'--run-check'*) bad "one check: step 5 runs a check after its commit" ;; esac
+fi
+C6='git -C <slot path> commit -m "docs: iteration <N> delivered in PR #<pr> (#<issue>)"'
+n=$(count "$s6" "$C6")
+[ "$n" = 1 ] || bad "one commit: step 6 has $n docs commits, not 1"
+n=$(count "$s6" 'commit -m "')
+[ "$n" = 1 ] || bad "one commit: step 6 has $n 'commit -m' commands, not 1"
+n=$(count "$s6" "$DOCS6")
+[ "$n" = 1 ] || bad "one check: step 6 has $n docs passes, not 1"
+n=$(count "$s6" 'git -C <slot path> add ')
+[ "$n" = 1 ] || bad "one commit: step 6 stages $n times, not 1"
+
 if [ "$fail" = 0 ]; then echo OK; exit 0; fi
 exit 1
