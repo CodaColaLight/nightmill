@@ -50,7 +50,7 @@
 #   0 by rule    Approval of #<n>: set to <A> by rule (approval.byRule, the comment of <t>), and every condition still holds.
 # else the refused line ends with " The rule approval.byRule does not hold: <reason>." and the fallback line is as before.
 set -uo pipefail
-usage_text="usage: approval.sh --issue <n>"
+usage_text="usage: approval.sh --issue <n> [--by-rule]"
 for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
 
 usage() { echo "$usage_text" >&2; exit 2; }
