@@ -22,7 +22,7 @@ paths file beside the marker (decision 1, step 4) and never writes the marker ot
 
 **The manual check applies**: `skills/next/SKILL.md` and `skills/workflow/verify.md` change (path `skills`). Run
 `/next` on a story with one criterion in a scratch project with `claude --plugin-dir <this checkout>`, in a slot, and
-watch the status-line step run `slot.sh --run-check --slot <n> --docs-since HEAD --quiet`, whose first line is
+watch the status-line step run `slot.sh --run-check --slot <n> --quiet --docs-since HEAD`, whose first line is
 `check: DOCS PASS: 1 changed path since <hash>, all docs; the affected check of those paths follows`.
 
 **Shells**: bash only (decision record 0004), in bash on Linux and macOS (bash 3.2 included) and in Git Bash on
@@ -49,7 +49,11 @@ Read on `spec/126-docs-only-follow-up-commits` at f68ce6a (equal to `main`) on 2
 ## Decisions
 
 **1. The docs pass: `slot.sh --run-check --slot N --docs-since <ref> [--quiet]`.** A new option of `--run-check`;
-`--docs-since` together with `--affected` is a usage error (exit 2, the usage text). In the slot's worktree, in order:
+`--docs-since` together with `--affected` is a usage error (exit 2, the usage text). The options are read in any order,
+as `--affected` and `--quiet` are today. A skill writes the command as `--run-check --slot <n> --quiet --docs-since <ref>`,
+`--quiet` before `--docs-since`: the lint's section "the check runs quiet in a slot" (`tests/lint.sh`) extracts
+`--run-check --slot <n>( --affected)?( --quiet)?` from every skill file and fails an occurrence that does not end in
+` --quiet`, so that order keeps it green unchanged, and `tests/lint.sh` is not touched. In the slot's worktree, in order:
 
 1. `<ref>` must name a commit: `git -C <dir> rev-parse -q --verify "<ref>^{commit}"`. Else
    `slot: --docs-since: <ref> is not a commit` on standard error, exit 1, nothing run.
@@ -84,7 +88,7 @@ for nothing. No other path is a docs path, whatever its extension: in this repos
 file and is code.
 
 **3. The status-line step (step 6, "The delivered status line", item 3).** The check there becomes the docs pass with
-`<ref>` `HEAD`: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --docs-since HEAD --quiet`. The
+`<ref>` `HEAD`: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --quiet --docs-since HEAD`. The
 item says so in its text: the spec is the only path the step changes, so the docs pass runs the affected check of that
 path alone (the lint, in this repository), and any other changed path makes it the affected check of the branch.
 Green and red are read as in decision 5; items 4 and 5 are unchanged. Without slots the check stays
@@ -92,11 +96,13 @@ Green and red are read as in decision 5; items 4 and 5 are unchanged. Without sl
 
 **4. The check before the pull request (step 5).** Right before the rebase or merge the session records
 `<pre>`, the output of `git -C <slot path> rev-parse HEAD`. The check of step 5 is the docs pass with `<ref>` `<pre>`
-(`--run-check --slot <n> --docs-since <pre> --quiet`) when a producer was launched in this run (the run "in which a
+(`--run-check --slot <n> --quiet --docs-since <pre>`) when a producer was launched in this run (the run "in which a
 producer ran" of step 5 today); otherwise it is the check or the affected check as today, and a run with no producer
 launch adds its `check` line from that check as today. So a merge that brings only docs paths from the base, with or
 without a resolved CHANGELOG conflict, and the CHANGELOG entry run the docs pass only; a merge or rebase that brings
-any other path runs the affected check of the branch (decision 1, step 5). *Why*: every commit before `<pre>` was made
+any other path runs the affected check of the branch (decision 1, step 5). Criterion 3 is applied to this merge, the
+only merge `/next` makes, and the docs pass runs there also when no conflict was resolved and the base brought nothing
+(the maintainer's answer of 2026-12-24). *Why*: every commit before `<pre>` was made
 on a green check by the producer ("never commit red"), so only what changed since then is untested.
 
 **5. What the docs pass counts as (`skills/workflow/verify.md`).** A new paragraph after the affected check's: before a
@@ -112,13 +118,15 @@ release, and CI runs every test.
 check and in the one commit of that step, as today. One sentence is added: any other docs edit the project's own
 instructions ask of a delivery (a row in the README, a spec index) is made in step 5 too, before that check and in that
 commit, never in a commit of its own; the status line of step 6 is the only docs commit after the pull request opens.
+This is how criterion 2's "README row" is covered (the maintainer's answer of 2026-12-24): `/next` writes no row of
+its own.
 
 ## Criteria and rules
 
 | # | Acceptance criterion | Rule (decision or section) |
 |---|---|---|
 | 1 | the `next` skill's status-line step runs the docs pass of the check (or none) when the spec file is the only changed path, and says so in its text | Decisions 1, 2, 3 and 5 |
-| 2 | the CHANGELOG entry and the README row are written before the one check that precedes the pull request, so a run needs one check, not one per docs commit | Decisions 4 and 6 |
+| 2 | the CHANGELOG entry and the README row are written before the one check that precedes the pull request, so a run needs one check, not one per docs commit | Decisions 4 and 6; Tests (criterion 2) |
 | 3 | a conflict merge that touches only docs files runs the docs pass only | Decisions 1, 2 and 4 |
 | 4 | `tests/lint.sh` still passes and a smoke case covers the docs-only commit | Tests |
 
@@ -151,16 +159,25 @@ sets `iterations.specDir` `docs/specs`, `iterations.decisionsDir` `docs/decision
 - Decision 1, steps 1 and the usage: `--docs-since nosuchref` exits 1 with the line of step 1;
   `--docs-since HEAD --affected` exits 2.
 
-The section sits between `== run-check (iteration 78` and `== claim (iteration 34)`, so the copy that
+The section sits after `== keep-fresh (iteration 115` and before `== claim (iteration 34)`, so the copy that
 `tests/test-smoke-slot-interruption.sh` builds skips it with the other run-check cases.
 
 `tests/test-next-status-line.sh` (its text checks, joined text matched with `case`), new section
 `== the docs pass (iteration 126)`: in "The delivered status line" the command
-`scripts/slot.sh" --run-check --slot <n> --docs-since HEAD --quiet` comes after the status line and before
+`scripts/slot.sh" --run-check --slot <n> --quiet --docs-since HEAD` comes after the status line and before
 `add <the spec>`, and the string `--run-check --slot <n> --affected --quiet` no longer occurs there; step 5 names
-`rev-parse HEAD` before `rebase origin/<git.baseBranch>` and names `--run-check --slot <n> --docs-since <pre> --quiet`;
+`rev-parse HEAD` before `rebase origin/<git.baseBranch>` and names `--run-check --slot <n> --quiet --docs-since <pre>`;
 `skills/workflow/verify.md` names `check: DOCS PASS:` and `DOCS PASS: nothing to check`. Its existing order checks
 (`--run-check --slot <n>`) keep passing. Criterion 4's lint: `bash tests/lint.sh` passes.
+
+Criterion 2 (decision 6), checks in the same section, each on step 5's text (`$s5`) unless said: `entry for iteration N`
+(the CHANGELOG entry) comes before `--run-check --slot <n> --quiet --docs-since <pre>`; the sentence of decision 6
+names `a row in the README` and `a spec index`, and both come before that command and before
+`git -C <slot path> commit -m "<message>"`; and step 5 names `never in a commit of its own` and
+`the only docs commit after the pull request opens`. A check that fails names the string it missed, as the file's
+other checks do. Manual scenario: in the manual check's `/next` run, `git -C <slot path> log --oneline <pre>..` once
+the pull request is open shows exactly one commit from step 5 (the CHANGELOG entry, with any delivery row) and one
+from step 6 (the status line), and the run's output shows one step-5 check, not one per docs edit.
 
 What only the manual check shows: that a real `/next` run takes the docs pass at the status line and the step 5 check.
 
@@ -174,7 +191,8 @@ What only the manual check shows: that a real `/next` run takes the docs pass at
 - `tests/test-next-status-line.sh`: the section of Tests.
 - `tests/check.sh`: `test-next-status-line.sh` appended to the `map skills/workflow/*` line, so a change to
   `verify.md` runs it.
-- `README.md`: the `scripts/slot.sh` row of the scripts table names `--run-check --slot N [--affected | --docs-since <ref>] [--quiet]`;
+- `README.md`: the `scripts/slot.sh` row of the scripts table keeps `--run-check --slot N [--affected] [--quiet]` (the
+  lint greps that string) and gains `--run-check --slot N --quiet --docs-since <ref>` after it;
   the `slot.sh --run-check` paragraph gains two sentences: the docs pass and what a docs path is.
 - `CHANGELOG.md`, under `Unreleased`:
   `- Iteration 126 (#643): a docs-only follow-up commit of /next no longer pays for the affected check of the whole branch: slot.sh --run-check --slot N --docs-since <ref> (the docs pass) runs the affected check over only the paths changed since <ref> when each is a docs path (the changelog, a file under the spec or decisions folder, README.md; never under .claude/ or .github/), and the affected check of the branch otherwise; /next runs it for the delivered status line and, when a producer ran, for the check before the pull request, so a merge that brings only docs runs the docs pass only.`
@@ -206,9 +224,5 @@ M: `scripts/slot.sh` about 60 lines, `tests/smoke-slot.sh` about 80, `tests/test
 
 ## Left
 
-- Criterion 3 is read for step 5's merge, the only merge `/next` makes. Decision 4 applies the docs pass to step 5
-  whenever a producer ran and only docs paths changed since `<pre>`, also without a conflict and when the base brought
-  nothing; if the maintainer wants the docs pass at step 5 only after a merge that resolved a conflict, decision 4
-  narrows to that and the check before the pull request otherwise stays the affected check of the branch.
-- Criterion 2 names "the README row", which `/next` does not write; decision 6 covers it as a row the project's own
-  instructions ask for.
+Nothing. The two open points of the earlier draft (criterion 3 read for step 5's merge, criterion 2's README row) were
+accepted as written by the maintainer on 2026-12-24 and are now in decisions 4 and 6.
