@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Iteration 127 (#647): `smoke-status.sh` carries the mark `first` in the step list of `tests/check.sh`, so with a limit above 1 it starts with `smoke-slot.sh` and `test-spec-template.sh` before the other steps; the lint pins the three.
 - Iteration 125 (#646): `tests/check.sh --affected` no longer runs the full check when a pull request only adds a test to the step list: a change to `tests/check.sh` whose only difference is added `add bash <name>` lines between `# steps: begin` and `# steps: end`, each naming a bash step of the list, selects those steps (`affected: tests/check.sh -> <names>`); any other change to `tests/check.sh` stays shared and runs the full check, and a `NIGHTMILL_CHECK_PATHS` run still treats it as shared.
 - Iteration 124 (#631): `tests/lint.sh` can run one section at a time (`--release-metadata`, `--schema-keywords`, `--agent-roles`, `--status-wired`, beside the four it already had), exit 2 on an unknown argument, and still runs every section when told nothing, in the Lint job and in `tests/check.sh`; the smoke tests that checked one lint section on a tar copy of the whole repository (`smoke-validate.sh`, `smoke-release.sh`, `smoke-status.sh`, `test-spec-template.sh`) now copy only the files that section reads and run only that section, and each case still fails when its section stops noticing the defect. `smoke-check.sh` keeps its copies.
 
