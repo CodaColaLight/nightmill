@@ -9,6 +9,7 @@
 #   slot.sh --capacity --clear          # back to the configuration's numbers
 #   slot.sh --report <step> --slot N --skill <skill> --role <role>   # record what the slot's agent is doing
 #   slot.sh --run-check --slot N [--affected] [--quiet]   # run verification.check in slot N, its report time kept fresh
+#   slot.sh --run-check --slot N --quiet --docs-since <ref>   # the docs pass: the affected check of the docs changed since <ref>
 #   slot.sh --keep-fresh --slot N       # keep slot N's report time fresh until TERM, the parent's end or the cap
 #   slot.sh -h | --help                 # print the usage line on standard output and exit 0, in any position
 # Needs git and (for --release and --reap) gh. Run it from inside the project: any checkout or worktree of
@@ -76,6 +77,15 @@
 # of its own (amending iteration 78's "nothing else is printed"). The exit code is the check's. A file that cannot be
 # written gives "slot: cannot write <file>; the check's output follows in full" on standard error and a run as without
 # --quiet; an interrupted run prints only "check: interrupted; the output so far is in <file>".
+# The docs pass (--docs-since <ref>; iteration 126): <ref> must name a commit, else "slot: --docs-since: <ref> is not a
+# commit" and exit 1; --affected beside it is a usage error (exit 2). The changed paths are those of git diff --name-only
+# against <ref> (the working tree, staged or not) and the untracked ones, sorted, each once. None: "check: DOCS PASS: no
+# path changed since <hash>; no step runs", "DOCS PASS: nothing to check", exit 0, no check runs. Each a docs path
+# (iterations.changelog, a path under iterations.specDir/ or iterations.decisionsDir/, README.md; never under .claude/
+# or .github/): "check: DOCS PASS: <k> changed path(s) since <hash>, all docs; the affected check of those paths follows"
+# and verification.check --affected with NIGHTMILL_CHECK_PATHS naming <root>/.slots/slot-N.docs-paths (the paths, one
+# per line; removed on exit). Otherwise "check: DOCS PASS: <path> is not a docs path; the affected check of the branch
+# follows" and verification.check --affected as --affected runs it. The refresher and --quiet work as without it.
 # Issue (iteration 79): --take <branch> --issue N --kind story|bug writes the keys "issue" (a JSON number, 1 to
 # 999999999) and "issueKind" ("story" or "bug") into the claim, a claim left behind and the finished marker, directly
 # after since; --report and the refresh of --run-check keep a usable pair as it is and write neither key otherwise.
@@ -95,7 +105,7 @@
 # 0, its temporary file removed), when its parent process ($PPID) is gone, or after limits.minutesPerIssue (default
 # 180) minutes.
 set -euo pipefail
-usage_text="usage: slot.sh --status | --take <branch> [--slot N] [--base <ref>] [--skip-warmup] [--issue N --kind story|bug] | --release N | --abandon N | --reap | --capacity [--slot-count N] [--agent-limit M] [--clear] [--porcelain] | --report <step> --slot N --skill <s> --role <r> | --run-check --slot N [--affected] [--quiet] | --keep-fresh --slot N"
+usage_text="usage: slot.sh --status | --take <branch> [--slot N] [--base <ref>] [--skip-warmup] [--issue N --kind story|bug] | --release N | --abandon N | --reap | --capacity [--slot-count N] [--agent-limit M] [--clear] [--porcelain] | --report <step> --slot N --skill <s> --role <r> | --run-check --slot N [--affected] [--quiet] | --run-check --slot N [--quiet] --docs-since <ref> | --keep-fresh --slot N"
 for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
 
 usage() {
@@ -106,7 +116,7 @@ usage() {
 take=""; release=0; abandon=0; status=0; slot=0; base=""; skip=0; porcelain=0; reap=0
 capacity=0; clear=0; set_slots=""; set_agents=""; has_slots=0; has_agents=0
 report=""; has_report=0; skill=""; has_skill=0; role=""; has_role=0
-run_check=0; affected=0; quiet=0; keep_fresh=0
+run_check=0; affected=0; quiet=0; keep_fresh=0; docs_since=""; has_docs=0
 issue=""; has_issue=0; issue_kind=""; has_kind=0
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -120,6 +130,7 @@ while [ $# -gt 0 ]; do
     --keep-fresh) keep_fresh=1 ;;
     --affected) affected=1 ;;
     --quiet) quiet=1 ;;
+    --docs-since) { [ $# -ge 2 ] && [ "$has_docs" = 0 ] && [ -n "$2" ]; } || usage; docs_since=$2; has_docs=1; shift ;;
     --capacity) capacity=1 ;;
     --clear) clear=1 ;;
     --slot-count) { [ $# -ge 2 ] && [ "$has_slots" = 0 ]; } || usage; set_slots=$2; has_slots=1; shift ;;
@@ -146,17 +157,19 @@ if [ "$has_issue" = 1 ] || [ "$has_kind" = 1 ]; then
 fi
 if [ "$keep_fresh" = 1 ]; then
   # --keep-fresh --slot N and nothing else (iteration 115)
-  { [ "$slot" -ge 1 ] && [ "$run_check" = 0 ] && [ "$affected" = 0 ] && [ "$quiet" = 0 ] && [ -z "$take" ] &&
+  { [ "$slot" -ge 1 ] && [ "$run_check" = 0 ] && [ "$affected" = 0 ] && [ "$quiet" = 0 ] && [ "$has_docs" = 0 ] && [ -z "$take" ] &&
     [ "$release" = 0 ] && [ "$abandon" = 0 ] && [ "$reap" = 0 ] && [ "$status" = 0 ] && [ "$capacity" = 0 ] &&
     [ "$clear" = 0 ] && [ "$has_slots" = 0 ] && [ "$has_agents" = 0 ] && [ "$has_report" = 0 ] &&
     [ "$has_skill" = 0 ] && [ "$has_role" = 0 ] && [ "$porcelain" = 0 ] && [ -z "$base" ] && [ "$skip" = 0 ]; } || usage
 fi
 if [ "$run_check" = 1 ]; then
-  # --run-check --slot N [--affected] [--quiet] and nothing else
+  # --run-check --slot N [--affected] [--quiet] [--docs-since <ref>] and nothing else
   { [ "$slot" -ge 1 ] && [ -z "$take" ] && [ "$release" = 0 ] && [ "$abandon" = 0 ] && [ "$reap" = 0 ] && [ "$status" = 0 ] &&
     [ "$capacity" = 0 ] && [ "$clear" = 0 ] && [ "$has_slots" = 0 ] && [ "$has_agents" = 0 ] && [ "$has_report" = 0 ] &&
     [ "$has_skill" = 0 ] && [ "$has_role" = 0 ] && [ "$porcelain" = 0 ] && [ -z "$base" ] && [ "$skip" = 0 ]; } || usage
-elif [ "$affected" = 1 ] || [ "$quiet" = 1 ]; then
+  # the docs pass and --affected together: a usage error with exit 2 (iteration 126)
+  if [ "$has_docs" = 1 ] && [ "$affected" = 1 ]; then echo "$usage_text" >&2; exit 2; fi
+elif [ "$affected" = 1 ] || [ "$quiet" = 1 ] || [ "$has_docs" = 1 ]; then
   usage
 fi
 if [ "$has_report" = 1 ]; then
@@ -573,6 +586,25 @@ rc_cleanup() {
     rm -f "$state/slot-$slot.refresh.$rc_pid.tmp" || true
     rc_pid=""
   fi
+  # the paths file of the docs pass (iteration 126)
+  if [ -n "$rc_docs" ]; then rm -f "$rc_docs" "$rc_docs.$$.tmp" 2>/dev/null || true; fi
+}
+
+# docs_key KEY DEFAULT: the configuration's value of KEY, DEFAULT when absent, trailing slashes removed (iteration 126)
+docs_key() {
+  local v
+  if json_has "$1"; then v=$(json_get "$1"); else v=$2; fi
+  while [ "${v%/}" != "$v" ]; do v=${v%/}; done
+  printf '%s' "$v"
+}
+# is_docs_path PATH: true when PATH is a docs path (iteration 126, decision 2); dp_* are set by --run-check
+is_docs_path() {
+  case "$1" in .claude/*|.github/*) return 1 ;; esac
+  [ "$1" != README.md ] || return 0
+  if [ -n "$dp_changelog" ] && [ "$1" = "$dp_changelog" ]; then return 0; fi
+  if [ -n "$dp_spec" ]; then case "$1" in "$dp_spec"/*) return 0 ;; esac; fi
+  if [ -n "$dp_dec" ]; then case "$1" in "$dp_dec"/*) return 0 ;; esac; fi
+  return 1
 }
 
 if [ "$run_check" = 1 ]; then
@@ -585,6 +617,44 @@ if [ "$run_check" = 1 ]; then
   check_cmd=$(q verification.check)
   [ -n "$check_cmd" ] || { echo "verification.check is not set" >&2; exit 1; }
   if [ "$affected" = 1 ]; then check_cmd="$check_cmd --affected"; fi
+  rc_docs=""; dp_all=0; dp_line=""
+  if [ "$has_docs" = 1 ]; then
+    # the docs pass (iteration 126): see the header
+    if ! dp_full=$(git -C "$dir" rev-parse -q --verify "$docs_since^{commit}" 2>/dev/null); then
+      echo "slot: --docs-since: $docs_since is not a commit" >&2; exit 1
+    fi
+    dp_short=$(git -C "$dir" rev-parse --short "$dp_full" 2>/dev/null) || dp_short=$dp_full
+    dp_err=$(mktemp "${TMPDIR:-/tmp}/nightmill-slot.XXXXXX")
+    if ! dp_diff=$(git -C "$dir" -c core.quotepath=off diff --name-only --no-renames "$dp_full" 2>"$dp_err") ||
+       ! dp_new=$(git -C "$dir" -c core.quotepath=off ls-files --others --exclude-standard 2>"$dp_err"); then
+      echo "slot: --docs-since: git could not list the changed paths: $(sed -n 1p "$dp_err")" >&2
+      rm -f "$dp_err"; exit 1
+    fi
+    rm -f "$dp_err"
+    dp_paths=$(printf '%s\n%s\n' "$dp_diff" "$dp_new" | sed '/^$/d' | LC_ALL=C sort -u)
+    if [ -z "$dp_paths" ]; then
+      echo "check: DOCS PASS: no path changed since $dp_short; no step runs"
+      echo "DOCS PASS: nothing to check"
+      exit 0
+    fi
+    dp_changelog=$(docs_key iterations.changelog docs/CHANGELOG.md)
+    dp_spec=$(docs_key iterations.specDir docs/specs)
+    dp_dec=$(docs_key iterations.decisionsDir docs/decisions)
+    dp_k=0; dp_not=""
+    while IFS= read -r p; do
+      dp_k=$((dp_k + 1))
+      if [ -z "$dp_not" ] && ! is_docs_path "$p"; then dp_not=$p; fi
+    done <<<"$dp_paths"
+    check_cmd="$check_cmd --affected"
+    if [ -n "$dp_not" ]; then
+      dp_line="check: DOCS PASS: $dp_not is not a docs path; the affected check of the branch follows"
+      unset NIGHTMILL_CHECK_PATHS
+    else
+      dp_all=1
+      if [ "$dp_k" = 1 ]; then dp_word=path; else dp_word=paths; fi
+      dp_line="check: DOCS PASS: $dp_k changed $dp_word since $dp_short, all docs; the affected check of those paths follows"
+    fi
+  fi
   interval=$(( $(whole_key worktrees.reportRefreshMinutes 1 999999 5) * 60 ))
   cap_s=$(( $(whole_key limits.minutesPerIssue 1 10080 180) * 60 ))
   parent=$PPID
@@ -607,6 +677,15 @@ if [ "$run_check" = 1 ]; then
   trap rc_cleanup EXIT
   trap 'rc_intr=1; exit 130' INT
   trap 'rc_intr=1; exit 143' TERM
+  if [ "$dp_all" = 1 ]; then
+    # the paths file: written beside it and moved into place, removed by rc_cleanup
+    rc_docs="$state/slot-$n.docs-paths"
+    if ! { mkdir -p "$state" && printf '%s\n' "$dp_paths" > "$rc_docs.$$.tmp" && mv -f "$rc_docs.$$.tmp" "$rc_docs"; } 2>/dev/null; then
+      echo "slot: --docs-since: cannot write $rc_docs" >&2; exit 1
+    fi
+    export NIGHTMILL_CHECK_PATHS="$rc_docs"
+  fi
+  [ -z "$dp_line" ] || echo "$dp_line"
   if [ "$rc_ok" = 1 ]; then
     ledger_clock
     rc_refresher "$n" "$interval" "$cap_s" "$ledger_s" "$rc_branch" "$rc_since" "$parent" </dev/null >/dev/null 2>&1 &

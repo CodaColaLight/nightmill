@@ -1225,6 +1225,134 @@ pubcfg
 fail() { echo "FAIL: $*" >&2; exit 1; }
 reset_gh
 
+echo "== run-check --docs-since (iteration 126, #643): a docs-only follow-up commit runs the affected check of its paths"
+# slot.sh --run-check --slot N --docs-since <ref> runs verification.check --affected over only the paths changed since
+# <ref> (NIGHTMILL_CHECK_PATHS names a file of them) when every one is a docs path, and the affected check of the branch
+# otherwise. The fake check prints what it saw; its exit code is in a file.
+cp "$CFG" "$tmp/cfg-dp-base.json"
+# slot-1 is a registered worktree of $tmp/work: set it aside for the section and put it back at its end
+if [ -d "$tmp/wt/slot-1" ]; then mv "$tmp/wt/slot-1" "$tmp/wt/slot-1.aside"; fi
+DPFAKE="$tmp/fake-dp-check.sh"
+cat > "$DPFAKE" <<'EOF'
+#!/usr/bin/env bash
+: > "$DP_RAN"
+echo "$*" > "$DP_ARGS"
+echo "check: AFFECTED fake"
+if [ -n "${NIGHTMILL_CHECK_PATHS+x}" ]; then
+  echo "paths=set"; cat "$NIGHTMILL_CHECK_PATHS"; echo "$NIGHTMILL_CHECK_PATHS" > "$DP_PATHFILE"; cp "$NIGHTMILL_CHECK_PATHS" "$DP_PATHCOPY"
+else
+  echo "paths=unset"
+fi
+echo "AFFECTED CHECK PASSED"
+exit "$(cat "$DP_EXIT")"
+EOF
+export DP_RAN="$tmp/dp-ran" DP_ARGS="$tmp/dp-args" DP_EXIT="$tmp/dp-exit" DP_PATHFILE="$tmp/dp-pathfile" DP_PATHCOPY="$tmp/dp-pathcopy"
+dp_cfg() { # dp_cfg <specDir>: the test config with the fake check and the iterations keys; published
+  sed -e "s|\"check\": \"true\"|\"check\": \"bash $DPFAKE\"|" \
+      -e "s|\"maintainer\"|\"iterations\": { \"specDir\": \"$1\", \"decisionsDir\": \"docs/decisions\", \"changelog\": \"CHANGELOG.md\" }, \"maintainer\"|" \
+      "$tmp/cfg-dp-base.json" > "$CFG"
+  grep -q "bash $DPFAKE" "$CFG" || fail "docs-since: the config copy has no fake check"
+  pubcfg
+}
+dp_repo() { # dp_repo: slot 1 is a git repository with one commit c0 holding a spec, the changelog and a script
+  rm -rf "$tmp/wt/slot-1"; mkdir -p "$tmp/wt/slot-1/docs/specs" "$tmp/wt/slot-1/scripts"
+  git -C "$tmp/wt/slot-1" init -q -b feat/dp
+  echo "Status: draft" > "$tmp/wt/slot-1/docs/specs/iteration-1-x.md"
+  echo "# Changelog" > "$tmp/wt/slot-1/CHANGELOG.md"
+  echo "echo a" > "$tmp/wt/slot-1/scripts/x.sh.orig"
+  G "$tmp/wt/slot-1" add -A; G "$tmp/wt/slot-1" commit -qm c0
+  dp_c0=$(git -C "$tmp/wt/slot-1" rev-parse --short HEAD)
+  rm -f "$DP_RAN" "$DP_ARGS" "$DP_PATHFILE" "$DP_PATHCOPY"; echo 0 > "$DP_EXIT"
+}
+dp_run() { set +e; out=$(bash "$S" --run-check --slot 1 "$@" 2>"$tmp/err.txt"); rc=$?; set -e; err=$(cat "$tmp/err.txt"); }
+dp_line() { printf '%s\n' "$out" | sed -n "${1}p"; }
+dp_cfg docs/specs
+
+echo "-- docs-since: a docs-only commit (criteria 1 and 4)"
+dp_repo
+echo "Status: delivered in iteration 1 (PR #5)" > "$tmp/wt/slot-1/docs/specs/iteration-1-x.md"
+dp_run --docs-since HEAD
+[ "$rc" = 0 ] || fail "docs-since docs-only: exit $rc: $out / $err"
+[ "$(dp_line 1)" = "check: DOCS PASS: 1 changed path since $dp_c0, all docs; the affected check of those paths follows" ] || fail "docs-since docs-only: line 1: $(dp_line 1)"
+[ "$(cat "$DP_ARGS")" = "--affected" ] || fail "docs-since docs-only: the check saw [$(cat "$DP_ARGS")] (want --affected)"
+[ -f "$DP_PATHCOPY" ] || fail "docs-since docs-only: NIGHTMILL_CHECK_PATHS was not set for the check: $out"
+[ "$(cat "$DP_PATHCOPY")" = "docs/specs/iteration-1-x.md" ] || fail "docs-since docs-only: the paths file: $(cat "$DP_PATHCOPY")"
+[ ! -e "$(cat "$DP_PATHFILE")" ] || fail "docs-since docs-only: the paths file is left: $(cat "$DP_PATHFILE")"
+[ ! -e "$tmp/wt/.slots/slot-1.docs-paths" ] || fail "docs-since docs-only: slot-1.docs-paths is left"
+
+echo "-- docs-since: quiet"
+dp_repo
+echo "Status: delivered in iteration 1 (PR #5)" > "$tmp/wt/slot-1/docs/specs/iteration-1-x.md"
+dp_run --quiet --docs-since HEAD
+[ "$rc" = 0 ] || fail "docs-since quiet: exit $rc: $out / $err"
+[ "$(dp_line 1)" = "check: DOCS PASS: 1 changed path since $dp_c0, all docs; the affected check of those paths follows" ] || fail "docs-since quiet: line 1: $(dp_line 1)"
+[ "$(dp_line 2)" = "check: AFFECTED fake" ] || fail "docs-since quiet: line 2: $(dp_line 2)"
+
+echo "-- docs-since: the check is red"
+dp_repo
+echo "Status: delivered in iteration 1 (PR #5)" > "$tmp/wt/slot-1/docs/specs/iteration-1-x.md"
+echo 1 > "$DP_EXIT"
+dp_run --docs-since HEAD
+[ "$rc" = 1 ] || fail "docs-since red: exit $rc (want the check's 1): $out / $err"
+
+echo "-- docs-since: a merge that brings docs (criterion 3)"
+dp_repo
+mkdir -p "$tmp/wt/slot-1/docs/decisions"
+echo d > "$tmp/wt/slot-1/docs/decisions/0009-x.md"; echo "- entry" >> "$tmp/wt/slot-1/CHANGELOG.md"
+G "$tmp/wt/slot-1" add -A; G "$tmp/wt/slot-1" commit -qm c1
+dp_run --docs-since "$dp_c0"
+[ "$rc" = 0 ] || fail "docs-since merge: exit $rc: $out / $err"
+[ "$(dp_line 1)" = "check: DOCS PASS: 2 changed paths since $dp_c0, all docs; the affected check of those paths follows" ] || fail "docs-since merge: line 1: $(dp_line 1)"
+[ "$(printf 'CHANGELOG.md\ndocs/decisions/0009-x.md\n')" = "$(cat "$DP_PATHCOPY")" ] || fail "docs-since merge: the paths: $(cat "$DP_PATHCOPY")"
+dp_repo
+mkdir -p "$tmp/wt/slot-1/docs/decisions"
+echo d > "$tmp/wt/slot-1/docs/decisions/0009-x.md"; echo "- entry" >> "$tmp/wt/slot-1/CHANGELOG.md"
+dp_run --docs-since "$dp_c0"
+[ "$rc" = 0 ] || fail "docs-since untracked: exit $rc: $out / $err"
+[ "$(printf 'CHANGELOG.md\ndocs/decisions/0009-x.md\n')" = "$(cat "$DP_PATHCOPY")" ] || fail "docs-since untracked: the paths: $(cat "$DP_PATHCOPY")"
+
+echo "-- docs-since: a path that is not a docs path"
+dp_repo
+echo "Status: delivered" > "$tmp/wt/slot-1/docs/specs/iteration-1-x.md"; echo "echo b" > "$tmp/wt/slot-1/scripts/x.sh"
+dp_run --docs-since HEAD
+[ "$rc" = 0 ] || fail "docs-since not docs: exit $rc: $out / $err"
+[ "$(dp_line 1)" = "check: DOCS PASS: scripts/x.sh is not a docs path; the affected check of the branch follows" ] || fail "docs-since not docs: line 1: $(dp_line 1)"
+[ "$(cat "$DP_ARGS")" = "--affected" ] || fail "docs-since not docs: the check saw [$(cat "$DP_ARGS")] (want --affected)"
+case "$out" in *"paths=unset"*) ;; *) fail "docs-since not docs: NIGHTMILL_CHECK_PATHS was set: $out" ;; esac
+
+echo "-- docs-since: a protected path is not a docs path"
+dp_cfg .claude/specs
+dp_repo
+mkdir -p "$tmp/wt/slot-1/.claude/specs"; echo a > "$tmp/wt/slot-1/.claude/specs/a.md"
+dp_run --docs-since HEAD
+[ "$rc" = 0 ] || fail "docs-since protected: exit $rc: $out / $err"
+[ "$(dp_line 1)" = "check: DOCS PASS: .claude/specs/a.md is not a docs path; the affected check of the branch follows" ] || fail "docs-since protected: line 1: $(dp_line 1)"
+dp_cfg docs/specs
+
+echo "-- docs-since: nothing changed"
+dp_repo
+dp_run --docs-since HEAD
+[ "$rc" = 0 ] || fail "docs-since nothing: exit $rc: $out / $err"
+[ "$out" = "$(printf 'check: DOCS PASS: no path changed since %s; no step runs\nDOCS PASS: nothing to check' "$dp_c0")" ] || fail "docs-since nothing: the output: $out"
+[ ! -e "$DP_RAN" ] || fail "docs-since nothing: the check ran"
+
+echo "-- docs-since: refusals"
+dp_repo
+dp_run --docs-since nosuchref
+[ "$rc" = 1 ] || fail "docs-since bad ref: exit $rc: $out / $err"
+[ "$err" = "slot: --docs-since: nosuchref is not a commit" ] || fail "docs-since bad ref: message: $err"
+[ ! -e "$DP_RAN" ] || fail "docs-since bad ref: the check ran"
+dp_run --docs-since HEAD --affected
+[ "$rc" = 2 ] || fail "docs-since with --affected: exit $rc (want 2): $out / $err"
+[ ! -e "$DP_RAN" ] || fail "docs-since with --affected: the check ran"
+
+rm -rf "$tmp/wt/slot-1"
+if [ -d "$tmp/wt/slot-1.aside" ]; then mv "$tmp/wt/slot-1.aside" "$tmp/wt/slot-1"; fi
+unset DP_RAN DP_ARGS DP_EXIT DP_PATHFILE DP_PATHCOPY
+cp "$tmp/cfg-dp-base.json" "$CFG"
+pubcfg
+reset_gh
+
 echo "== claim (iteration 34)"
 # claim (iteration 34): a take claims its slot, a marker with "state": "taking" and its process id, before it fetches,
 # switches or warms up. Seven cases: (1) two takes at the same time get different slots, also when origin has moved;
