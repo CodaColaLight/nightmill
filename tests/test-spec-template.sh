@@ -4,9 +4,9 @@
 # (a) templates/spec.md has the title, the status line and the seven required headings once each, in order;
 # (b) skills/spec/SKILL.md (at least twice), agents/spec-reviewer.md and README.md name the file templates/spec.md;
 #     how they tell the writer and the reviewer to use it is the reviewers' (iteration 76);
-# (c) the lint, run on throwaway copies of the repository, accepts a spec filled in from the template, rejects one
+# (c) the spec section of the lint, run on small copies (#631), accepts a spec filled in from the template, rejects one
 #     with a heading missing or out of order or inside a fence, and exempts specs below iteration 40.
-# Needs bash, tar, awk and sed. Not a smoke script: run it with `bash tests/test-spec-template.sh`.
+# Needs bash, awk and sed. Not a smoke script: run it with `bash tests/test-spec-template.sh`.
 set -uo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/nightmill-spec-template.XXXXXX")
@@ -74,9 +74,12 @@ case "$agent" in *'templates/spec.md'*) ;; *) fail "agents/spec-reviewer.md does
 case "$readme" in *'templates/spec.md'*) ;; *) fail "README.md does not name templates/spec.md" ;; esac
 
 echo "== the lint checks the headings of specs from iteration 40 on"
-copy() { # copy <dir>
-  mkdir -p "$1"
-  ( cd "$here" && tar -cf - --exclude=.git . ) | ( cd "$1" && tar -xf - )
+copy() { # copy <dir>: only the files the spec section reads (#631)
+  local f
+  for f in tests/lint.sh templates/spec.md .claude/nightmill.json scripts/lib/json.sh scripts/lib/json.awk; do
+    mkdir -p "$1/$(dirname "$f")"; cp "$here/$f" "$1/$f"
+  done
+  mkdir -p "$1/docs/specs"; cp "$here"/docs/specs/* "$1/docs/specs/"
 }
 runlint() { # runlint <dir> [--specs]: the lint's output, whatever its status; --specs runs only its spec section (#280)
   ( cd "$1" && bash tests/lint.sh ${2:+"$2"} 2>&1 ) || true
@@ -86,7 +89,7 @@ if [ ! -f "$tpl" ]; then
 else
   # unchanged copy: the real specs (1 to 45) must pass, and the exempt count is printed
   d0="$tmp/base"; copy "$d0"
-  out=$(runlint "$d0")
+  out=$(runlint "$d0" --specs)
   case "$out" in *'== specs follow the template'*) ;; *) fail "the lint has no section '== specs follow the template'" ;; esac
   case "$out" in *'exempt: '*' specs below iteration 40 (written before the template)'*) ;; *) fail "the lint prints no 'exempt: <k> specs below iteration 40 (written before the template)' line" ;; esac
   case "$out" in *'FAIL: docs/specs/'*) fail "the lint fails a spec on main: $out" ;; esac

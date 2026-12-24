@@ -9,8 +9,8 @@
 #   that count; a place count shows that every one of its lint copies runs the section the same way (lint_in), and a
 #   control (the same copy without the guard NIGHTMILL_CI_PARTS_RULES_ONLY) shows that the counts see the regression.
 # Not a smoke script: run it with `bash tests/test-lintcopy-output.sh`. Needs bash, git, tar, awk and sed.
-# Time: no copy of the whole repository; one full lint (inside test-spec-template.sh); one whole nested script
-# (test-spec-template.sh, under a bash shim); two cut-out blocks run against a stand-in lint (each tars only the stand-in);
+# Time: no copy of the whole repository and no full lint; section runs on small copies (four cut-out blocks, three modes
+# each, under a bash shim); one whole nested script (test-spec-template.sh, under a bash shim);
 # and two runs of one lint copy of tests/smoke-check.sh (with and without the guard), each one run of the lint section
 # on one partial copy of the repository, under a cp shim and a second bash shim. The shims add one more process to every
 # call of cp or bash under them. Made faster in iteration 104: the pins run cut-out blocks instead of whole scripts.
@@ -22,52 +22,152 @@ trap 'rm -rf "$tmp"' EXIT
 unset UPDATE_STATUS_FIXTURES UPDATE_DASHBOARD_FIXTURES UPDATE_PANEL_FIXTURES NIGHTMILL_CHECK_STEPS
 bad=0
 
-# Regression test for #217. #217 is about what the smoke script prints when the lint fails on its copy, not about why the
-# lint fails, so a stand-in lint does: it prints one passing section, one ok line and one FAIL: line, and exits 1.
-standin="$tmp/standin"
-mkdir -p "$standin/tests"
-cat > "$standin/tests/lint.sh" <<'STANDIN'
-#!/usr/bin/env bash
-echo "== a section that passes"
-echo "ok: a line that is no FAIL line"
-echo "FAIL: ./lintcopy-broken.json does not parse"
-exit 1
-STANDIN
+# Regression test for #217 and #631: the lint-on-a-copy cases of the smoke tests run only the lint section they test, on a
+# copy that holds only the files that section reads, and each still fails when its section stops noticing the defect.
+# A shim named bash, first on the PATH, logs every call of tests/lint.sh (its arguments and the files under the directory
+# it runs in, sorted) and acts by NM_MODE: real passes the call to the real bash, pass prints a passing stand-in lint,
+# fail prints a failing stand-in lint (one FAIL: line, exit 1). Every other call goes to the real bash.
+real_bash=$(command -v bash)
+modeshim="$tmp/modeshim"; mkdir -p "$modeshim"
+cat > "$modeshim/bash" <<'SHIM'
+#!@REAL@
+case "${1:-}" in
+  tests/lint.sh|*/tests/lint.sh)
+    n=$(ls "@LOGDIR@" | wc -l | tr -d ' ')
+    { echo "${*:2}"; find . -type f | sort; } > "@LOGDIR@/call-$n"
+    case "${NM_MODE:-real}" in
+      pass) echo "== stand-in"; echo "LINT OK"; exit 0 ;;
+      fail) echo "== a section that passes"; echo "ok: a line that is no FAIL line"
+            echo "FAIL: ./lintcopy-broken.json does not parse"; exit 1 ;;
+    esac ;;
+esac
+exec "@REAL@" "$@"
+SHIM
 
-check_script() { # check_script <smoke script name>
-  local s=$1 d="$tmp/run-$1" block="$tmp/block-$1.sh"
-  mkdir -p "$d"
-  # The block: the file's fail() line, and its lint-on-a-copy case from 'echo "== the lint notices' to the first 'fi'.
-  awk '/^echo "== the lint notices / && !done { p = 1 } p { print } p && $0 == "fi" { p = 0; done = 1 }' "$here/tests/$s" > "$block.cut"
-  if [ ! -s "$block.cut" ] || [ "$(tail -n 1 "$block.cut")" != "fi" ] \
-    || ! grep -qF 'the lint fails on an unchanged copy of the repository' "$block.cut"; then
-    echo "FAIL: tests/$s has no lint-on-a-copy case (from 'echo \"== the lint notices' to its 'fi'), so this test proves nothing"
-    bad=1; return
+# run_block <smoke script> <title after 'the lint notices '> <mode>: cuts the case out of the script (from its echo line
+# to the next line that starts with echo "), runs it with here = the real checkout; sets blk_out, blk_rc and blk_log.
+run_block() {
+  local s=$1 title=$2 mode=$3 d
+  d="$tmp/run-$s-$mode-$RANDOM"
+  blk_cut=/dev/null
+  mkdir -p "$d"; blk_log="$d/log"; mkdir -p "$blk_log"
+  sed -e "s|@REAL@|$real_bash|g" -e "s|@LOGDIR@|$blk_log|g" "$modeshim/bash" > "$d/bash"
+  mkdir -p "$d/bin"; mv "$d/bash" "$d/bin/bash"; chmod +x "$d/bin/bash"
+  awk -v t="echo \"== the lint notices $title\"" '$0 == t && !done { p = 1; print; next } p && /^echo "/ { p = 0; done = 1 } p { print }' "$here/tests/$s" > "$d/block.cut"
+  if [ ! -s "$d/block.cut" ] || ! grep -qF 'the lint fails on an unchanged copy of the repository' "$d/block.cut"; then
+    blk_rc=99; blk_out="FAIL: tests/$s has no lint-on-a-copy case '$title' holding 'the lint fails on an unchanged copy of the repository', so this test proves nothing"
+    return
   fi
-  { printf 'set -euo pipefail\nhere=%q\ntmp=%q\n' "$standin" "$d"
+  blk_cut="$d/block.cut"
+  { printf 'set -euo pipefail\nhere=%q\ntmp=%q\n' "$here" "$d/work"
     awk '/^fail\(\) / { print; exit }' "$here/tests/$s"
-    cat "$block.cut"
-    printf 'exit 0\n'; } > "$block"
-  local out rc
+    cat "$d/block.cut"
+    printf 'exit 0\n'; } > "$d/block.sh"
+  mkdir -p "$d/work"
   set +e
-  out=$(cd "$d" && bash "$block" 2>&1); rc=$?
+  blk_out=$(cd "$d/work" && NM_MODE=$mode PATH="$d/bin:$PATH" bash "$d/block.sh" 2>&1); blk_rc=$?
   set -e
-  if [ "$rc" = 0 ]; then echo "FAIL: $s passed although the lint fails on its copy"; bad=1; return; fi
-  case "$out" in *"the lint fails on an unchanged copy of the repository"*) ;; *)
-    echo "FAIL: $s did not reach the lint-on-a-copy case, so this test proves nothing: $out"; bad=1; return ;; esac
-  case "$out" in *"FAIL: ./lintcopy-broken.json does not parse"*) ;; *)
-    echo "FAIL: $s hides the lint's FAIL lines when the lint fails on its copy: $out"; bad=1 ;; esac
+}
+files_of() { # files_of <file>...: the sorted list of ./-paths
+  printf './%s\n' "$@" | sort
+}
+check_block() { # check_block <script> <title> <name> <files of the copy...>
+  local s=$1 title=$2 name=$3; shift 3
+  local want; want=$(files_of "$@")
+  run_block "$s" "$title" real
+  if [ "$blk_rc" != 0 ]; then echo "FAIL: $name ($s): the case fails on the real lint (exit $blk_rc): $(printf '%s\n' "$blk_out" | tail -n 5)"; bad=1
+  else
+    local calls; calls=$(ls "$blk_log" | wc -l | tr -d ' ')
+    if [ "$calls" -lt 2 ]; then echo "FAIL: $name ($s): $calls logged calls of tests/lint.sh, 2 expected (unchanged and broken copy)"; bad=1; fi
+    local f
+    for f in "$blk_log"/call-*; do
+      [ -e "$f" ] || continue
+      if [ -z "$(head -n 1 "$f")" ]; then echo "FAIL: $name ($s): a call of tests/lint.sh runs the whole lint (no section flag)"; bad=1; fi
+      if [ "$(tail -n +2 "$f")" != "$want" ]; then
+        echo "FAIL: $name ($s): the copy holds other files than the section reads: $(tail -n +2 "$f" | tr '\n' ' ')(wanted: $(printf '%s' "$want" | tr '\n' ' '))"; bad=1
+      fi
+    done
+  fi
+  run_block "$s" "$title" pass
+  if [ "$blk_rc" = 0 ]; then echo "FAIL: $name ($s): the case passes although the section notices nothing (a lint that always passes)"; bad=1; fi
+  run_block "$s" "$title" fail
+  if [ "$blk_rc" = 0 ]; then echo "FAIL: $name ($s): the case passes although the lint fails on its unchanged copy"; bad=1
+  else
+    case "$blk_out" in *"the lint fails on an unchanged copy of the repository"*) ;; *)
+      echo "FAIL: $name ($s): the case did not report 'the lint fails on an unchanged copy of the repository': $blk_out"; bad=1 ;; esac
+    case "$blk_out" in *"FAIL: ./lintcopy-broken.json does not parse"*) ;; *)
+      echo "FAIL: $name ($s): the case hides the lint's FAIL lines when the lint fails on its copy: $blk_out"; bad=1 ;; esac
+  fi
+  if grep -qE '(^|[^a-z])tar( |$)|cp -R|cp -r' "$blk_cut"; then echo "FAIL: $name ($s): the case copies the repository with tar or cp -R"; bad=1; fi
 }
 
-check_script smoke-status.sh
-check_script smoke-release.sh
+check_block smoke-validate.sh 'a schema keyword the validator does not support' schema-keyword-case \
+  tests/lint.sh schema/nightmill.schema.json scripts/lib/json.awk
+check_block smoke-validate.sh 'a role the workflow skill does not name' role-case \
+  tests/lint.sh skills/workflow/roles.md agents/worker.md schema/nightmill.schema.json scripts/lib/json.sh scripts/lib/json.awk
+check_block smoke-release.sh 'versions that disagree' versions-case \
+  tests/lint.sh .claude-plugin/plugin.json CHANGELOG.md README.md
+check_block smoke-status.sh 'a status script that changes the board' status-script-case \
+  tests/lint.sh skills/status/SKILL.md scripts/status.sh scripts/lib/status.awk tests/smoke-status.sh README.md
+
+# No smoke script or spec test copies the repository with tar any more (#631).
+for f in smoke-validate.sh smoke-release.sh smoke-status.sh test-spec-template.sh; do
+  if grep -qF 'tar -cf' "$here/tests/$f"; then echo "FAIL: tests/$f still copies the repository with tar -cf (#631)"; bad=1; fi
+done
+
+# Criterion 1 of #631: tests/lint.sh runs the sections it is told to, once each, in the full run's order.
+sc="$tmp/sections"
+mk() { # mk <dir> <file>...: a copy that holds only these files of the checkout
+  local d=$1 f; shift
+  for f in "$@"; do mkdir -p "$d/$(dirname "$f")"; cp "$here/$f" "$d/$f"; done
+}
+mk "$sc/ka" tests/lint.sh schema/nightmill.schema.json scripts/lib/json.awk scripts/lib/json.sh skills/workflow/roles.md agents/worker.md
+mk "$sc/rel" tests/lint.sh .claude-plugin/plugin.json CHANGELOG.md README.md
+mk "$sc/st" tests/lint.sh skills/status/SKILL.md scripts/status.sh scripts/lib/status.awk tests/smoke-status.sh README.md
+mk "$sc/bare" tests/lint.sh
+run_flags() { # run_flags <dir> <flag>...: stdout in flag_out, exit status in flag_rc
+  local d=$1; shift
+  set +e
+  flag_out=$(cd "$d" && bash tests/lint.sh "$@" 2>/dev/null); flag_rc=$?
+  set -e
+}
+expect_headers() { # expect_headers <name> <dir> <headers, | separated> <flag>...
+  local name=$1 d=$2 want=$3; shift 3
+  run_flags "$d" "$@"
+  local got; got=$(printf '%s\n' "$flag_out" | grep '^== ' | tr '\n' '|')
+  if [ "$flag_rc" != 0 ] || [ "$got" != "$want" ] || [ "$(printf '%s\n' "$flag_out" | tail -n 1)" != "LINT OK" ]; then
+    echo "FAIL: lint $name: exit $flag_rc, headers '$got' (wanted '$want'), last line '$(printf '%s\n' "$flag_out" | tail -n 1)'"; bad=1
+  fi
+}
+H_SK='== schema keywords are supported|'; H_AR='== agent roles are defined in the workflow skill|'
+expect_headers "--agent-roles --schema-keywords" "$sc/ka" "$H_SK$H_AR" --agent-roles --schema-keywords
+expect_headers "--schema-keywords --agent-roles" "$sc/ka" "$H_SK$H_AR" --schema-keywords --agent-roles
+expect_headers "--agent-roles --agent-roles" "$sc/ka" "$H_AR" --agent-roles --agent-roles
+expect_headers "--schema-keywords" "$sc/ka" "$H_SK" --schema-keywords
+expect_headers "--agent-roles" "$sc/ka" "$H_AR" --agent-roles
+expect_headers "--release-metadata" "$sc/rel" '== release metadata agrees|' --release-metadata
+expect_headers "--status-wired" "$sc/st" '== status is wired|' --status-wired
+run_flags "$sc/bare" --no-such-section
+usage='usage: bash tests/lint.sh [--specs] [--words] [--release-metadata] [--schema-keywords] [--schema] [--role-defaults] [--agent-roles] [--status-wired]'
+set +e; flag_err=$(cd "$sc/bare" && bash tests/lint.sh --no-such-section 2>&1 >/dev/null); set -e
+if [ "$flag_rc" != 2 ] || [ -n "$flag_out" ] || [ "$flag_err" != "$usage" ]; then
+  echo "FAIL: lint --no-such-section: exit $flag_rc (wanted 2), stdout '$flag_out' (wanted none), stderr '$flag_err' (wanted the usage line)"; bad=1
+fi
+# The full run calls every section function once, by a line that is only its name (the dispatch block does not count).
+for fn in lint_specs lint_words lint_release_metadata lint_schema_keywords lint_schema lint_role_defaults lint_agent_roles lint_status_wired; do
+  c=$(grep -cx "$fn" "$here/tests/lint.sh" || true)
+  if [ "$c" != 1 ]; then echo "FAIL: tests/lint.sh calls $fn in the full run $c times by a line of its own; 1 expected"; bad=1; fi
+done
+# Criterion 6 of #631: the Lint job and the check run the whole lint.
+if ! grep -qxF '    lint) bash tests/lint.sh ;;' "$here/tests/check.sh"; then echo "FAIL: tests/check.sh does not run the whole lint in its lint step"; bad=1; fi
+c=$(grep -cx '      - run: bash tests/lint.sh' "$here/.github/workflows/ci.yml" || true)
+if [ "$c" != 2 ]; then echo "FAIL: .github/workflows/ci.yml runs the whole lint $c times; 2 expected (the Lint job and the macOS job)"; bad=1; fi
 
 # Regression test for #280: tests/test-spec-template.sh took 5m16s in CI because its lint cases ran the whole
 # tests/lint.sh once per scenario (a filled-in template, three faults, the exempt specs, ...). The cost is counted, not
 # timed: a shim named bash, first on the PATH, logs every call of tests/lint.sh with its arguments and passes every
 # call, logged or not, to the real bash unchanged. A call without an argument is a full lint run; the test may make at
 # most one for all its cases (a call with an argument, or another script, runs only a part). It must still end well.
-real_bash=$(command -v bash)
 shim="$tmp/shim"; lintlog="$tmp/lint-calls.log"
 mkdir -p "$shim"; : > "$lintlog"; : > "$lintlog.out"
 cat > "$shim/bash" <<'SHIM'
@@ -93,8 +193,8 @@ if [ "$spec_rc" != 0 ] || [ "$(printf '%s\n' "$spec_out" | tail -n 1)" != "SPEC 
   echo "FAIL: tests/test-spec-template.sh did not end with SPEC TEMPLATE OK (exit $spec_rc), so its lint calls prove nothing: $(printf '%s\n' "$spec_out" | tail -n 5)"
   bad=1
 fi
-if [ "$full_runs" -gt 1 ]; then
-  echo "FAIL: tests/test-spec-template.sh runs the whole lint $full_runs times; at most 1 for all its cases (#280)"
+if [ "$full_runs" -gt 0 ]; then
+  echo "FAIL: tests/test-spec-template.sh runs the whole lint $full_runs times; 0 for all its cases (#280, #631)"
   bad=1
 fi
 # A call with an argument must run only the part it names: no section header but the spec one may appear in its output

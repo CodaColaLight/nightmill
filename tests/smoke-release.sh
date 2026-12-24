@@ -187,17 +187,20 @@ case "$err" in *"refused: cannot list the tags on origin"*) ;; *) fail "unlistab
 case "$err" in *"error: "*) fail "unlistable tags: an error line besides the refusal: $err" ;; esac
 
 echo "== the lint notices versions that disagree"
-cp_dir="$tmp/repocopy"; mkdir -p "$cp_dir"
-( cd "$here" && tar -cf - --exclude=.git . ) | ( cd "$cp_dir" && tar -xf - )
-# On a failure the lint's FAIL: lines (else its whole output) follow, so a CI log names the rule (#217).
-if ! out=$(cd "$cp_dir" && bash tests/lint.sh 2>&1); then
+# Only the section runs (--release-metadata), on a copy that holds only what it reads (#631). On a failure of the
+# unchanged copy the lint's FAIL: lines (else its whole output) follow, so a CI log names the rule (#217).
+cp_dir="$tmp/repocopy"
+for f in tests/lint.sh .claude-plugin/plugin.json CHANGELOG.md README.md; do
+  mkdir -p "$cp_dir/$(dirname "$f")"; cp "$here/$f" "$cp_dir/$f"
+done
+if ! out=$(cd "$cp_dir" && bash tests/lint.sh --release-metadata 2>&1); then
   fail "the lint fails on an unchanged copy of the repository
 $(printf '%s\n' "$out" | grep 'FAIL:' || printf '%s\n' "$out")"
 fi
 sed 's/^\(  "version": "\)[0-9.]*"/\19.9.9"/' "$cp_dir/.claude-plugin/plugin.json" > "$cp_dir/pj.tmp" && mv "$cp_dir/pj.tmp" "$cp_dir/.claude-plugin/plugin.json"
 # Only an exit of 1 with the section's header and its FAIL: line counts as the section noticing the defect (#631).
 set +e
-out=$(cd "$cp_dir" && bash tests/lint.sh 2>&1); rc=$?
+out=$(cd "$cp_dir" && bash tests/lint.sh --release-metadata 2>&1); rc=$?
 set -e
 [ "$rc" = 1 ] || fail "the lint did not fail with exit 1 on a plugin.json version that disagrees (exit $rc): $out"
 case "
