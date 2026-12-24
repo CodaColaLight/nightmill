@@ -377,6 +377,109 @@ git_aff --within b2,p2
 [ "$(sed -n 2p <<<"$out")" = "check: only b2,p2, 1 at a time (--jobs 1)" ] || fail "affected within, no merge base: the second line: $out"
 [ "$aff_log" = "b2,p2," ] || fail "affected within, no merge base: the steps that ran: $aff_log"
 
+echo "== affected: step-list additions to tests/check.sh"
+# iteration 125 (#646): a changed tests/check.sh whose only change is added 'add bash' lines inside the step list selects the added steps
+gs="$tmp/gitrepo-steps"
+mkdir -p "$gs/tests" "$gs/scripts" "$gs/.claude"
+cp "$here/tests/check.sh" "$gs/tests/"
+cp -R "$here/scripts/lib" "$gs/scripts/lib"
+echo '{ "verification": { "check": "true" } }' > "$gs/.claude/nightmill.json"
+gits() { git -C "$gs" -c user.email=t@example.com -c user.name=t "$@"; }
+git init -q --bare "$tmp/origin-steps.git"
+git init -q "$gs"
+git -C "$gs" symbolic-ref HEAD refs/heads/main
+gits add -A; gits commit -q -m base
+gits remote add origin "$tmp/origin-steps.git"
+gits push -q origin main
+gits checkout -q -b feature
+gs_steps="$tmp/aff-steps-new.txt"
+{ cat "$tmp/aff-steps.txt"; printf 'test-new.sh\techo test-new.sh >> "%s"\tbash\n' "$alog"; } > "$gs_steps"
+gs_map="$tmp/aff-map-new.map"
+{ cat "$aff_map"; printf '%s\n' 'shared tests/check.sh' 'map other/* test-new.sh'; } > "$gs_map"
+gs_shared="check: AFFECTED: tests/check.sh is shared by many steps; running the full check"
+gs_run() { # gs_run <args...>: out, err, rc of the check in $gs, paths from git; the log in $aff_log
+  : > "$alog"
+  set +e
+  out=$(cd "$gs" && NIGHTMILL_CHECK_STEPS="$gs_steps" NIGHTMILL_CHECK_MAP="$gs_map" bash tests/check.sh --affected --jobs 1 "$@" 2>"$tmp/err.txt"); rc=$?
+  set -e
+  err=$(cat "$tmp/err.txt")
+  aff_log=$(tr '\n' ',' < "$alog")
+}
+gs_insert() { # gs_insert <line>: the line directly after 'add lint lint' in the working-tree tests/check.sh
+  awk -v ins="$1" '{ print } $0 == "add lint lint" { print ins }' "$gs/tests/check.sh" > "$tmp/check-edit.sh"
+  cp "$tmp/check-edit.sh" "$gs/tests/check.sh"
+}
+gs_restore() { gits checkout -q feature; gits reset -q --hard main; git -C "$gs" checkout -q -- tests/check.sh; }
+gs_full() { # gs_full <case>: the run is the full check, every one of the seven steps
+  [ "$rc" = 0 ] || fail "$1: exit $rc: $out $err"
+  [ "$(head -n 1 <<<"$out")" = "$gs_shared" ] || fail "$1: the first line: $out"
+  [ "$aff_log" = "l,b1,b2,p1,p2,c,test-new.sh," ] || fail "$1: the steps that ran: $aff_log"
+}
+# step-list addition, committed
+gs_insert 'add bash test-new.sh'
+gits add -A; gits commit -q -m "add a step"
+gs_run
+[ "$rc" = 0 ] || fail "step-list addition: exit $rc: $out $err"
+[ "$(head -n 1 <<<"$out")" = "check: AFFECTED, 1 at a time (--jobs 1): 2 of 7 steps, changed paths: 1 (against origin/main); the full check does not run" ] || fail "step-list addition: the first line: $out"
+has_line "$out" 'affected: tests/check.sh -> test-new.sh' || fail "step-list addition: no 'tests/check.sh -> test-new.sh' line: $out"
+[ "$aff_log" = "l,test-new.sh," ] || fail "step-list addition: the steps that ran: $aff_log"
+if grep -q 'is shared by many steps' <<<"$out"; then fail "step-list addition: a shared line: $out"; fi
+# step-list addition, within
+gs_run --within test-new.sh,b1
+[ "$rc" = 0 ] || fail "step-list addition, within: exit $rc: $out $err"
+[ "$aff_log" = "test-new.sh," ] || fail "step-list addition, within: the steps that ran: $aff_log"
+has_line "$out" 'affected: tests/check.sh -> test-new.sh' || fail "step-list addition, within: no 'tests/check.sh -> test-new.sh' line: $out"
+# step-list addition, uncommitted
+gs_restore
+gs_insert 'add bash test-new.sh'
+gs_run
+[ "$rc" = 0 ] || fail "step-list addition, uncommitted: exit $rc: $out $err"
+[ "$aff_log" = "l,test-new.sh," ] || fail "step-list addition, uncommitted: the steps that ran: $aff_log"
+has_line "$out" 'affected: tests/check.sh -> test-new.sh' || fail "step-list addition, uncommitted: no 'tests/check.sh -> test-new.sh' line: $out"
+if grep -q 'is shared by many steps' <<<"$out"; then fail "step-list addition, uncommitted: a shared line: $out"; fi
+# a change outside the step list: shared
+gs_restore
+gs_insert 'add bash test-new.sh'
+gits add -A; gits commit -q -m "add a step"
+echo '# a comment' >> "$gs/tests/check.sh"
+gs_run
+gs_full "change outside the step list"
+# a removed step line: shared
+gs_restore
+grep -vxF 'add bash smoke-check.sh alone' "$gs/tests/check.sh" > "$tmp/check-edit.sh" || true
+cp "$tmp/check-edit.sh" "$gs/tests/check.sh"
+gs_run
+gs_full "removed step line"
+# another line inside the list: shared
+gs_restore
+gs_insert '# x'
+gs_run
+gs_full "other line inside the list"
+# an added step that is no step of the list: shared
+gs_restore
+gs_insert 'add bash test-none.sh'
+gs_run
+gs_full "unknown step"
+# a valid step line outside the markers (after '# steps: end', before '# steps: begin'): shared
+for gs_where in "after:# steps: end" "before:# steps: begin"; do
+  gs_restore
+  awk -v ins='add bash test-new.sh' -v pos="${gs_where%%:*}" -v mark="${gs_where#*:}" '
+    $0 == mark && pos == "before" { print ins } { print } $0 == mark && pos == "after" { print ins }' "$gs/tests/check.sh" > "$tmp/check-edit.sh"
+  cp "$tmp/check-edit.sh" "$gs/tests/check.sh"
+  gs_run
+  gs_full "valid step line ${gs_where%%:*} the markers"
+done
+gs_restore
+# the paths from a file: git is not called, so tests/check.sh stays shared
+printf '%s' $'tests/check.sh\n' > "$tmp/aff.paths"
+: > "$alog"
+set +e
+out=$(NIGHTMILL_CHECK_STEPS="$gs_steps" NIGHTMILL_CHECK_MAP="$gs_map" NIGHTMILL_CHECK_PATHS="$tmp/aff.paths" bash "$repo/tests/check.sh" --affected --jobs 1 2>"$tmp/err.txt"); rc=$?
+set -e
+err=$(cat "$tmp/err.txt")
+[ "$rc" = 0 ] || fail "paths file: exit $rc: $out $err"
+[ "$(head -n 1 <<<"$out")" = "$gs_shared" ] || fail "paths file: the first line: $out"
+
 # --within (iteration 60): the steps of the list that the changed paths select; the lint only when the list names it
 # a changed script and a changed doc against two bash steps: the script's step of the list, no lint
 aff_run $'scripts/foo.sh\ndocs/a.md\n' --within b1,b2
