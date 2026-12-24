@@ -1,6 +1,6 @@
 # Iteration 127: smoke-status.sh is marked first, and the lint pins it
 
-Status: draft, awaiting approval (#647)
+Status: delivered in iteration 127 (PR #662)
 
 Story #647 of epic #645 (the findings of the retrospective started 2026-12-23T20:05:23Z) puts the mark `first` on the
 step `smoke-status.sh` in the step list of `tests/check.sh`, so that with a limit above 1 it starts with the other
