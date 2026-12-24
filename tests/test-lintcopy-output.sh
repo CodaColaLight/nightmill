@@ -153,6 +153,20 @@ set +e; flag_err=$(cd "$sc/bare" && bash tests/lint.sh --no-such-section 2>&1 >/
 if [ "$flag_rc" != 2 ] || [ -n "$flag_out" ] || [ "$flag_err" != "$usage" ]; then
   echo "FAIL: lint --no-such-section: exit $flag_rc (wanted 2), stdout '$flag_out' (wanted none), stderr '$flag_err' (wanted the usage line)"; bad=1
 fi
+# With no flag the lint runs every section, not the flag dispatch: on a copy that holds only tests/lint.sh the full run
+# stops early (a section fails on its missing files), but it must get as far as the inline sections after the first
+# functions, in the full run's order: forbidden words first, then json, and the release metadata after the contributor
+# files. A lint whose dispatch block runs with no flag (selecting nothing or everything at once) prints only the
+# function sections, or only LINT OK, and fails here.
+run_flags "$sc/bare"
+bare_heads=$(printf '%s\n' "$flag_out" | { grep '^== ' || true; } | tr '\n' '|')
+case "$bare_heads" in
+  '== forbidden words|== json|'*'== contributor files are wired|== release metadata agrees|'*) ;;
+  *) echo "FAIL: lint with no flag does not run the full run's sections in order (headers '$bare_heads'; wanted forbidden words, json, ..., contributor files are wired, release metadata agrees)"; bad=1 ;;
+esac
+case "$(printf '%s\n' "$flag_out" | tail -n 1)" in
+  "LINT OK") echo "FAIL: lint with no flag on a copy that holds only tests/lint.sh prints LINT OK: it ran no real section"; bad=1 ;;
+esac
 # The full run calls every section function once, by a line that is only its name (the dispatch block does not count).
 for fn in lint_specs lint_words lint_release_metadata lint_schema_keywords lint_schema lint_role_defaults lint_agent_roles lint_status_wired; do
   c=$(grep -cx "$fn" "$here/tests/lint.sh" || true)
