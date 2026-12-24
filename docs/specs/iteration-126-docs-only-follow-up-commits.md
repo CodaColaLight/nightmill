@@ -1,6 +1,6 @@
 # Iteration 126: a docs-only follow-up commit of /next runs the docs pass, not the affected check of the branch
 
-Status: draft, awaiting approval (#643)
+Status: delivered in iteration 126 (PR #665)
 
 Story #643, taken outside the budget epic #337 by the maintainer's answer `Take it`; its parent epic is #533. Today
 every check in a slot runs the full check or the affected check, and the affected check tests every path the branch
