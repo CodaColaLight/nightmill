@@ -195,7 +195,16 @@ if ! out=$(cd "$cp_dir" && bash tests/lint.sh 2>&1); then
 $(printf '%s\n' "$out" | grep 'FAIL:' || printf '%s\n' "$out")"
 fi
 sed 's/^\(  "version": "\)[0-9.]*"/\19.9.9"/' "$cp_dir/.claude-plugin/plugin.json" > "$cp_dir/pj.tmp" && mv "$cp_dir/pj.tmp" "$cp_dir/.claude-plugin/plugin.json"
-if out=$(cd "$cp_dir" && bash tests/lint.sh 2>&1); then fail "the lint accepted a plugin.json version that disagrees"; fi
+# Only an exit of 1 with the section's header and its FAIL: line counts as the section noticing the defect (#631).
+set +e
+out=$(cd "$cp_dir" && bash tests/lint.sh 2>&1); rc=$?
+set -e
+[ "$rc" = 1 ] || fail "the lint did not fail with exit 1 on a plugin.json version that disagrees (exit $rc): $out"
+case "
+$out
+" in *"
+== release metadata agrees
+"*) ;; *) fail "the lint did not run its release metadata section: $out" ;; esac
 case "$out" in *"FAIL: versions disagree"*"9.9.9"*) ;; *) fail "the lint did not report the disagreement: $out" ;; esac
 
 echo "RELEASE OK"

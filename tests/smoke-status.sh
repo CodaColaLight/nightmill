@@ -773,7 +773,20 @@ fi
 printf '
 gh project item-edit --id x
 ' >> "$cp_dir/scripts/status.sh"
-if out=$(cd "$cp_dir" && bash tests/lint.sh 2>&1); then fail "the lint accepted a status script with gh project item-edit"; fi
-case "$out" in *"scripts/status.sh changes something"*) ;; *) fail "the lint did not name the script: $out" ;; esac
+# Only an exit of 1 with the section's header and its FAIL: line counts as the section noticing the defect (#631).
+set +e
+out=$(cd "$cp_dir" && bash tests/lint.sh 2>&1); rc=$?
+set -e
+[ "$rc" = 1 ] || fail "the lint did not fail with exit 1 on a status script with gh project item-edit (exit $rc): $out"
+case "
+$out
+" in *"
+== status is wired
+"*) ;; *) fail "the lint did not run its status section: $out" ;; esac
+case "
+$out
+" in *"
+FAIL: scripts/status.sh changes something; /status only reads
+"*) ;; *) fail "the lint did not name the script: $out" ;; esac
 
 echo "STATUS OK"
