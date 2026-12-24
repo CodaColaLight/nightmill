@@ -1386,11 +1386,13 @@ echo "== the check starts the longest steps first"
 # Iteration 42, decision 1 (and #279): exactly the longest steps of a CI run carry the mark 'first' in the step list of
 # tests/check.sh, so with a limit above 1 they start before all others and the total is set by the slowest step.
 # A mark is any field from the fourth on (iteration 70: the CI marks may follow 'first'), so the names are compared.
+# #647: smoke-status.sh is one of them.
 firsts=$(awk '/^# steps: begin$/ { p = 1; next } /^# steps: end$/ { p = 0 } p { for (i = 4; i <= NF; i++) if ($i == "first") print $3 }' tests/check.sh | tr '\n' '|')
-want_firsts="smoke-slot.sh|test-spec-template.sh|"
+want_firsts="smoke-slot.sh|smoke-status.sh|test-spec-template.sh|"
 if [ "$firsts" != "$want_firsts" ]; then
   echo "FAIL: tests/check.sh: the steps marked first are not exactly the longest steps (docs/specs/iteration-42-parallel-check.md, decision 1): $firsts"; fail=1
 fi
+grep -qx 'add bash smoke-status.sh first alone' tests/check.sh || { echo "FAIL: tests/check.sh has no step line 'add bash smoke-status.sh first alone'"; fail=1; }
 grep -qF 'k_first[i]}" = first' tests/check.sh || { echo "FAIL: tests/check.sh does not start the steps marked first first"; fail=1; }
 
 echo "== the check runs every smoke script"
