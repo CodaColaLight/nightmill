@@ -380,10 +380,12 @@ map tests/fixtures/template-board/* smoke-template-board.sh
 map tests/lint.sh smoke-release.sh,smoke-validate.sh,smoke-status.sh,smoke-check.sh,test-lintcopy-output.sh,test-story-dedup.sh,test-spec-template.sh,test-lint-words.sh,test-schema-described.sh
 map tests/smoke-check.sh test-lintcopy-output.sh
 map tests/smoke-history.sh test-restricted-path-git.sh
-map tests/smoke-release.sh test-smoke-release-locale.sh
+map tests/smoke-release.sh test-smoke-release-locale.sh,test-lintcopy-output.sh
 map tests/smoke-resume.sh test-smoke-resume-slot-spelling.sh
 map tests/smoke-slot.sh test-smoke-slot-interruption.sh,test-smoke-slot-tmp-spelling.sh,test-smoke-slot-private-var-spelling.sh
+map tests/smoke-status.sh test-lintcopy-output.sh
 map tests/smoke-tester-files.sh test-smoke-tester-files-spelling.sh
+map tests/smoke-validate.sh test-lintcopy-output.sh
 map tests/test-ci-parts.sh smoke-check.sh,test-lintcopy-output.sh,test-ci-parts-sed-portable.sh
 map tests/test-gh-timeout.sh test-gh-timeout-slack.sh
 map tests/test-spec-template.sh test-lintcopy-output.sh

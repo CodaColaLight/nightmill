@@ -763,17 +763,33 @@ cp "$tmp/with-slots.json" "$tmp/work/.claude/nightmill.json"
 rm -rf "$tmp/wt/slot-3"
 
 echo "== the lint notices a status script that changes the board"
-cp_dir="$tmp/repocopy"; mkdir -p "$cp_dir"
-( cd "$here" && tar -cf - --exclude=.git . ) | ( cd "$cp_dir" && tar -xf - )
-# On a failure the lint's FAIL: lines (else its whole output) follow, so a CI log names the rule (#217).
-if ! out=$(cd "$cp_dir" && bash tests/lint.sh 2>&1); then
+# Only the section runs (--status-wired), on a copy that holds only what it reads (#631). On a failure of the
+# unchanged copy the lint's FAIL: lines (else its whole output) follow, so a CI log names the rule (#217).
+cp_dir="$tmp/repocopy"
+for f in tests/lint.sh skills/status/SKILL.md scripts/status.sh scripts/lib/status.awk tests/smoke-status.sh README.md; do
+  mkdir -p "$cp_dir/$(dirname "$f")"; cp "$here/$f" "$cp_dir/$f"
+done
+if ! out=$(cd "$cp_dir" && bash tests/lint.sh --status-wired 2>&1); then
   fail "the lint fails on an unchanged copy of the repository
 $(printf '%s\n' "$out" | grep 'FAIL:' || printf '%s\n' "$out")"
 fi
 printf '
 gh project item-edit --id x
 ' >> "$cp_dir/scripts/status.sh"
-if out=$(cd "$cp_dir" && bash tests/lint.sh 2>&1); then fail "the lint accepted a status script with gh project item-edit"; fi
-case "$out" in *"scripts/status.sh changes something"*) ;; *) fail "the lint did not name the script: $out" ;; esac
+# Only an exit of 1 with the section's header and its FAIL: line counts as the section noticing the defect (#631).
+set +e
+out=$(cd "$cp_dir" && bash tests/lint.sh --status-wired 2>&1); rc=$?
+set -e
+[ "$rc" = 1 ] || fail "the lint did not fail with exit 1 on a status script with gh project item-edit (exit $rc): $out"
+case "
+$out
+" in *"
+== status is wired
+"*) ;; *) fail "the lint did not run its status section: $out" ;; esac
+case "
+$out
+" in *"
+FAIL: scripts/status.sh changes something; /status only reads
+"*) ;; *) fail "the lint did not name the script: $out" ;; esac
 
 echo "STATUS OK"
