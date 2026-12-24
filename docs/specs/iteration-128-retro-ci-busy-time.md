@@ -1,6 +1,6 @@
 # Iteration 128: retro.sh counts only the busy CI time and leaves out checks that did not run
 
-Status: draft, awaiting approval (#648)
+Status: delivered in iteration 128 (PR #667)
 
 Story #648 of epic #645 (the findings of the retrospective started 2026-12-23T20:05:23Z) changes how
 `scripts/lib/retro.awk` measures the CI time of a code pull request: instead of the span from the earliest `startedAt`
