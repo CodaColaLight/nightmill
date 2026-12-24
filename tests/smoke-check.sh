@@ -460,6 +460,15 @@ gs_restore
 gs_insert 'add bash test-none.sh'
 gs_run
 gs_full "unknown step"
+# a valid step line outside the markers (after '# steps: end', before '# steps: begin'): shared
+for gs_where in "after:# steps: end" "before:# steps: begin"; do
+  gs_restore
+  awk -v ins='add bash test-new.sh' -v pos="${gs_where%%:*}" -v mark="${gs_where#*:}" '
+    $0 == mark && pos == "before" { print ins } { print } $0 == mark && pos == "after" { print ins }' "$gs/tests/check.sh" > "$tmp/check-edit.sh"
+  cp "$tmp/check-edit.sh" "$gs/tests/check.sh"
+  gs_run
+  gs_full "valid step line ${gs_where%%:*} the markers"
+done
 gs_restore
 # the paths from a file: git is not called, so tests/check.sh stays shared
 printf '%s' $'tests/check.sh\n' > "$tmp/aff.paths"
