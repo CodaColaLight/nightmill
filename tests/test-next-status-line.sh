@@ -114,5 +114,33 @@ before "auto-merge: row N1" "$n1" "$LINE" 'step 7 only when'
 echo "== report step"
 case "$whole" in *'`session` | `status-line`'*) ;; *) bad "report step: no row with \`session\` | \`status-line\`" ;; esac
 
+echo "== the docs pass (iteration 126)"
+DOCS6='scripts/slot.sh" --run-check --slot <n> --quiet --docs-since HEAD'
+DOCS5='--run-check --slot <n> --quiet --docs-since <pre>'
+before "docs pass: step 6" "$s6" "$LINE" "$DOCS6"
+before "docs pass: step 6" "$s6" "$DOCS6" 'add <the spec>'
+case "$s6" in *'--run-check --slot <n> --affected --quiet'*) bad "docs pass: step 6 still runs the affected check of the branch" ;; esac
+before "docs pass: step 5" "$s5" 'rev-parse HEAD' 'rebase origin/<git.baseBranch>'
+case "$s5" in *"$DOCS5"*) ;; *) bad "docs pass: step 5 does not name: $DOCS5" ;; esac
+V=skills/workflow/verify.md
+if [ -f "$V" ]; then
+  vtext=$(join "$(cat "$V")")
+  for want in 'check: DOCS PASS:' 'DOCS PASS: nothing to check'; do
+    case "$vtext" in *"$want"*) ;; *) bad "docs pass: $V does not name: $want" ;; esac
+  done
+else
+  bad "docs pass: $V not found"
+fi
+
+echo "== the CHANGELOG entry and delivery docs come before the one check (iteration 126)"
+before "delivery docs" "$s5" 'entry for iteration N' "$DOCS5"
+for want in 'a row in the README' 'a spec index'; do
+  before "delivery docs: $want" "$s5" "$want" "$DOCS5"
+  before "delivery docs: $want" "$s5" "$want" 'git -C <slot path> commit -m "<message>"'
+done
+for want in 'never in a commit of its own' 'the only docs commit after the pull request opens'; do
+  case "$s5" in *"$want"*) ;; *) bad "delivery docs: step 5 does not name: $want" ;; esac
+done
+
 if [ "$fail" = 0 ]; then echo OK; exit 0; fi
 exit 1

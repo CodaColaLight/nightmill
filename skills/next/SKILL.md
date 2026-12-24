@@ -275,6 +275,7 @@ written below.
    NIGHTMILL_RESULTS_EOF
    ```
 
+   Right before the rebase or the merge below, record `<pre>`, the output of `git -C <slot path> rev-parse HEAD`.
    Rebase on `origin/<git.baseBranch>` (the tree is clean):
    `git fetch origin` in the main checkout, then `git -C <slot path> rebase origin/<git.baseBranch>`; on a CHANGELOG
    conflict (an entry an earlier run committed) keep both entries in iteration order,
@@ -291,13 +292,22 @@ written below.
    `git -C <slot path> commit --no-edit` (git's own merge message, which holds no text from the issue). Any other
    conflict is **A rebase conflict** with `git -C <slot path> merge --abort` as its abort, its steps and lines
    unchanged. A branch not on `origin` is rebased as above. Then add the CHANGELOG
-   entry for iteration N, only when `iterations.changelog` on the branch has no entry for iteration N. Step 5 does not
-   read or write the spec: its status line is written in step 6, once the pull request has a number. Check the room on
-   the machine (**Parallel work** in the `workflow` skill), then run the check:
-   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --quiet` (or `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --affected --quiet`). It runs also when there
-   is nothing to commit: it is the check before the pull request. Green: when the CHANGELOG changed,
-   `git -C <slot path> add <iterations.changelog>` and `git -C <slot path> commit -m "<message>"` (nothing to commit
-   when the entry was there). A run that reaches here with no producer launch in it (a run resumed at the code review
+   entry for iteration N, only when `iterations.changelog` on the branch has no entry for iteration N. Any other docs
+   edit the project's own instructions ask of a delivery (a row in the README, a spec index) is made here too, before
+   the check below and in the same commit as the entry, never in a commit of its own: the status line of step 6 is the
+   only docs commit after the pull request opens, so a run pays for one check here, not one per docs edit. Step 5 does
+   not read or write the spec: its status line is written in step 6, once the pull request has a number. Check the
+   room on the machine (**Parallel work** in the `workflow` skill), then run the check, once. In a run in which a
+   producer was launched it is the docs pass since `<pre>`:
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --quiet --docs-since <pre>`; every commit
+   before `<pre>` was made on a green check, so only what the rebase or merge and the entries brought is checked, and
+   a merge that brings only docs paths (a resolved CHANGELOG conflict or none) runs the docs pass only, while any
+   other path makes it the affected check of the branch. Otherwise (no producer launch in the run) it is
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --quiet` (or `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --affected --quiet`). Green and red of
+   the docs pass are read as `skills/workflow/verify.md` says. It runs also when there
+   is nothing to commit: it is the check before the pull request. Green: when the CHANGELOG or another delivery docs
+   file changed, `git -C <slot path> add <iterations.changelog>` (and `add` each other delivery docs file) and
+   `git -C <slot path> commit -m "<message>"` (nothing to commit when the entry was there and nothing else changed). A run that reaches here with no producer launch in it (a run resumed at the code review
    in which no implementer was launched, whatever its review found) then adds `check <the last line of this check>, green` itself, as "The check
    of a resumed run without a producer" in "Resuming a story" says; a run in which a producer ran adds none. Red,
    after the fixing rules of the check skill: nothing is committed or pushed. Stop with
