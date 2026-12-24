@@ -1,6 +1,6 @@
 # Iteration 124: the smoke tests run only the lint section they test, on a small copy
 
-Status: draft, awaiting approval (#631)
+Status: delivered in iteration 124 (PR #657)
 
 Story #631, epic #337 (fast verification loop). Four lint cases of the smoke tests copy the whole repository with `tar`
 and run the whole `tests/lint.sh` on the copy, twice each (once unchanged, once broken), to check one section. This
