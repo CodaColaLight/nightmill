@@ -1180,7 +1180,13 @@ lint_in "$tmp/lint-ok"
 [ "$rc" = 0 ] || fail "lint: the section fails on the repository as it is: $out"
 if grep -q 'FAIL' <<<"$out"; then fail "lint: FAIL on the repository as it is: $out"; fi
 rm -rf "$tmp/lint-ok"
-lint_break missing tests/check.sh '/^add bash smoke-hook\.sh/d' 'FAIL: tests/check.sh does not run tests/smoke-hook.sh'
+# a smoke script named only in a map line is still not a step: the step-list rule is the one check (iteration 132)
+lint_break missing tests/check.sh '/^add bash smoke-load\.sh$/d' 'FAIL: tests/check.sh does not run tests/smoke-load.sh'
+# iteration 132: no one-line grep for a smoke script's name anywhere in tests/check.sh is left in tests/lint.sh
+n=$(grep -cE "grep -qF -?-? ?'?smoke-[a-z-]+'? tests/check.sh" "$here/tests/lint.sh" || true)
+[ "$n" = 0 ] || fail "lint: tests/lint.sh still has $n one-line greps for a smoke script's name in tests/check.sh"
+n=$(grep -cF "w='smoke-stages.sh'" "$here/tests/lint.sh" || true)
+[ "$n" = 0 ] || fail "lint: tests/lint.sh still keeps the name smoke-stages.sh in a variable to grep tests/check.sh"
 lint_break twice tests/check.sh '/^add bash smoke-hook\.sh/p' 'FAIL: tests/check.sh runs tests/smoke-hook.sh more than once'
 lint_break nofile tests/check.sh 's/^# steps: end/add bash smoke-nope.sh\
 # steps: end/' 'FAIL: tests/check.sh runs tests/smoke-nope.sh, which does not exist'
