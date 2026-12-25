@@ -182,7 +182,16 @@ written below.
    Then watch the checks (**Watching the checks** in the `workflow` skill; "The checks of the spec pull request" below)
    with watch calls,
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/watch-checks.sh" --pr <pr> --issue <issue> --skill spec [--slot <s>]`.
-6. **Stop.** Show the spec to the maintainer with the `Decisions` and `Left` lines of the result block. Only the
+6. **Stop.** **Approved by rule** (the `workflow` skill): before showing the spec, only when the base configuration's
+   `approval.byRule.enabled` is `true`, run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/approval.sh" --issue <n> --by-rule`
+   once, with the shell tool's timeout at 600000 ms (as for **The watch call**; the script waits for the auto-merge of
+   the spec pull request itself), after the watch (green or out of time) and after a stop with a blocking finding open
+   alike, and print its line. Exit 0: the stop message says the spec passed Approved by rule and `/next` implements
+   it, instead of the sentences on the maintainer's approval below. Exit 5: go on as below after the line. Exit 4, 2,
+   another failure or a denied call: print the line (or `approval.sh failed: <the first line of the tool's answer>`)
+   and go on as for exit 5. Never call it a second time in the run, never wait for the merge yourself, and never set
+   Approved any other way. With the key off make no such call and print nothing new.
+   Show the spec to the maintainer with the `Decisions` and `Left` lines of the result block. Only the
    maintainer sets Approved. Setting Approved on the board is enough when the maintainer is an admin; the label
    `approved` or an approving review of the spec pull request from another login than its author is the fallback
    (**The approval** in the `workflow` skill); then `/next` implements it. If the maintainer asks for changes, revise the spec in

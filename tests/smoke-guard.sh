@@ -452,6 +452,21 @@ run_guard "$tmp/bare" '{"tool_name":"Bash","tool_input":{"command":"gh pr merge 
 [ "$code" = 0 ] || fail "no nightmill.json: expected exit 0, got $code"
 [ -z "$err$out" ] || fail "no nightmill.json: expected no output, got: $err$out"
 
+echo "== iteration 129: with approval.byRule on, the guard refuses every other way to set Approved as before"
+mkdir -p "$tmp/rule/.claude"
+cat > "$tmp/rule/.claude/nightmill.json" <<'JSON'
+{ "github": { "owner": "o", "projectNumber": 7 }, "approval": { "byRule": { "enabled": true, "priorities": ["Low"], "areas": ["docs"] } } }
+JSON
+proj="$tmp/rule"
+: > "$tmp/gh.log"
+B "rule on: item-edit Approved" "$EDIT AID2" 2 "setting Approved on the board."
+B "rule on: item-edit Approved with =" 'gh project item-edit --id I --project-id P --field-id F --single-select-option-id=AID2' 2 "setting Approved on the board."
+B "rule on: item-edit Ready" "$EDIT RID1" 2 "setting Ready on the board."
+B "rule on: graphql Approved" 'gh api graphql -f query='"'"'mutation { updateProjectV2ItemFieldValue(input: {projectId: "P", itemId: "I", fieldId: "F", value: {singleSelectOptionId: "AID2"}}) { clientMutationId } }'"'" 2 "setting Approved on the board."
+B "rule on: item-edit other status" "$EDIT SID3" 0
+B "spec approval by rule" 'bash "/p/scripts/approval.sh" --issue 5 --by-rule' 0
+proj="$tmp/proj"
+
 echo "== the command hooks/hooks.json wires"
 cmd=$(grep '"command":' "$here/hooks/hooks.json" | grep 'guard.sh' | sed 's/^[^:]*: *"//; s/",* *$//; s/\\"/"/g')
 [ -n "$cmd" ] || fail "hooks/hooks.json wires no guard.sh command"

@@ -167,6 +167,8 @@ written below.
      line (exit 4). A refusal is final even when an admin added the label `approved`: the board's status change is the
      stronger record. Steps 1 to 3 run only after exit 3, another failure, a denied or not-run call, or a success
      without the found line; a stop there prints the fallback line first and then its own line.
+     With `approval.byRule` on (**Approved by rule** in the `workflow` skill), the script also finds a story that
+     passed by rule, with its found line, and a refusal may end with ` The rule approval.byRule does not hold: <reason>.`
   1. The label: `gh api repos/<owner>/<repo>/issues/<n>/timeline --paginate --jq '.[] | select((.event == "labeled" or .event == "unlabeled") and .label.name == "approved") | [.event, .actor.login, .created_at] | @tsv'`;
      the last line counts.
   2. When that last line is `labeled`, the role of its actor:

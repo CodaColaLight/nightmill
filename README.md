@@ -19,7 +19,7 @@ Backlog > Ready > Spec > Spec review > Approved > In progress > Review > Done
 | Ready | Acceptance criteria reviewed; an agent may start the spec (or, for a bug, the fix) | **only the maintainer** |
 | Spec | An agent is writing the spec | the agent |
 | Spec review | The spec is merged as a docs PR; waiting for the maintainer | the agent |
-| Approved | The maintainer approved the spec by setting Approved as an admin (see below); **any** worker may implement it | **only the maintainer** |
+| Approved | The maintainer approved the spec by setting Approved as an admin (see below); **any** worker may implement it | **only the maintainer**, or scripts/approval.sh --by-rule when approval.byRule is on and every condition holds (see below) |
 | In progress | Being implemented or fixed | the agent |
 | Review | A PR is open | the agent |
 | Done | Merged or closed | the PR's `Closes #N` |
@@ -68,7 +68,7 @@ not a conversation.
 | `scripts/dashboard.sh` | Read-only: a page in the browser with every slot and its agent (running, stalled), and what waits at Spec review and Approved, rewritten every `dashboardRefreshSeconds`. Changes nothing. |
 | `scripts/room.sh` | Before `/next`, `/spec` and `/fix` start an agent: checks free memory and CPU load, and pauses while the machine has no room. Changes nothing. |
 | `scripts/strays.sh` | Read-only: lists the processes earlier runs left behind in the checkout or a slot, for the room check and `/status`. Stops nothing. |
-| `scripts/approval.sh` | Read-only: who last set the issue's board status to Approved and whether that login is an admin, for /next's approval check. Changes nothing. |
+| `scripts/approval.sh` | Who last set the issue's board status to Approved and whether that login is an admin, for /next's approval check (read only); with --by-rule, applies approval.byRule: sets Approved and comments when every condition holds. |
 | `scripts/control.sh` | One controller pass: measures like the load command and changes the live agent limit (and slot count) only through `slot --capacity`, only in `apply` mode. Stops nothing. |
 | `scripts/drive.sh` | Runs `/nightmill:fix all` and `/nightmill:next <N>` headless in a loop until nothing is Ready or Approved, the time limit is reached or the kill switch is set, then posts one summary. Sets no status. |
 | `scripts/gate.sh` | Checks the pause flag and the limits before a step: exit 0 go, 1 paused, 2 cannot check, 3 a limit is breached, 4 the epic is paused. Changes nothing on GitHub; with `--role` and `--model` it appends the launch's line to the slots' record. |
@@ -353,6 +353,10 @@ as the base branch's requirements are met, with no human review unless the branc
 is done by a reviewer agent, not a person. Auto-merge is withheld for a story trigger, a partial change, a change under
 `verification.manualCheckPaths` whose manual check is not done, an open blocking review finding, or when the
 maintainer asked to review it. A red check is fixed within `review.maxFixRounds`, never forced.
+With `approval.byRule` on in the base branch's config, `/spec` runs `scripts/approval.sh --by-rule` at its stop, which
+sets Approved for a story whose priority and areas are on its lists only when every condition of
+[docs/decisions/0009](docs/decisions/0009-approved-can-be-set-by-a-rule.md) holds, and comments naming each one;
+every other story waits for the maintainer.
 
 ### Who can influence it
 
@@ -373,6 +377,13 @@ maintainer asked to review it. A red check is fixed within `review.maxFixRounds`
   repository made the last change to Approved
   ([#490](https://github.com/CodaColaLight/nightmill/issues/490)), or, when that cannot be read, added the label
   `approved` or approved the spec pull request ([#177](https://github.com/CodaColaLight/nightmill/issues/177)).
+- **Anyone who can edit an issue's priority or area, with approval.byRule on**: anyone who can change an issue's
+  labels (the Triage role or more) or its board fields (Write on the board) can make the spec of a story the
+  maintainer set Ready pass Approved without the maintainer reading it, by putting its priority and areas on the
+  lists before `/spec` stops or `/next` re-checks, and can make a story wait by taking them off. They cannot set
+  Ready, edit the spec pull request after it merged unseen (its author and last editor are checked), or pass a story
+  whose body changed after the spec comment, whose last review left a blocking finding, whose checks were not green,
+  or whose spec names a story trigger ([docs/decisions/0009](docs/decisions/0009-approved-can-be-set-by-a-rule.md)).
 - **The files in the repository**: specs, decisions, `CLAUDE.md` and `.claude/nightmill.json`, whose
   `worktrees.warmup` and `verification.check` commands run on the machine. A pull request's change to
   `.claude/nightmill.json` no longer governs a run before it merges: the skills and the slot script read the config from
@@ -440,6 +451,7 @@ The guard script's refusals are shown by its smoke test (`tests/smoke-guard.sh`)
 | The guard hook and the other scripts (status, room, control, models, the dashboard and the pane) read the config from the base branch | not enforced yet | none filed |
 | The `worker` agent cannot start subagents or use web or MCP tools | enforced by the `tools:` line of `agents/worker.md`, pinned by `tests/lint.sh`; it keeps Bash and PowerShell, so it can still run any shell command | [#142](https://github.com/CodaColaLight/nightmill/issues/142) |
 | `/next` checks who set Approved | enforced by /next's text and scripts/approval.sh: it reads who last set the status to Approved (the board's status-change event) and refuses anyone but an admin of the repository, and falls back to the label approved or an approving review when that cannot be read; while the agent runs as the maintainer's login it cannot tell the two apart, and the guard's refusal of an agent's status edit to Approved is what stands in the way | [#177](https://github.com/CodaColaLight/nightmill/issues/177), [#490](https://github.com/CodaColaLight/nightmill/issues/490) |
+| Approved by rule | enforced by scripts/approval.sh --by-rule: it sets Approved only when every condition of 0009 holds, and /next re-checks them; the conditions' inputs are records others with Triage or Write can change (Who can influence it) | [#653](https://github.com/CodaColaLight/nightmill/issues/653) |
 | An agent claims an issue before it changes anything | not enforced yet: the skills' text assigns, reads back and refuses; no mechanism refuses a second run, and two runs under one login are told apart only by the status read back | [#176](https://github.com/CodaColaLight/nightmill/issues/176) |
 | The agent runs as its own identity, so a required review and code owners can gate its merges | enforced by the base branch's ruleset (a required review from code owners) where the agent runs as a separate login that is not an admin and the project sets the rule; /init reports the login | [#178](https://github.com/CodaColaLight/nightmill/issues/178), [#162](https://github.com/CodaColaLight/nightmill/issues/162) |
 | An unattended run is bounded by limits and a kill switch | enforced by scripts/gate.* (the pause flag and the limits, before every step of the skills that change anything and of the driver) and by Claude Code (--max-turns, --max-budget-usd on the driver's runs); a launch of a role is checked after it returns | [#165](https://github.com/CodaColaLight/nightmill/issues/165) |
@@ -565,6 +577,7 @@ The schema documents every key; the short version:
 | `review.maxFixRounds` | How many fix rounds a producer gets after a review, and how many check fix rounds a pull request gets after a red check, over every run (default 3) |
 | `review.watchChecksMinutes` | Minutes a skill watches its pull request's checks after enabling auto-merge, per push (default 30) |
 | `review.fastLane` | Which bugs `/fix` fixes in one pass, without the tester and the code review: `priorities` (names from `board.priorities`, default none) and `paths` (files or directories the fix may change, default none); a fix outside `paths`, in a hot file, needing a story trigger or partial goes the long way. Absent: every bug goes the long way |
+| `approval.byRule` | Whether a reviewed, merged spec of a story whose priority and areas are on `priorities` and `areas` passes Approved by rule (`enabled`, default false; both lists default empty); read from the base branch only ([0009](docs/decisions/0009-approved-can-be-set-by-a-rule.md)) |
 | `git` | Base branch, branch prefixes, merge flags (with `--auto`, never `--admin`) |
 | `parallel` | Agent cap, hot files, task pairs to avoid, and for `scripts/load.*` the ceiling of its suggestion (`maxSuggestedAgents`, default 4), the memory one agent needs (`memoryPerAgentGB`, default 8) and the measurement window (`loadWindowSeconds`, default 10); and for the room check before each start (`scripts/room.*`) whether it runs (`roomCheck`, default true), the free memory it needs (`roomMinFreeMB`, default 2000), the highest CPU load (`roomMaxCpuPercent`, default 90), the pause between checks (`roomPauseSeconds`, default 60) and the longest wait (`roomMaxWaitMinutes`, default 30); and for the load controller (`scripts/control.*`, `/nightmill:control`) its mode (`controlMode`: `off` by default, `report`, `apply`), its bounds (`controlMinAgents`, default 1; `controlMaxAgents`, default 4), its cooldown (`controlCooldownMinutes`, default 15) and how often it runs (`controlIntervalMinutes`, default 5); and for `/fix all` the most bugs one run starts (`fixAllMaxBugs`, default 0: no limit) |
 | `worktrees` | Slot root, count, port bases, warm-up commands (bash syntax: both `slot.*` and `new-worktree.*` run each in bash), run hints, and `stalledAfterMinutes` (default 30): the minutes without a report after which a busy slot's agent counts as stalled, and `reportRefreshMinutes` (default 5): the minutes between the refreshes of a busy slot's report time while `slot.sh --run-check` runs the check in it, and `dashboardRefreshSeconds` (default 300): how often `scripts/dashboard.*` rewrites the page in the browser, and `panelRefreshSeconds` (default 15): how often the slots pane beside the chat reads the slots again, and specWarmup (default false): run the warm-up when /spec takes a slot, which it otherwise skips |

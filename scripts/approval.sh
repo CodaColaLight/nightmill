@@ -3,7 +3,7 @@
 # repository? The board route of /next's approval check (nightmill, iteration 101, #490). The rules and the lines are
 # in docs/specs/iteration-101-approval-status-event.md (decisions 2 to 7, rule 3); docs/decisions/0007 records them.
 #
-#   approval.sh --issue <n>
+#   approval.sh --issue <n> [--by-rule]
 #   approval.sh -h | --help    # print the usage line on standard output and exit 0, in any position
 #
 # Run it from inside any checkout of the project. It reads the base branch's .claude/nightmill.json
@@ -23,13 +23,40 @@
 #   3 fall back  The board's status change of #<n> to <A> cannot be used (<reason>); checking the label and the review instead.
 #   4 role       Stopped: the approval of #<n> could not be read: the role of <login> on <o>/<r>: <gh's message>. ...
 #   2 a usage error or a configuration that cannot be read (the message on standard error only).
+#
+# --by-rule (iteration 129, #653; docs/specs/iteration-129-auto-approve-by-rule.md, docs/decisions/0009) applies the
+# rule of approval.byRule. The key is on only when approval.byRule.enabled is the boolean true in the base branch's
+# configuration (scripts/lib/baseconfig.sh); absent, false or any other value is off, and the working tree's file is
+# never read for it (a fallback of baseconfig.sh to the working tree is off too). Off, it makes no gh call. On, it checks
+# the twelve conditions of the spec's decision 3 in order (on, status, story, priority, areas, spec comment, body, once,
+# merged, review, checks, story trigger); the first that fails is named and nothing is changed. When all hold, it sets
+# Approved on the board itself, reads it back and comments on the issue naming each condition (decision 4, rule 2).
+# Its gh calls, each through gh_call (decision 5): api user --jq .login; one api graphql issue query (projectItems:
+# state, lastEditedAt, labels, each project item with its single-select values); api repos/<o>/<r>/issues/<n>/comments
+# --paginate; one api graphql pull request query (pullRequest(: state, mergedAt, base, author, editor, body,
+# autoMergeRequest, the rollup of its last commit); api -H 'Accept: application/vnd.github.raw+json'
+# repos/<o>/<r>/contents/<path>?ref=<base>; project field-list; project item-edit; the issue query again; api
+# repos/<o>/<r>/issues/<n>/comments -f body=<text>. The wait for an auto-merge (condition 9): at most 18 rounds of sleep
+# <pause> (10 s; NIGHTMILL_APPROVAL_PAUSE, a whole number 0 to 60, overrides it) and pr view <pr> --json state, then the
+# pull request query once more. Every answer is read with awk -F'\t'. Its lines, one on standard output, none on
+# standard error:
+#   0 passed     Approved by rule: #<n> was set to <A> on the board by approval.sh; the comment on #<n> names each condition.
+#   5 not passed #<n> waits for the maintainer: <reason> (approval.byRule).
+#   4 stop       Stopped: approval.sh could not apply the rule to #<n>: <what>: <gh's first line>. <state>
+#   2 a usage error or a configuration that cannot be read (standard error only).
+# In the plain mode with the key on (decision 9), before the refused line (1) or the fallback line (3), it re-checks the
+# conditions read-only (status and once left out; a comment "Approved by rule: " of its login after the spec comment
+# instead) and, when they hold, prints exit 0:
+#   0 by rule    Approval of #<n>: set to <A> by rule (approval.byRule, the comment of <t>), and every condition still holds.
+# else the refused line ends with " The rule approval.byRule does not hold: <reason>." and the fallback line is as before.
 set -uo pipefail
-usage_text="usage: approval.sh --issue <n>"
+usage_text="usage: approval.sh --issue <n> [--by-rule]"
 for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
 
 usage() { echo "$usage_text" >&2; exit 2; }
 
 issue=""
+by_rule=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --issue)
@@ -38,6 +65,9 @@ while [ $# -gt 0 ]; do
       [ -z "$issue" ] || usage
       issue=$2
       shift ;;
+    --by-rule)
+      [ -z "$by_rule" ] || usage
+      by_rule=1 ;;
     *) usage ;;
   esac
   shift
@@ -77,16 +107,323 @@ A=$(json_get board.statuses.approved Approved)
 [ -n "$A" ] || A=Approved
 or="$owner/$repo"
 
+# --- iteration 129, decision 1: approval.byRule is on only as the boolean true on the base branch ---
+rule_on=""
+[ -n "$base_cfg_tmp" ] && [ "$(json_kind approval.byRule.enabled)" = boolean ] &&
+  [ "$(json_get approval.byRule.enabled)" = true ] && rule_on=1
+if [ -n "$by_rule" ] && [ -z "$rule_on" ]; then
+  printf '#%s waits for the maintainer: approval.byRule is off (approval.byRule).\n' "$issue"
+  exit 5
+fi
+
 errf=$(mktemp "${TMPDIR:-/tmp}/nightmill-approval.XXXXXX") || cannot "cannot make a temporary file"
 tmpfiles+=("$errf")
 
-fall() {
-  printf "The board's status change of #%s to %s cannot be used (%s); checking the label and the review instead.\n" "$issue" "$A" "$1"
-  exit 3
-}
 # first_err: the first non-empty line gh wrote on standard error ("" when none)
 first_err() {
   LC_ALL=C awk '{ sub(/\r$/, "") } NF { print; exit }' "$errf"
+}
+
+# ======================================================================================================================
+# The rule of approval.byRule (iteration 129, decisions 3 to 9). Read only when the key is on.
+# ======================================================================================================================
+if [ -n "$rule_on" ]; then
+  SR=$(json_text board.statuses.specReview "Spec review")
+  base=$(json_text git.baseBranch main)
+  spec_dir=$(json_text iterations.specDir docs/specs)
+  spec_dir=${spec_dir%/}
+  lb_story=$(json_text labels.story story)
+  lb_bug=$(json_text labels.bug bug)
+  lb_epic=$(json_text labels.epic epic)
+  p_prefix=$(json_text labels.priorityPrefix prio:)
+  a_prefix=$(json_text labels.areaPrefix area:)
+  f_prio=$(json_text board.priorityField Priority)
+  f_area=$(json_text board.areaField Area)
+  lowner=$(printf '%s' "$owner" | tr '[:upper:]' '[:lower:]')
+  pause=${NIGHTMILL_APPROVAL_PAUSE:-10}
+  { [[ "$pause" =~ ^(0|[1-9][0-9]?)$ ]] && [ "$pause" -le 60 ]; } || pause=10
+  # names <path>: the strings of the array at <path>, one per line
+  names() {
+    local i k
+    [ "$(json_kind "$1")" = array ] || return 0
+    k=$(json_len "$1")
+    for ((i = 0; i < k; i++)); do json_get "$1[$i]"; echo; done
+  }
+  # on_list <name> <list>: exit 0 when <name> is not empty and a line of <list>
+  on_list() { [ -n "$1" ] && printf '%s\n' "$2" | N=$1 LC_ALL=C awk '$0 == ENVIRON["N"] { f = 1 } END { exit !f }'; }
+  # known <list> <known>: the lines of <list> that are on <known> (a name not there matches nothing)
+  known() { printf '%s\n' "$1" | K=$2 LC_ALL=C awk 'BEGIN { n = split(ENVIRON["K"], k, "\n"); for (i = 1; i <= n; i++) if (k[i] != "") ok[k[i]] = 1 } ($0 in ok) { print }'; }
+  # joined <list>: the lines joined with ", ", or "empty"
+  joined() { if [ -z "$1" ]; then printf empty; else printf '%s\n' "$1" | LC_ALL=C awk 'NR > 1 { printf ", " } { printf "%s", $0 }'; fi; }
+  if json_has board.priorities; then known_p=$(names board.priorities); else known_p=$'Critical\nHigh\nMedium\nLow'; fi
+  allow_p=$(known "$(names approval.byRule.priorities)" "$known_p")
+  allow_a=$(known "$(names approval.byRule.areas)" "$(names areas)")
+  allow_p_low=$(printf '%s' "$allow_p" | tr '[:upper:]' '[:lower:]')
+  list_p=$(joined "$allow_p")
+  list_a=$(joined "$allow_a")
+
+  t_user=$(mktemp "${TMPDIR:-/tmp}/nightmill-approval.XXXXXX") || cannot "cannot make a temporary file"
+  t_issue=$(mktemp "${TMPDIR:-/tmp}/nightmill-approval.XXXXXX") || cannot "cannot make a temporary file"
+  t_cmt=$(mktemp "${TMPDIR:-/tmp}/nightmill-approval.XXXXXX") || cannot "cannot make a temporary file"
+  t_pr=$(mktemp "${TMPDIR:-/tmp}/nightmill-approval.XXXXXX") || cannot "cannot make a temporary file"
+  t_view=$(mktemp "${TMPDIR:-/tmp}/nightmill-approval.XXXXXX") || cannot "cannot make a temporary file"
+  t_spec=$(mktemp "${TMPDIR:-/tmp}/nightmill-approval.XXXXXX") || cannot "cannot make a temporary file"
+  t_fld=$(mktemp "${TMPDIR:-/tmp}/nightmill-approval.XXXXXX") || cannot "cannot make a temporary file"
+  tmpfiles+=("$t_user" "$t_issue" "$t_cmt" "$t_pr" "$t_view" "$t_spec" "$t_fld")
+
+  # The queries and their filters: every answer is plain tab-separated text, the first line "ok" (the comments: none).
+  issue_q='query($o: String!, $r: String!, $n: Int!) { repository(owner: $o, name: $r) { issue(number: $n) { state lastEditedAt labels(first: 100) { nodes { name } } projectItems(first: 100) { nodes { id project { id number owner { ... on User { login } ... on Organization { login } } } fieldValues(first: 50) { nodes { ... on ProjectV2ItemFieldSingleSelectValue { name field { ... on ProjectV2SingleSelectField { name } } } } } } } } } }'
+  issue_f='.data.repository.issue as $i | if ($i | type) == "object" then "ok", (["state", $i.state] | @tsv), (["edited", ($i.lastEditedAt // "")] | @tsv), ($i.labels.nodes[] | ["label", .name] | @tsv), ($i.projectItems.nodes[] | (.project.owner.login // "") as $po | ((.project.number // "") | tostring) as $pn | (["item", $po, $pn, .id, .project.id] | @tsv), (.fieldValues.nodes[] | select(.name != null and .field.name != null) | ["value", $po, $pn, .field.name, .name] | @tsv)) else "unreadable" end'
+  cmt_f='.[] | [(.user.login // ""), .created_at, ((.body // "") | sub("\\s+$"; ""))] | @tsv'
+  pr_q='query($o: String!, $r: String!, $p: Int!) { repository(owner: $o, name: $r) { pullRequest(number: $p) { state mergedAt baseRefName author { login } editor { login } body autoMergeRequest { enabledAt } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } }'
+  pr_f='.data.repository.pullRequest as $p | if ($p | type) == "object" then "ok", (["state", $p.state] | @tsv), (["merged", ($p.mergedAt // "")] | @tsv), (["base", $p.baseRefName] | @tsv), (["author", ($p.author.login // "")] | @tsv), (["editor", ($p.editor.login // "")] | @tsv), (["auto", ($p.autoMergeRequest.enabledAt // "")] | @tsv), (["rollup", ($p.commits.nodes[0].commit.statusCheckRollup.state // "none")] | @tsv), (($p.body // "") | gsub("\r"; "") | split("\n")[] | ["body", .] | @tsv) else "unreadable" end'
+  fld_f="\"ok\", (.fields[] | select(.name == $(json_quote "$field")) | ([\"field\", .name, .id] | @tsv), (.options[]? | [\"option\", .name, .id] | @tsv))"
+  unread="an answer approval.sh cannot read"
+
+  # row <file> <key>: the second field of the first row <key>; rows: of every such row, one per line
+  row() { K=$2 LC_ALL=C awk -F '\t' '{ sub(/\r$/, "") } $1 == ENVIRON["K"] { print $2; exit }' "$1"; }
+  rows() { K=$2 LC_ALL=C awk -F '\t' '{ sub(/\r$/, "") } $1 == ENVIRON["K"] { print $2 }' "$1"; }
+  # ivalue <field name>: the single-select value of the item of the configured project
+  ivalue() {
+    O=$lowner P=$project F=$1 LC_ALL=C awk -F '\t' '{ sub(/\r$/, "") }
+      $1 == "value" && tolower($2) == ENVIRON["O"] && $3 == ENVIRON["P"] && $4 == ENVIRON["F"] { print $5; exit }' "$t_issue"
+  }
+  # later <a> <b>: exit 0 when the time <a> is later than <b> (ISO 8601, compared as text)
+  later() { A_=$1 B_=$2 LC_ALL=C awk 'BEGIN { exit !(ENVIRON["A_"] "" > ENVIRON["B_"] "") }'; }
+  # gh_read <file> <what> <args...>: run gh into <file>; on a failure R_WHAT and R_MSG are set and it returns 4
+  gh_read() {
+    local out=$1 what=$2
+    shift 2
+    if ! gh_call "$@" > "$out" 2> "$errf"; then
+      R_WHAT=$what; R_MSG=$(first_err); R_MSG=${R_MSG:-gh printed no message}
+      return 4
+    fi
+    return 0
+  }
+  # need_ok <file> <what>: the answer's first line is "ok", else 4
+  need_ok() {
+    [ "$(LC_ALL=C awk '{ sub(/\r$/, "") } NR == 1 { print; exit }' "$1")" = ok ] && return 0
+    R_WHAT=$2; R_MSG=$unread
+    return 4
+  }
+  nope() { R_REASON=$1; return 5; }
+  read_issue() {
+    gh_read "$t_issue" "the issue #$issue" api graphql -f query="$issue_q" -f o="$owner" -f r="$repo" -F n="$issue" --jq "$issue_f" || return
+    need_ok "$t_issue" "the issue #$issue" || return
+    item=$(O=$lowner P=$project LC_ALL=C awk -F '\t' '{ sub(/\r$/, "") }
+      $1 == "item" && tolower($2) == ENVIRON["O"] && $3 == ENVIRON["P"] { print $4 "\t" $5; exit }' "$t_issue")
+    return 0
+  }
+  read_pr() {
+    gh_read "$t_pr" "PR #$spr" api graphql -f query="$pr_q" -f o="$owner" -f r="$repo" -F p="$spr" --jq "$pr_f" || return
+    need_ok "$t_pr" "PR #$spr" || return
+  }
+
+  # rule_eval <set|check>: the conditions of decision 3 (set) or of the re-check of decision 9 (check).
+  # 0 all hold; 5 one does not (R_REASON); 4 a read failed (R_WHAT, R_MSG).
+  rule_eval() {
+    local mode=$1 st l rest a ps k sc rv
+    gh_read "$t_user" "the login approval.sh runs as" api user --jq .login || return
+    me=$(LC_ALL=C awk '{ sub(/\r$/, "") } NF { print; exit }' "$t_user")
+    [ -n "$me" ] || { R_WHAT="the login approval.sh runs as"; R_MSG=$unread; return 4; }
+    read_issue || return
+    # 2. status (set only)
+    if [ "$mode" = set ]; then
+      st=$(ivalue "$field")
+      [ "$st" = "$SR" ] || { nope "its status is ${st:-not set}, not $SR"; return; }
+    fi
+    # 3. story
+    labels=$(rows "$t_issue" label)
+    { [ "$(row "$t_issue" state)" = OPEN ] && on_list "$lb_story" "$labels" && ! on_list "$lb_bug" "$labels" &&
+      ! on_list "$lb_epic" "$labels"; } || { nope "it is not an open story"; return; }
+    # 4. priority: the board field and every priority label
+    prio=$(ivalue "$f_prio")
+    [ -n "$prio" ] || { nope "it has no priority on the board"; return; }
+    on_list "$prio" "$allow_p" || { nope "its priority $prio is not on the list ($list_p)"; return; }
+    while IFS= read -r l; do
+      case "$l" in "$p_prefix"*) ;; *) continue ;; esac
+      on_list "${l#"$p_prefix"}" "$allow_p_low" || { nope "its label $l is not a priority on the list ($list_p)"; return; }
+    done <<EOF
+$labels
+EOF
+    # 5. areas: every area label, and the board field when it is set
+    areas=""
+    while IFS= read -r l; do
+      case "$l" in "$a_prefix"*) ;; *) continue ;; esac
+      rest=${l#"$a_prefix"}
+      on_list "$rest" "$allow_a" || { nope "its area $rest is not on the list ($list_a)"; return; }
+      areas="$areas${areas:+, }$rest"
+    done <<EOF
+$labels
+EOF
+    [ -n "$areas" ] || { nope "it has no area label"; return; }
+    a=$(ivalue "$f_area")
+    [ -z "$a" ] || on_list "$a" "$allow_a" || { nope "its area $a is not on the list ($list_a)"; return; }
+    # 6. the spec comment: the last of the login that starts "Spec: " and holds "Waiting for approval."
+    gh_read "$t_cmt" "the comments of #$issue" api "repos/$owner/$repo/issues/$issue/comments" --paginate --jq "$cmt_f" || return
+    sc=$(ME=$me LC_ALL=C awk -F '\t' '{ sub(/\r$/, ""); sub(/[ \t]+$/, "") }
+      $1 == ENVIRON["ME"] && index($3, "Spec: ") == 1 && index($3, "Waiting for approval.") { t = $2; b = $3 }
+      END { if (t != "") print t "\t" b }' "$t_cmt")
+    [ -n "$sc" ] || { nope "no spec comment of $me is on it"; return; }
+    sct=${sc%%$'\t'*}
+    sb=${sc#*$'\t'}
+    local re='^Spec: ([A-Za-z0-9._/-]+\.md) \(PR #([1-9][0-9]{0,8})\)\. Waiting for approval\.$' okc=""
+    if [[ "$sb" =~ $re ]]; then
+      spath=${BASH_REMATCH[1]}
+      spr=${BASH_REMATCH[2]}
+      okc=1
+      case "$spath" in "$spec_dir"/*) ;; *) okc="" ;; esac
+      case "/$spath/" in */../*) okc="" ;; esac
+    fi
+    [ -n "$okc" ] || { nope "the spec comment of $sct is not exactly \"Spec: <path> (PR #<pr>). Waiting for approval.\""; return; }
+    # 7. body
+    edited=$(row "$t_issue" edited)
+    [ -z "$edited" ] || ! later "$edited" "$sct" || { nope "its body was edited at $edited, after the spec comment of $sct"; return; }
+    # 8. once (set), or the comment of the rule (check)
+    rule_at=$(ME=$me T=$sct LC_ALL=C awk -F '\t' '{ sub(/\r$/, "") }
+      $1 == ENVIRON["ME"] && index($3, "Approved by rule: ") == 1 && ($2 "") > (ENVIRON["T"] "") { t = $2 }
+      END { print t }' "$t_cmt")
+    if [ "$mode" = set ]; then
+      [ -z "$rule_at" ] || { nope "it already passed by rule at $rule_at"; return; }
+    else
+      [ -n "$rule_at" ] || { nope "no comment of $me that starts \"Approved by rule: \" is later than the spec comment of $sct"; return; }
+    fi
+    # 9. merged, with the wait for an auto-merge that is on and green
+    read_pr || return
+    ps=$(row "$t_pr" state)
+    if [ "$ps" = OPEN ] && [ -n "$(row "$t_pr" auto)" ] && [ "$(row "$t_pr" rollup)" = SUCCESS ]; then
+      k=0
+      while [ "$k" -lt 18 ]; do
+        sleep "$pause"
+        k=$((k + 1))
+        gh_read "$t_view" "the state of PR #$spr" pr view "$spr" --repo "$or" --json state --jq .state || return
+        ps=$(LC_ALL=C awk '{ sub(/\r$/, "") } NF { print; exit }' "$t_view")
+        [ "$ps" = OPEN ] || break
+      done
+      if [ "$ps" = OPEN ]; then nope "PR #$spr is still OPEN after $((18 * pause)) s of waiting for its auto-merge"; return; fi
+      if [ "$ps" = MERGED ]; then
+        read_pr || return
+        ps=$(row "$t_pr" state)
+      fi
+    fi
+    [ "$ps" = MERGED ] || { nope "PR #$spr is ${ps:-unknown}, not merged"; return; }
+    pbase=$(row "$t_pr" base)
+    [ "$pbase" = "$base" ] || { nope "PR #$spr was merged into $pbase, not $base"; return; }
+    a=$(row "$t_pr" author)
+    [ "$a" = "$me" ] || { nope "PR #$spr was opened by ${a:-an unknown login}, not $me"; return; }
+    a=$(row "$t_pr" editor)
+    [ -z "$a" ] || [ "$a" = "$me" ] || { nope "the body of PR #$spr was last edited by $a"; return; }
+    merged_at=$(row "$t_pr" merged)
+    # 10. review: one "## Review", in it one reviewer line of the specReviewer role and one findings line
+    rv=$(LC_ALL=C awk -F '\t' '{ sub(/\r$/, "") }
+      $1 == "body" {
+        l = substr($0, 6); sub(/[ \t]+$/, "", l)
+        if (l == "## Review") { nh++; inr = 1; next }
+        if (substr(l, 1, 3) == "## ") { inr = 0; next }
+        if (!inr) next
+        if (l ~ /^- Reviewer: specReviewer role on ./) { nr++; m = substr(l, 34) }
+        if (l ~ /^- Findings still open: [0-9]+ blocking, [0-9]+ advisory$/) {
+          nf++; x = l; sub(/^- Findings still open: /, "", x)
+          b = x; sub(/ .*/, "", b); a = x; sub(/^[0-9]+ blocking, /, "", a); sub(/ advisory$/, "", a)
+        }
+      }
+      END { if (nh == 1 && nr == 1 && nf == 1) print b "\t" a "\t" m }' "$t_pr")
+    [ -n "$rv" ] || { nope "PR #$spr has no Review section of the specReviewer role"; return; }
+    rb=${rv%%$'\t'*}
+    rv=${rv#*$'\t'}
+    radv=${rv%%$'\t'*}
+    rmodel=${rv#*$'\t'}
+    [ "$rb" = 0 ] || { nope "the last review of PR #$spr left $rb blocking findings open"; return; }
+    # 11. checks
+    a=$(row "$t_pr" rollup)
+    [ "$a" = SUCCESS ] || { nope "the checks of PR #$spr are ${a:-none}, not SUCCESS"; return; }
+    # 12. the story trigger line of the spec on the base branch
+    if ! gh_call api -H 'Accept: application/vnd.github.raw+json' "repos/$owner/$repo/contents/$spath?ref=$base" > "$t_spec" 2> "$errf"; then
+      if grep -q '404' "$errf"; then nope "the spec $spath is not on $base"; return; fi
+      R_WHAT="the spec $spath on $base"; R_MSG=$(first_err); R_MSG=${R_MSG:-gh printed no message}
+      return 4
+    fi
+    a=$(N=$issue LC_ALL=C awk '{ sub(/\r$/, "") }
+      $0 == "Status: draft, awaiting approval (#" ENVIRON["N"] ")" { d = 1 }
+      h && !got && NF { first = $0; got = 1 }
+      !h && $0 == "## Story trigger and manual check" { h = 1 }
+      END { print (d ? "draft" : "other") " " ((h && first == "Story trigger: none.") ? "none" : "other") }' "$t_spec")
+    case "$a" in draft*) ;; *) nope "the spec $spath is not the draft of #$issue"; return ;; esac
+    [ "$a" = "draft none" ] || { nope "the spec $spath does not say \"Story trigger: none.\""; return; }
+    return 0
+  }
+fi
+
+# ---------------------------------------------------- --by-rule ----------------------------------------------------
+if [ -n "$by_rule" ]; then
+  nothing="Nothing was changed; the status stays $SR."
+  stop() { printf 'Stopped: approval.sh could not apply the rule to #%s: %s: %s. %s\n' "$issue" "$1" "$2" "$3"; exit 4; }
+  rule_eval set
+  rc=$?
+  case $rc in
+    0) ;;
+    5) printf '#%s waits for the maintainer: %s (approval.byRule).\n' "$issue" "$R_REASON"; exit 5 ;;
+    *) stop "$R_WHAT" "$R_MSG" "$nothing" ;;
+  esac
+  # decision 4: the ids, the edit, the read-back, the comment
+  item_id=${item%%$'\t'*}
+  proj_id=${item#*$'\t'}
+  [ -n "$item" ] && [ -n "$item_id" ] && [ -n "$proj_id" ] || stop "the item of #$issue on project $owner/$project" "not found" "$nothing"
+  gh_read "$t_fld" "the status field $field" project field-list "$project" --owner "$owner" --limit 100 --format json --jq "$fld_f" ||
+    stop "$R_WHAT" "$R_MSG" "$nothing"
+  need_ok "$t_fld" "the status field $field" || stop "$R_WHAT" "$R_MSG" "$nothing"
+  fid=$(F=$field LC_ALL=C awk -F '\t' '{ sub(/\r$/, "") } $1 == "field" && $2 == ENVIRON["F"] { print $3; exit }' "$t_fld")
+  opt() { F=$1 LC_ALL=C awk -F '\t' '{ sub(/\r$/, "") } $1 == "option" && $2 == ENVIRON["F"] { print $3; exit }' "$t_fld"; }
+  oa=$(opt "$A")
+  osr=$(opt "$SR")
+  [ -n "$fid" ] && [ -n "$oa" ] && [ -n "$osr" ] || stop "the status field $field" "it has no options $A and $SR" "$nothing"
+  # set_to <option id>: the item-edit
+  set_to() { gh_call project item-edit --id "$item_id" --project-id "$proj_id" --field-id "$fid" --single-select-option-id "$1" > /dev/null 2> "$errf"; }
+  # back <what> <msg>: set the status back to Spec review and stop
+  back() {
+    if set_to "$osr"; then stop "$1" "$2" "The status was set back to $SR."; fi
+    stop "$1" "$2" "The status is $A without the comment; set it back to $SR on the board."
+  }
+  set_to "$oa" || { m=$(first_err); stop "setting $A" "${m:-gh printed no message}" "$nothing"; }
+  read_issue || back "$R_WHAT" "$R_MSG"
+  st=$(ivalue "$field")
+  [ "$st" = "$A" ] || stop "the status read back" "it is ${st:-not set}, not $A" "$nothing"
+  now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  body="Approved by rule: approval.sh set $A on #$issue at $now; no person approved this spec. The rule is approval.byRule of the configuration on $base.
+- priority: $prio (the list: $list_p)
+- areas: $areas (the list: $list_a)
+- spec comment: $sct; the body of #$issue was not edited after it
+- review: specReviewer role on $rmodel, 0 blocking, $radv advisory (the Review section of PR #$spr)
+- spec pull request: #$spr by $me, merged into $base at $merged_at, checks SUCCESS
+- story trigger: none (the spec $spath says \"Story trigger: none.\")"
+  if ! gh_call api "repos/$owner/$repo/issues/$issue/comments" -f "body=$body" > /dev/null 2> "$errf"; then
+    m=$(first_err)
+    back "the comment on #$issue" "${m:-gh printed no message}"
+  fi
+  printf 'Approved by rule: #%s was set to %s on the board by approval.sh; the comment on #%s names each condition.\n' "$issue" "$A" "$issue"
+  exit 0
+fi
+
+# recheck: with the key on, the read-only re-check of decision 9 before a refused or a fallback line; exit 0 with the
+# found-by-rule line when every condition holds, else rule_why holds the reason
+rule_why=""
+recheck() {
+  [ -n "$rule_on" ] || return 0
+  local rc
+  rule_eval check
+  rc=$?
+  case $rc in
+    0) printf 'Approval of #%s: set to %s by rule (approval.byRule, the comment of %s), and every condition still holds.\n' "$issue" "$A" "$rule_at"
+       exit 0 ;;
+    5) rule_why=$R_REASON ;;
+    *) rule_why="$R_WHAT could not be read: $R_MSG" ;;
+  esac
+}
+
+fall() {
+  recheck
+  printf "The board's status change of #%s to %s cannot be used (%s); checking the label and the review instead.\n" "$issue" "$A" "$1"
+  exit 3
 }
 
 # --- decision 5: the event names no field; only the built-in Status ---
@@ -136,8 +473,9 @@ EOF
 refuse() {
   local who=${login:-an unknown actor}
   [ "$automated" != true ] || who="$who (board automation)"
-  printf 'Stopped: #%s was set to %s on the board by %s at %s, not an admin of %s. Nothing was changed; the status stays %s. An admin of %s sets %s again.\n' \
-    "$issue" "$A" "$who" "$at" "$or" "$A" "$or" "$A"
+  recheck
+  printf 'Stopped: #%s was set to %s on the board by %s at %s, not an admin of %s. Nothing was changed; the status stays %s. An admin of %s sets %s again.%s\n' \
+    "$issue" "$A" "$who" "$at" "$or" "$A" "$or" "$A" "${rule_why:+ The rule approval.byRule does not hold: $rule_why.}"
   exit 1
 }
 

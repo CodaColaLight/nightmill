@@ -197,6 +197,13 @@ refuse_case "ready in lower case" ready Ready --issue 7 --status ready
 refuse_case "Approved with spaces" Approved Ready --issue 7 --status " Approved "
 refuse_case "--keep Ready" Ready Ready --issue 7 --status Spec --keep Ready
 refuse_case "with a slot and a step" Ready Ready --issue 7 --slot 1 --skill next --role implementer --step implement --status Ready
+echo "== iteration 129: with approval.byRule on, step.sh still refuses Approved and Ready before any call"
+set_cfg '"approval": { "byRule": { "enabled": true, "priorities": ["Low"], "areas": ["docs"] } }'
+board Approved
+refuse_case "Approved, rule on" Approved Ready --issue 7 --status Approved
+refuse_case "Ready, rule on" Ready Ready --issue 7 --status Ready
+set_cfg ""
+
 set_cfg '"board": { "statuses": { "ready": "Groomed" } }'
 refuse_case "a configured Ready name" Groomed Groomed --issue 7 --status Groomed
 refuse_case "Ready still, with a configured name" Ready Groomed --issue 7 --status Ready

@@ -21,7 +21,7 @@ finding when one fails:
 3. the spec contradicts no decision and no existing spec (name the one it contradicts);
 4. it has a "Not done" list;
 5. it states whether the change is one of the escalation triggers of your prompt and whether the manual check of the
-   paths in your prompt applies;
+   paths in your prompt applies; a line "Story trigger: none." on a change that is one of those triggers is blocking;
 6. it adds no scope the issue does not ask for: a rule, a flag, a key or a skill the issue never mentions;
 7. its first heading starts `# Iteration <N>:`, it has the line `Status: draft, awaiting approval (#<issue>)`, and it has every heading of the spec template in your prompt (`templates/spec.md` of the plugin) whose comment does not begin `Optional.`, with the template's text and in its order.
 8. when your prompt gives a size limit, the spec has at most that many lines (the number of its last line as Read shows

@@ -65,7 +65,7 @@ Backlog > Ready > Spec > Spec review > Approved > In progress > Review > Done
 | Ready | Acceptance criteria reviewed; an agent may start the spec (or, for a bug, the fix) | **only the maintainer** |
 | Spec | An agent is writing the spec | the agent, the moment it picks the story up |
 | Spec review | The spec is written and merged; waiting for the maintainer | the agent, when the spec PR is open |
-| Approved | The maintainer approved the spec by setting Approved as an admin (**The approval** below); **any** worker may implement it | **only the maintainer** |
+| Approved | The maintainer approved the spec by setting Approved as an admin (**The approval** below); **any** worker may implement it | **only the maintainer**, or scripts/approval.sh --by-rule when approval.byRule is on and every condition holds (**Approved by rule** below) |
 | In progress | Being implemented (stories) or fixed (bugs); a story in several pull requests stays here until its last one opens | the agent, when it starts, and again when board automation moved a story in several pull requests on while an earlier part is open or merged |
 | Review | The PR that closes the issue is open (for a story in several pull requests, its last one) | the agent, when that PR opens |
 | Done | Merged or closed | the PR's `Closes #N`, or the maintainer |
@@ -86,6 +86,17 @@ is an admin of the repository (`gh api repos/<owner>/<repo>/collaborators/<login
 `admin`; `maintainer.name` is a display name and is not used). The board status still picks the story; `/next`
 verifies the record before its claim (**The approval** in step 1 of `/next`) and stops, changing nothing, when no
 admin made it. A story found at In progress, Review or Done is not checked again. Why: `docs/decisions/0006-an-approval-is-recorded-by-an-admin.md`.
+
+**Approved by rule.** With `approval.byRule.enabled` `true` in the base branch's config, `/spec` runs
+`scripts/approval.sh --issue <n> --by-rule` at its stop. The script, never the model, sets Approved only when every
+condition holds: the key is on; the story is open, a story and at Spec review; its board priority and every priority
+label are on `priorities`; it has an area label and every area label and its board area are on `areas`; the last spec
+comment is exact, with no blocking tail, and the body was not edited after it; it has not passed by rule since; the
+spec pull request merged into the base branch, opened and last edited by the script's login, with a `## Review` of the
+specReviewer role at 0 blocking findings and checks `SUCCESS`; and the merged spec is the draft of the issue and says
+`Story trigger: none.`. Then it reads the status back and comments `Approved by rule: ...`, naming each condition.
+`/next` re-checks the conditions for an Approved no admin set. Ready and every other status are never set by it. Why:
+`docs/decisions/0009-approved-can-be-set-by-a-rule.md`.
 
 The board must show the real state at every moment. Set a status the moment the state changes, then
 **read it back** (`gh project item-list`) before telling anyone a status (the skills do both with **The step call** in Parallel work). Never set Ready or Approved.
@@ -128,7 +139,9 @@ it writes the plugin folder as a variable, use the plugin folder of the path tha
 
 ## Hard rules
 
-Never set Ready or Approved. Never add the label `approved` and never submit an approving review. Never close an epic. Never delete files without asking. Never push to
+Never set Ready or Approved. The one exception is scripts/approval.sh --by-rule, which /spec runs at its stop and which
+sets Approved only by the rule of approval.byRule (docs/decisions/0009); never set it another way, never post a comment
+that starts "Approved by rule: ". Never add the label `approved` and never submit an approving review. Never close an epic. Never delete files without asking. Never push to
 the base branch. Never merge a pull request any other way than with `git.mergeFlags` (`/next` step 5's `git merge` of the base into a
 branch already pushed merges no pull request). Part of this is enforced: `/init`'s
 deny rules refuse a merge with `--admin`, deleting an issue, a board or the repository, an API `DELETE`, a force push

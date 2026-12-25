@@ -41,7 +41,7 @@
             "ready": { "type": "string", "default": "Ready", "description": "Option name of Ready: the acceptance criteria are reviewed and an agent may start the spec, or for a bug the fix. Only the maintainer sets it." },
             "spec": { "type": "string", "default": "Spec", "description": "Option name of Spec: an agent is writing the spec." },
             "specReview": { "type": "string", "default": "Spec review", "description": "Option name of Spec review: the spec is written and waits for the maintainer." },
-            "approved": { "type": "string", "default": "Approved", "description": "Option name of Approved: the maintainer approved the spec and any worker may implement it. Only the maintainer sets it." },
+            "approved": { "type": "string", "default": "Approved", "description": "Option name of Approved: the maintainer approved the spec and any worker may implement it. Only the maintainer sets it, or scripts/approval.sh --by-rule under approval.byRule." },
             "inProgress": { "type": "string", "default": "In progress", "description": "Option name of In progress: a story is being implemented or a bug fixed." },
             "review": { "type": "string", "default": "Review", "description": "Option name of Review: the pull request that closes the issue is open." },
             "done": { "type": "string", "default": "Done", "description": "Option name of Done: merged or closed." }
@@ -172,6 +172,31 @@
               "items": { "type": "string" },
               "default": [],
               "description": "Files or directories, relative to the repository root, that a fast-lane fix may change. A directory covers every path under it, a trailing / is ignored, and there are no wildcards. The regression test counts too, so name the test directory. Empty: every fix leaves the fast lane."
+            }
+          }
+        }
+      }
+    },
+    "approval": {
+      "type": "object",
+      "description": "How the Approved gate can be passed.",
+      "properties": {
+        "byRule": {
+          "type": "object",
+          "description": "Which stories' specs pass Approved by a rule scripts/approval.sh --by-rule applies, without the maintainer (docs/decisions/0009). Absent: only the maintainer sets Approved.",
+          "properties": {
+            "enabled": { "type": "boolean", "default": false, "description": "true lets scripts/approval.sh --by-rule set Approved for a story whose spec /spec finished, when every condition of docs/decisions/0009 holds; read from the base branch only. false or absent: only the maintainer sets Approved." },
+            "priorities": {
+              "type": "array",
+              "items": { "type": "string" },
+              "default": [],
+              "description": "Names from board.priorities; a story passes only when its board field and every label of it are on the list. A name not there matches nothing. Empty: no story passes."
+            },
+            "areas": {
+              "type": "array",
+              "items": { "type": "string" },
+              "default": [],
+              "description": "Names from areas; a story passes only when its board field and every label of it are on the list. A name not there matches nothing. Empty: no story passes."
             }
           }
         }
