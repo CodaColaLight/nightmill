@@ -49,6 +49,9 @@ does not enable auto-merge, prints the line and posts it once with `gh pr commen
 comment of the maintainer's login on the pull request starts with `Auto-merge is not enabled:`); the body is not
 rewritten.
 
+With `approval.byRule.enabled` `true` in the base configuration and the story at Spec review, the call of
+`scripts/approval.sh --by-rule` in step 6 is an unfinished step: R1 and R2 run step 6, and with it the call, and do not
+print `spec.every-step-done` before it ran.
 When R1 or R2 finds nothing to do, print `line.sh spec.every-step-done n=<n> pr=<pr> state=<open | merged>`
 and change nothing else: no **The claim** runs and no claim comment is posted. When `<login>` is still an assignee of #<n> (the leftover of an earlier /spec that did not reach step 6), remove it with `gh issue edit <n> --remove-assignee <login>`; a failure prints `line.sh spec.assignment-not-removed issue=<n> login=<login> message=<the first line of gh's message>` When `<login>` is not an assignee, nothing is changed. The run ends there without step 6.
 The assignees are read with `gh issue view <n> --json assignees --jq '[.assignees[].login] | join(",")'`; another login's assignment is never removed.

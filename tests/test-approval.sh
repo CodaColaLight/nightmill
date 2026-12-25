@@ -199,4 +199,55 @@ if [ -f "$D" ]; then
   has "decision 0006" "$d6" 'Status: accepted'
 fi
 
+echo "== iteration 129: approved by rule (#653)"
+# Text pins of contracts only: config keys, files, lines a script or the lint parses. The behaviour is in smoke-approval.sh.
+# shellcheck source=scripts/lib/json.sh
+. scripts/lib/json.sh
+BR=properties.approval.properties.byRule
+if json_load schema/nightmill.schema.json; then
+  [ "$(json_get $BR.properties.enabled.type)" = boolean ] || bad "schema: approval.byRule.enabled is not a boolean"
+  [ "$(json_kind $BR.properties.enabled.default)" = boolean ] && [ "$(json_get $BR.properties.enabled.default)" = false ] || bad "schema: approval.byRule.enabled default is not false"
+  for k in priorities areas; do
+    [ "$(json_get $BR.properties.$k.type)" = array ] || bad "schema: approval.byRule.$k is not an array"
+    [ "$(json_kind $BR.properties.$k.default)" = array ] && [ "$(json_len $BR.properties.$k.default)" = 0 ] || bad "schema: approval.byRule.$k default is not []"
+    [ -n "$(json_get $BR.properties.$k.description)" ] || bad "schema: approval.byRule.$k has no description"
+  done
+  [ -n "$(json_get $BR.properties.enabled.description)" ] || bad "schema: approval.byRule.enabled has no description"
+else
+  bad "schema does not load"
+fi
+if json_load templates/nightmill.example.json; then
+  json_has approval.byRule.enabled || bad "example: approval.byRule.enabled is missing"
+fi
+has "readme row" "$rall" '| `approval.byRule` |'
+has "readme decision" "$rall" 'docs/decisions/0009'
+has "readme issue" "$rall" 'issues/653'
+D9=$(ls docs/decisions/0009-*.md 2> /dev/null | head -1)
+if [ -n "$D9" ]; then
+  d9=$(join "$(cat "$D9")")
+  for t in 'Status: accepted' 'Amends:' 'Story trigger: none.' 'one login' 'approval.byRule' '--by-rule'; do has "decision 0009" "$d9" "$t"; done
+  [ "$(wc -l < "$D9" | tr -d ' ')" -le 40 ] || bad "decision 0009 is longer than 40 lines"
+else
+  bad "docs/decisions/0009-*.md does not exist"
+fi
+for f in docs/decisions/0006-*.md docs/decisions/0007-*.md; do
+  has "$f" "$(join "$(cat "$f")")" 'amended by 0009'
+done
+has "workflow row" "$srow" '**only the maintainer**'
+has "workflow row by rule" "$srow" '--by-rule'
+has "workflow hard rule" "$wall" 'Approved by rule: '
+has "workflow 0009" "$wall" 'docs/decisions/0009'
+has "spec step 6 call" "$sstep6" 'approval.sh" --issue <n> --by-rule'
+has "spec step 6 key" "$sstep6" 'approval.byRule.enabled'
+has "next approval" "$napproval" 'The rule approval.byRule does not hold: '
+has "spec template" "$(join "$(cat templates/spec.md)")" 'Story trigger: none.'
+has "spec reviewer" "$(join "$(cat agents/spec-reviewer.md)")" 'Story trigger: none.'
+if [ -f "$AP" ]; then
+  at=$(join "$(cat "$AP")")
+  has "approval.sh usage" "$at" 'usage: approval.sh --issue <n> [--by-rule]'
+  for t in 'api user' 'projectItems' '/comments' 'pullRequest(' 'application/vnd.github.raw+json' 'field-list' 'item-edit'; do
+    has "approval.sh calls" "$at" "$t"
+  done
+fi
+
 if [ "$fail" = 0 ]; then echo OK; else exit 1; fi

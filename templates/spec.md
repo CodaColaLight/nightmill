@@ -7,7 +7,7 @@ Status: draft, awaiting approval (#<issue>)
 
 ## Story trigger and manual check
 
-<!-- Is the change one of escalation.storyTriggers (name it, or say none is)? Does the manual check of verification.manualCheckPaths apply (which path changes)? Which shells, which smoke steps? -->
+<!-- Start with "Story trigger: none." or "Story trigger: <the trigger, as configured>." Is the change one of escalation.storyTriggers (name it, or say none is)? Does the manual check of verification.manualCheckPaths apply (which path changes)? Which shells, which smoke steps? -->
 
 ## Facts this rests on
 
