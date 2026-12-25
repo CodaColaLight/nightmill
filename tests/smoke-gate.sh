@@ -71,6 +71,9 @@ snap() { { git -C "$main" status --porcelain; git -C "$main" for-each-ref; git -
 gate() {
   local before after
   before=$(snap); : > "$GH_LOG"
+  # iteration 130 (#446): the gate keeps its epic answer for a while; the cases before "the epic cache" change the
+  # fake answer between calls at one clock, so each call starts without a kept answer unless KEEP_CACHE is set
+  [ -n "${KEEP_CACHE:-}" ] || rm -rf "$c/wt/.slots/cache"
   (cd "$main" && PATH="$tmp/bin:$PATH" bash "$G" "$@") > "$c/out.txt" 2> "$c/err.txt"
   code=$?
   out=$(cat "$c/out.txt"); err=$(cat "$c/err.txt"); all="$out"$'\n'"$err"
@@ -616,6 +619,156 @@ rl_want "no rate_limit answer" "GitHub rate limit exceeded (the reset time could
 [ "$code" = 2 ] || fail "plain failure: exit $code"
 grep -q 'could not be read: fake gh: boom' "$c/err.txt" || fail "plain failure: the reason changed: $(cat "$c/err.txt")"
 ! grep -q rate_limit "$GH_LOG" || fail "plain failure: api rate_limit was called"
+
+echo "== the epic cache (iteration 130, #446)"
+KEEP_CACHE=1
+CF="$c/wt/.slots/cache/epic-of-7.tsv"
+at_s() { echo $((T0 + $1)) > "$NIGHTMILL_CLOCK_FILE"; }
+ncalls() { wc -l < "$GH_LOG" | tr -d ' '; }
+cache_reset() { rm -rf "$c/wt/.slots/cache"; reset_ledger; set_cfg ""; epic epic-none.json; }
+cache_reset
+at_s 60
+gate --issue 7; want_code 0 "cache: first call"
+[ "$(ncalls)" = 1 ] || fail "cache: the first call made $(ncalls) calls, 1 expected"
+last_lines "cache: first call" "gate: go"
+[ -f "$CF" ] || fail "cache: no file $CF after a read"
+[ "$(cat "$CF")" = "$(printf '%s\t%s\t%s' $((T0 + 60)) "" 0)" ] || fail "cache: the file holds [$(cat "$CF" | od -c | head -3 | tr '\n' ' ')]"
+[ "$(wc -l < "$CF" | tr -d ' ')" = 1 ] || fail "cache: the file is not one line"
+at_s 359
+gate --issue 7; want_code 0 "cache: inside the window"
+[ "$(ncalls)" = 0 ] || fail "cache: a call inside the window asked GitHub ($(ncalls) calls)"
+last_lines "cache: inside the window" "gate: go"
+at_s 360
+gate --issue 7; want_code 0 "cache: at the window"
+[ "$(ncalls)" = 1 ] || fail "cache: a call at the window's end made $(ncalls) calls, 1 expected"
+[ "$(cut -f1 "$CF")" = $((T0 + 360)) ] || fail "cache: the file was not renewed: $(cat "$CF")"
+
+echo "== the epic cache: a pause set on GitHub stops a run within the window"
+cache_reset
+at_s 60
+gate --issue 7; want_code 0 "pause: before"
+epic epic-paused.json
+at_s 359
+gate --issue 7; want_code 0 "pause: inside the window (the old answer)"
+[ "$(ncalls)" = 0 ] || fail "pause: asked inside the window"
+at_s 360
+gate --issue 7; want_code 4 "pause: at the window's end"
+has "$all" "gate: paused: epic #5 has the label paused" "pause: at the window's end"
+[ "$(ncalls)" = 1 ] || fail "pause: no new question at the window's end"
+
+echo "== the epic cache: a paused answer is kept too"
+cache_reset
+epic epic-paused.json
+at_s 60
+gate --issue 7; want_code 4 "paused kept: first"
+[ "$(cat "$CF")" = "$(printf '%s\t5\t1' $((T0 + 60)))" ] || fail "paused kept: the file holds [$(cat "$CF")]"
+epic epic-open.json
+at_s 70
+gate --issue 7; want_code 4 "paused kept: second"
+has "$all" "gate: paused: epic #5 has the label paused" "paused kept: second"
+[ "$(ncalls)" = 0 ] || fail "paused kept: asked again inside the window"
+
+echo "== the epic cache: one file per issue"
+cache_reset
+at_s 60
+gate --issue 7; want_code 0 "per issue: 7"
+gate --issue 8; want_code 0 "per issue: 8"
+[ "$(ncalls)" = 1 ] || fail "per issue: #8 did not ask GitHub"
+[ -f "$c/wt/.slots/cache/epic-of-8.tsv" ] || fail "per issue: no file for #8"
+gate --issue 7; want_code 0 "per issue: 7 again"
+[ "$(ncalls)" = 0 ] || fail "per issue: #7 asked again"
+others=$(find "$c/wt/.slots" -type f ! -path "$c/wt/.slots/cache/epic-of-7.tsv" ! -path "$c/wt/.slots/cache/epic-of-8.tsv" ! -path "$L" | wc -l | tr -d ' ')
+[ "$others" = 0 ] || fail "per issue: another file under .slots: $(find "$c/wt/.slots" -type f | tr '\n' ' ')"
+ledger_after=$(cksum < "$L"); [ "$ledger_after" = "$(cksum < "$fx/ledger.tsv")" ] || fail "per issue: the ledger changed"
+
+echo "== the epic cache: a window of 0 and a window set"
+set_cfg '"limits": { "epicCacheSeconds": 0 }'
+rm -rf "$c/wt/.slots/cache"
+at_s 60
+gate --issue 7; want_code 0 "window 0: first"
+gate --issue 7; want_code 0 "window 0: second"
+[ "$(ncalls)" = 1 ] || fail "window 0: the second call made $(ncalls) calls, 1 expected"
+[ ! -e "$c/wt/.slots/cache" ] || fail "window 0: a file was written: $(find "$c/wt/.slots/cache" | tr '\n' ' ')"
+set_cfg '"limits": { "epicCacheSeconds": 10 }'
+gate --issue 7; want_code 0 "window 10: first"
+at_s 69
+gate --issue 7; want_code 0 "window 10: inside"
+[ "$(ncalls)" = 0 ] || fail "window 10: asked inside the window"
+at_s 70
+gate --issue 7; want_code 0 "window 10: at the end"
+[ "$(ncalls)" = 1 ] || fail "window 10: did not ask at the end of the window"
+set_cfg '"limits": { "epicCacheSeconds": 3600 }'
+rm -rf "$c/wt/.slots/cache"
+at_s 60
+gate --issue 7; want_code 0 "window 3600: first"
+at_s 3659
+gate --issue 7; want_code 0 "window 3600: inside"
+[ "$(ncalls)" = 0 ] || fail "window 3600: asked inside the window"
+set_cfg ""
+
+echo "== the epic cache: bad values"
+bad_c() { # bad_c <value as written in the config> <value as shown>
+  set_cfg "\"limits\": { \"epicCacheSeconds\": $1 }"
+  gate --issue 7
+  want_code 2 "bad epicCacheSeconds ($1)"
+  has "$all" "gate: cannot check: limits.epicCacheSeconds must be a whole number from 0 to 3600, got $2" "bad epicCacheSeconds ($1)"
+  [ "$(ncalls)" = 0 ] || fail "bad epicCacheSeconds ($1): gh was called"
+}
+bad_c -1 -1
+bad_c 3601 3601
+bad_c 2.5 2.5
+bad_c '"300"' '"300"'
+bad_c null null
+bad_c true true
+set_cfg ""
+
+echo "== the epic cache: only a successful read is kept"
+cache_reset
+at_s 60
+GH_FAIL=1; export GH_FAIL
+gate --issue 7; want_code 2 "failed read"
+unset GH_FAIL
+[ ! -e "$CF" ] || fail "failed read: a file was written"
+gate --issue 7; want_code 0 "after a failed read"
+[ "$(ncalls)" = 1 ] || fail "after a failed read: no new question"
+rm -rf "$c/wt/.slots/cache"
+rl_gate ""
+[ "$code" = 2 ] || fail "rate-limited read: exit $code"
+[ ! -e "$CF" ] || fail "rate-limited read: a file was written"
+gate --issue 7; want_code 0 "after a rate-limited read"
+[ "$(ncalls)" = 1 ] || fail "after a rate-limited read: no new question"
+
+echo "== the epic cache: an answer past its window is not used while GitHub rate-limits"
+at_s 400
+rl_gate ""
+[ "$code" = 2 ] || fail "stale answer, rate-limited: exit $code (an old answer was used)"
+
+echo "== the epic cache: a bad file is ignored"
+cache_reset
+at_s 60
+mkdir -p "$c/wt/.slots/cache"
+for bad_line in 'garbage' "$(printf '%s\t\t2' $((T0 + 50)))" "$(printf '%s\tx\t0' $((T0 + 50)))" "$(printf '%s\t\t0\textra' $((T0 + 50)))" "$(printf '%s\t\t0' $((T0 + 500)))"; do
+  printf '%s\n' "$bad_line" > "$CF"
+  gate --issue 7; want_code 0 "bad file [$bad_line]"
+  [ "$(ncalls)" = 1 ] || fail "bad file [$bad_line]: not asked again"
+done
+rm -f "$CF"; mkdir "$CF"
+gate --issue 7; want_code 0 "directory in place of the file"
+[ "$(ncalls)" = 1 ] || fail "directory in place of the file: not asked again"
+rm -rf "$CF"
+
+echo "== the epic cache: without the folder .slots GitHub is asked every time"
+cache_reset
+mv "$c/wt/.slots" "$c/wt/.slots.off"
+at_s 60
+gate --issue 7; want_code 0 "no .slots: first"
+gate --issue 7; want_code 0 "no .slots: second"
+[ "$(ncalls)" = 1 ] || fail "no .slots: the second call made $(ncalls) calls, 1 expected"
+[ ! -e "$c/wt/.slots" ] || fail "no .slots: the gate made the folder"
+mv "$c/wt/.slots.off" "$c/wt/.slots"
+unset KEEP_CACHE
+at_s 60
+echo $((T0 + 60)) > "$NIGHTMILL_CLOCK_FILE"
 
 echo "== usage"
 gate --turns 3; want_code 2 "turns without role"

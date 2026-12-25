@@ -175,6 +175,8 @@ USAGE='usage: watch-checks.sh --pr <pr> --issue <n> --skill <spec|next|fix> [--s
 # gh log, the fake's counters and its notes start empty
 run() {
   : > "$GH_LOG"
+  # the gate keeps its epic answer for a while (iteration 130, #446); every run here starts without a kept answer
+  rm -rf "$c/wt/.slots/cache"
   rm -f "$FAKE_DIR/verdicts" "$FAKE_DIR/watches" "$FAKE_DIR/order-done" "$FAKE_OUT/watch-seconds" "$FAKE_OUT/reported-seen" \
     "$FAKE_OUT/marker-first" "$FAKE_OUT/ps-count" "$FAKE_OUT/order"
   echo "$CLK" > "$CLOCK"

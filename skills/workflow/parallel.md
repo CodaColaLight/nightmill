@@ -53,8 +53,9 @@
 **The pause and the limits** (#165). The pause flag and the limits of every run are checked by the gate,
 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh" [--issue <n> | --started <seconds>] [--slot <s>] [--role <role> [--turns <t>] [--model <model> [--tokens <n>] [--ms <d>]]]`
 (`scripts/gate.sh`). It reads `limits` only from the base branch's configuration (a branch cannot
-unpause or raise the limits of its own run), the label `paused` on the issue's epic, and the driver's run lines in the slots'
-record; it changes nothing on GitHub and writes only the launch's line in the slots' record (#534). `/next`, `/fix`, `/spec`, `/check`, `/story`, `/nightmill:bug`, `/nightmill:triage`, `/control` and `/retro` run it before every
+unpause or raise the limits of its own run), the label `paused` on the issue's epic (an
+answer at most `limits.epicCacheSeconds` old, kept in `<root>/.slots/cache/`), and the driver's run lines in the slots'
+record; it changes nothing on GitHub and writes only the launch's line in the slots' record (#534) and that answer (#446). `/next`, `/fix`, `/spec`, `/check`, `/story`, `/nightmill:bug`, `/nightmill:triage`, `/control` and `/retro` run it before every
 step, that is exactly:
 
 1. at the start of the run, before the first change (before the picking line), without `--issue`;
