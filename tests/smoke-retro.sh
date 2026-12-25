@@ -4,7 +4,7 @@
 # The fake gh sources tests/fake-gh.sh, logs every call and answers `pr list` from a listing the test writes; the
 # ledger is <worktrees.root>/.slots/ledger.tsv; the clock is NIGHTMILL_CLOCK_FILE. Needs bash and awk, no jq, no
 # network. Cases (named as the spec names them): due by count, not due, due by CI time, turned off, union of sources,
-# record, plus --ci, the usage errors and the failures of --due. Part 2 (--file): stop words agree, not concrete, not in
+# record, plus --ci (and --ci busy time), the usage errors and the failures of --due. Part 2 (--file): stop words agree, not concrete, not in
 # the form, duplicate, nothing new, files, the statuses read back, a failing create, the pause and the kill switch.
 set -uo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -482,6 +482,18 @@ ci: median 12m00s of 3 code pull requests"
 $(cat "$c/out.txt")
 want
 $want_ci"
+# --ci busy time: an idle gap between check runs counts zero, a check that did not run is not named
+reset_ledger
+cp "$FIX/ci-idle-gap.json" "$GH_PRS"
+retro_line 2026-11-30T00:00:00Z ci
+run_retro --ci
+[ "$code" = 0 ] || fail "--ci busy time: exit $code: $(cat "$c/err.txt")"
+want_busy="ci: #110 feat/110-idle-gap merged 2026-11-12T06:00:00Z: 13m00s (tests 10m00s, lint 2m00s, build 2m00s, validate 20s)
+ci: median 13m00s of 1 code pull requests"
+[ "$(cat "$c/out.txt")" = "$want_busy" ] || fail "--ci busy time: the output is
+$(cat "$c/out.txt")
+want
+$want_busy"
 new_prs; addpr 105 feat/105-no-checks 2026-11-12T05:00:00Z - -; publish_prs
 run_retro --ci
 want "--ci without data" 0 "ci: no code pull request with a CI time"

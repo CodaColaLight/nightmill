@@ -9,6 +9,18 @@
 #                                within GH_SECONDS is ended (TERM, then KILL 2 s later); gh_call then writes
 #                                'no answer from gh <arg1> <arg2> within <N> s (github.ghTimeoutSeconds)' on standard
 #                                error and returns 124. Otherwise it returns gh's own exit code and writes nothing.
+#   gh_rate_limited FILE         exit 0 when FILE (the standard error of a failed call) holds, ignoring case,
+#                                'rate limit' and 'exceeded', or 'HTTP 429': GitHub's texts of a primary and of a
+#                                secondary limit (iteration 130, #446, decision 1). No call, no output. A timeout's
+#                                'no answer from ...' never matches.
+#   gh_rate_line NOW             NOW: seconds since 1970. Makes exactly one gh_call api rate_limit and sets
+#                                GH_RATE_RESET (seconds since 1970) and GH_RATE_TEXT, 'GitHub rate limit exceeded
+#                                (<kind>); it resets at <YYYY-MM-DDTHH:MM:SSZ>, in <m> min'; writes nothing. The kind is
+#                                the GraphQL limit (resources.graphql.remaining 0, its reset), else the REST limit
+#                                (resources.core.remaining 0, its reset), else a secondary limit (now + 60 s); a failed
+#                                call or unusable numbers give now + 60 s, and so does a reset not later than NOW
+#                                (decision 2). Needs lib/ledger.sh (ledger_stamp) sourced first; json.awk is found
+#                                beside this file. Never repeats a call.
 #
 # Pure bash: a background watchdog (sleep and kill), no timeout command, the same on Linux, macOS and Git Bash. The
 # marker of a timeout is the watchdog's exit code (1); no file is written. The watchdog sleeps in steps of 1 s (and
@@ -63,4 +75,45 @@ gh_call() {
     fi
     exit "$rc"
   )
+}
+
+GH_LIB_DIR=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+
+gh_rate_limited() {
+  [ -f "${1:-}" ] || return 1
+  if grep -qi 'HTTP 429' "$1" 2>/dev/null; then return 0; fi
+  LC_ALL=C awk '{ l = tolower($0) } index(l, "rate limit") && index(l, "exceeded") { f = 1 } END { exit f ? 0 : 1 }' "$1" 2>/dev/null
+}
+
+_gh_whole() { [[ "${1:-}" =~ ^[0-9]{1,12}$ ]]; }
+
+gh_rate_line() {
+  local now=$1 f vals="" gr="" gt="" cr="" ct="" kind reset m
+  f=$(mktemp "${TMPDIR:-/tmp}/nightmill-rate.XXXXXX" 2>/dev/null) || f=""
+  if [ -n "$f" ] && gh_call api rate_limit > "$f" 2> /dev/null; then
+    vals=$(JSON_MODE=flat JSON_FILE="$f" LC_ALL=C awk -f "$GH_LIB_DIR/json.awk" 2>/dev/null | LC_ALL=C awk -F '\t' '
+      $1 == "resources.graphql.remaining" { gr = $3 } $1 == "resources.graphql.reset" { gt = $3 }
+      $1 == "resources.core.remaining" { cr = $3 } $1 == "resources.core.reset" { ct = $3 }
+      END { printf "%s %s %s %s", (gr == "" ? "-" : gr), (gt == "" ? "-" : gt), (cr == "" ? "-" : cr), (ct == "" ? "-" : ct) }') || vals=""
+  fi
+  [ -z "$f" ] || rm -f "$f"
+  read -r gr gt cr ct <<< "$vals" || true
+  kind="the reset time could not be read; 60 s assumed"; reset=""
+  if _gh_whole "$gr" && _gh_whole "$cr"; then
+    if [ "$((10#$gr))" = 0 ]; then
+      if _gh_whole "$gt"; then kind="the GraphQL limit"; reset=$((10#$gt)); fi
+    elif [ "$((10#$cr))" = 0 ]; then
+      if _gh_whole "$ct"; then kind="the REST limit"; reset=$((10#$ct)); fi
+    else
+      kind="a secondary limit; GitHub names no time, 60 s assumed"
+    fi
+  fi
+  if [ -z "$reset" ] || [ "$reset" -le "$now" ]; then reset=$((now + 60)); fi
+  m=$(( (reset - now + 59) / 60 )); [ "$m" -ge 1 ] || m=1
+  # GH_RATE_RESET and GH_RATE_TEXT are the function's output, read by its callers
+  # shellcheck disable=SC2034
+  GH_RATE_RESET=$reset
+  # shellcheck disable=SC2034
+  GH_RATE_TEXT="GitHub rate limit exceeded ($kind); it resets at $(ledger_stamp "$reset"), in $m min"
+  return 0
 }

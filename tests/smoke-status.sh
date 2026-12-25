@@ -49,6 +49,15 @@ cat > "$tmp/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 . "$FAKE_GH_LIB"; fake_gh_log "$@"
 if [ -n "${GH_FAIL:-}" ]; then echo "HTTP 401: bad credentials" >&2; exit 1; fi
+# iteration 130 (#446): GH_RATE=<first words> makes the first call that starts with them answer with a rate-limit
+# message (once; the marker file is GH_LOG.rated); GH_RATE_FIX=<file> is the answer of api rate_limit, else it fails
+if [ -n "${GH_RATE:-}" ] && [ ! -e "$GH_LOG.rated" ]; then
+  case "$*" in "$GH_RATE"*) : > "$GH_LOG.rated"; echo "GraphQL: API rate limit already exceeded for user ID 1." >&2; exit 1 ;; esac
+fi
+if [ "$1 $2" = "api rate_limit" ]; then
+  if [ -n "${GH_RATE_FIX:-}" ]; then cat "$GH_RATE_FIX"; exit 0; fi
+  echo "HTTP 500: boom" >&2; exit 1
+fi
 # iteration 100 (#387): GH_FAIL_MERGED fails only the merged listing of retro.sh
 case "$*" in *"--state merged"*) if [ -n "${GH_FAIL_MERGED:-}" ]; then echo "HTTP 401: bad credentials" >&2; exit 1; fi ;; esac
 case "$1 $2" in
@@ -761,6 +770,65 @@ run_in "$tmp/work" retro
 [ "$(retro_line_of)" = "retro: not checked: retro.afterStories must be a whole number from 0 to 1000, got -1" ] || fail "retro bad value: [$(retro_line_of)]"
 cp "$tmp/with-slots.json" "$tmp/work/.claude/nightmill.json"
 rm -rf "$tmp/wt/slot-3"
+
+echo "== rate limit (iteration 130, #446)"
+cp "$tmp/with-slots.json" "$tmp/work/.claude/nightmill.json"
+markers a
+rl_json() { # rl_json <file> <graphql remaining> <graphql reset> <core remaining>
+  printf '{"resources":{"core":{"limit":5000,"remaining":%s,"reset":%s,"used":1},"graphql":{"limit":5000,"remaining":%s,"reset":%s,"used":1}}}\n' "$4" "$3" "$2" "$3" > "$1"
+}
+rl_run() { # rl_run <form> <GH_RATE> <fix file or empty>: out.txt, err.txt, $code, the first two words of every call in rl.calls
+  local form=$1 rate=$2 fix=$3 args=()
+  case "$form" in text) ;; *) args=("--$form") ;; esac
+  base_sync "$tmp/work"
+  rm -f "$tmp/gh.log" "$tmp/gh.log.rated"; : > "$tmp/gh.log"
+  set +e
+  (cd "$tmp/work" && PATH="$tmp/bin:$PATH" GH_FIX="$FIX/a" GH_LOG="$tmp/gh.log" GH_RATE="$rate" GH_RATE_FIX="$fix" NIGHTMILL_NOW=$NOW bash "$S" ${args[@]+"${args[@]}"}) > "$tmp/out.txt" 2> "$tmp/err.txt"
+  code=$?
+  set -e
+  # "project view" is left out: part 2 of the story drops that call, and this section is about what comes after a limit
+  awk '{ print $1, $2 }' "$tmp/gh.log" | grep -v '^project view$' > "$tmp/rl.calls" || true
+}
+rl_want() { # rl_want <case> <stderr line> <calls...>
+  local what=$1 line=$2 calls
+  shift 2
+  [ "$code" = 2 ] || fail "$what: exit $code, 2 expected: $(cat "$tmp/err.txt")"
+  [ ! -s "$tmp/out.txt" ] || fail "$what: standard output is not empty: $(cat "$tmp/out.txt")"
+  [ "$(cat "$tmp/err.txt")" = "$line" ] || fail "$what: standard error is [$(cat "$tmp/err.txt")], [$line] expected"
+  calls=$(printf '%s\n' "$@")
+  [ "$(cat "$tmp/rl.calls")" = "$calls" ] || fail "$what: the calls are [$(tr '\n' ';' < "$tmp/rl.calls")], [$(printf '%s;' "$@")] expected"
+}
+for form in porcelain json text; do
+  rl_json "$tmp/rl.json" 0 1793880720 4000
+  rl_run "$form" 'api graphql' "$tmp/rl.json"
+  rl_want "graphql limit ($form)" "status.sh: gh api graphql: GitHub rate limit exceeded (the GraphQL limit); it resets at 2026-11-05T12:12:00Z, in 12 min" \
+    "project item-list" "pr list" "api graphql" "api rate_limit"
+  rl_json "$tmp/rl.json" 4000 1793880720 4000
+  rl_run "$form" 'project item-list' "$tmp/rl.json"
+  rl_want "secondary limit ($form)" "status.sh: gh project item-list: GitHub rate limit exceeded (a secondary limit; GitHub names no time, 60 s assumed); it resets at 2026-11-05T12:01:00Z, in 1 min" \
+    "project item-list" "api rate_limit"
+  rl_json "$tmp/rl.json" 4000 1793880180 0
+  rl_run "$form" 'pr list' "$tmp/rl.json"
+  rl_want "rest limit ($form)" "status.sh: gh pr list: GitHub rate limit exceeded (the REST limit); it resets at 2026-11-05T12:03:00Z, in 3 min" \
+    "project item-list" "pr list" "api rate_limit"
+  rl_run "$form" 'project item-list' ""
+  rl_want "no rate_limit answer ($form)" "status.sh: gh project item-list: GitHub rate limit exceeded (the reset time could not be read; 60 s assumed); it resets at 2026-11-05T12:01:00Z, in 1 min" \
+    "project item-list" "api rate_limit"
+  rl_json "$tmp/rl.json" 0 1793879000 4000
+  rl_run "$form" 'project item-list' "$tmp/rl.json"
+  rl_want "reset before now ($form)" "status.sh: gh project item-list: GitHub rate limit exceeded (the GraphQL limit); it resets at 2026-11-05T12:01:00Z, in 1 min" \
+    "project item-list" "api rate_limit"
+  # a failure that is not a limit keeps today's line and asks nothing more
+  pargs=(); case "$form" in text) ;; *) pargs=("--$form") ;; esac
+  base_sync "$tmp/work"; : > "$tmp/gh.log"
+  set +e
+  (cd "$tmp/work" && PATH="$tmp/bin:$PATH" GH_FIX="$FIX/a" GH_LOG="$tmp/gh.log" GH_FAIL=1 NIGHTMILL_NOW=$NOW bash "$S" ${pargs[@]+"${pargs[@]}"}) > "$tmp/out.txt" 2> "$tmp/err.txt"
+  code=$?
+  set -e
+  [ "$code" = 2 ] || fail "plain failure ($form): exit $code"
+  grep -q '^status.sh: gh project item-list failed: HTTP 401' "$tmp/err.txt" || fail "plain failure ($form): today's line is gone: $(cat "$tmp/err.txt")"
+  ! grep -q 'rate_limit' "$tmp/gh.log" || fail "plain failure ($form): api rate_limit was called"
+done
 
 echo "== the lint notices a status script that changes the board"
 # Only the section runs (--status-wired), on a copy that holds only what it reads (#631). On a failure of the
