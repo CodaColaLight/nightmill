@@ -111,8 +111,8 @@ function load_ages(f,   line, r, p, idx, rest, i, num) {
   while ((getline line < f) > 0) {
     splitrec(line, r)
     p = r[1]
-    if (match(p, /^data\.node\.items\.nodes\[[0-9]+\]/)) {
-      idx = substr(p, 23, RLENGTH - 23) + 0
+    if (match(p, /^data\.repositoryOwner\.projectV2\.items\.nodes\[[0-9]+\]/)) {
+      idx = substr(p, 44, RLENGTH - 44) + 0
       rest = substr(p, RLENGTH + 1)
       if (idx + 1 > nodes) nodes = idx + 1
       if (rest == ".content.number") pnumOf[idx] = r[3]

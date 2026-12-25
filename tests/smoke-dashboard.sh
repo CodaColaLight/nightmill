@@ -46,6 +46,15 @@ cat > "$tmp/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 echo "$*" >> "$GH_LOG"
 if [ -n "${GH_FAIL:-}" ]; then echo "HTTP 401: bad credentials" >&2; exit 1; fi
+# iteration 130 (#446): GH_RATE=<first words> makes the first call that starts with them answer with a rate-limit
+# message (once; the marker file is GH_LOG.rated); GH_RATE_FIX=<file> is the answer of api rate_limit, else it fails
+if [ -n "${GH_RATE:-}" ] && [ ! -e "$GH_LOG.rated" ]; then
+  case "$*" in "$GH_RATE"*) : > "$GH_LOG.rated"; echo "GraphQL: API rate limit already exceeded for user ID 1." >&2; exit 1 ;; esac
+fi
+if [ "$1 $2" = "api rate_limit" ]; then
+  if [ -n "${GH_RATE_FIX:-}" ]; then cat "$GH_RATE_FIX"; exit 0; fi
+  echo "HTTP 500: boom" >&2; exit 1
+fi
 case "$1 $2" in
   "project item-list") cat "$GH_FIX/items.json" ;;
   "project view") echo '{"id": "PVT_test", "number": 1}' ;;
@@ -163,8 +172,8 @@ hasnot "$(printf 'C:\\\temp')" "title"
 echo "== self-contained and read-only"
 run_d "$tmp/work" "$FIX" "$pages" --once
 [ "$(grep -cF '<script>' "$page")" = 1 ] || fail "not exactly one <script>"
-[ "$(grep -cF '<meta http-equiv="refresh" content="60">' "$page")" = 1 ] || fail "not exactly one refresh of 60"
-for w in 'data-every="60"' 'data-epoch="1793880000"' 'Rendered at 2026-11-05 12:00:00' '(worktrees.stalledAfterMinutes)' '30 minutes'; do
+[ "$(grep -cF '<meta http-equiv="refresh" content="300">' "$page")" = 1 ] || fail "not exactly one refresh of 300"
+for w in 'data-every="300"' 'data-epoch="1793880000"' 'Rendered at 2026-11-05 12:00:00' '(worktrees.stalledAfterMinutes)' '30 minutes'; do
   has "$w" "self-contained"
 done
 # iteration 79 (#203): the only links are the two anchors of the Issue column, to the issues on GitHub; they are taken
@@ -177,10 +186,10 @@ for w in '<link' 'src=' 'href' '@import' 'url(' 'http://' 'https://' '<form' '<b
   hasnot "$w" "self-contained"
 done
 page=$real_page
-for c in 'project item-list' 'project view' 'pr list' 'api graphql'; do
+for c in 'project item-list' 'pr list' 'api graphql'; do
   grep -q "^$c" "$tmp/gh.log" || fail "gh $c was never called"
 done
-if grep -vE '^(project item-list|project view|pr list|api graphql) ' "$tmp/gh.log" | grep . >/dev/null; then fail "another gh call: $(cat "$tmp/gh.log")"; fi
+if grep -vE '^(project item-list|pr list|api graphql) ' "$tmp/gh.log" | grep . >/dev/null; then fail "another gh call: $(cat "$tmp/gh.log")"; fi
 if grep -E 'item-edit|item-add|item-archive|pr merge|issue edit|issue comment|issue close|mutation' "$tmp/gh.log"; then fail "the dashboard changed something"; fi
 
 echo "== the Issue column (iteration 79, #203)"
@@ -283,6 +292,57 @@ has '<tr><td class="num">3</td><td>Approved and waiting' "without worktrees"
 hasnot '<th>slot</th>' "without worktrees"
 cp "$tmp/with-slots.json" .claude/nightmill.json
 
+echo "== fewer calls (iteration 130, #446): one render makes three calls and none is gh project view"
+run_d "$tmp/work" "$FIX" "$pages" --once
+[ "$code" = 0 ] || fail "fewer calls: exit code $code: $(cat "$tmp/err.txt")"
+[ "$(wc -l < "$tmp/gh.log" | tr -d ' ')" = 3 ] || fail "fewer calls: one render is not three gh calls: $(cat "$tmp/gh.log")"
+if grep -q '^project view' "$tmp/gh.log"; then fail "fewer calls: gh project view was called: $(cat "$tmp/gh.log")"; fi
+
+echo "== the default refresh is 300 s (iteration 130, #446)"
+cp "$tmp/with-slots.json" .claude/nightmill.json
+run_d "$tmp/work" "$FIX" "$pages" --once
+[ ! -s "$tmp/err.txt" ] || fail "default refresh: something on standard error: $(cat "$tmp/err.txt")"
+for w in 'content="300"' 'data-every="300"' 'more than 900 s'; do has "$w" "default refresh"; done
+
+echo "== the wait while GitHub is rate-limiting (iteration 130, #446)"
+# a render is a loop pass: NIGHTMILL_DASHBOARD_RENDERS=k ends the loop after the k-th render with no sleep; the clock of
+# render r is the start's clock plus (r - 1) * every
+printf '{"resources":{"core":{"limit":5000,"remaining":4000,"reset":%s,"used":1},"graphql":{"limit":5000,"remaining":0,"reset":%s,"used":1}}}\n' $((NOW + 720)) $((NOW + 720)) > "$tmp/rl.json"
+markers "$FIX/markers.txt"
+loop_d() { # loop_d <renders> [env assignment...]: the loop of dashboard.sh without --once; exit code in $code
+  local k=$1
+  shift
+  : > "$tmp/gh.log"; rm -f "$tmp/gh.log.rated"
+  base_sync "$tmp/work"
+  set +e
+  (cd "$tmp/work" && env PATH="$tmp/bin:$PATH" GH_FIX="$FIX" GH_LOG="$tmp/gh.log" NIGHTMILL_NOW=$NOW TMPDIR="$pages" NIGHTMILL_DASHBOARD_RENDERS="$k" "$@" bash "$D") > "$tmp/out.txt" 2> "$tmp/err.txt"
+  code=$?
+  set -e
+}
+calls_of() { awk '{ print $1, $2 }' "$tmp/gh.log" | tr '\n' ';'; }
+# render 1 meets the limit: the item list, then the one rate_limit call; renders 2 and 3 call nothing
+loop_d 1 GH_RATE='project item-list' GH_RATE_FIX="$tmp/rl.json"
+[ "$code" = 0 ] || fail "wait, 1 render: exit code $code: $(cat "$tmp/err.txt")"
+[ "$(calls_of)" = "project item-list;api rate_limit;" ] || fail "wait, render 1: the calls are $(calls_of)"
+has 'unknown: the board could not be read (status.sh: gh project item-list: GitHub rate limit exceeded' "wait, render 1"
+loop_d 3 GH_RATE='project item-list' GH_RATE_FIX="$tmp/rl.json"
+[ "$code" = 0 ] || fail "wait, 3 renders: exit code $code: $(cat "$tmp/err.txt")"
+[ "$(calls_of)" = "project item-list;api rate_limit;" ] || fail "wait: renders 2 and 3 made calls: $(calls_of)"
+has 'unknown: the board could not be read (status.sh: not run: GitHub rate limit exceeded; the board is read again after 2026-11-05T12:12:00Z)' "wait, render 3"
+for n in 1 2 3; do
+  grep -F "<tr><td class=\"num\">$n</td>" "$page" | grep -F '<td class="unknown">unknown</td>' >/dev/null || fail "wait, render 3: slot $n is not in the fallback form"
+done
+has '<p id="stale" class="flagged" hidden>Out of date' "wait, render 3: the stale paragraph is hidden"
+# render 4 is at NOW + 900, after the reset: the three calls of a full render, and the page of a successful render
+loop_d 4 GH_RATE='project item-list' GH_RATE_FIX="$tmp/rl.json"
+[ "$code" = 0 ] || fail "wait, 4 renders: exit code $code: $(cat "$tmp/err.txt")"
+[ "$(calls_of)" = "project item-list;api rate_limit;project item-list;pr list;api graphql;" ] || fail "wait, render 4: the calls are $(calls_of)"
+cmp -s "$FIX/expected.html" "$page" || fail "wait, render 4: the page is not the page of a successful render"
+# without a limit every render runs status.sh
+loop_d 2
+[ "$code" = 0 ] || fail "two renders: exit code $code: $(cat "$tmp/err.txt")"
+[ "$(wc -l < "$tmp/gh.log" | tr -d ' ')" = 6 ] || fail "two renders without a limit are not six calls: $(cat "$tmp/gh.log")"
+
 echo "== the interval is a config value"
 with_refresh 15
 run_d "$tmp/work" "$FIX" "$pages" --once
@@ -293,13 +353,13 @@ for v in 0 9 3601 2.5 60.0 '"60"' true; do
   with_refresh "$v"
   run_d "$tmp/work" "$FIX" "$pages" --once
   [ "$code" = 0 ] || fail "refresh $v: exit code $code"
-  [ "$(cat "$tmp/err.txt")" = "dashboard: worktrees.dashboardRefreshSeconds must be a whole number from 10 to 3600; using 60" ] || fail "refresh $v: the warning: $(cat "$tmp/err.txt")"
-  has 'content="60"' "refresh $v"
+  [ "$(cat "$tmp/err.txt")" = "dashboard: worktrees.dashboardRefreshSeconds must be a whole number from 10 to 3600; using 300" ] || fail "refresh $v: the warning: $(cat "$tmp/err.txt")"
+  has 'content="300"' "refresh $v"
 done
 with_refresh null
 run_d "$tmp/work" "$FIX" "$pages" --once
 [ ! -s "$tmp/err.txt" ] || fail "refresh null: a warning: $(cat "$tmp/err.txt")"
-has 'content="60"' "refresh null"
+has 'content="300"' "refresh null"
 cp "$tmp/with-slots.json" .claude/nightmill.json
 
 echo "== errors"

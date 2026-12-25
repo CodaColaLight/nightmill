@@ -1,6 +1,6 @@
 {
   "data": {
-    "node": {
+    "repositoryOwner": { "projectV2": {
       "items": {
         "pageInfo": {
           "hasNextPage": false,
@@ -48,6 +48,6 @@
           }
         ]
       }
-    }
+    } }
   }
 }

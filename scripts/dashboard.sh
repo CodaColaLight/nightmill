@@ -14,6 +14,10 @@
 # Exit code 0 after --once wrote the page, 1 when the page could not be written the first time, 2 for a usage error,
 # no checkout, no or invalid config, no owner or repo. Needs git, bash and awk, no jq.
 # NIGHTMILL_NOW (seconds since 1970) fixes the clock of the page and of the child scripts; the smoke test uses it.
+# While GitHub is rate-limiting (status.sh failed with its rate-limit line), every render before the reset skips
+# status.sh and shows the slots alone, saying when the board is read again (iteration 130, #446); --once keeps no wait.
+# NIGHTMILL_DASHBOARD_RENDERS=<k> (1 to 99) is for the tests only: the loop ends with exit 0 after its k-th render,
+# with no sleep, and the wait clock of render r is the start's clock plus (r - 1) times the interval.
 set -uo pipefail
 usage_text="usage: dashboard.sh [--once]"
 for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
@@ -30,6 +34,7 @@ esac
 
 here=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$here/lib/json.sh"
+. "$here/lib/ledger.sh"
 
 gitdir=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || die "run dashboard.sh from inside a checkout of the project"
 [ -n "$gitdir" ] || die "run dashboard.sh from inside a checkout of the project"
@@ -44,7 +49,7 @@ owner=$(json_get github.owner); repo=$(json_get github.repo)
 setting() { # setting <path>: "<kind> TAB <value>" of the path, empty when absent
   printf '%s\n' "$JSON_FLAT" | K="$1" LC_ALL=C awk -F '\t' '$1 == ENVIRON["K"] { r = $2 "\t" $3 } END { if (r != "") print r }'
 }
-every=60
+every=300
 rec=$(setting worktrees.dashboardRefreshSeconds)
 if [ -n "$rec" ]; then
   kind=${rec%%$'\t'*}; val=${rec#*$'\t'}
@@ -52,7 +57,7 @@ if [ -n "$rec" ]; then
     if [ "$kind" = "number" ] && [[ "$val" =~ ^[1-9][0-9]{0,5}$ ]] && [ "$val" -ge 10 ] && [ "$val" -le 3600 ]; then
       every=$val
     else
-      echo "dashboard: worktrees.dashboardRefreshSeconds must be a whole number from 10 to 3600; using 60" >&2
+      echo "dashboard: worktrees.dashboardRefreshSeconds must be a whole number from 10 to 3600; using 300" >&2
     fi
   fi
 fi
@@ -98,11 +103,38 @@ capture() {
   } < <( (printf '\0%s\0%d\0' "$("$@")" "$?" 1>&2) 2>&1 )
 }
 
+# the wait while GitHub is rate-limiting (iteration 130, #446): until is the reset (seconds since 1970) of the last
+# rate-limit line of status.sh, empty when there is none; clock is the wait clock of the coming render
+until=""
+clock=""
+rate_re='^status\.sh: .*GitHub rate limit exceeded \(.*\); it resets at ([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z), in [0-9]+ min$'
+first_line() { # first_line <text>: its first non-empty line without a trailing CR and trailing spaces
+  local l
+  while IFS= read -r l || [ -n "$l" ]; do
+    l=${l%$'\r'}
+    while [ "${l% }" != "$l" ]; do l=${l% }; done
+    if [ -n "$l" ]; then printf '%s' "$l"; return 0; fi
+  done <<< "$1"
+}
+
 PAGE=""
 render() {
-  local e t st_code st_out st_err sl_ran=0 sl_code="" sl_out="" sl_err=""
-  capture bash "$here/status.sh" --porcelain
-  st_code=$CAP_CODE; st_out=$CAP_OUT; st_err=$CAP_ERR
+  local e t st_code st_out st_err sl_ran=0 sl_code="" sl_out="" sl_err="" l
+  if [ -z "$clock" ]; then
+    if [ -n "${NIGHTMILL_NOW:-}" ]; then clock=$NIGHTMILL_NOW; else clock=$(date +%s); fi
+  fi
+  if [ -n "$until" ] && [ "$clock" -lt "$until" ]; then
+    st_code=2; st_out=""
+    st_err="status.sh: not run: GitHub rate limit exceeded; the board is read again after $(ledger_stamp "$until")"
+  else
+    until=""
+    capture bash "$here/status.sh" --porcelain
+    st_code=$CAP_CODE; st_out=$CAP_OUT; st_err=$CAP_ERR
+    if [ "$st_code" != "0" ] && [ "$once" = 0 ]; then
+      l=$(first_line "$st_err")
+      if [[ "$l" =~ $rate_re ]]; then until=$(ledger_epoch "${BASH_REMATCH[1]}"); fi
+    fi
+  fi
   if [ "$st_code" != "0" ] && [ "$wt" = 1 ]; then
     capture bash "$here/slot.sh" --status --porcelain
     sl_ran=1; sl_code=$CAP_CODE; sl_out=$CAP_OUT; sl_err=$CAP_ERR
@@ -144,8 +176,18 @@ if [ "$once" = 1 ]; then
 fi
 echo "dashboard: open $url in a browser"
 echo "dashboard: rewriting the page every $every s; stop with Ctrl-C (the page stays as last written)"
+renders=${NIGHTMILL_DASHBOARD_RENDERS:-}
+if ! [[ "$renders" =~ ^[1-9][0-9]?$ ]]; then renders=""; fi
+done_renders=1
 while :; do
-  sleep "$every"
+  if [ -n "$renders" ]; then
+    [ "$done_renders" -lt "$renders" ] || exit 0
+    clock=$((clock + every))
+  else
+    sleep "$every"
+    clock=""
+  fi
   render
   write_page || true
+  done_renders=$((done_renders + 1))
 done

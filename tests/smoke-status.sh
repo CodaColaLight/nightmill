@@ -64,7 +64,14 @@ case "$1 $2" in
   "project item-list") cat "$GH_FIX/items.json" ;;
   "project view") echo '{"id": "PVT_test", "number": 1}' ;;
   "pr list") cat "$GH_FIX/prs.json" ;;
-  "api graphql") cat "$GH_FIX/ages.json" ;;
+  "api graphql")
+    # iteration 130 (#446): GH_PAGES_DIR=<dir> answers the n-th graphql call with <dir>/page<n>.json
+    if [ -n "${GH_PAGES_DIR:-}" ]; then
+      pn=$(cat "$GH_LOG.pages" 2>/dev/null || echo 0); pn=$((pn + 1)); echo "$pn" > "$GH_LOG.pages"
+      cat "$GH_PAGES_DIR/page$pn.json"
+    else
+      cat "$GH_FIX/ages.json"
+    fi ;;
   *) echo "unexpected gh call: $*" >&2; exit 1 ;;
 esac
 EOF
@@ -290,7 +297,7 @@ markers c
 run_in "$tmp/work" c
 
 echo "== reads only"
-for c in 'project item-list' 'project view' 'pr list' 'api graphql'; do
+for c in 'project item-list' 'pr list' 'api graphql'; do
   grep -q "$c" "$tmp/gh.log" || fail "gh $c was never called"
 done
 if grep -E 'item-edit|item-add|item-archive|pr merge|issue edit|issue comment|issue close|mutation' "$tmp/gh.log"; then fail "status.sh changed something"; fi
@@ -412,7 +419,7 @@ set -e
 # --json makes the same gh calls as the text form and changes nothing
 : > "$tmp/gh.log"
 run_in "$tmp/work" a --json
-for c in 'project item-list' 'project view' 'pr list' 'api graphql'; do
+for c in 'project item-list' 'pr list' 'api graphql'; do
   grep -q "$c" "$tmp/gh.log" || fail "json: gh $c was never called"
 done
 if grep -E 'item-edit|item-add|item-archive|pr merge|issue edit|issue comment|issue close|mutation' "$tmp/gh.log"; then fail "status.sh --json changed something"; fi
@@ -829,6 +836,52 @@ for form in porcelain json text; do
   grep -q '^status.sh: gh project item-list failed: HTTP 401' "$tmp/err.txt" || fail "plain failure ($form): today's line is gone: $(cat "$tmp/err.txt")"
   ! grep -q 'rate_limit' "$tmp/gh.log" || fail "plain failure ($form): api rate_limit was called"
 done
+
+echo "== fewer calls (iteration 130, #446): the board is found by owner and number, with no gh project view"
+for form in porcelain json text; do
+  fargs=(); case "$form" in text) ;; *) fargs=("--$form") ;; esac
+  markers a
+  run_in "$tmp/work" a ${fargs[@]+"${fargs[@]}"}
+  [ "$code" = 0 ] || fail "fewer calls ($form): exit code $code: $(cat "$tmp/err.txt")"
+  if grep -q '^project view' "$tmp/gh.log"; then fail "fewer calls ($form): gh project view was called: $(cat "$tmp/gh.log")"; fi
+  want=3; [ "$form" != text ] || want=4
+  [ "$(wc -l < "$tmp/gh.log" | tr -d ' ')" = "$want" ] || fail "fewer calls ($form): $(wc -l < "$tmp/gh.log" | tr -d ' ') calls, $want expected: $(cat "$tmp/gh.log")"
+  grep -q '^api graphql .* -f o=acme -F n=1$' "$tmp/gh.log" || fail "fewer calls ($form): the page query is not called with -f o=acme -F n=1: $(cat "$tmp/gh.log")"
+done
+# three pages of the board: 2 calls and one per page
+mkdir "$tmp/pages3"
+cp "$FIX/a/items.json" "$FIX/a/prs.json" "$tmp/pages3/"
+page_json() { # page_json <n> <hasNextPage> <cursor>
+  printf '{"data":{"repositoryOwner":{"projectV2":{"items":{"pageInfo":{"hasNextPage":%s,"endCursor":"%s"},"nodes":[{"createdAt":"2026-10-01T09:00:00Z","content":{"number":%s,"timelineItems":{"nodes":[]}}}]}}}}}\n' "$2" "$3" "$1"
+}
+page_json 1 true c1 > "$tmp/pages3/page1.json"; page_json 2 true c2 > "$tmp/pages3/page2.json"; page_json 3 false c3 > "$tmp/pages3/page3.json"
+rm -f "$tmp/gh.log.pages"; : > "$tmp/gh.log"; base_sync "$tmp/work"
+set +e
+(cd "$tmp/work" && PATH="$tmp/bin:$PATH" GH_FIX="$tmp/pages3" GH_PAGES_DIR="$tmp/pages3" GH_LOG="$tmp/gh.log" NIGHTMILL_NOW=$NOW bash "$S" --porcelain) > "$tmp/out.txt" 2> "$tmp/err.txt"
+code=$?
+set -e
+[ "$code" = 0 ] || fail "three pages: exit code $code: $(cat "$tmp/err.txt")"
+[ "$(wc -l < "$tmp/gh.log" | tr -d ' ')" = 5 ] || fail "three pages: not 2 + 3 calls: $(cat "$tmp/gh.log")"
+[ "$(grep -c '^api graphql ' "$tmp/gh.log")" = 3 ] || fail "three pages: not three page queries: $(cat "$tmp/gh.log")"
+[ "$(grep -c -- '-f after=c1' "$tmp/gh.log")" = 1 ] && [ "$(grep -c -- '-f after=c2' "$tmp/gh.log")" = 1 ] || fail "three pages: the cursors are not passed: $(cat "$tmp/gh.log")"
+if grep -q '^project view' "$tmp/gh.log"; then fail "three pages: gh project view was called"; fi
+# an owner without that project: no items object
+mkdir "$tmp/noboard"
+cp "$FIX/a/items.json" "$FIX/a/prs.json" "$tmp/noboard/"
+printf '{"data":{"repositoryOwner":{"projectV2":null}}}\n' > "$tmp/noboard/ages.json"
+for form in porcelain json text; do
+  fargs=(); case "$form" in text) ;; *) fargs=("--$form") ;; esac
+  run_in "$tmp/work" a ${fargs[@]+"${fargs[@]}"}
+  base_sync "$tmp/work"; : > "$tmp/gh.log"
+  set +e
+  (cd "$tmp/work" && PATH="$tmp/bin:$PATH" GH_FIX="$tmp/noboard" GH_LOG="$tmp/gh.log" NIGHTMILL_NOW=$NOW bash "$S" ${fargs[@]+"${fargs[@]}"}) > "$tmp/out.txt" 2> "$tmp/err.txt"
+  code=$?
+  set -e
+  [ "$code" = 2 ] || fail "no board ($form): exit code $code"
+  [ "$(cat "$tmp/err.txt")" = "status.sh: gh api graphql did not give the items of project 1 of acme" ] || fail "no board ($form): standard error is [$(cat "$tmp/err.txt")]"
+  [ ! -s "$tmp/out.txt" ] || fail "no board ($form): standard output is not empty"
+done
+markers a
 
 echo "== the lint notices a status script that changes the board"
 # Only the section runs (--status-wired), on a copy that holds only what it reads (#631). On a failure of the

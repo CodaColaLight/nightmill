@@ -14,8 +14,9 @@
 # Joins the board items, the pull requests and the slots and prints them as one table, Spec review and
 # Approved first, with stale states flagged, then the Slots section: every slot with what its agent is doing
 # (running, stalled or unknown, as slot.sh decides it; iteration 23). --all also lists the items at Backlog and Done. It only reads:
-# gh project item-list / project view, gh pr list, gh api graphql (a query), slot.sh --status --porcelain and
-# slot.sh --capacity (the last line, when the project has worktrees).
+# gh project item-list, gh pr list, gh api graphql (a query that finds the board by owner and number, with no
+# gh project view; iteration 130), slot.sh --status --porcelain and slot.sh --capacity (the last line, when the
+# project has worktrees).
 # Run it from inside the project: any checkout or worktree of it. Settings come from .claude/nightmill.json
 # in the main checkout (github, board.statuses, labels.epic, git.specPrefix, worktrees). The rules and the
 # texts are in docs/specs/iteration-8-status.md.
@@ -153,23 +154,22 @@ run "gh pr list" "$tmp/prs.json" gh_call pr list --repo "$owner/$repo" --state a
 flat "$tmp/prs.json" > "$tmp/prs.flat" || die "gh pr list gave no valid JSON"
 
 # the time of each item's last status change: GraphQL, a page of 100 items at a time
-run "gh project view" "$tmp/view.json" gh_call project view "$number" --owner "$owner" --format json
-flat "$tmp/view.json" > "$tmp/view.flat" || die "gh project view gave no valid JSON"
-project_id=$(awk -F '\t' '$1 == "id" { print $3 }' "$tmp/view.flat")
-[ -n "$project_id" ] || die "gh project view did not give the project id"
-query='query($id: ID!, $after: String) { node(id: $id) { ... on ProjectV2 { items(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { createdAt content { ... on Issue { number timelineItems(last: 1, itemTypes: [PROJECT_V2_ITEM_STATUS_CHANGED_EVENT]) { nodes { ... on ProjectV2ItemStatusChangedEvent { createdAt } } } } } } } } } }'
+# found by owner and number, as scripts/history.sh does: no gh project view (iteration 130, #446)
+query='query($o: String!, $n: Int!, $after: String) { repositoryOwner(login: $o) { ... on ProjectV2Owner { projectV2(number: $n) { items(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { createdAt content { ... on Issue { number timelineItems(last: 1, itemTypes: [PROJECT_V2_ITEM_STATUS_CHANGED_EVENT]) { nodes { ... on ProjectV2ItemStatusChangedEvent { createdAt } } } } } } } } } } }'
 agefiles=""; after=""; page=0
 while :; do
   page=$((page + 1))
   if [ -z "$after" ]; then
-    run "gh api graphql" "$tmp/age$page.json" gh_call api graphql -f query="$query" -f id="$project_id"
+    run "gh api graphql" "$tmp/age$page.json" gh_call api graphql -f query="$query" -f o="$owner" -F n="$number"
   else
-    run "gh api graphql" "$tmp/age$page.json" gh_call api graphql -f query="$query" -f id="$project_id" -f after="$after"
+    run "gh api graphql" "$tmp/age$page.json" gh_call api graphql -f query="$query" -f o="$owner" -F n="$number" -f after="$after"
   fi
   flat "$tmp/age$page.json" > "$tmp/age$page.flat" || die "gh api graphql gave no valid JSON"
+  awk -F '\t' '$1 == "data.repositoryOwner.projectV2.items" && $2 == "object" { f = 1 } END { exit !f }' "$tmp/age$page.flat" ||
+    die "gh api graphql did not give the items of project $number of $owner"
   agefiles="$agefiles $tmp/age$page.flat"
-  more=$(awk -F '\t' '$1 == "data.node.items.pageInfo.hasNextPage" { print $3 }' "$tmp/age$page.flat")
-  after=$(awk -F '\t' '$1 == "data.node.items.pageInfo.endCursor" { print $3 }' "$tmp/age$page.flat")
+  more=$(awk -F '\t' '$1 == "data.repositoryOwner.projectV2.items.pageInfo.hasNextPage" { print $3 }' "$tmp/age$page.flat")
+  after=$(awk -F '\t' '$1 == "data.repositoryOwner.projectV2.items.pageInfo.endCursor" { print $3 }' "$tmp/age$page.flat")
   { [ "$more" = true ] && [ -n "$after" ] && [ "$page" -lt 20 ]; } || break
 done
 
