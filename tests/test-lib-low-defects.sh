@@ -46,7 +46,7 @@ case "$1 $2" in
   "project item-list") cat "$GH_FIX/items.json" ;;
   "project view") echo '{"id": "PVT_test", "number": 1}' ;;
   "pr list") echo '[]' ;;
-  "api graphql") echo '{"data":{"node":{"items":{"pageInfo":{"hasNextPage":false,"endCursor":"x"},"nodes":[]}}}}' ;;
+  "api graphql") echo '{"data":{"repositoryOwner":{"projectV2":{"items":{"pageInfo":{"hasNextPage":false,"endCursor":"x"},"nodes":[]}}}}}' ;;
   *) echo "unexpected gh call: $*" >&2; exit 1 ;;
 esac
 SH

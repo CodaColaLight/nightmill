@@ -1318,9 +1318,9 @@ for w in NIGHTMILL_NOW dashboardRefreshSeconds stalledAfterMinutes; do
 done
 grep -qF -- 'status.sh" --porcelain' scripts/dashboard.sh 2>/dev/null || { echo "FAIL: scripts/dashboard.sh does not call status.sh --porcelain"; fail=1; }
 grep -qF -- '--porcelain)' scripts/status.sh || { echo "FAIL: scripts/status.sh has no --porcelain"; fail=1; }
-grep -qF -- '"dashboardRefreshSeconds": { "type": "integer", "minimum": 10, "default": 60,' schema/nightmill.schema.json || { echo "FAIL: schema: worktrees.dashboardRefreshSeconds is not an integer of at least 10, default 60"; fail=1; }
+grep -qF -- '"dashboardRefreshSeconds": { "type": "integer", "minimum": 10, "default": 300,' schema/nightmill.schema.json || { echo "FAIL: schema: worktrees.dashboardRefreshSeconds is not an integer of at least 10, default 300"; fail=1; }
 json_load templates/nightmill.example.json
-[ "$(json_get worktrees.dashboardRefreshSeconds)" = 60 ] || { echo "FAIL: templates/nightmill.example.json: worktrees.dashboardRefreshSeconds is not 60"; fail=1; }
+[ "$(json_get worktrees.dashboardRefreshSeconds)" = 300 ] || { echo "FAIL: templates/nightmill.example.json: worktrees.dashboardRefreshSeconds is not 300"; fail=1; }
 for w in dashboard.sh dashboardRefreshSeconds --porcelain; do
   grep -qF -- "$w" README.md || { echo "FAIL: README.md does not mention $w"; fail=1; }
 done

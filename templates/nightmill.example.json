@@ -83,7 +83,7 @@
     "slots": 2,
     "stalledAfterMinutes": 30,
     "reportRefreshMinutes": 5,
-    "dashboardRefreshSeconds": 60,
+    "dashboardRefreshSeconds": 300,
     "panelRefreshSeconds": 15,
     "ports": { "server": 8100, "client": 5200 },
     "warmup": [{ "dir": "client", "command": "npm ci", "lockfile": "client/package-lock.json" }],
