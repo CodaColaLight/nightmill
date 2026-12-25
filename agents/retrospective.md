@@ -20,8 +20,9 @@ and its `invariants`. Review what the scope says:
   behaviour, broken invariants of the project, and documents (the README, the skills, the specs' contracts) out of step
   with the code.
 - **`ci`**: read the CI data file (the output of `retro.sh --ci`: the CI time of the latest merged code pull requests
-  and of each check), the local check record (one line per step of the check, with its time), the CI workflow files and
-  the check command's script. Find the slowest checks and steps and what would make them faster: a step that runs
+  and of each check), the local check record (one line, replaced by each full or `--affected` run of `tests/check.sh`:
+  `<stamp>`, `<mode>`, `<passed|failed>`, `<total seconds>`, `<slowest step>` and `<its seconds>`, separated by tabs;
+  it holds no other step's time), the CI workflow files and the check command's script. Find the slowest checks and steps and what would make them faster: a step that runs
   twice, a test that could run only when its files change, a job that waits for another without need, a slow fixture.
 - **`both`**: both of the above.
 
