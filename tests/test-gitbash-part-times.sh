@@ -26,6 +26,7 @@ test-changelog-refs.sh test-checkpoints.sh test-ci-parts-sed-portable.sh test-ci
 test-decision-dialogs.sh test-evals.sh test-fake-gh.sh test-fix-pick.sh test-gh-bounded.sh
 test-gh-timeout-case9-diagnostics.sh test-gh-timeout-slack.sh test-gh-timeout-slow-teardown.sh
 test-gh-timeout-watchdog-sleep.sh test-gh-timeout.sh test-gitbash-part-estimates.sh test-gitbash-part-times.sh
+test-gitbash-step-times-one-file.sh
 test-guard-rules.sh test-json-bom.sh test-json-speed.sh test-lib-load.sh test-lib-low-defects.sh test-lines-today.sh
 test-lint-first-match-pipe.sh test-lint-pipefail.sh test-lint-words.sh test-manual-check-line.sh
 test-mktemp-template.sh test-next-status-line.sh test-pick-calls.sh test-pr-body-calls.sh test-prompt-calls.sh
