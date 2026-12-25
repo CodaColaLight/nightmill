@@ -185,6 +185,7 @@ add bash test-gh-timeout-watchdog-sleep.sh
 add bash test-gh-timeout.sh
 add bash test-gitbash-part-estimates.sh
 add bash test-gitbash-part-times.sh
+add bash test-gitbash-step-times-one-file.sh
 add bash test-guard-rules.sh alone
 add bash test-json-bom.sh
 add bash test-json-speed.sh
