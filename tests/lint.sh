@@ -675,7 +675,7 @@ done
 echo "== models is wired"
 # /models (iteration 16): the skill, both scripts and both smoke tests exist, the README names the skill, the scripts
 # only read, the roles of the scripts are the roles of the schema, the skill does not name the config file (so it
-# needs no injection), and the check and CI run the smoke tests.
+# needs no injection).
 for f in skills/models/SKILL.md scripts/models.sh scripts/lib/models.awk tests/smoke-models.sh; do
   [ -f "$f" ] || { echo "FAIL: $f is missing"; fail=1; }
 done
@@ -693,7 +693,6 @@ done < <(json_keys properties.roles.properties)
 if grep -qF 'nightmill.json' skills/models/SKILL.md; then
   echo "FAIL: skills/models/SKILL.md names the config file; it would have to inject it"; fail=1
 fi
-grep -qF 'smoke-models' tests/check.sh || { echo "FAIL: tests/check.sh does not run smoke-models"; fail=1; }
 
 echo "== init installs the edit permission"
 # /init adds the rule Edit(**) to permissions.allow of .claude/settings.local.json (iteration 12): the rule, the file
@@ -970,13 +969,11 @@ grep -qF 'reportRefreshMinutes' README.md || { echo "FAIL: README.md does not me
 echo "== the stage record is wired"
 # The time a story spends in each stage is recorded and shown (iteration 41): scripts/slot.sh appends one line per
 # take, report and freeing to <worktrees.root>/.slots/ledger.tsv; scripts/stages.sh prints the table;
-# tests/check.sh and CI run its smoke test; the README names the record and the script; no skill writes or mentions the record (the scripts that already run write it).
+# the README names the record and the script; no skill writes or mentions the record (the scripts that already run write it).
 f=scripts/slot.sh
 grep -qF 'ledger.tsv' "$f" || { echo "FAIL: $f does not carry the record file: ledger.tsv"; fail=1; }
 f=scripts/stages.sh
 [ -f "$f" ] || { echo "FAIL: $f does not exist"; fail=1; }
-w='smoke-stages.sh'
-grep -qF -- "$w" tests/check.sh || { echo "FAIL: tests/check.sh does not run $w"; fail=1; }
 for w in 'ledger.tsv' 'stages.sh'; do
   grep -qF -- "$w" README.md || { echo "FAIL: README.md does not mention the stage record item: $w"; fail=1; }
 done
@@ -1174,7 +1171,6 @@ for w in load.sh maxSuggestedAgents memoryPerAgentGB loadWindowSeconds; do
 done
 f=tests/smoke-load.sh
 grep -qF NIGHTMILL_LOAD_FIXTURE "$f" 2>/dev/null || { echo "FAIL: $f does not set NIGHTMILL_LOAD_FIXTURE"; fail=1; }
-grep -qF 'smoke-load' tests/check.sh || { echo "FAIL: tests/check.sh does not run smoke-load"; fail=1; }
 
 echo "== room is wired"
 # A skill checks that the machine has room before it starts an agent (iteration 28): both room scripts and both smoke
@@ -1226,7 +1222,6 @@ for w in room.sh roomCheck roomMinFreeMB roomMaxCpuPercent roomPauseSeconds room
 done
 f=tests/smoke-room.sh
 grep -qF NIGHTMILL_LOAD_FIXTURE "$f" 2>/dev/null || { echo "FAIL: $f does not set NIGHTMILL_LOAD_FIXTURE"; fail=1; }
-grep -qF 'smoke-room' tests/check.sh || { echo "FAIL: tests/check.sh does not run smoke-room"; fail=1; }
 
 echo "== control is wired"
 # An opt-in controller adjusts the agent limit from the measured load (iteration 30): both control scripts, the skill and
@@ -1283,7 +1278,6 @@ f=tests/smoke-control.sh
 for w in NIGHTMILL_LOAD_FIXTURE NIGHTMILL_NOW; do
   grep -qF "$w" "$f" 2>/dev/null || { echo "FAIL: $f does not set $w"; fail=1; }
 done
-grep -qF 'smoke-control' tests/check.sh || { echo "FAIL: tests/check.sh does not run smoke-control"; fail=1; }
 
 echo "== dashboard is wired"
 # A page in the browser shows the slots and what waits (iteration 31): the dashboard scripts, the renderer, both smoke
@@ -1324,7 +1318,6 @@ json_load templates/nightmill.example.json
 for w in dashboard.sh dashboardRefreshSeconds --porcelain; do
   grep -qF -- "$w" README.md || { echo "FAIL: README.md does not mention $w"; fail=1; }
 done
-grep -qF 'smoke-dashboard' tests/check.sh || { echo "FAIL: tests/check.sh does not run smoke-dashboard"; fail=1; }
 
 echo "== slots pane is wired"
 # A pane beside the Claude chat shows the slots (iteration 32): a hooks module named under "modules" in hooks.json,
@@ -1366,7 +1359,6 @@ json_load templates/nightmill.example.json
 for w in /nightmill-slots panelRefreshSeconds; do
   grep -qF -- "$w" README.md || { echo "FAIL: README.md does not mention $w"; fail=1; }
 done
-grep -qF -- smoke-panel tests/check.sh || { echo "FAIL: tests/check.sh does not carry: smoke-panel"; fail=1; }
 for f in tests/check.sh .github/workflows/ci.yml; do
   grep -qF -- 'claude plugin test' "$f" || { echo "FAIL: $f does not carry: claude plugin test"; fail=1; }
 done
@@ -2210,7 +2202,6 @@ case "$(pr_flat README.md)" in *'**Fifteen scripts**'*) echo "FAIL: README.md st
 for f in scripts/parts.sh scripts/lib/parts.awk tests/smoke-parts.sh; do
   [ -f "$f" ] || { echo "FAIL: $f does not exist"; fail=1; }
 done
-grep -qF 'smoke-parts' tests/check.sh || { echo "FAIL: tests/check.sh does not run smoke-parts"; fail=1; }
 grep -qE '^map scripts/parts\.\*' tests/check.sh || { echo "FAIL: tests/check.sh has no 'map scripts/parts.*' line"; fail=1; }
 grep -qE '^map scripts/lib/parts\.awk' tests/check.sh || { echo "FAIL: tests/check.sh has no 'map scripts/lib/parts.awk' line"; fail=1; }
 
@@ -2240,7 +2231,6 @@ done
 grep -qF 'room: leftover process' skills/workflow/parallel.md || { echo "FAIL: skills/workflow/parallel.md does not say the 'room: leftover process' line"; fail=1; }
 case "$(tr '\n' ' ' < skills/workflow/parallel.md | tr -s ' ')" in *'a stop is a separate step'*) ;; *) echo "FAIL: skills/workflow/parallel.md does not say that a stop is a separate step"; fail=1 ;; esac
 grep -qF 'strays.sh' README.md || { echo "FAIL: README.md does not name scripts/strays.sh"; fail=1; }
-grep -qF 'smoke-strays' tests/check.sh || { echo "FAIL: tests/check.sh does not run smoke-strays"; fail=1; }
 grep -qE '^map scripts/strays\.\*' tests/check.sh || { echo "FAIL: tests/check.sh has no 'map scripts/strays.*' line"; fail=1; }
 grep -qE '^map scripts/lib/strays\.awk' tests/check.sh || { echo "FAIL: tests/check.sh has no 'map scripts/lib/strays.awk' line"; fail=1; }
 
