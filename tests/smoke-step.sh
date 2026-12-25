@@ -112,6 +112,8 @@ board() {
 # run <args>: step.sh from the main checkout; $out (exact standard output), $err, $code; the gh log starts empty
 run() {
   : > "$GH_LOG"
+  # the gate keeps its epic answer for a while (iteration 130, #446); every run here starts without a kept answer
+  rm -rf "$c/wt/.slots/cache"
   (cd "$main" && bash "$STEP" "$@") > "$c/out.txt" 2> "$c/err.txt"
   code=$?
   out=$(cat "$c/out.txt"); err=$(cat "$c/err.txt")

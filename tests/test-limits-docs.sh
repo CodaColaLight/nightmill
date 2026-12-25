@@ -68,6 +68,7 @@ if [ -n "$lim" ]; then
   [[ "$mpi" == *'scripts/gate.sh --started'* ]] || fail "schema: the description of limits.minutesPerIssue lacks the scripts/gate.sh --started sentence (a run on no issue, iteration 100)"
   check_key "$(sub_entry "$lim" issuesPerRun)" limits.issuesPerRun integer 1 100 10
   check_key "$(sub_entry "$lim" costPerIssueUsd)" limits.costPerIssueUsd number 0.01 10000 25
+  check_key "$(sub_entry "$lim" epicCacheSeconds)" limits.epicCacheSeconds integer 0 3600 300
   tpr=$(sub_entry "$lim" turnsPerRole)
   [ -n "$tpr" ] || fail "schema: limits.turnsPerRole is missing"
   n=$(printf '%s\n' "$tpr" | grep -o '"type": *"integer"' | wc -l | tr -d ' ')
@@ -88,6 +89,7 @@ if [ -f "$example" ]; then
     kv "$ef" paused false || fail "templates/nightmill.example.json: limits.paused is not false"
     kv "$ef" minutesPerIssue 180 || fail "templates/nightmill.example.json: limits.minutesPerIssue is not 180"
     kv "$ef" issuesPerRun 10 || fail "templates/nightmill.example.json: limits.issuesPerRun is not 10"
+    kv "$ef" epicCacheSeconds 300 || fail "templates/nightmill.example.json: limits.epicCacheSeconds is not 300"
     kv "$ef" costPerIssueUsd 25 || fail "templates/nightmill.example.json: limits.costPerIssueUsd is not 25"
     for pair in session=200 specWriter=150 specReviewer=80 tester=150 implementer=300 codeReviewer=80 fixer=200 worker=40 retrospective=300; do
       kv "$ef" "${pair%=*}" "${pair#*=}" || fail "templates/nightmill.example.json: limits.turnsPerRole.${pair%=*} is not ${pair#*=}"
@@ -100,7 +102,7 @@ row=$(grep -F '| `limits` |' "$readme" | head -1 || true)
 if [ -z "$row" ]; then
   fail "README.md: no configuration table row starting | \`limits\` |"
 else
-  for k in paused minutesPerIssue turnsPerRole issuesPerRun costPerIssueUsd; do
+  for k in paused minutesPerIssue turnsPerRole issuesPerRun costPerIssueUsd epicCacheSeconds; do
     case "$row" in *"$k"*) ;; *) fail "README.md: the limits row lacks $k" ;; esac
   done
   case "$row" in

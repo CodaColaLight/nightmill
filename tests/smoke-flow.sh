@@ -271,7 +271,8 @@ build_world() {
     '  "github": { "owner": "acme", "repo": "widgets", "projectNumber": 1 },' \
     '  "maintainer": { "name": "Alex" },' \
     '  "verification": { "check": "true" },' \
-    '  "worktrees": { "root": "../wt", "slots": 2 }' \
+    '  "worktrees": { "root": "../wt", "slots": 2 },' \
+    '  "limits": { "epicCacheSeconds": 0 }' \
     '}' > "$W/main/.claude/nightmill.json"
   git -C "$W/main" add .claude/nightmill.json
   git -C "$W/main" commit -q -m "config"

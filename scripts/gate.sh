@@ -13,7 +13,11 @@
 # issue's epic and its labels; through scripts/lib/gh.sh: a query that has not answered within github.ghTimeoutSeconds,
 # default 60, is stopped and the epic cannot be read: 'no answer from gh api graphql within <N> s
 # (github.ghTimeoutSeconds)', exit 2; iteration 90; a query refused with a rate limit adds one gh api rate_limit and
-# the reason 'GitHub rate limit exceeded (<kind>); it resets at <time>, in <m> min', exit 2; iteration 130). It fetches nothing and changes nothing on GitHub; it writes nothing but, with --role and --model, the one launch
+# the reason 'GitHub rate limit exceeded (<kind>); it resets at <time>, in <m> min', exit 2; iteration 130). With
+# --issue it keeps that answer (the epic's number or none, and whether it has the label paused) for at most
+# limits.epicCacheSeconds seconds (default 300, 0 to 3600, 0 off) in <worktrees.root>/.slots/cache/epic-of-<n>.tsv
+# (<asked> TAB <epic> TAB <0|1>) and asks GitHub again after that; without the folder .slots it asks every time
+# (iteration 130 decisions 7 and 8; that file is the one other thing it writes). It fetches nothing and changes nothing on GitHub; it writes nothing but, with --role and --model, the one launch
 # line of iteration 107 (docs/specs/iteration-107-token-records.md decisions 4 and 5): launch, the stamp, the driver
 # step's start (NIGHTMILL_RUN_STARTED) or empty, the slot, the role, the model, the turns, --tokens, --ms, the issue and
 # an empty cost, appended to the record right after the config is loaded. --model, --tokens and --ms are read in any
@@ -201,6 +205,8 @@ if [ -n "$r" ]; then
   if [ "$kind" = number ] && LC_ALL=C awk -v x="$val" 'BEGIN { exit !(x + 0 >= 0.01 && x + 0 <= 10000) }'; then cost=$val
   else cannot "limits.costPerIssueUsd must be a number from 0.01 to 10000, got $(shown "$kind" "$val")"; fi
 fi
+# the window of the epic cache (iteration 130, #446, decision 7)
+cache_s=$(whole epicCacheSeconds 0 3600 300) || exit 2
 money() { LC_ALL=C awk -v x="$1" 'BEGIN { printf "%.2f", x }'; }
 
 # --- 3. the project pause ---
@@ -213,25 +219,60 @@ record="$root/.slots/ledger.tsv"
 if [ -n "$issue" ]; then
   # --- 4. the epic pause ---
   { [ -n "$owner" ] && [ -n "$repo" ]; } || cannot "the epic of #$issue could not be read: github.owner and github.repo are needed in $base_cfg_from"
-  out=$(mktemp "${TMPDIR:-/tmp}/nightmill-gate.XXXXXX") || cannot "cannot make a temporary file"
-  tmpfiles+=("$out")
-  q="query { repository(owner: \"$owner\", name: \"$repo\") { issue(number: $issue) { parent { number labels(first: 100) { nodes { name } } } } } }"
-  if ! gh_call api graphql -f query="$q" > "$out" 2> "$out.err"; then
+  # the epic cache (iteration 130, #446, decisions 7 and 8): one answer per issue, at most cache_s seconds old, in
+  # <root>/.slots/cache/epic-of-<n>.tsv (<asked> TAB <epic or empty> TAB <0|1>); only with a window above 0 and the
+  # folder <root>/.slots; a missing, unreadable, malformed, future or old file is asked again
+  cache_f=""; cached=""
+  if [ "$cache_s" -gt 0 ] && [ -d "$root/.slots" ]; then
+    cache_f="$root/.slots/cache/epic-of-$issue.tsv"
+    ledger_clock
+    if [ -f "$cache_f" ] && [ -r "$cache_f" ]; then
+      cached=$(LC_ALL=C awk -v now="$ledger_s" -v w="$cache_s" '
+        NR > 1 { bad = 1; exit }
+        { line = $0 }
+        END {
+          if (bad || NR != 1) exit
+          if (line !~ /^[0-9][0-9]?[0-9]?[0-9]?[0-9]?[0-9]?[0-9]?[0-9]?[0-9]?[0-9]?[0-9]?[0-9]?\t([1-9][0-9]?[0-9]?[0-9]?[0-9]?[0-9]?[0-9]?[0-9]?[0-9]?[0-9]?)?\t[01]$/) exit
+          split(line, f, "\t"); age = now - f[1]
+          if (age >= 0 && age < w + 0) print "hit\t" f[2] "\t" f[3]
+        }' "$cache_f" 2>/dev/null) || cached=""
+    fi
+  fi
+  if [ -n "$cached" ]; then
+    # a kept answer gives what the query would give, with no call
+    cached=${cached#hit$'\t'}; epic=${cached%%$'\t'*}; c_paused=${cached#*$'\t'}
+  else
+    out=$(mktemp "${TMPDIR:-/tmp}/nightmill-gate.XXXXXX") || cannot "cannot make a temporary file"
+    tmpfiles+=("$out")
+    q="query { repository(owner: \"$owner\", name: \"$repo\") { issue(number: $issue) { parent { number labels(first: 100) { nodes { name } } } } } }"
+    if ! gh_call api graphql -f query="$q" > "$out" 2> "$out.err"; then
+      tmpfiles+=("$out.err")
+      why=$(tr '\r\n' '  ' < "$out.err" | sed -e 's/  */ /g' -e 's/^ //' -e 's/ $//')
+      # a rate limit (iteration 130, #446): the reset time from one gh api rate_limit, instead of gh's raw error
+      if gh_rate_limited "$out.err"; then ledger_clock; gh_rate_line "$ledger_s"; why=$GH_RATE_TEXT; fi
+      cannot "the epic of #$issue could not be read: ${why:-gh api graphql failed}"
+    fi
     tmpfiles+=("$out.err")
-    why=$(tr '\r\n' '  ' < "$out.err" | sed -e 's/  */ /g' -e 's/^ //' -e 's/ $//')
-    # a rate limit (iteration 130, #446): the reset time from one gh api rate_limit, instead of gh's raw error
-    if gh_rate_limited "$out.err"; then ledger_clock; gh_rate_line "$ledger_s"; why=$GH_RATE_TEXT; fi
-    cannot "the epic of #$issue could not be read: ${why:-gh api graphql failed}"
+    if ! flat=$(JSON_MODE=flat JSON_FILE="$out" LC_ALL=C awk -f "$JSON_LIB_DIR/json.awk" 2>/dev/null); then
+      cannot "the epic of #$issue could not be read: gh api graphql gave no valid JSON"
+    fi
+    # the epic's number (or empty) and 1 when it has the label paused
+    answer=$(printf '%s\n' "$flat" | LC_ALL=C awk -F '\t' '
+      $1 == "data.repository.issue.parent.number" { n = $3 }
+      $1 ~ /^data\.repository\.issue\.parent\.labels\.nodes\[[0-9]+\]\.name$/ && $3 == "paused" { p = 1 }
+      END { printf "%s\t%d", n, (n != "" && p) ? 1 : 0 }')
+    c_paused=${answer#*$'\t'}; epic=${answer%%$'\t'*}
+    [[ "$epic" =~ ^[1-9][0-9]{0,9}$ ]] || { epic=""; c_paused=0; }
+    # keep the answer, stamped when it came; a failure of any step is silent and changes nothing else
+    if [ -n "$cache_f" ]; then
+      ledger_clock; ct=""
+      if mkdir -p "$root/.slots/cache" 2>/dev/null && ct=$(mktemp "$cache_f.XXXXXX" 2>/dev/null); then
+        if printf '%s\t%s\t%s\n' "$ledger_s" "$epic" "$c_paused" > "$ct" 2>/dev/null && mv -f "$ct" "$cache_f" 2>/dev/null; then ct=""; fi
+      fi
+      [ -z "$ct" ] || rm -f "$ct" 2>/dev/null
+    fi
   fi
-  tmpfiles+=("$out.err")
-  if ! flat=$(JSON_MODE=flat JSON_FILE="$out" LC_ALL=C awk -f "$JSON_LIB_DIR/json.awk" 2>/dev/null); then
-    cannot "the epic of #$issue could not be read: gh api graphql gave no valid JSON"
-  fi
-  epic=$(printf '%s\n' "$flat" | LC_ALL=C awk -F '\t' '
-    $1 == "data.repository.issue.parent.number" { n = $3 }
-    $1 ~ /^data\.repository\.issue\.parent\.labels\.nodes\[[0-9]+\]\.name$/ && $3 == "paused" { p = 1 }
-    END { if (n != "" && p) print n }')
-  if [ -n "$epic" ]; then echo "gate: paused: epic #$epic has the label paused"; exit 4; fi
+  if [ "$c_paused" = 1 ] && [ -n "$epic" ]; then echo "gate: paused: epic #$epic has the label paused"; exit 4; fi
 
   # --- 5. the cost per issue ---
   spent=0

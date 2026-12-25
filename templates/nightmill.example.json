@@ -111,6 +111,7 @@
       "retrospective": 300
     },
     "issuesPerRun": 10,
-    "costPerIssueUsd": 25
+    "costPerIssueUsd": 25,
+    "epicCacheSeconds": 300
   }
 }

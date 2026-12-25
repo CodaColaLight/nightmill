@@ -327,7 +327,8 @@
           }
         },
         "issuesPerRun": { "type": "integer", "minimum": 1, "maximum": 100, "default": 10, "description": "The most issues one run starts: a /fix all run and a driver run (a whole number from 1 to 100). Read by scripts/gate.* and scripts/drive.*." },
-        "costPerIssueUsd": { "type": "number", "minimum": 0.01, "maximum": 10000, "default": 25, "description": "The most US dollars, as Claude Code reports them (total_cost_usd), spent on one issue over all headless runs of the driver, from the run lines of ledger.tsv; the driver passes what is left as --max-budget-usd (a number from 0.01 to 10000). Read by scripts/gate.* and scripts/drive.*." }
+        "costPerIssueUsd": { "type": "number", "minimum": 0.01, "maximum": 10000, "default": 25, "description": "The most US dollars, as Claude Code reports them (total_cost_usd), spent on one issue over all headless runs of the driver, from the run lines of ledger.tsv; the driver passes what is left as --max-budget-usd (a number from 0.01 to 10000). Read by scripts/gate.* and scripts/drive.*." },
+        "epicCacheSeconds": { "type": "integer", "minimum": 0, "maximum": 3600, "default": 300, "description": "How long scripts/gate.sh reuses its answer for an issue's epic and the epic's label paused, in seconds (0 to 3600; 0 asks GitHub at every gate call). A label paused set on GitHub stops a run at its first gate call after the answer is that old. Kept in <worktrees.root>/.slots/cache/; without the folder .slots GitHub is asked every time. Another value stops the gate with exit 2. Read by scripts/gate.sh from the base branch only." }
       }
     }
   }
