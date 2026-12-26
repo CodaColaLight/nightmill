@@ -38,11 +38,12 @@ PFX='.github/workflows/ci.yml: '
 # The marks' pins (iteration 70, decision 6, rule 11a), one name per line; `rules` reads them as shell variables, so a case can
 # set them in a subshell. gitbash_jq: the steps the Ubuntu job runs before it hides jq (iteration 60, decision 5).
 # gitbash_out: the bash steps the Git Bash job leaves out, marked nogitbash (iteration 66, decision 3). gitbash_alone:
-# the steps that each have a part of their own, marked alone (iteration 66, decision 5; smoke-drive.sh and
+# the steps that each have a part of their own, marked alone (iteration 66, decision 5; smoke-drive-stuck.sh since iteration 136; smoke-drive.sh and
 # test-gh-call-keeps-caller-tmp.sh since bug #636, smoke-pr-body.sh and test-smoke-tester-files-spelling.sh since bug #641).
 gitbash_jq='smoke-json.sh'
 gitbash_out='test-lintcopy-output.sh'
 gitbash_alone='smoke-check.sh
+smoke-drive-stuck.sh
 smoke-drive.sh
 smoke-pr-body.sh
 smoke-release.sh
@@ -478,7 +479,7 @@ gb_case gbinclude '/^        part: \[/a\
         include:' 'the matrix is not one line'
 gb_case gbonlyback '/^        part: \[/a\
         only: x' 'the matrix is not one line'
-gb_case gbeight 's/ of 11$/ of 12/;s/part: \[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11\]/part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]/' 'the matrix has 12 parts, the step list of tests/check.sh makes 11'
+gb_case gbeight 's/ of 12$/ of 13/;s/part: \[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12\]/part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]/' 'the matrix has 13 parts, the step list of tests/check.sh makes 12'
 gb_case gbonlyrun 's/@gitbash-\${{ matrix.part }}/${{ matrix.only }}/' 'the Git Bash parts are malformed'
 
 # the final job (10b)
@@ -518,14 +519,14 @@ sed -e 's/^# steps: end$/add bash smoke-new.sh alone\
 changed gbnewalone tests/check.sh
 o=$(rules "$tmp/case-gbnewalone")
 expect_gb gbnewalone 'the steps marked alone are not exactly' "$o"
-expect_gb gbnewalone 'makes 12' "$o"
+expect_gb gbnewalone 'makes 13' "$o"
 mkcase gbunalone > /dev/null
 f="$tmp/case-gbunalone/tests/check.sh"
 sed -e 's/^add bash smoke-check\.sh alone$/add bash smoke-check.sh/' "$f" > "$f.new" && mv "$f.new" "$f"
 changed gbunalone tests/check.sh
 o=$(rules "$tmp/case-gbunalone")
 expect_gb gbunalone 'the steps marked alone are not exactly' "$o"
-expect_gb gbunalone 'makes 10' "$o"
+expect_gb gbunalone 'makes 11' "$o"
 mkcase gbnojq > /dev/null
 f="$tmp/case-gbnojq/tests/check.sh"
 sed -e 's/^\(add bash smoke-json\.sh\) jq$/\1/' "$f" > "$f.new" && mv "$f.new" "$f"

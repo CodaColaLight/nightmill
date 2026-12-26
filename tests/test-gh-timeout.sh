@@ -333,7 +333,7 @@ dr() { # dr <hang spec>: a fresh repository and a run with the one gh call hangi
   git -C "$c/main" config user.email t@example.com; git -C "$c/main" config user.name t
   git -C "$c/main" checkout -q -b main 2>/dev/null || true
   mkdir -p "$c/main/.claude"
-  printf '{\n  "github": { "owner": "acme", "repo": "widgets", "projectNumber": 1, "ghTimeoutSeconds": 1 },\n  "maintainer": { "name": "Alex" },\n  "verification": { "check": "true" },\n  "worktrees": { "root": "../wt", "slots": 2 },\n  "parallel": { "roomCheck": false },\n  "unattended": { "summaryIssue": 9, "maxMinutes": 60 }\n}\n' > "$c/main/.claude/nightmill.json"
+  printf '{\n  "github": { "owner": "acme", "repo": "widgets", "projectNumber": 1, "ghTimeoutSeconds": 1 },\n  "maintainer": { "name": "Alex" },\n  "verification": { "check": "true" },\n  "worktrees": { "root": "../wt", "slots": 2 },\n  "parallel": { "roomCheck": false },\n  "unattended": { "summaryIssue": 9, "maxMinutes": 60, "maxRunsWithoutProgress": 10 }\n}\n' > "$c/main/.claude/nightmill.json"
   git -C "$c/main" add -A; git -C "$c/main" commit -q -m init
   git -C "$c/main" push -q origin main 2>/dev/null
   git -C "$c/main" remote set-head origin main >/dev/null 2>&1

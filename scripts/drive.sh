@@ -3,16 +3,22 @@
 # after round, until no Ready bug and no Approved story is left, its time limit is reached or its kill switch is set,
 # then prints and posts one summary. The rules and the texts are in
 # docs/specs/iteration-52-unattended-driver.md, and for the pause flag, the limits and the run ledger
-# docs/specs/iteration-53-run-limits.md (decisions 7 to 9).
+# docs/specs/iteration-53-run-limits.md (decisions 7 to 9). The stop after unattended.maxRunsWithoutProgress headless runs
+# in a row that made no commit and changed no board status: docs/specs/iteration-136-loop-circuit-breaker.md (decisions 1 to 4).
+# In its first round, before the pick, it reconciles what an earlier run left (the same spec, decisions 5 to 8): it frees the
+# slots of merged pull requests and labels each stuck item (at In progress, assigned to its login only, no pull request, no
+# slot at work on it, its epic not paused) blocked with one comment; it moves no status and frees no other slot. The summary
+# counts the crashed runs: those whose run line in the ledger ends with exit <code> or no-result (the same spec, decisions 9, 10).
 #
 #   drive.sh            # no arguments; -h | --help prints the usage line on standard output and exits 0
 #
 # Run it from inside any checkout of the project. It reads the base branch's .claude/nightmill.json
-# (scripts/lib/baseconfig.sh; github, board, labels, git.baseBranch, worktrees, unattended.maxMinutes,
-# unattended.summaryIssue, unattended.session, parallel.fixAllMaxBugs and limits), and calls only: gh auth status, gh project item-list,
-# gh pr list, gh issue comment (the summary, and the comment of a breached limit), gh api user, gh issue view (the
-# comments of an issue whose limit is breached), gh issue edit <n> --add-label blocked (a breached limit), git rev-parse /
-# fetch origin / symbolic-ref / status, slot.sh --reap, slot.sh --status --porcelain, room.sh, gate.sh (the pause
+# (scripts/lib/baseconfig.sh; github, board, labels, git.baseBranch, worktrees, git.specPrefix, unattended.maxMinutes,
+# unattended.maxRunsWithoutProgress, unattended.summaryIssue, unattended.session, parallel.fixAllMaxBugs and limits), and calls only: gh auth status, gh project item-list,
+# gh pr list, gh issue comment (the summary, the comment of a breached limit and the one of a stuck item), gh api user, gh
+# issue view (the comments of an issue whose limit is breached; the assignees and the last update of an item that may be
+# stuck), gh issue edit <n> --add-label blocked (a breached limit, a stuck item), git rev-parse /
+# fetch origin / symbolic-ref / status / for-each-ref / rev-list (the last two: did a run make a commit), slot.sh --reap, slot.sh --status --porcelain, room.sh, gate.sh (the pause
 # flag and the limits, before every step; its gh api graphql query), history.sh --run <its start> (for the summary,
 # docs/specs/iteration-54-history-metrics.md decision 9; its gh api graphql query), pick.sh (--from, no gh call: the pick of
 # each round from the board just read, docs/specs/iteration-114-one-command-pick.md decision 9), retro.sh (the Retrospective line of
@@ -34,7 +40,7 @@
 # The run's files (each step's .json and .err, summary.md) are kept in a mktemp folder named on the last line.
 # Exit code 0 the run ended for a reason of the loop (nothing to pick, a tie, the time limit, the kill switch after
 # the start, no slot or no room after a step), 1 it could not start, a step's claude exited non-zero, the session's model
-# was refused (unattended.session.model), a board read failed or the summary could not be posted, 2 a usage error or an unusable configuration, 130 / 143 after SIGINT /
+# was refused (unattended.session.model), unattended.maxRunsWithoutProgress runs in a row made no progress, a board read failed or the summary could not be posted, 2 a usage error or an unusable configuration, 130 / 143 after SIGINT /
 # SIGTERM.
 set -uo pipefail
 usage_text="usage: drive.sh"
@@ -92,6 +98,7 @@ whole() {
   return 1
 }
 max_minutes=$(whole maxMinutes 1 1440 240) || exit 2
+max_idle=$(whole maxRunsWithoutProgress 1 100 3) || exit 2
 summary_issue=$(whole summaryIssue 1 "" "") || exit 2
 
 # the session's model and effort (unattended.session, docs/specs/iteration-108-session-model.md decisions 2, 3 and 6 A):
@@ -146,10 +153,14 @@ prio_key=$(json_get board.priorityField Priority | tr '[:upper:]' '[:lower:]')
 st_ready=$(json_text board.statuses.ready Ready)
 lb_bug=$(json_text labels.bug bug)
 lb_epic=$(json_text labels.epic epic)
+spec_prefix=$(json_text git.specPrefix spec/)
 has_slots=0; if json_has worktrees; then has_slots=1; fi
 st_done=$(json_text board.statuses.done Done)
 st_progress=$(json_text board.statuses.inProgress "In progress")
 st_review=$(json_text board.statuses.review Review)
+# worktrees.stalledAfterMinutes as slot.sh reads it (which notes an unusable value)
+stalled_min=30; r=$(raw_of worktrees.stalledAfterMinutes)
+if [[ "$r" =~ ^number$'\t'([1-9][0-9]{0,5})$ ]]; then stalled_min=${BASH_REMATCH[1]}; fi
 # the limits (iteration 53): the gate checks their values before every step and stops on a bad one; a value the gate
 # would refuse is taken as its default here, as the run does not get that far
 num_or() { if [[ "$1" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then printf '%s' "$1"; else printf '%s' "$2"; fi; }
@@ -184,10 +195,18 @@ not_ended=""
 cleaning=0
 : > "$run/tried.tsv"
 : > "$run/outcome.tsv"   # number TAB blocked|not started TAB the outcome's text (a breach or a pause of the item)
+idle=0             # the runs in a row that made no commit and changed no board status (iteration 136)
 started=0          # the items of this run whose board status after their step differs from before it
-agent_login=""     # gh api user -q .login (the short form of the flag), read once at the first breach
+agent_login=""     # gh api user -q .login (the short form of the flag), read once, when first needed (read_login)
 login_read=0
+login_rc=0
+crashed_driver=""  # "started <stamp>, pid <p>" of the stale lock this start removed (iteration 136 decision 10)
+left_reached=0     # 1 once the leftovers of an earlier run were looked at (iteration 136 decisions 5 to 8)
+left_freed=0; left_freed_list=""
+left_stuck=0; left_stuck_list=""
+left_unchecked=""  # what kept an item from being judged: the slots, the pull requests, the login or #<n>, ...
 step_prompt=(); step_rc=(); step_dur=(); step_cost=(); step_turns=()
+step_ended=()      # how each run ended, field 7 of its run line: ok, max-turns, max-budget, signal, exit <code> or no-result
 
 on_exit() {
   if [ -n "$step_pg" ]; then end_group "$step_pg" >/dev/null 2>&1 || true; fi
@@ -358,6 +377,7 @@ build_summary() { # build_summary <start|end> <reason>
     if [ "$nocost" = 0 ]; then text="${text}Cost: \$$(money "$sum") in all, as Claude Code reports it (total_cost_usd)."$'\n'
     else text="${text}Cost: at least \$$(money "$sum") ($nocost steps without a cost)."$'\n'; fi
     if [ "$steps" -gt 0 ] && [ -n "$sess_line" ]; then text="$text$sess_line"$'\n'; fi
+    if [ "$steps" -gt 0 ]; then text="$text$(crashed_line)"$'\n'; fi
     text="$text"$'\n'"$(history_item)"$'\n'
     rest=$(LC_ALL=C awk -F '\t' -v r="$st_ready" -v bug=",$lb_bug," -v epic=",$lb_epic," \
       '$2 == "Issue" && $3 == r && index($5, bug) == 0 && index($5, epic) == 0 { printf "%s#%s", (c++ ? ", " : ""), $1 }' "$run/last.tsv" 2>/dev/null)
@@ -366,7 +386,10 @@ build_summary() { # build_summary <start|end> <reason>
     text="$text$(retro_line)"$'\n'
     if [ "$board_full" = 1 ]; then text="${text}The board listing returned 200 items, its limit; items past it may be missing."$'\n'; fi
   fi
-  text="$text"$'\n'"$(processes_line)"$'\n'
+  text="$text"$'\n'
+  if [ -n "$crashed_driver" ]; then text="${text}Crashed driver runs: 1 ($crashed_driver); it posted no end summary."$'\n'; fi
+  if [ "$left_reached" = 1 ]; then text="$text$(leftovers_line)"$'\n'; fi
+  text="$text$(processes_line)"$'\n'
   more=0
   printf '%s' "$text" > "$run/summary.md"
   for ((k = 1; k <= steps; k++)); do
@@ -422,6 +445,25 @@ retro_line() {
        [ -n "$why" ] || why=$(sed -n 1p "$run/retro.err" | tr -d '\r')
        printf 'Retrospective: not checked: %s.\n' "${why:-retro.sh exited with $rc}" ;;
   esac
+}
+
+# crashed_line: the runs that crashed, by how their run line in the ledger ended (iteration 136 decisions 9 and 10)
+crashed_line() {
+  local k c=0 list=""
+  for ((k = 1; k <= steps; k++)); do
+    case "${step_ended[$k]}" in
+      "exit "*|no-result) c=$((c + 1)); list="$list${list:+; }$k. ${step_prompt[$k]}: ${step_ended[$k]}" ;;
+    esac
+  done
+  if [ "$c" = 0 ]; then echo "Crashed runs: none."; else echo "Crashed runs: $c of $steps ($list)."; fi
+}
+
+# leftovers_line: what the start reconciled (iteration 136 decision 10)
+leftovers_line() {
+  printf 'Leftovers at the start: slots freed %s%s; items labelled blocked %s%s.' \
+    "$left_freed" "${left_freed_list:+ ($left_freed_list)}" "$left_stuck" "${left_stuck_list:+ ($left_stuck_list)}"
+  [ -z "$left_unchecked" ] || printf ' Not checked: %s.' "$left_unchecked"
+  echo
 }
 
 processes_line() {
@@ -497,6 +539,9 @@ if ! take_lock; then
   fi
   rm -f "$lock"
   echo "drive: removed a stale lock of pid ${lpid:-?}"
+  [[ "$lpid" =~ ^[0-9]+$ ]] || lpid="?"
+  [[ "$lstamp" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || lstamp="?"
+  crashed_driver="started $lstamp, pid $lpid"
   take_lock || cannot "another driver runs for this repository (the lock $lock could not be taken)"
 fi
 own_lock=1
@@ -558,6 +603,7 @@ run_line() {
   mkdir -p "$(dirname "$ledger")" 2>/dev/null || true
   ledger_clock
   run_stamp=$(ledger_stamp "$ledger_s")
+  step_ended[$1]=$2
   err=$(ledger_append "$ledger" run "$run_stamp" "$(ledger_stamp "$start_s")" "$1" "${step_prompt[$1]}" "$3" "$2" \
     "$(ledger_stamp "$step_t0")" "$4" "$5" "$6" 2>&1)
   if [ -n "$err" ]; then
@@ -639,17 +685,26 @@ token_lines() {
 # status_of <board tsv> <number>: the item's status on that board read ("" when it is not there)
 status_of() { LC_ALL=C awk -F '\t' -v n="$2" '$1 == n { print $3; exit }' "$1" 2>/dev/null; }
 
+# read_login: the login the driver runs as in agent_login ("" when it could not be read), one gh call per driver run
+read_login() {
+  [ "$login_read" = 0 ] || return 0
+  login_read=1
+  agent_login=$(gh_call api user -q .login 2> "$run/user.err") || login_rc=$?
+  if [ "$login_rc" = 0 ]; then agent_login=$(printf '%s' "$agent_login" | tr -d '\r\n '); else agent_login=""; fi
+  if [ "$login_rc" = 124 ]; then echo "drive: $(tail -n 1 "$run/user.err" | tr -d '\r')" >&2; fi
+}
+# label_blocked <n>: the label blocked; when it cannot be added, one line on standard output and return 1
+label_blocked() {
+  (cd "$main" && gh_call issue edit "$1" --add-label blocked) > "$run/label-$1.out" 2> "$run/label-$1.err" && return 0
+  echo "The label blocked could not be added: $(head -n 1 "$run/label-$1.err"); /init creates it."
+  return 1
+}
+
 # breach <n> <reason> <status> <work>: iteration 53 decision 9 by the driver: one comment, the label blocked, no status
 breach() {
-  local n=$1 reason=$2 status=$3 work=$4 key found=0 err urc vrc
+  local n=$1 reason=$2 status=$3 work=$4 key found=0 vrc
   key=$(printf '%s\n' "$reason" | grep -o 'limits\.[A-Za-z.]*[A-Za-z]' | tail -n 1 || true)
-  if [ "$login_read" = 0 ]; then
-    login_read=1
-    urc=0
-    agent_login=$(gh_call api user -q .login 2> "$run/user.err") || urc=$?
-    if [ "$urc" = 0 ]; then agent_login=$(printf '%s' "$agent_login" | tr -d '\r\n '); else agent_login=""; fi
-    if [ "$urc" = 124 ]; then echo "drive: $(tail -n 1 "$run/user.err" | tr -d '\r')" >&2; fi
-  fi
+  read_login
   vrc=1
   if [ -n "$agent_login" ]; then
     vrc=0
@@ -676,20 +731,126 @@ breach() {
       echo "drive: the comment on #$n could not be posted: $(one_line "$run/breach-$n.err")" >&2
     fi
   fi
-  if ! (cd "$main" && gh_call issue edit "$n" --add-label blocked) > "$run/label-$n.out" 2> "$run/label-$n.err"; then
-    err=$(head -n 1 "$run/label-$n.err")
-    echo "The label blocked could not be added: $err; /init creates it."
-  fi
+  label_blocked "$n" || true
   echo "drive: #$n: Stopped: limit: $reason. Labelled blocked."
+}
+
+# reap_slots: slot.sh --reap, its lines in reap.out; a failure is a note
+reap_slots() {
+  if ! (cd "$main" && bash "$here/slot.sh" --reap) > "$run/reap.out" 2> "$run/reap.err"; then
+    echo "drive: slot --reap failed: $(one_line "$run/reap.err")" >&2
+  fi
+}
+
+# --- the leftovers of an earlier run (iteration 136 decisions 5 to 8) ---
+# slot_where <n>: who works on item n by the busy slots of slots.tsv: "busy" when a slot that is neither stalled nor a dead
+# take names it, or when none names it and a busy slot names no issue; the where text of its lowest slot when all of its
+# slots are stalled or dead; "" when no slot can hold it
+slot_where() {
+  LC_ALL=C awk -F '\t' -v n="$1" -v m="$stalled_min" '
+    $2 != "busy" { next }
+    $11 == "" { unnamed = 1; next }
+    $11 != n { next }
+    $6 == "stalled" { if (w == "") w = "slot " $1 " (branch " $3 ") has had no report for " m " minutes or more"; next }
+    $9 == "take-died" { if (w == "") w = "the take of slot " $1 " (branch " $3 ") died"; next }
+    { live = 1 }
+    END { if (live || (w == "" && unnamed)) print "busy"; else print w }' "$run/slots.tsv"
+}
+# has_pr <n>: an open or merged pull request closes item n or has (#n) in its title, the branches of specs left out
+has_pr() {
+  SPEC_PREFIX=$spec_prefix LC_ALL=C awk -F '\t' -v n="$1" '
+    match($1, /^\[[0-9]+\]/) {
+      i = substr($1, 2, RLENGTH - 2); rest = substr($1, RLENGTH + 1)
+      if (rest == ".state") st[i] = $3
+      else if (rest == ".headRefName") head[i] = $3
+      else if (rest == ".title") { if (index($3, "(#" n ")") > 0) hit[i] = 1 }
+      else if (rest ~ /^\.closingIssuesReferences\[[0-9]+\]\.number$/ && $3 == n) hit[i] = 1
+    }
+    END {
+      for (i in hit) if ((st[i] == "OPEN" || st[i] == "MERGED") && index(head[i], ENVIRON["SPEC_PREFIX"]) != 1) exit 0
+      exit 1
+    }' "$run/left-prs.flat"
+}
+# not_judged <n> <why>: the item stays as it is; a note, and its number in the summary
+not_judged() {
+  echo "drive: #$1 was not checked for a leftover: $2" >&2
+  left_unchecked="$left_unchecked${left_unchecked:+, }#$1"
+}
+# judge_item <n>: the label and one comment when nobody works on item n (decisions 7 and 8)
+judge_item() {
+  local n=$1 where who updated f="$run/left-$1"
+  where=$(slot_where "$n")
+  [ "$where" != busy ] || return 0
+  if has_pr "$n"; then return 0; fi
+  if ! gh_call issue view "$n" --repo "$owner/$repo" --json assignees,updatedAt > "$f.json" 2> "$f.err"; then
+    not_judged "$n" "$(one_line "$f.err")"; return 0
+  fi
+  if ! JSON_MODE=flat JSON_FILE="$f.json" LC_ALL=C awk -f "$JSON_LIB_DIR/json.awk" > "$f.flat" 2> "$f.err"; then
+    not_judged "$n" "gh issue view gave no valid JSON"; return 0
+  fi
+  who=$(LC_ALL=C awk -F '\t' '$1 ~ /^assignees\[[0-9]+\]\.login$/ { printf "%s%s", (c++ ? "," : ""), $3 }' "$f.flat")
+  [ "$who" = "$agent_login" ] || return 0
+  if [ -z "$where" ]; then
+    updated=$(LC_ALL=C awk -F '\t' '$1 == "updatedAt" { print $3; exit }' "$f.flat")
+    if ! [[ "$updated" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2} ]]; then
+      not_judged "$n" "gh issue view gave no time of the last update"; return 0
+    fi
+    ledger_clock
+    [ $((ledger_s - $(ledger_epoch "$updated"))) -ge $((stalled_min * 60)) ] || return 0
+    where="no slot works on it"
+  fi
+  # the pause of its epic: exit 4; a breached limit (exit 3) is checked after the pause, so the epic is not paused
+  gate --issue "$n"
+  case "$gate_rc" in 0|3) ;; 4) return 0 ;; *) not_judged "$n" "$gate_reason"; return 0 ;; esac
+  label_blocked "$n" || return 0
+  left_stuck=$((left_stuck + 1)); left_stuck_list="$left_stuck_list${left_stuck_list:+, }#$n"
+  printf 'Left by an earlier run: this issue is at %s with no pull request, and %s. Labelled blocked; the board status and the work are left as they are for the maintainer.\n' \
+    "$st_progress" "$where" > "$f.md"
+  if ! gh_call issue comment "$n" --repo "$owner/$repo" --body-file "$f.md" > "$f.out" 2> "$f.err"; then
+    echo "drive: the comment on #$n could not be posted: $(one_line "$f.err")" >&2
+  fi
+  echo "drive: #$n: left by an earlier run. Labelled blocked."
+}
+# reconcile <board tsv>: once per driver run; nothing here ends the run or changes its exit code
+reconcile() {
+  local items n
+  left_reached=1
+  : > "$run/slots.tsv"
+  if [ "$has_slots" = 1 ]; then
+    reap_slots
+    sed -n 's/^Slot [0-9][0-9]* is free .*/drive: &/p' "$run/reap.out"
+    left_freed=$(grep -c '^Slot [0-9][0-9]* is free ' "$run/reap.out" || true)
+    left_freed_list=$(sed -n 's/^Slot \([0-9][0-9]*\) is free (was \(.*\), PR #[0-9]*).*/\1: \2/p' "$run/reap.out" |
+      LC_ALL=C awk '{ printf "%s%s", (NR > 1 ? ", " : ""), $0 }')
+  fi
+  items=$(ST=$st_progress EPIC=",$lb_epic," LC_ALL=C awk -F '\t' '
+    $2 == "Issue" && $3 == ENVIRON["ST"] && index($5, ENVIRON["EPIC"]) == 0 && index($5, ",blocked,") == 0 { print $1 }' "$1")
+  [ -n "$items" ] || return 0
+  if [ "$has_slots" = 1 ] && ! (cd "$main" && bash "$here/slot.sh" --status --porcelain) > "$run/slots.tsv" 2> "$run/slots.err"; then
+    echo "drive: slot --status failed: $(one_line "$run/slots.err")" >&2
+    left_unchecked="the slots"; return 0
+  fi
+  if ! gh_call pr list --repo "$owner/$repo" --state all --limit 100 --json number,state,title,headRefName,closingIssuesReferences > "$run/left-prs.json" 2> "$run/left-prs.err"; then
+    echo "drive: gh pr list failed: $(one_line "$run/left-prs.err")" >&2
+    left_unchecked="the pull requests"; return 0
+  fi
+  if ! JSON_MODE=flat JSON_FILE="$run/left-prs.json" LC_ALL=C awk -f "$JSON_LIB_DIR/json.awk" > "$run/left-prs.flat" 2> "$run/left-prs.err"; then
+    echo "drive: gh pr list gave no valid JSON" >&2
+    left_unchecked="the pull requests"; return 0
+  fi
+  read_login
+  if [ -z "$agent_login" ]; then
+    [ "$login_rc" = 124 ] || echo "drive: gh api user gave no login: $(one_line "$run/user.err")" >&2
+    left_unchecked="the login"; return 0
+  fi
+  for n in $items; do judge_item "$n"; done
 }
 
 # slot_room: a free slot (with worktrees) and room on the machine, before a step
 slot_room() {
   local since="" rc line busy
   if [ "$has_slots" = 1 ]; then
-    if ! (cd "$main" && bash "$here/slot.sh" --reap) > "$run/reap.out" 2> "$run/reap.err"; then
-      echo "drive: slot --reap failed: $(one_line "$run/reap.err")" >&2
-    fi
+    reap_slots
     if ! (cd "$main" && bash "$here/slot.sh" --status --porcelain) > "$run/slots.tsv" 2> "$run/slots.err"; then
       echo "drive: slot --status failed: $(one_line "$run/slots.err")" >&2
     elif ! LC_ALL=C awk -F '\t' '$2 == "free" { f = 1 } END { exit !f }' "$run/slots.tsv"; then
@@ -717,16 +878,34 @@ slot_room() {
   done
 }
 
+# refs_before <k>: every commit a local or remote-tracking branch points at before run k, each as an exclusion for
+# commit_made; a failure leaves no file
+refs_before() {
+  git -C "$main" for-each-ref --format='^%(objectname)' refs/heads refs/remotes > "$run/refs-$1.txt" 2> "$run/refs-$1.err" ||
+    rm -f "$run/refs-$1.txt"
+}
+# commit_made <k>: 0 when a local branch has a commit that no branch had before run k and that is not on the base branch of
+# origin, 1 when none has, 2 when git could not say (iteration 136 decision 2)
+commit_made() {
+  local n
+  [ -f "$run/refs-$1.txt" ] || return 2
+  n=$(git -C "$main" rev-list --count --branches "^refs/remotes/origin/$base" --stdin < "$run/refs-$1.txt" 2>> "$run/refs-$1.err") || return 2
+  [[ "$n" =~ ^[0-9]+$ ]] || return 2
+  [ "$n" -gt 0 ]
+}
+
 # run_step <prompt> <issues> <T> <B> <k of the limits>: one headless step in the main checkout, as its own process group;
-# then its run line, and the breach of every item it left undone when a limit inside it ended it
+# then its run line, the breach of every item it left undone when a limit inside it ended it, and the stop after
+# unattended.maxRunsWithoutProgress runs in a row without progress (iteration 136 decisions 3 and 4)
 run_step() {
-  local prompt=$1 k rc left how="" sub="" dur="" cst="" trn="" changed="" n before now limit_kind="" reason iserr="" refused
+  local prompt=$1 k rc left how="" sub="" dur="" cst="" trn="" changed="" n before now limit_kind="" reason iserr="" refused board_read=0 made=0
   step_issues=$2
   steps=$((steps + 1)); k=$steps
-  step_prompt[$k]=$prompt; step_rc[$k]="?"; step_cost[$k]="?"; step_turns[$k]="?"; step_dur[$k]="0s"
+  step_prompt[$k]=$prompt; step_rc[$k]="?"; step_cost[$k]="?"; step_turns[$k]="?"; step_dur[$k]="0s"; step_ended[$k]=""
   tok_usage=""; tok_models=""; tok_note=""
   ledger_clock; step_t0=$ledger_s
   left=$((lim_issues - started))
+  refs_before "$k"
   set -m
   (cd "$main" && NIGHTMILL_RUN_STARTED=$step_t0 NIGHTMILL_ISSUES_LEFT=$left exec claude -p "$prompt" --permission-mode manual --output-format json --max-turns "$3" --max-budget-usd "$4" ${sess_args[@]+"${sess_args[@]}"}) < /dev/null > "$run/step-$k.json" 2> "$run/step-$k.err" &
   step_pg=$!
@@ -758,12 +937,17 @@ run_step() {
   fi
   # the items whose board status the step changed (field 6 for /fix all, and the count of started items)
   if read_board "$run/board-post-$k" >/dev/null 2>&1; then
+    board_read=1
     while IFS=$'\037' read -r n _ kk before _; do
       [ "$kk" = "$k" ] || continue
       now=$(status_of "$run/board-post-$k.tsv" "$n")
       if [ -n "$now" ] && [ "$now" != "$before" ]; then changed="$changed${changed:+,}$n"; started=$((started + 1)); fi
     done < "$run/tried.tsv"
   fi
+  # progress sets the count to 0, a run without it adds 1; a run that could not be judged leaves it
+  commit_made "$k" || made=$?
+  if [ -n "$changed" ] || [ "$made" = 0 ]; then idle=0
+  elif [ "$board_read" = 1 ] && [ "$made" = 1 ]; then idle=$((idle + 1)); fi
   if [ "$prompt" = "/nightmill:fix all" ]; then step_issues=$changed; fi
   run_line "$k" "$how" "$step_issues" "$dur" "$cst" "$trn"
   token_lines "$k" "$step_issues"
@@ -792,9 +976,12 @@ run_step() {
       breach "$n" "$reason" "${now:-?}" "$work_text"
       printf '%s\t%s\t%s\n' "$n" blocked "$reason" >> "$run/outcome.tsv"
     done
-    return 0
+  elif [ "$rc" != 0 ]; then
+    ended "claude exited $rc in $prompt" 1
   fi
-  if [ "$rc" != 0 ]; then ended "claude exited $rc in $prompt" 1; fi
+  if [ "$idle" -ge "$max_idle" ]; then
+    ended "$idle runs in a row made no commit and changed no board status (unattended.maxRunsWithoutProgress)" 1
+  fi
 }
 
 # pick_stop <records file> <exit code>: an exit of pick.sh but 0, 5 and 6 stops the run with its first line, without a
@@ -815,6 +1002,7 @@ while :; do
   before_step
   if ! read_board "$run/board-$round"; then stop_at "the board could not be read: $board_why" 1; fi
   cp "$run/board-$round.tsv" "$run/last.tsv"
+  if [ "$round" = 1 ]; then reconcile "$run/board-1.tsv"; fi
   # the pick (iteration 114, #541): scripts/pick.sh on the board just read (--from, no gh call), the tried issues left
   # out; first the Ready bugs (/nightmill:fix all), else the Approved story of the best rank
   tried=$(LC_ALL=C awk 'BEGIN { FS = "\037" } $1 != "" { printf "%s%s", (c++ ? "," : ""), $1 }' "$run/tried.tsv")

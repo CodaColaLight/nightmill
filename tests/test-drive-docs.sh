@@ -74,6 +74,16 @@ if [ -f "$example" ]; then
 else
   fail "templates/nightmill.example.json: missing"
 fi
+# iteration 136 (#168): the number of runs without progress after which the driver stops
+e=$(entry maxRunsWithoutProgress | tr '\n' ' ')
+for w in '"type": "integer"' '"minimum": 1,' '"maximum": 100' '"default": 3'; do
+  case "$e" in *"$w"*) ;; *) fail "schema: unattended.maxRunsWithoutProgress lacks $w" ;; esac
+done
+if [ -f "$example" ]; then
+  grep -qE '"maxRunsWithoutProgress": 3([^0-9]|$)' "$example" || fail "templates/nightmill.example.json: no maxRunsWithoutProgress 3"
+fi
+rdef=$(printf '%s\n' "$e" | sed -n 's/.*"default": *\([0-9]*\).*/\1/p')
+grep -qF "\`unattended.maxRunsWithoutProgress\` (default ${rdef:-3})" "$readme" || fail "README.md does not name unattended.maxRunsWithoutProgress with its default ${rdef:-3}"
 row=$(grep -F '| `unattended` |' "$readme" | head -1 || true)
 for w in maxMinutes "default 240" summaryIssue; do
   case "$row" in *"$w"*) ;; *) fail "README.md: the configuration table row of unattended lacks '$w'" ;; esac

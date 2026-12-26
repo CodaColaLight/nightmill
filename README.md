@@ -70,7 +70,7 @@ not a conversation.
 | `scripts/strays.sh` | Read-only: lists the processes earlier runs left behind in the checkout or a slot, for the room check and `/status`. Stops nothing. |
 | `scripts/approval.sh` | Who last set the issue's board status to Approved and whether that login is an admin, for /next's approval check (read only); with --by-rule, applies approval.byRule: sets Approved and comments when every condition holds. |
 | `scripts/control.sh` | One controller pass: measures like the load command and changes the live agent limit (and slot count) only through `slot --capacity`, only in `apply` mode. Stops nothing. |
-| `scripts/drive.sh` | Runs `/nightmill:fix all` and `/nightmill:next <N>` headless in a loop until nothing is Ready or Approved, the time limit is reached or the kill switch is set, then posts one summary. Sets no status. |
+| `scripts/drive.sh` | Runs `/nightmill:fix all` and `/nightmill:next <N>` headless in a loop until nothing is Ready or Approved, the time limit is reached, the kill switch is set or several runs in a row made no progress, then posts one summary. At its start it frees the slots of merged pull requests and labels stuck items `blocked`. Sets no status. |
 | `scripts/gate.sh` | Checks the pause flag and the limits before a step: exit 0 go, 1 paused, 2 cannot check, 3 a limit is breached, 4 the epic is paused. Changes nothing on GitHub; with `--role` and `--model` it appends the launch's line to the slots' record. |
 | `scripts/step.sh` | The bookkeeping of a step in one call: the gate, the slot's report, the board status change and its read-back, in that order, stopping at the first that fails; refuses Ready and Approved before any call. |
 | `scripts/pick.sh` | The pick and the claim of an issue in one call each: lists the board once, applies the picking rules and the gate's point 2, and prints the picking line, a tie or why there is none; the claim assigns, reads back and takes the assignment back when another run claimed the issue. Text from the board is printed without control characters. |
@@ -581,7 +581,7 @@ The schema documents every key; the short version:
 | `git` | Base branch, branch prefixes, merge flags (with `--auto`, never `--admin`) |
 | `parallel` | Agent cap, hot files, task pairs to avoid, and for `scripts/load.*` the ceiling of its suggestion (`maxSuggestedAgents`, default 4), the memory one agent needs (`memoryPerAgentGB`, default 8) and the measurement window (`loadWindowSeconds`, default 10); and for the room check before each start (`scripts/room.*`) whether it runs (`roomCheck`, default true), the free memory it needs (`roomMinFreeMB`, default 2000), the highest CPU load (`roomMaxCpuPercent`, default 90), the pause between checks (`roomPauseSeconds`, default 60) and the longest wait (`roomMaxWaitMinutes`, default 30); and for the load controller (`scripts/control.*`, `/nightmill:control`) its mode (`controlMode`: `off` by default, `report`, `apply`), its bounds (`controlMinAgents`, default 1; `controlMaxAgents`, default 4), its cooldown (`controlCooldownMinutes`, default 15) and how often it runs (`controlIntervalMinutes`, default 5); and for `/fix all` the most bugs one run starts (`fixAllMaxBugs`, default 0: no limit) |
 | `worktrees` | Slot root, count, port bases, warm-up commands (bash syntax: both `slot.*` and `new-worktree.*` run each in bash), run hints, and `stalledAfterMinutes` (default 30): the minutes without a report after which a busy slot's agent counts as stalled, and `reportRefreshMinutes` (default 5): the minutes between the refreshes of a busy slot's report time while `slot.sh --run-check` runs the check in it, and `dashboardRefreshSeconds` (default 300): how often `scripts/dashboard.*` rewrites the page in the browser, and `panelRefreshSeconds` (default 15): how often the slots pane beside the chat reads the slots again, and specWarmup (default false): run the warm-up when /spec takes a slot, which it otherwise skips |
-| `unattended` | For `scripts/drive.*`: the most minutes one driver run starts steps for (`maxMinutes`, default 240) and the issue its summary is posted on (`summaryIssue`, no default: printed only), and the model and effort of the session it starts for every step (`session.model`: an alias or a full model name starting with `claude-`; `session.effort`: `low` to `max`; default not set: no `--model` or `--effort` is passed and the step runs on Claude Code's default) |
+| `unattended` | For `scripts/drive.*`: the most minutes one driver run starts steps for (`maxMinutes`, default 240), the headless runs in a row without a commit or a status change after which it stops (`maxRunsWithoutProgress`, default 3, 1 to 100) and the issue its summary is posted on (`summaryIssue`, no default: printed only), and the model and effort of the session it starts for every step (`session.model`: an alias or a full model name starting with `claude-`; `session.effort`: `low` to `max`; default not set: no `--model` or `--effort` is passed and the step runs on Claude Code's default) |
 | `retro` | When a retrospective is due (`scripts/retro.*`): after this many stories have merged since the last one (`afterStories`, default 10, 0 to 1000; 0: never by count), and when the median CI time of the last 10 merged code pull requests is above this many minutes (`ciMinutes`, default 15, 0 to 1440; 0: never by CI time). Read from the base branch only |
 | `limits` | The pause flag (`paused`, default false) and the limits of every run: minutes per issue (`minutesPerIssue`, default 180, 1 to 10080: working minutes; the time after the slot reports `stopped`, `handed-over` or `done` until its next ledger line does not count); with gate.sh --started, a run on no issue (/nightmill:retro) counts the minutes since its start, turns per launch of each role and of a headless session per issue (`turnsPerRole.<role>`, default `session` 200, `specWriter` 150, `specReviewer` 80, `tester` 150, `implementer` 300, `codeReviewer` 80, `fixer` 200, `worker` 40, `retrospective` 300), issues per run (`issuesPerRun`, default 10), cost per issue (`costPerIssueUsd`, default 25), how long the gate reuses its answer for an issue's epic (`epicCacheSeconds`, default 300, 0 to 3600; 0 asks GitHub every time). Read from the base branch only ([Limits and the kill switch](#limits-and-the-kill-switch)) |
 
@@ -1255,13 +1255,28 @@ main checkout on its branch and the driver ends before the next step. What it do
 4. Each item is tried at most once per run. The run ends when no Ready bug and no Approved story is left (or every one
    left was tried), when the time limit is reached, the kill switch is set, a step's `claude` fails, Claude Code refuses the
    session's model (`unattended.session.model`; the run ends after that step and nothing is started on another model),
-   or no slot or no room is there.
+   `unattended.maxRunsWithoutProgress` runs in a row made no commit and changed no board status, or no slot or no room is
+   there.
+
+In its first round, after the checks of point 1 and the board read and before the pick, it reconciles once what an earlier
+run left, also when nothing is Ready or Approved:
+
+- It frees the slots of merged pull requests (`slot.sh --reap`).
+- It adds the label `blocked` and one comment to each stuck item: an issue at In progress, not an epic and not yet
+  `blocked`, that is assigned to the driver's login only and has no open or merged pull request (one on a
+  `git.specPrefix` branch does not count), whose epic is not paused, and on which nobody works. Nobody works on it when
+  every slot that names it is stalled (`worktrees.stalledAfterMinutes`, default 30) or holds a take that died, or when no
+  slot can hold it and the issue was not updated for that many minutes.
+
+It moves no status, frees no slot without a merged pull request and starts no run on a stuck item. What it cannot read it
+does not judge: a note on standard error and `Not checked:` in the summary say so, and the run goes on.
 
 Ready stories are not run: they wait for `/spec`, and the summary lists them. A run that cannot start (another driver,
 the kill switch, `gh` not signed in, no `claude`, a failed fetch, a dirty main checkout, no slot, no room) prints
 `drive: cannot start: <reason>`. Exit codes: 0 the run ended for a reason of the loop (also with nothing to do), 1 it
 could not start, a step's `claude` exited non-zero, Claude Code refused the session's model
-(`unattended.session.model`, also when `claude` exited 0 with `is_error` true) or the summary could not be posted, 2 a usage error or an unusable
+(`unattended.session.model`, also when `claude` exited 0 with `is_error` true), too many runs in a row made no progress
+(`unattended.maxRunsWithoutProgress`) or the summary could not be posted, 2 a usage error or an unusable
 configuration, 130 or 143 after Ctrl+C or SIGTERM. The run's files (each step's JSON output and stderr, the summary)
 stay in a temporary folder, named on the last line (`drive: run files in <dir>`).
 
@@ -1277,6 +1292,14 @@ To start it from a local scheduler instead of the workflow, one cron line:
 
 - **The time limit:** `unattended.maxMinutes` (default 240). No step starts once that many minutes have passed since the
   driver started; it is checked between steps, so a run can last that long plus one step.
+- **Runs without progress:** `unattended.maxRunsWithoutProgress` (default 3). After that many headless runs in a row that
+  made no commit and changed no board status, the driver ends with exit code 1 and says so in the summary. A changed
+  status of one of the run's items, or a new commit on a local branch that is not on the base branch of `origin`, starts
+  the count again; a new branch without a commit does not. A run after which the board or git could not be read is not
+  judged. The count starts at 0 with each driver run, and the stop labels nothing.
+- **Leftovers:** a paused or stopped project is not touched, because the driver looks for them only after those checks. The
+  label `blocked` on a stuck item stops no run and nothing removes it: the maintainer looks at the item, continues it
+  (`/next <N>`) or frees its slot, and removes the label. While it has the label, no later start comments on it again.
 - **The kill switch:** the file `.git/nightmill-stop` in the main checkout. Set it with `touch .git/nightmill-stop`
   and clear it by deleting the file. Only its existence counts. Set
   before the start, the run does not start; set later, the run ends after the step that is running. It sits in the git
@@ -1343,8 +1366,11 @@ At the end of every run the driver prints one summary and, when `unattended.summ
 comment on that issue (no default: without it the summary is printed only). Use one open issue kept for the purpose.
 The summary holds the start, the end and why the run ended; a table of every item a step ran for with its status
 before and after, its outcome (merged, pull request open, blocked with the reason, not started) and its pull request;
-one count line; one line per step with its exit code, duration, cost and turns, and the total cost; the Ready stories
-the driver did not run; whether any process was left behind; and each step's final message, folded. The comment names
+one count line; one line per step with its exit code, duration, cost and turns, and the total cost; how many of the
+steps crashed and which (`Crashed runs:`, a step whose `claude` exited non-zero or gave no result; one that a turn or
+budget limit or a signal ended did not crash); the Ready stories the driver did not run; a driver run before this one that died without a summary (`Crashed driver runs:`, from the lock it
+left); what the start reconciled (`Leftovers at the start:`, the slots freed, the items labelled `blocked` and what could
+not be checked), these two also in the summary of a run that could not start; whether any process was left behind; and each step's final message, folded. The comment names
 no local path. The cost is `total_cost_usd` as Claude Code reports it in each step's JSON result; with a subscription
 login it is what the same use would cost through the API, not a bill.
 After the cost lines the summary carries the history of the run, the text of `scripts/history.sh --run <its start>`
@@ -1413,6 +1439,7 @@ bash tests/smoke-stages.sh  # stages.sh: the stage record against a fixture ledg
 bash tests/smoke-json.sh    # the JSON reader the bash scripts use (checked against jq when it is installed)
 bash tests/smoke-check.sh   # tests/check.sh: the parallel steps, the order, the verdict, --quick
 bash tests/smoke-guard.sh   # guard.sh: what the PreToolUse guard refuses
+bash tests/smoke-drive-stuck.sh   # drive.sh: the stop after runs without progress, the leftovers of an earlier run, the crashed runs
 bash tests/smoke-drive.sh   # drive.sh against a fake claude, a fake gh and throwaway slots
 bash tests/smoke-gate.sh    # gate.sh: the pause flag and the limits against a throwaway repository
 bash tests/smoke-step.sh   # step.sh: the gate, the report and the status change of a step against a fake gh

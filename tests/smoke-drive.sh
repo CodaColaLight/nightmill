@@ -23,6 +23,8 @@ case "${1:-} ${2:-}" in
     if [ -n "${GH_AUTH_FAIL:-}" ]; then echo "fake gh: not logged in" >&2; exit 1; fi
     exit 0 ;;
   "project item-list")
+    # one failed board read after a step that ran the action boardfail (iteration 136)
+    if [ -f "${BOARDFAIL:-/nonexistent}" ]; then rm -f "$BOARDFAIL"; echo "fake gh: no board" >&2; exit 1; fi
     awk -F'\t' 'BEGIN { printf "{\"items\": ["; n = 0 }
       { if (n++) printf ","
         printf "{\"id\":\"PVTI_%s\",\"content\":{\"number\":%s,\"title\":\"%s\",\"type\":\"Issue\"},\"labels\":[\"%s\"],\"status\":\"%s\"", $1, $1, $5, $4, $2
@@ -31,9 +33,13 @@ case "${1:-} ${2:-}" in
       END { print "], \"totalCount\": " n "}" }' "$BOARD"
     exit 0 ;;
   "pr list")
+    # a row: number, state, closing issue (0 for none), then optionally the head commit, the head branch and the title
+    if [ -n "${GH_PR_FAIL:-}" ]; then echo "fake gh: pr list refused" >&2; exit 1; fi
     awk -F'\t' 'BEGIN { printf "["; n = 0 }
       { if (n++) printf ","
-        printf "{\"number\":%s,\"state\":\"%s\",\"headRefName\":\"b%s\",\"closingIssuesReferences\":[{\"number\":%s}]}", $1, $2, $1, $3 }
+        printf "{\"number\":%s,\"state\":\"%s\",\"headRefName\":\"%s\",\"title\":\"%s\"", $1, $2, ($5 != "" ? $5 : "b" $1), $6
+        if ($4 != "") printf ",\"headRefOid\":\"%s\"", $4
+        printf ",\"closingIssuesReferences\":[%s]}", ($3 != "0" ? "{\"number\":" $3 "}" : "") }
       END { print "]" }' "$PRS"
     exit 0 ;;
   "issue comment")
@@ -44,8 +50,16 @@ case "${1:-} ${2:-}" in
       prev=$a
     done
     exit 0 ;;
-  "issue edit") exit 0 ;;
+  "issue edit")
+    if [ -n "${GH_EDIT_FAIL:-}" ]; then echo "fake gh: edit refused" >&2; exit 1; fi
+    exit 0 ;;
   "issue view")
+    case "$*" in
+      *assignees*)
+        case " ${GH_VIEW_FAIL:-} " in *" $3 "*) echo "fake gh: view refused" >&2; exit 1 ;; esac
+        if [ -f "${ISSUES:-/nonexistent}/$3.json" ]; then cat "$ISSUES/$3.json"; else echo '{"assignees":[],"updatedAt":"2020-01-01T00:00:00Z"}'; fi
+        exit 0 ;;
+    esac
     if [ -f "${ISSUE_COMMENTS:-/nonexistent}" ]; then cat "$ISSUE_COMMENTS"; else echo '{"comments":[]}'; fi
     exit 0 ;;
   "api user") echo agent; exit 0 ;;
@@ -75,6 +89,8 @@ GH
 #   repeatable, NAME written into the JSON key as given)  badusage (usage with a string and a fraction)  manymodels:N (N entries of
 #   modelUsage, m1 to mN)  nojson (standard output is not JSON)
 #   modelerrstderr (an is_error result without the selected-model text, which is on standard error instead, exit 1)
+#   commit:<branch> (one commit on that branch, the main checkout not switched)  branch:<branch> (a branch at main)
+#   merged:<branch> (someone else's commit on origin's base branch, and a local branch at it)  boardfail (the next board read fails)
 #   modelerr (an is_error result that says the selected model cannot be used, exit 1)  rolestop (an is_error result with the Stopped: line of a role whose model cannot be used, exit 1)
 #   every call with --model <m> has the entry <m> (1:1:1:1) at the head of modelUsage; every call is written to $ARGV_LOG
 cat > "$tmp/bin/claude" <<'CL'
@@ -118,6 +134,16 @@ for a in $line; do
         models_json="$models_json${models_json:+,}\"m$mk\":{\"inputTokens\":$mk,\"outputTokens\":1,\"cacheReadInputTokens\":2,\"cacheCreationInputTokens\":3,\"costUSD\":0.01}"
       done ;;
     nojson) nojson=1 ;;
+    commit:*) cb=${a#commit:}
+      par=$(git -C "$MAIN" rev-parse -q --verify "refs/heads/$cb" || git -C "$MAIN" rev-parse main)
+      sha=$(git -C "$MAIN" commit-tree "$par^{tree}" -p "$par" -m work)
+      git -C "$MAIN" update-ref "refs/heads/$cb" "$sha" ;;
+    branch:*) git -C "$MAIN" branch "${a#branch:}" main ;;
+    merged:*) par=$(git -C "$MAIN" rev-parse origin/main)
+      sha=$(git -C "$MAIN" commit-tree "$par^{tree}" -p "$par" -m theirs)
+      git -C "$MAIN" push -q origin "$sha:refs/heads/main"
+      git -C "$MAIN" branch "${a#merged:}" "$sha" ;;
+    boardfail) touch "$BOARDFAIL" ;;
     modelerr) fakeerr="There's an issue with the selected model ($model_arg). It may not exist or you may not have access to it. Run /model to pick a different model."; code=1 ;;
     modelerrstderr) fakeerr="Execution error"; fakestderr="There's an issue with the selected model ($model_arg). It may not exist or you may not have access to it. Run /model to pick a different model."; code=1 ;;
     rolestop) fakeerr="Stopped: the tester role cannot run on haiku: There's an issue with the selected model (haiku). It may not exist or you may not have access to it. Nothing was started on another model."; code=1 ;;
@@ -174,8 +200,10 @@ new_case() {
   export ENV_LOG="$c/env.log" MAIN="$main" EPIC_FILE="$fx/../gate/epic-paused.json" LEDGER="$c/wt/.slots/ledger.tsv"
   export COMMENT="$c/comment.md" STEPFILE="$c/step.n" BGPID="$c/bg.pid" STEPPID="$c/step.pid"
   export NIGHTMILL_CLOCK_FILE="$c/clock" STOPFILE="$main/.git/nightmill-stop"
+  export ISSUES="$c/issues" BOARDFAIL="$c/boardfail"
+  mkdir -p "$ISSUES"
   : > "$PRS"; : > "$SCRIPT"; echo 1800000000 > "$NIGHTMILL_CLOCK_FILE"
-  unset GH_AUTH_FAIL GH_COMMENT_FAIL EPIC_FOR ISSUE_COMMENTS HIST_GH_FAIL
+  unset GH_AUTH_FAIL GH_COMMENT_FAIL GH_EDIT_FAIL GH_PR_FAIL GH_VIEW_FAIL EPIC_FOR ISSUE_COMMENTS HIST_GH_FAIL
 }
 board() { cp "$fx/$1" "$BOARD"; }
 script() { printf '%s\n' "$@" > "$SCRIPT"; }
@@ -271,8 +299,8 @@ want_code 0 order
 if grep -qE 'nightmill:next (30|32)( |$)|nightmill:fix' "$CLAUDE_LOG"; then fail "order: the epic or the bug was run: $(cat "$CLAUDE_LOG")"; fi
 audit order
 
-# tried once
-new_case; board board-loop.tsv; script "cost:0.10"; drive
+# tried once (the breaker's number is raised: its runs change nothing)
+new_case '"unattended": { "summaryIssue": 9, "maxMinutes": 60, "maxRunsWithoutProgress": 10 }'; board board-loop.tsv; script "cost:0.10"; drive
 want_code 0 "tried once"
 n=$(grep -cF 'nightmill:fix all' "$CLAUDE_LOG" || true)
 [ "$n" = 1 ] || fail "tried once: /fix all ran $n times"
@@ -347,6 +375,9 @@ bad_limit() { # bad_limit <unattended members> <message>
 bad_limit '"maxMinutes": 0' "drive: unattended.maxMinutes must be a whole number from 1 to 1440, got 0"
 bad_limit '"maxMinutes": "60"' 'drive: unattended.maxMinutes must be a whole number from 1 to 1440, got "60"'
 bad_limit '"summaryIssue": 0' "drive: unattended.summaryIssue must be a whole number of at least 1, got 0"
+bad_limit '"maxRunsWithoutProgress": 0' "drive: unattended.maxRunsWithoutProgress must be a whole number from 1 to 100, got 0"
+bad_limit '"maxRunsWithoutProgress": 101' "drive: unattended.maxRunsWithoutProgress must be a whole number from 1 to 100, got 101"
+bad_limit '"maxRunsWithoutProgress": "3"' 'drive: unattended.maxRunsWithoutProgress must be a whole number from 1 to 100, got "3"'
 
 # dirty
 new_case; board board-loop.tsv; : > "$main/stray.txt"; drive
