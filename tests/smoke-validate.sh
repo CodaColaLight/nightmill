@@ -242,6 +242,14 @@ check "session effort outside the set" "$(with_session '{ "effort": "huge" }')" 
   'error: unattended.session.effort: must match the pattern ^(low|medium|high|xhigh|max)?$, got "huge"'
 check "session effort not a string" "$(with_session '{ "effort": 3 }')" 1 "" "error: unattended.session.effort: expected string, got integer"
 
+echo "== the notes file (iteration 137, #170)"
+# notes.file is a known string, also empty (the notes are off); a number is an error that names the key
+notes_cfg() { printf '{"github":{"owner":"o","repo":"r","projectNumber":1},"maintainer":{"name":"M"},"verification":{"check":"true"},"notes":{"file":%s}}' "$1"; }
+for v in '".git/nightmill/notes.md"' '""'; do
+  check "notes.file $v" "$(notes_cfg "$v")" 0 "--strict" "0 errors, 0 warnings"
+done
+check "notes.file a number" "$(notes_cfg 3)" 1 "" "error: notes.file: expected string, got integer" "1 error, 0 warnings"
+
 echo "== enum and closed objects, with a schema of their own"
 mini="$tmp/mini.schema.json"
 printf '%s\n' '{"type":"object","additionalProperties":false,"required":["mode"],"properties":{"mode":{"type":"string","enum":["fast","slow"]}}}' > "$mini"

@@ -52,6 +52,8 @@ configuration is the project's, not text from an issue or a pull request.
   "Not done" list, and a status line once delivered. Numbers live only in the spec, never in the issue.
 - **Decisions** go in `iterations.decisionsDir`, short and dated. Check there before deciding anything twice.
 - **One CHANGELOG entry per iteration** in `iterations.changelog`, newest first.
+- **The run notes** live in `notes.file` (default `.git/nightmill/notes.md`), a short local file, never committed, of what
+  earlier runs learned about the project's tools; `/next` and `/fix` read it at their start (`scripts/notes.sh`).
 
 ## The status flow (fixed)
 

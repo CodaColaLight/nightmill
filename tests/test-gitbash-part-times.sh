@@ -18,7 +18,7 @@ log="$tmp/log"
 
 # the steps that count as 0, one or more per line
 untimed='smoke-approval.sh smoke-check.sh smoke-control.sh smoke-dashboard.sh smoke-gate.sh smoke-guard.sh smoke-history.sh
-smoke-hook.sh smoke-json.sh smoke-line.sh smoke-load.sh smoke-models.sh smoke-new-worktree.sh smoke-panel.sh
+smoke-hook.sh smoke-json.sh smoke-line.sh smoke-load.sh smoke-models.sh smoke-new-worktree.sh smoke-notes.sh smoke-panel.sh
 smoke-parts.sh smoke-pick.sh smoke-release.sh smoke-render.sh smoke-retro.sh smoke-room.sh smoke-slot.sh
 smoke-stages.sh smoke-status.sh smoke-step.sh smoke-strays.sh smoke-template-board.sh smoke-validate.sh
 smoke-watch-checks.sh test-approval.sh test-baseconfig-pathconv.sh test-board-listing.sh test-bug-skill.sh
