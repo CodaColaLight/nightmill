@@ -195,6 +195,7 @@ add bash test-lib-low-defects.sh
 add bash test-lines-today.sh
 add bash test-lint-first-match-pipe.sh
 add bash test-lint-pipefail.sh
+add bash test-lint-strict.sh
 add bash test-lint-words.sh
 add bash test-lintcopy-output.sh slow nogitbash
 add bash test-manual-check-line.sh
@@ -381,7 +382,7 @@ map tests/fixtures/stages/* smoke-stages.sh
 map tests/fixtures/status-controls/* test-status-controls.sh
 map tests/fixtures/status/* smoke-status.sh,smoke-dashboard.sh,test-mktemp-template.sh
 map tests/fixtures/template-board/* smoke-template-board.sh
-map tests/lint.sh smoke-release.sh,smoke-validate.sh,smoke-status.sh,smoke-check.sh,test-lintcopy-output.sh,test-story-dedup.sh,test-spec-template.sh,test-lint-words.sh,test-schema-described.sh
+map tests/lint.sh smoke-release.sh,smoke-validate.sh,smoke-status.sh,smoke-check.sh,test-lintcopy-output.sh,test-story-dedup.sh,test-spec-template.sh,test-lint-words.sh,test-schema-described.sh,test-lint-strict.sh
 map tests/smoke-check.sh test-lintcopy-output.sh
 map tests/smoke-history.sh test-restricted-path-git.sh
 map tests/smoke-release.sh test-smoke-release-locale.sh,test-lintcopy-output.sh
