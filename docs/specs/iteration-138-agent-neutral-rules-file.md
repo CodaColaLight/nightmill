@@ -1,6 +1,6 @@
 # Iteration 138: the workflow rules are also rendered as an agent-neutral rules file
 
-Status: draft, awaiting approval (#172)
+Status: delivered in iteration 138 (PR #691)
 
 Story #172, epic #163. `scripts/render-templates.sh` gets one option, `--rules <file>`, which also writes the board
 protocol as plain Markdown, filled in from `.claude/nightmill.json`, for someone who works with another coding agent. The
