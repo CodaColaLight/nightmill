@@ -1,6 +1,6 @@
 # Iteration 134: stricter tests and lint
 
-Status: draft, awaiting approval (#161)
+Status: delivered in iteration 134 (PR #683)
 
 Story #161 of epic #107 (the code review of 0.2.0, finding LOW-CI) lists nine low-severity gaps in the tests, the lint
 and CI. Eight are done here, two of them only for the part that earlier iterations left open, and one is declined

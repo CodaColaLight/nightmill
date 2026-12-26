@@ -28,7 +28,7 @@ test-gh-timeout-case9-diagnostics.sh test-gh-timeout-slack.sh test-gh-timeout-sl
 test-gh-timeout-watchdog-sleep.sh test-gh-timeout.sh test-gitbash-part-estimates.sh test-gitbash-part-times.sh
 test-gitbash-step-times-one-file.sh
 test-guard-rules.sh test-json-bom.sh test-json-speed.sh test-lib-load.sh test-lib-low-defects.sh test-lines-today.sh
-test-lint-first-match-pipe.sh test-lint-pipefail.sh test-lint-words.sh test-manual-check-line.sh
+test-lint-first-match-pipe.sh test-lint-pipefail.sh test-lint-strict.sh test-lint-words.sh test-manual-check-line.sh
 test-mktemp-template.sh test-next-status-line.sh test-pick-calls.sh test-pr-body-calls.sh test-prompt-calls.sh
 test-prompt-templates.sh test-prompts-today.sh test-rebase-conflict.sh test-release-low-defects.sh
 test-release-resume.sh test-render-quoting.sh test-restricted-path-git.sh test-resume-stuck.sh

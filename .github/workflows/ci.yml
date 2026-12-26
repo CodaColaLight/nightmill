@@ -139,14 +139,14 @@ jobs:
     name: claude plugin validate (not blocking)
     if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
-    continue-on-error: true
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - run: npm install -g @anthropic-ai/claude-code
+      # The version is pinned, so a red job means a defect in the plugin; the pin is raised by hand (iteration 134).
+      - run: npm install -g @anthropic-ai/claude-code@2.1.358
       - run: claude plugin validate . --strict
       - run: claude plugin test .
 

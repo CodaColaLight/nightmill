@@ -20,7 +20,8 @@
 # only (the if: line is exactly schedule and workflow_dispatch), never blocks (a job-level continue-on-error: true), is named
 # claude plugin eval (not blocking) on ubuntu-latest, has exactly one eval line with --trust-plugin and --no-publish and none of
 # --allow-tools, --scaffold, --allow-real-servers and --mocks off, gets ANTHROPIC_API_KEY from the secret, and names no GitHub
-# token. Prints one FAIL line per broken rule,
+# token. Rule 14 (iteration 134, decision 8): the job validate exists, has exactly one install line that ends in @X.Y.Z
+# (a pinned Claude Code version) and no continue-on-error: line. Prints one FAIL line per broken rule,
 # then runs its own cases on
 # scratch copies, each broken once. tests/lint.sh starts it once. With NIGHTMILL_CI_PARTS_RULES_ONLY=1 it checks the
 # rules only and skips its cases: tests/smoke-check.sh sets it on its lint copies, so one check runs the cases once
@@ -323,6 +324,27 @@ rules() {
   fi
   [ -z "$ebad" ] || fl "the evals job is malformed ($ebad)"
 
+  # rule 14 (iteration 134, decision 8): the validate job runs a pinned CLI and a red job is red
+  local vblock vbad="" vn=0 vpin=0 vcoe=0
+  vblock=$(block validate)
+  while IFS= read -r l; do
+    t="${l#"${l%%[![:space:]]*}"}"
+    t=${t#- }
+    case "$t" in
+      "#"*) ;;
+      "continue-on-error:"*) vcoe=1 ;;
+      *"npm install "*)
+        vn=$((vn + 1))
+        if grep -qE '@[0-9]+\.[0-9]+\.[0-9]+$' <<<"$t"; then vpin=$((vpin + 1)); fi ;;
+    esac
+  done <<<"$vblock"
+  if [ -z "$vblock" ]; then vbad="the job validate is missing"
+  elif [ "$vn" != 1 ]; then vbad="$vn install lines, not exactly one"
+  elif [ "$vpin" != 1 ]; then vbad="the install line does not end in @X.Y.Z"
+  elif [ "$vcoe" = 1 ]; then vbad="a continue-on-error: line"
+  fi
+  [ -z "$vbad" ] || fl "the validate job is malformed ($vbad)"
+
   # rule 11a: the marks of the step list are the steps that earlier specs chose
   csvsort() { printf '%s' "$1" | tr ',' '\n' | LC_ALL=C sort | tr '\n' ','; }
   gbpin() { # gbpin <mark> <marked names, comma-separated> <the pinned names, one per line> <source>
@@ -622,6 +644,28 @@ ev_case evgithubtoken '/ANTHROPIC_API_KEY: /a\
             GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}' 'a line that names a GitHub token)'
 ev_case evgithubdot '/ANTHROPIC_API_KEY: /a\
             X: ${{ github.token }}' 'a line that names a GitHub token)'
+
+# the validate job (iteration 134, rule 14): each case changes the job validate once
+va_case() { # va_case <name> <sed commands for the lines of the job validate> <expected reason>
+  mkcase "$1" > /dev/null
+  ci_sed "$1" "/^  validate:\$/,/^  evals:\$/{
+$2
+}"
+  changed "$1" .github/workflows/ci.yml
+  expect_gb "$1" "the validate job is malformed ($3"
+}
+mkcase vagone > /dev/null
+ci_awk vagone '/^  [A-Za-z]/ { skip = ($0 == "  validate:") } !skip'
+changed vagone .github/workflows/ci.yml
+expect_gb vagone 'the validate job is malformed (the job validate is missing)'
+va_case vanoversion 's/\(@anthropic-ai\/claude-code\)@[0-9][0-9.]*/\1/' 'the install line does not end in @X.Y.Z)'
+va_case valatest 's/\(@anthropic-ai\/claude-code\)@[0-9][0-9.]*/\1@latest/' 'the install line does not end in @X.Y.Z)'
+va_case vatwo '/npm install /a\
+      - run: npm install -g @anthropic-ai/claude-code@1.2.3' '2 install lines, not exactly one)'
+va_case vacoe '/^    runs-on: /a\
+    continue-on-error: true' 'a continue-on-error: line)'
+va_case vacoestep '/npm install /a\
+        continue-on-error: true' 'a continue-on-error: line)'
 
 [ "$fail" = 0 ] || exit 1
 echo "OK: the CI parts"

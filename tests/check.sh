@@ -15,7 +15,8 @@
 # add <kind> <name>[ first][ slow][ jq][ nogitbash][ alone], the marks in this order, each at most once: a step marked
 # 'slow' (iteration 62) does not run in a selective --affected run (with or without --within), which lists it as
 # LEFT OUT:; the full check, --only and the fallbacks of --affected run it as any step. The CI marks (iteration 70,
-# bash lines only, never nogitbash with alone) say where CI runs a step: 'jq' in the Ubuntu job before it hides jq,
+# bash lines only, never nogitbash with alone) say where CI runs a step: 'jq' in the Ubuntu job before it hides jq
+# (every other bash step runs with jq hidden, here too: step_cmd),
 # 'nogitbash' in no Git Bash part, 'alone' in a Git Bash part of its own. The bash lines are in name order (LC_ALL=C).
 # The groups, which --only and --within take where they take a step name (CI names groups, never a step):
 #   @with-jq       the bash steps marked jq          @without-jq   the other bash steps
@@ -194,6 +195,7 @@ add bash test-lib-low-defects.sh
 add bash test-lines-today.sh
 add bash test-lint-first-match-pipe.sh
 add bash test-lint-pipefail.sh
+add bash test-lint-strict.sh
 add bash test-lint-words.sh
 add bash test-lintcopy-output.sh slow nogitbash
 add bash test-manual-check-line.sh
@@ -362,6 +364,7 @@ map tests/fixtures/flow/* smoke-flow.sh
 map tests/fixtures/gate/* smoke-gate.sh,smoke-history.sh
 map tests/fixtures/history/* smoke-history.sh
 map tests/fixtures/lines/* test-lines-today.sh,test-fixed-lines.sh
+map tests/fixtures/no-jq/* smoke-check.sh
 map tests/fixtures/panel/* smoke-panel.sh
 map tests/fixtures/models/* smoke-models.sh,test-role-defaults-lint.sh
 map tests/fixtures/pick/* smoke-pick.sh
@@ -379,7 +382,7 @@ map tests/fixtures/stages/* smoke-stages.sh
 map tests/fixtures/status-controls/* test-status-controls.sh
 map tests/fixtures/status/* smoke-status.sh,smoke-dashboard.sh,test-mktemp-template.sh
 map tests/fixtures/template-board/* smoke-template-board.sh
-map tests/lint.sh smoke-release.sh,smoke-validate.sh,smoke-status.sh,smoke-check.sh,test-lintcopy-output.sh,test-story-dedup.sh,test-spec-template.sh,test-lint-words.sh,test-schema-described.sh
+map tests/lint.sh smoke-release.sh,smoke-validate.sh,smoke-status.sh,smoke-check.sh,test-lintcopy-output.sh,test-story-dedup.sh,test-spec-template.sh,test-lint-words.sh,test-schema-described.sh,test-lint-strict.sh
 map tests/smoke-check.sh test-lintcopy-output.sh
 map tests/smoke-history.sh test-restricted-path-git.sh
 map tests/smoke-release.sh test-smoke-release-locale.sh,test-lintcopy-output.sh
@@ -731,13 +734,15 @@ case $mode in
     echo "check: only $names, $L at a time ($why)" ;;
 esac
 
-# step_cmd <i>: runs step i
+# step_cmd <i>: runs step i. A bash step without the mark jq gets the stand-in tests/fixtures/no-jq/jq first on its PATH
+# (iteration 134), which fails, so a use of jq shows here and not only in the Ubuntu job, which moves jq away.
 step_cmd() {
-  local i=$1
-  if [ "$fixture" = 1 ]; then bash -c "${k_cmd[i]}"; return; fi
+  local i=$1 path=$PATH
+  if [ "${k_kind[i]}" = bash ] && [ -z "${k_jq[i]}" ]; then path="$PWD/tests/fixtures/no-jq:$PATH"; fi
+  if [ "$fixture" = 1 ]; then PATH=$path bash -c "${k_cmd[i]}"; return; fi
   case ${k_kind[i]} in
     lint) bash tests/lint.sh ;;
-    bash) bash "tests/${k_name[i]}" ;;
+    bash) PATH=$path bash "tests/${k_name[i]}" ;;
     claude)
       case ${k_name[i]} in
         "claude plugin validate") claude plugin validate . --strict ;;

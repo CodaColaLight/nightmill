@@ -817,6 +817,38 @@ run_real --only @gitbash-12
 [ "$rc" = 2 ] || fail "groups, real list: --only @gitbash-12 exit $rc, wanted 2: $out $err"
 grep -qxF 'check: no Git Bash part 12 (the step list makes 11)' <<<"$err" || fail "groups, real list: no 'no Git Bash part 12 (the step list makes 11)' line: $err"
 
+echo "== jq is hidden from the bash steps that are not marked jq"
+# iteration 134 (#161): the stand-in tests/fixtures/no-jq/jq comes first on the PATH of every bash step without the mark
+# jq, fixture steps included; lint, claude and marked steps keep their PATH. The outer check hides jq from this script
+# the same way, so its folder is taken out of the PATH before the inner check runs.
+[ -x "$here/tests/fixtures/no-jq/jq" ] || fail "no-jq: tests/fixtures/no-jq/jq is not executable"
+mkdir -p "$nrepo/tests/fixtures/no-jq"
+cp -p "$here/tests/fixtures/no-jq/jq" "$nrepo/tests/fixtures/no-jq/jq"
+NOJQ_TEXT='jq: hidden by tests/check.sh: only a step marked jq may use jq'
+nojq_path=$(printf '%s' "$PATH" | tr ':' '\n' | grep -v '/tests/fixtures/no-jq$' | tr '\n' ':')
+nojq_path=${nojq_path%:}
+{
+  printf 'u\tjq -n 1 2>&1; echo "jq exit $?"\tbash\n'
+  printf 'm\techo "marked: jq at $(command -v jq || echo nowhere)"\tbash\t\t\t\tjq\n'
+  printf 'l\techo "lint: jq at $(command -v jq || echo nowhere)"\tlint\n'
+  printf 'c\techo "claude: jq at $(command -v jq || echo nowhere)"\tclaude\n'
+} > "$tmp/nojq.txt"
+for nj in 1 2; do
+  set +e
+  out=$(PATH="$nojq_path" NIGHTMILL_CHECK_STEPS="$tmp/nojq.txt" bash "$nrepo/tests/check.sh" --jobs "$nj" 2>"$tmp/err.txt"); rc=$?
+  set -e
+  err=$(cat "$tmp/err.txt")
+  [ "$rc" = 0 ] || fail "no-jq, --jobs $nj: exit $rc: $out $err"
+  has_line "$out" 'jq exit 127' || fail "no-jq, --jobs $nj: jq in a step without a mark did not exit 127: $out"
+  has_line "$out" "$NOJQ_TEXT" || fail "no-jq, --jobs $nj: no '$NOJQ_TEXT' line: $out"
+  for who in marked lint claude; do
+    line=$(grep "^$who: jq at " <<<"$out" || true)
+    [ -n "$line" ] || fail "no-jq, --jobs $nj: the $who step printed nothing: $out"
+    case $line in *tests/fixtures/no-jq*) fail "no-jq, --jobs $nj: the $who step sees the stand-in: $line" ;; esac
+  done
+done
+rm -rf "$nrepo/tests/fixtures"
+
 echo "== two checks at once"
 mkdir -p "$tmp/tmpshared"
 for r in A B; do
@@ -1148,6 +1180,9 @@ echo "== the lint: the check runs every smoke script"
 sec="$tmp/lint-section.sh"
 awk '/^echo "== the check runs every smoke script"/ { p = 1 } /^echo "== text from issues is data"/ { p = 0 } p' "$here/tests/lint.sh" > "$sec"
 [ -s "$sec" ] || fail "lint: tests/lint.sh has no section '== the check runs every smoke script'"
+# iteration 134 (#161): the section loads JSON with lint_load, one line at the top of tests/lint.sh, outside the section
+lint_load_def=$(grep '^lint_load() ' "$here/tests/lint.sh" || true)
+[ -n "$lint_load_def" ] || fail "lint: tests/lint.sh has no line that starts with 'lint_load() '"
 mkcopy() { # mkcopy <dir>: the files the section reads (every script in tests/, so a step that is not a smoke-* file exists)
   local d=$1
   mkdir -p "$d/tests" "$d/.github/workflows" "$d/schema" "$d/templates" "$d/scripts"
@@ -1163,7 +1198,7 @@ mkcopy() { # mkcopy <dir>: the files the section reads (every script in tests/, 
 }
 lint_in() { # lint_in <dir>: output and exit code of the section in <dir>
   # NIGHTMILL_CI_PARTS_RULES_ONLY: the copy checks the rules of tests/test-ci-parts.sh, its cases run once in the lint (#293)
-  { printf 'set -euo pipefail\ncd "%s"\nfail=0\nexport NIGHTMILL_CI_PARTS_RULES_ONLY=1\n. scripts/lib/json.sh\n' "$1"; cat "$sec"; printf 'exit $fail\n'; } > "$tmp/run-section.sh"
+  { printf 'set -euo pipefail\ncd "%s"\nfail=0\nexport NIGHTMILL_CI_PARTS_RULES_ONLY=1\n. scripts/lib/json.sh\n%s\n' "$1" "$lint_load_def"; cat "$sec"; printf 'exit $fail\n'; } > "$tmp/run-section.sh"
   set +e; out=$(bash "$tmp/run-section.sh" 2>&1); rc=$?; set -e
 }
 lint_break() { # lint_break <name> <file> <sed expression> <expected text>

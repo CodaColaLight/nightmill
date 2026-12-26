@@ -186,6 +186,34 @@ else
   for v in 'plain' 'a "q" \ b' $'tab\there' 'é — 😀' 'back\slash' 'both "x" and \y'; do
     eq "jq cross-check json_quote [$v]" "$(jq -b -nr --arg s "$v" '$s | tojson')" "$(json_quote "$v")"
   done
+  # iteration 134 (#161): every node of four files, one record each as json.awk writes them in flat mode, in document
+  # order; numbers are compared by value, because jq may spell an exponent number differently
+  cat > "$tmp/records.jq" <<'EOF'
+def cell: [.] | @tsv;
+def records($p):
+  . as $v | type as $t |
+  if $t == "object" then
+    "\($p)\t\($t)\t\(length)",
+    (keys_unsorted[] as $k | $v[$k] | records(if $p == "" then ($k | cell) else $p + "." + ($k | cell) end))
+  elif $t == "array" then
+    "\($p)\t\($t)\t\(length)", (range(0; length) as $i | $v[$i] | records("\($p)[\($i)]"))
+  else "\($p)\t\($t)\t" + ($v | cell)
+  end;
+records("")
+EOF
+  numbers_by_value() { LC_ALL=C awk -F '\t' 'BEGIN { OFS = "\t" } $2 == "number" { $3 = sprintf("%.17g", $3 + 0) } { print }'; }
+  for f in "$tmp/fixture.json" "$here/templates/nightmill.example.json" "$here/.claude/nightmill.json" "$here/schema/nightmill.schema.json"; do
+    jq -b -r -f "$tmp/records.jq" "$f" | numbers_by_value > "$tmp/records.expected" || fail "jq cross-check: jq could not read $f"
+    flat "$f" | numbers_by_value > "$tmp/records.got" || fail "jq cross-check: json.awk could not read $f"
+    if ! cmp -s "$tmp/records.expected" "$tmp/records.got"; then
+      diff "$tmp/records.expected" "$tmp/records.got" >&2 || true
+      fail "jq cross-check: the records of $f differ"
+    fi
+  done
+  # the control: one false turned into true in the parser's records must be seen
+  jq -b -r -f "$tmp/records.jq" "$tmp/fixture.json" | numbers_by_value > "$tmp/records.expected"
+  flat "$tmp/fixture.json" | numbers_by_value | sed "s/^f${T}boolean${T}false\$/f${T}boolean${T}true/" > "$tmp/records.got"
+  if cmp -s "$tmp/records.expected" "$tmp/records.got"; then fail "jq cross-check: a false turned into true was not seen"; fi
 fi
 
 echo "JSON OK"
