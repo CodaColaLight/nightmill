@@ -1,6 +1,6 @@
 # Iteration 136: the driver stops after repeated runs without progress, and its start reconciles what an earlier run left
 
-Status: draft, awaiting approval (#168)
+Status: delivered in iteration 136 (PR #686)
 
 Story #168, epic #163. The loop is the unattended driver, `scripts/drive.sh` (iterations 52 and 53). It gets a circuit
 breaker: after `unattended.maxRunsWithoutProgress` (new key, default 3) headless runs in a row that made no commit and
