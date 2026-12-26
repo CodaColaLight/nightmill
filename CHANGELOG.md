@@ -4,6 +4,7 @@
 
 - Iteration 134 (#161): the tests and the lint are stricter: smoke-json.sh compares every value of the example, this repository's config and the schema with jq; the status test reads ages from a second page and compares the exact gh calls; tests/check.sh hides jq from the bash steps that are not marked jq; the lint checks that the frontmatter of every skill and agent closes and names its folder or file, goes on after a JSON file that does not parse, and checks that the changelog's versions descend and include the latest tag; the validate job runs a pinned Claude Code version and fails when the plugin is not valid.
 - Iteration 135 (#162): the repository has a .github/CODEOWNERS (the maintainer for .github/, .claude/, scripts/ and tests/; the ruleset does not require the review) and a CODE_OF_CONDUCT.md (Contributor Covenant 2.1, with private reporting), .gitattributes marks *.png as binary, and the changelog says that 0.1.0 and 0.1.1 were never tagged.
+- Iteration 136 (#168): the driver (scripts/drive.sh) has a circuit breaker: after unattended.maxRunsWithoutProgress headless runs in a row (new key, default 3, 1 to 100) that changed no board status and made no commit, it stops with exit code 1; at the start of a run it frees the slots of merged pull requests and labels each stuck item blocked with one comment; its summary counts crashed runs and names a driver run that died without one.
 
 ## 1.4.0 (2026-12-25)
 
