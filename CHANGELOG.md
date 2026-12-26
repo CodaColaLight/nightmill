@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Iteration 134 (#161): the tests and the lint are stricter: smoke-json.sh compares every value of the example, this repository's config and the schema with jq; the status test reads ages from a second page and compares the exact gh calls; tests/check.sh hides jq from the bash steps that are not marked jq; the lint checks that the frontmatter of every skill and agent closes and names its folder or file, goes on after a JSON file that does not parse, and checks that the changelog's versions descend and include the latest tag; the validate job runs a pinned Claude Code version and fails when the plugin is not valid.
+
 ## 1.4.0 (2026-12-25)
 
 - Iteration 129 (#653): a project can let a low-risk spec pass Approved by rule: the new key approval.byRule (enabled, default false; priorities; areas), read from the base branch, lets /spec run scripts/approval.sh --by-rule at its stop, which sets Approved only when the story is at Spec review, its priority and every area are on the lists, the spec comment is exact and the body unchanged since, the spec pull request merged with green checks and a last review with 0 blocking findings, and the spec says "Story trigger: none.", and then comments naming each condition; /next re-checks the rule for an Approved no admin set. docs/decisions/0009 amends who sets Approved; the guard and step.sh still refuse every other way, and Ready stays the maintainer's.
