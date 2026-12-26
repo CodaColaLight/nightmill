@@ -70,7 +70,7 @@ not a conversation.
 | `scripts/strays.sh` | Read-only: lists the processes earlier runs left behind in the checkout or a slot, for the room check and `/status`. Stops nothing. |
 | `scripts/approval.sh` | Who last set the issue's board status to Approved and whether that login is an admin, for /next's approval check (read only); with --by-rule, applies approval.byRule: sets Approved and comments when every condition holds. |
 | `scripts/control.sh` | One controller pass: measures like the load command and changes the live agent limit (and slot count) only through `slot --capacity`, only in `apply` mode. Stops nothing. |
-| `scripts/drive.sh` | Runs `/nightmill:fix all` and `/nightmill:next <N>` headless in a loop until nothing is Ready or Approved, the time limit is reached, the kill switch is set or several runs in a row made no progress, then posts one summary. Sets no status. |
+| `scripts/drive.sh` | Runs `/nightmill:fix all` and `/nightmill:next <N>` headless in a loop until nothing is Ready or Approved, the time limit is reached, the kill switch is set or several runs in a row made no progress, then posts one summary. At its start it frees the slots of merged pull requests and labels stuck items `blocked`. Sets no status. |
 | `scripts/gate.sh` | Checks the pause flag and the limits before a step: exit 0 go, 1 paused, 2 cannot check, 3 a limit is breached, 4 the epic is paused. Changes nothing on GitHub; with `--role` and `--model` it appends the launch's line to the slots' record. |
 | `scripts/step.sh` | The bookkeeping of a step in one call: the gate, the slot's report, the board status change and its read-back, in that order, stopping at the first that fails; refuses Ready and Approved before any call. |
 | `scripts/pick.sh` | The pick and the claim of an issue in one call each: lists the board once, applies the picking rules and the gate's point 2, and prints the picking line, a tie or why there is none; the claim assigns, reads back and takes the assignment back when another run claimed the issue. Text from the board is printed without control characters. |
@@ -1258,6 +1258,19 @@ main checkout on its branch and the driver ends before the next step. What it do
    `unattended.maxRunsWithoutProgress` runs in a row made no commit and changed no board status, or no slot or no room is
    there.
 
+In its first round, after the checks of point 1 and the board read and before the pick, it reconciles once what an earlier
+run left, also when nothing is Ready or Approved:
+
+- It frees the slots of merged pull requests (`slot.sh --reap`).
+- It adds the label `blocked` and one comment to each stuck item: an issue at In progress, not an epic and not yet
+  `blocked`, that is assigned to the driver's login only and has no open or merged pull request (one on a
+  `git.specPrefix` branch does not count), whose epic is not paused, and on which nobody works. Nobody works on it when
+  every slot that names it is stalled (`worktrees.stalledAfterMinutes`, default 30) or holds a take that died, or when no
+  slot can hold it and the issue was not updated for that many minutes.
+
+It moves no status, frees no slot without a merged pull request and starts no run on a stuck item. What it cannot read it
+does not judge: a note on standard error and `Not checked:` in the summary say so, and the run goes on.
+
 Ready stories are not run: they wait for `/spec`, and the summary lists them. A run that cannot start (another driver,
 the kill switch, `gh` not signed in, no `claude`, a failed fetch, a dirty main checkout, no slot, no room) prints
 `drive: cannot start: <reason>`. Exit codes: 0 the run ended for a reason of the loop (also with nothing to do), 1 it
@@ -1284,6 +1297,9 @@ To start it from a local scheduler instead of the workflow, one cron line:
   status of one of the run's items, or a new commit on a local branch that is not on the base branch of `origin`, starts
   the count again; a new branch without a commit does not. A run after which the board or git could not be read is not
   judged. The count starts at 0 with each driver run, and the stop labels nothing.
+- **Leftovers:** a paused or stopped project is not touched, because the driver looks for them only after those checks. The
+  label `blocked` on a stuck item stops no run and nothing removes it: the maintainer looks at the item, continues it
+  (`/next <N>`) or frees its slot, and removes the label. While it has the label, no later start comments on it again.
 - **The kill switch:** the file `.git/nightmill-stop` in the main checkout. Set it with `touch .git/nightmill-stop`
   and clear it by deleting the file. Only its existence counts. Set
   before the start, the run does not start; set later, the run ends after the step that is running. It sits in the git
@@ -1351,7 +1367,9 @@ comment on that issue (no default: without it the summary is printed only). Use 
 The summary holds the start, the end and why the run ended; a table of every item a step ran for with its status
 before and after, its outcome (merged, pull request open, blocked with the reason, not started) and its pull request;
 one count line; one line per step with its exit code, duration, cost and turns, and the total cost; the Ready stories
-the driver did not run; whether any process was left behind; and each step's final message, folded. The comment names
+the driver did not run; a driver run before this one that died without a summary (`Crashed driver runs:`, from the lock it
+left); what the start reconciled (`Leftovers at the start:`, the slots freed, the items labelled `blocked` and what could
+not be checked), these two also in the summary of a run that could not start; whether any process was left behind; and each step's final message, folded. The comment names
 no local path. The cost is `total_cost_usd` as Claude Code reports it in each step's JSON result; with a subscription
 login it is what the same use would cost through the API, not a bill.
 After the cost lines the summary carries the history of the run, the text of `scripts/history.sh --run <its start>`
