@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Iteration 134 (#161): the tests and the lint are stricter: smoke-json.sh compares every value of the example, this repository's config and the schema with jq; the status test reads ages from a second page and compares the exact gh calls; tests/check.sh hides jq from the bash steps that are not marked jq; the lint checks that the frontmatter of every skill and agent closes and names its folder or file, goes on after a JSON file that does not parse, and checks that the changelog's versions descend and include the latest tag; the validate job runs a pinned Claude Code version and fails when the plugin is not valid.
+- Iteration 135 (#162): the repository has a .github/CODEOWNERS (the maintainer for .github/, .claude/, scripts/ and tests/; the ruleset does not require the review) and a CODE_OF_CONDUCT.md (Contributor Covenant 2.1, with private reporting), .gitattributes marks *.png as binary, and the changelog says that 0.1.0 and 0.1.1 were never tagged.
 
 ## 1.4.0 (2026-12-25)
 
@@ -729,6 +730,9 @@
 - The PowerShell scripts read the config, templates and markers as UTF-8. Windows PowerShell 5.1
   otherwise used the ANSI code page, which turned an em dash in an invariant into mojibake in the
   rendered issue forms.
+
+0.1.0 and 0.1.1 have no tag and no GitHub Release: the first tag is `v0.2.0`. Their commits are dff0c18 (0.1.0) and
+01f5bde (0.1.1).
 
 ## 0.1.0 (2026-11-03)
 
