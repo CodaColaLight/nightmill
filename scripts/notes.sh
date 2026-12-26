@@ -179,7 +179,7 @@ if [ -n "$bullets" ]; then
   if [ -n "$new_folder" ]; then mkdir -p -- "$folder" 2>/dev/null || cannot "the folder cannot be made: $folder"; fi
   # a last line without its line feed is ended first, in the same write
   lead=""
-  if [ -s "$file" ] && [ "$(tail -c 1 "$file" | tr '\n' 'n'; echo .)" != n. ]; then lead=$LF; fi
+  if [ -s "$file" ] && [ "$(tail -c 1 "$file" | wc -l)" -eq 0 ]; then lead=$LF; fi
   { printf '%s%s\n' "$lead" "$bullets" >> "$file"; } 2>/dev/null || cannot "the notes file cannot be written: $file"
 fi
 printf 'added\t%s\t%s\t%s\n' "$k" "$((lines + k))" "$file"
