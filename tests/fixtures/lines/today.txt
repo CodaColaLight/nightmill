@@ -1140,6 +1140,13 @@ arg text=roles.specReviewer.model: sonnet ranks below opus
 arg issue=12
 want Stopped: the specReviewer ranks below the specWriter: roles.specReviewer.model: sonnet ranks below opus. Nothing was reviewed; the status of #12 is Spec.
 
+key workflow.notes-could-not-run
+from skills/next/SKILL.md
+from skills/fix/SKILL.md
+text The notes file could not be used: <answer>.
+arg answer=notes: notes.file is a symbolic link: notes.md
+want The notes file could not be used: notes: notes.file is a symbolic link: notes.md.
+
 key workflow.pairing-not-checked
 from skills/spec/SKILL.md
 from skills/shared/code-review.md

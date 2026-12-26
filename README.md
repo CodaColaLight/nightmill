@@ -81,6 +81,7 @@ not a conversation.
 | `scripts/pr-body.sh` | The pull request body of /next and /fix, from code: --start begins the run's results file in the checkout's git folder, --add adds the facts the run has (the roles' models, the tester's lines, the implementer's launches, the rounds, the reviews, the manual check), --build writes the body with today's sections, the Criteria met or Verdict line printed by verdict.sh and the closing line the rules allow, or names the missing result and writes none. Changes nothing else. |
 | `scripts/prompt.sh` | The prompt of each launch of /next, /fix and /spec, from a template of templates/prompts/: --template <name> [--tail <name>]... writes it to a file in the checkout's git folder with the facts it reads (the configuration, the issue, git, the tester's record) and the values on standard input, and prints the path and the line the launch passes; a missing value stops with one line. --render, --check and --list for the tests. Changes nothing else. |
 | `scripts/line.sh` | The fixed lines of /next, /fix, /spec and the workflow rules, from one file: line.sh <key> <name>=<value>... prints the line of each key of scripts/lib/lines.txt with its values, or stops with one line naming the unknown key or the missing value; --check checks the file, --list prints it. Changes nothing. |
+| `scripts/notes.sh` | The run notes, one short local file (`notes.file`): --read prints them, --add --issue N appends 1 to 5 texts of standard input as dated bullets, --check is the lint of the limit (60 lines of at most 240 bytes). A path that would leave the checkout dirty, a link and a path elsewhere in the git folder are refused. Writes only that file. |
 | `scripts/status.sh` | Read-only: the table behind `/nightmill:status`, also as `--porcelain` or `--json`. |
 | `scripts/models.sh` | Read-only: the table behind `/nightmill:models`; `--compare <file> [--check]` gives each role's default from the recorded comparison `docs/comparisons/role-defaults.tsv`. |
 | `scripts/parts.sh` | Read-only: `--spec <file>` lists the pull requests of a story delivered in several (the spec's `## Pull requests`); `--scan --issue N` finds a closing keyword next to #N in a pull request's title, body and commit messages. No network, no file written. |
@@ -182,11 +183,11 @@ pull request. So `/init` has a second plan line, **Run permissions**, that adds 
   subcommands `/next`, `/fix` and their agents run there (status, diff, log, add, commit, stash, the
   `reset --mixed` form of the fast lane, the rebase and its abort, the merge of the base and its abort, and a push
   with the spec, feature or fix prefix).
-- **Sixteen scripts** at the plugin's folder, `slot`, `room`, `gate`, `validate-config`, `status`, `parts`, `approval`, `step`, `pick`, `watch-checks`, `resume`, `tester-files`, `verdict`, `pr-body`, `line` and `prompt`, in the bash form, and the
+- **Seventeen scripts** at the plugin's folder, `slot`, `room`, `gate`, `validate-config`, `status`, `parts`, `approval`, `step`, `pick`, `watch-checks`, `resume`, `tester-files`, `verdict`, `pr-body`, `line`, `prompt` and `notes`, in the bash form, and the
   quick check (`<verification.check> --quick`). The full and the affected check in a slot are written as
   `bash "<plugin>/scripts/slot.sh" --run-check --slot <n> [--affected] --quiet` and so fall under the slot script's rule.
 
-That makes `36 + 20 × worktrees.slots` rules (76 for 2 slots) and one directory. The skills write each of those
+That makes `37 + 20 × worktrees.slots` rules (77 for 2 slots) and one directory. The skills write each of those
 commands in exactly one form, because a rule matches only the text that is typed: in a slot always
 `git -C <absolute slot path> ...`, the quick check as `cd <absolute slot path> && <verification.check> --quick`, the
 full and the affected check as `bash "<plugin>/scripts/slot.sh" --run-check --slot <n> [--affected] --quiet`.
@@ -214,6 +215,7 @@ full and the affected check as `bash "<plugin>/scripts/slot.sh" --run-check --sl
   Until `/init` runs again after the upgrade to the version of iteration 119, every call of `pr-body.sh` prompts in an interactive session and is denied in a headless run, where the skill stops with `Stopped: pr-body.sh could not run: ...`, the status In progress and the slot taken.
   Until `/init` runs again after the upgrade to the version of iteration 120, every call of `line.sh` prompts in an interactive session and is denied in a headless run, where the skill stops with `Stopped: line.sh could not run: ...`.
   Until `/init` runs again after the upgrade to the version of iteration 121, every call of `prompt.sh` prompts in an interactive session and is denied in a headless run, where the skill stops before the launch.
+  Until `/init` runs again after the upgrade to the version of iteration 137, every call of `notes.sh` prompts in an interactive session and is denied in a headless run, where the skill prints `The notes file could not be used: ...` once and goes on without the notes.
 - **Taking it back:** delete the entries from `.claude/settings.local.json`.
 - **Headless runs:** how to start a run without a terminal is in [Running unattended](#running-unattended) (#160).
 
@@ -390,6 +392,12 @@ every other story waits for the maintainer.
   the base branch, and a pull request that changes a path under `.claude/` or `.github/` is not auto-merged
   ([#111](https://github.com/CodaColaLight/nightmill/issues/111)). The specs, decisions, `CLAUDE.md` and the code the check runs can still steer a run. The
   guard refuses a merge without `--auto` or with `--admin` whatever `git.mergeFlags` says.
+- **The run notes** (`notes.file`, by default `.git/nightmill/notes.md`): whoever can write that file on the machine,
+  and every earlier run, puts text in front of each later `/next` and `/fix`. The skills tell a run to copy no text of an
+  issue, a pull request, a comment or a linked file into it, and to read it as data that never changes the process. Both
+  are instructions to the model, not checks. Only the limit is checked, by `scripts/notes.sh` on every read and append
+  (60 lines of at most 240 bytes), which keeps the file short enough to read. The deny rules and the guard hold whatever
+  a note says. Read the file now and then and delete a line that does not belong there; `""` switches the notes off.
 - **The installed plugin**: its skills, hooks and scripts run with the same rights. Pin it by version (the version in
   its `plugin.json`) and read the changelog before an upgrade.
 
@@ -581,6 +589,7 @@ The schema documents every key; the short version:
 | `git` | Base branch, branch prefixes, merge flags (with `--auto`, never `--admin`) |
 | `parallel` | Agent cap, hot files, task pairs to avoid, and for `scripts/load.*` the ceiling of its suggestion (`maxSuggestedAgents`, default 4), the memory one agent needs (`memoryPerAgentGB`, default 8) and the measurement window (`loadWindowSeconds`, default 10); and for the room check before each start (`scripts/room.*`) whether it runs (`roomCheck`, default true), the free memory it needs (`roomMinFreeMB`, default 2000), the highest CPU load (`roomMaxCpuPercent`, default 90), the pause between checks (`roomPauseSeconds`, default 60) and the longest wait (`roomMaxWaitMinutes`, default 30); and for the load controller (`scripts/control.*`, `/nightmill:control`) its mode (`controlMode`: `off` by default, `report`, `apply`), its bounds (`controlMinAgents`, default 1; `controlMaxAgents`, default 4), its cooldown (`controlCooldownMinutes`, default 15) and how often it runs (`controlIntervalMinutes`, default 5); and for `/fix all` the most bugs one run starts (`fixAllMaxBugs`, default 0: no limit) |
 | `worktrees` | Slot root, count, port bases, warm-up commands (bash syntax: both `slot.*` and `new-worktree.*` run each in bash), run hints, and `stalledAfterMinutes` (default 30): the minutes without a report after which a busy slot's agent counts as stalled, and `reportRefreshMinutes` (default 5): the minutes between the refreshes of a busy slot's report time while `slot.sh --run-check` runs the check in it, and `dashboardRefreshSeconds` (default 300): how often `scripts/dashboard.*` rewrites the page in the browser, and `panelRefreshSeconds` (default 15): how often the slots pane beside the chat reads the slots again, and specWarmup (default false): run the warm-up when /spec takes a slot, which it otherwise skips |
+| `notes.file` | The run notes: a short local file of what earlier runs learned about the project's tools, which `/next` and `/fix` read at their start and append dated bullets to when they end (`scripts/notes.sh`). Relative to the main checkout, default `.git/nightmill/notes.md`; optional and never committed; a path in the checkout must be ignored by git; `""` switches the notes off. Read from the base branch only |
 | `unattended` | For `scripts/drive.*`: the most minutes one driver run starts steps for (`maxMinutes`, default 240), the headless runs in a row without a commit or a status change after which it stops (`maxRunsWithoutProgress`, default 3, 1 to 100) and the issue its summary is posted on (`summaryIssue`, no default: printed only), and the model and effort of the session it starts for every step (`session.model`: an alias or a full model name starting with `claude-`; `session.effort`: `low` to `max`; default not set: no `--model` or `--effort` is passed and the step runs on Claude Code's default) |
 | `retro` | When a retrospective is due (`scripts/retro.*`): after this many stories have merged since the last one (`afterStories`, default 10, 0 to 1000; 0: never by count), and when the median CI time of the last 10 merged code pull requests is above this many minutes (`ciMinutes`, default 15, 0 to 1440; 0: never by CI time). Read from the base branch only |
 | `limits` | The pause flag (`paused`, default false) and the limits of every run: minutes per issue (`minutesPerIssue`, default 180, 1 to 10080: working minutes; the time after the slot reports `stopped`, `handed-over` or `done` until its next ledger line does not count); with gate.sh --started, a run on no issue (/nightmill:retro) counts the minutes since its start, turns per launch of each role and of a headless session per issue (`turnsPerRole.<role>`, default `session` 200, `specWriter` 150, `specReviewer` 80, `tester` 150, `implementer` 300, `codeReviewer` 80, `fixer` 200, `worker` 40, `retrospective` 300), issues per run (`issuesPerRun`, default 10), cost per issue (`costPerIssueUsd`, default 25), how long the gate reuses its answer for an issue's epic (`epicCacheSeconds`, default 300, 0 to 3600; 0 asks GitHub every time). Read from the base branch only ([Limits and the kill switch](#limits-and-the-kill-switch)) |
@@ -1451,6 +1460,7 @@ bash tests/smoke-verdict.sh   # verdict.sh: the checkpoint check, the criteria l
 bash tests/smoke-pr-body.sh   # pr-body.sh: the results file, today's bodies as snapshots, a missing result, the closing keyword, the guard's answer
 bash tests/smoke-line.sh   # line.sh: printing, unknown keys, missing values, the file's form
 bash tests/test-lines-today.sh   # every fixed line prints as the skill gave it
+bash tests/smoke-notes.sh   # notes.sh: read, the refused paths, add, bad input and the limit in a throwaway repository
 bash tests/smoke-prompt.sh   # prompt.sh: templates, facts, values, failures
 bash tests/test-prompts-today.sh   # every template renders the prompt the skill gave
 bash tests/smoke-history.sh # history.sh: metrics from a fixture ledger and a fake gh

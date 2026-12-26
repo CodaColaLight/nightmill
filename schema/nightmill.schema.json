@@ -281,6 +281,13 @@
         }
       }
     },
+    "notes": {
+      "type": "object",
+      "description": "The run notes (scripts/notes.sh, iteration 137): a short local file of what earlier runs learned about the project's tools, read by /next and /fix at their start and extended when they end.",
+      "properties": {
+        "file": { "type": "string", "default": ".git/nightmill/notes.md", "description": "The path of the notes file, relative to the main checkout, so all slots share one file. The file is optional and never committed: the path is under .git/nightmill, in the checkout and ignored by git, or in an existing folder outside the checkout; an absolute path, a symbolic link and any other path in the checkout or the git folder are refused. An empty string switches the notes off. Read from the base branch only." }
+      }
+    },
     "unattended": {
       "type": "object",
       "description": "The unattended driver (scripts/drive.*, iteration 52). Read by scripts/drive.* only; unattended.session is also shown by scripts/models.*.",

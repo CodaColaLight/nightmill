@@ -74,7 +74,7 @@ agents           worker.md, code-reviewer.md, spec-reviewer.md, tester.md, retro
 scripts          slot, new-worktree, render-templates, status, models, validate-config, stages, history, load,
                  room, control, panel, dashboard, drive, gate, template-board, guard, session-start, release, parts,
                  strays, retro, approval, step, pick, watch-checks, resume, tester-files, verdict, pr-body, line,
-                 prompt;
+                 prompt, notes;
                  each as .sh; lib/ holds what they share (awk and sh helpers)
 hooks            hooks.json (SessionStart hint, PreToolUse guard), panel.tsx (the slots pane), panel.test.tsx
 schema           nightmill.schema.json, every config key described

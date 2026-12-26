@@ -144,6 +144,7 @@ add bash smoke-line.sh
 add bash smoke-load.sh
 add bash smoke-models.sh
 add bash smoke-new-worktree.sh
+add bash smoke-notes.sh
 add bash smoke-panel.sh
 add bash smoke-parts.sh
 add bash smoke-pick.sh
@@ -298,10 +299,10 @@ map scripts/drive.* test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-templ
 map scripts/gate.* test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,smoke-gate.sh,test-script-help.sh,test-gh-bounded.sh,smoke-flow.sh,smoke-step.sh,smoke-pick.sh,smoke-watch-checks.sh
 map scripts/guard.* smoke-pr-body.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,smoke-guard.sh,smoke-verdict.sh,test-guard-rules.sh,test-gh-timeout.sh,test-gh-bounded.sh,smoke-flow.sh
 map scripts/history.* test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,smoke-drive.sh,smoke-history.sh,test-script-help.sh,test-gh-bounded.sh
-map scripts/lib/baseconfig.sh smoke-pr-body.sh,test-baseconfig-pathconv.sh,smoke-resume.sh,smoke-verdict.sh
+map scripts/lib/baseconfig.sh smoke-notes.sh,smoke-pr-body.sh,test-baseconfig-pathconv.sh,smoke-resume.sh,smoke-verdict.sh
 map scripts/lib/json.awk smoke-json.sh,smoke-resume.sh
 map scripts/lib/json.sh smoke-json.sh,smoke-slot.sh,smoke-status.sh,smoke-dashboard.sh,smoke-panel.sh,test-json-bom.sh,test-json-speed.sh,smoke-history.sh,test-baseconfig-pathconv.sh,smoke-resume.sh
-map scripts/lib/ledger.sh smoke-history.sh
+map scripts/lib/ledger.sh smoke-history.sh,smoke-notes.sh
 map scripts/lib/lines.* smoke-line.sh,test-lines-today.sh,test-fixed-lines.sh
 map scripts/lib/load.sh smoke-load.sh,smoke-room.sh,smoke-control.sh,test-lib-load.sh
 map scripts/lib/role-compare.awk smoke-models.sh
@@ -315,6 +316,7 @@ map scripts/lib/parts.awk smoke-parts.sh,test-lint-pipefail.sh,test-script-modes
 map scripts/lib/prbody.awk smoke-pr-body.sh
 map scripts/lib/prompt.* smoke-prompt.sh,test-prompts-today.sh,test-prompt-templates.sh
 map scripts/parts.* smoke-pr-body.sh,smoke-parts.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh,smoke-resume.sh
+map scripts/notes.* smoke-notes.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
 map scripts/panel.* smoke-panel.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
 map scripts/pick.* smoke-pick.sh,smoke-drive.sh,smoke-flow.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
 map scripts/pr-body.* smoke-pr-body.sh,test-pr-body-calls.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh
