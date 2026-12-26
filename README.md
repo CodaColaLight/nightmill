@@ -1439,6 +1439,7 @@ bash tests/smoke-stages.sh  # stages.sh: the stage record against a fixture ledg
 bash tests/smoke-json.sh    # the JSON reader the bash scripts use (checked against jq when it is installed)
 bash tests/smoke-check.sh   # tests/check.sh: the parallel steps, the order, the verdict, --quick
 bash tests/smoke-guard.sh   # guard.sh: what the PreToolUse guard refuses
+bash tests/smoke-drive-stuck.sh   # drive.sh: the stop after runs without progress, the leftovers of an earlier run, the crashed runs
 bash tests/smoke-drive.sh   # drive.sh against a fake claude, a fake gh and throwaway slots
 bash tests/smoke-gate.sh    # gate.sh: the pause flag and the limits against a throwaway repository
 bash tests/smoke-step.sh   # step.sh: the gate, the report and the status change of a step against a fake gh
