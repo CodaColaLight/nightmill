@@ -179,4 +179,177 @@ bash "$R" --project "$tmp" --force >/dev/null
 [ "$(sed -n 4p "$d/epic.yml")" = 'labels: ["epic"]' ] || fail "epic.yml read the key Epic: $(sed -n 4p "$d/epic.yml")"
 [ "$(sed -n 4p "$d/story.yml")" = 'labels: ["tale", "needs-spec"]' ] || fail "story.yml labels wrong: $(sed -n 4p "$d/story.yml")"
 
+# --- --rules (iteration 138, #172). Each section below has its own project folder.
+# only the keys --rules requires, plus the areas the forms need
+rules_min='{
+  "github": { "owner": "acme", "repo": "widgets", "projectNumber": 1 },
+  "maintainer": { "name": "Alex" },
+  "areas": ["core"],
+  "verification": { "check": "make check" }
+}'
+new_project() { # dir config
+  mkdir -p "$1/.claude"; printf '%s\n' "$2" > "$1/.claude/nightmill.json"
+}
+has() { grep -qF -- "$2" "$1" || fail "$3: not in the rules file: $2"; }
+has_line() { grep -qxF -- "$2" "$1" || fail "$3: no such line in the rules file: $2"; }
+# status and "Who sets it" of every row of the status table, in file order
+status_rows() {
+  awk '/^\| Status \| Meaning \| Who sets it \|$/ { t = 1; getline; next }
+       t && !/^\|/ { exit }
+       t { n = split($0, c, / \| /); s = c[1]; sub(/^\| /, "", s); w = c[n]; sub(/ \|$/, "", w); print s " = " w }' "$1"
+}
+who_rows() { # the eight status names, in the order of the flow
+  printf '%s\n' \
+    "$1 = the maintainer, or you for an issue the maintainer asked you to file" \
+    "$2 = only the maintainer" \
+    "$3 = you, the moment you take the story" \
+    "$4 = you, when the spec pull request is open" \
+    "$5 = only the maintainer (or nightmill's own approval script, where the project turned that on)" \
+    "$6 = you, when you start" \
+    "$7 = you, when it opens" \
+    "$8 = the merge of that pull request, or the maintainer"
+}
+
+echo "== rules, defaults: --rules also writes the statuses, who sets them, the branch and pull request rules"
+p="$tmp/rules-defaults"
+new_project "$p" "$rules_min"
+bash "$R" --project "$p" >/dev/null
+got=$(cd "$p" && find . -type f | LC_ALL=C sort | tr '\n' ' ')
+[ "$got" = "./.claude/nightmill.json ./.github/ISSUE_TEMPLATE/bug.yml ./.github/ISSUE_TEMPLATE/config.yml ./.github/ISSUE_TEMPLATE/epic.yml ./.github/ISSUE_TEMPLATE/story.yml " ] \
+  || fail "without --rules the run did not write exactly the four forms: $got"
+rm -rf "$p/.github"
+out=$(bash "$R" --project "$p" --rules docs/agents/workflow-rules.md) || fail "--rules failed"
+f="$p/docs/agents/workflow-rules.md"
+[ -f "$f" ] || fail "--rules wrote no file (or did not create the missing folders)"
+grep -qxF "wrote $p/docs/agents/workflow-rules.md" <<<"$out" || fail "the rules file was not reported as written: $out"
+for n in epic story bug config; do [ -f "$p/.github/ISSUE_TEMPLATE/$n.yml" ] || fail "--rules run did not write $n.yml"; done
+got=$(status_rows "$f")
+[ "$got" = "$(who_rows Backlog Ready Spec 'Spec review' Approved 'In progress' Review Done)" ] || fail "status table rows are wrong: $got"
+has_line "$f" '| Spec of a story | `spec/<N>-<slug>` |' "defaults"
+has_line "$f" '| Implementation of a story | `feat/<N>-<slug>` |' "defaults"
+has_line "$f" '| Fix of a bug | `fix/<issue number>-<slug>` |' "defaults"
+has_line "$f" '    make check' "defaults"
+has_line "$f" '      gh pr merge <number> --auto --squash' "defaults"
+has "$f" 'acme/widgets' "defaults"
+has "$f" 'project 1 of acme' "defaults"
+has "$f" 'Alex' "defaults"
+has "$f" 'field "Status"' "defaults"
+has "$f" '"Priority"' "defaults"
+has "$f" 'Ready > In progress > Review > Done' "defaults"
+has "$f" 'label "bug"' "defaults"
+has "$f" 'label "epic"' "defaults"
+has "$f" 'label "needs-spec"' "defaults"
+has "$f" 'from the current `main`' "defaults"
+has "$f" '`docs/specs/iteration-<N>-<slug>.md`' "defaults"
+has "$f" '`iteration-<N>`' "defaults"
+has "$f" '`docs/CHANGELOG.md`' "defaults"
+has "$f" 'Manual check as the story describes' "defaults"
+! grep -q '{{' "$f" || fail "placeholder left in the rules file"
+
+echo "== rules, configured: every value comes from the config"
+p="$tmp/rules-configured"
+new_project "$p" '{
+  "github": { "owner": "zed-org", "repo": "zed-repo", "projectNumber": 42 },
+  "maintainer": { "name": "Robin" },
+  "areas": ["core"],
+  "verification": { "check": "just verify && just lint | tee \\d.log", "manualCheckText": "Poke the thing" },
+  "board": { "statusField": "Stage", "priorityField": "Urgency", "statuses": {
+    "backlog": "q-inbox", "ready": "q-go", "spec": "q-draft", "specReview": "q-read",
+    "approved": "q-yes", "inProgress": "q-doing", "review": "q-look", "done": "q-shut" } },
+  "labels": { "bug": "defect", "epic": "saga", "needsSpec": "wants-spec" },
+  "git": { "baseBranch": "trunk", "featurePrefix": "f/", "fixPrefix": "b/", "specPrefix": "s/", "mergeFlags": "--auto --merge" },
+  "iterations": { "specDir": "plans", "specPattern": "it-<N>-<slug>.txt", "milestonePattern": "sprint <N>", "changelog": "HISTORY.md" }
+}'
+bash "$R" --project "$p" --rules rules.md >/dev/null || fail "--rules failed"
+f="$p/rules.md"
+got=$(status_rows "$f")
+[ "$got" = "$(who_rows q-inbox q-go q-draft q-read q-yes q-doing q-look q-shut)" ] || fail "configured status table rows are wrong: $got"
+for s in 'zed-org/zed-repo' 'project 42 of zed-org' 'Robin' 'field "Stage"' '"Urgency"' 'q-go > q-doing > q-look > q-shut' \
+  'label "defect"' 'label "saga"' 'label "wants-spec"' 'from the current `trunk`' '`plans/it-<N>-<slug>.txt`' \
+  '`sprint <N>`' '`HISTORY.md`' 'Poke the thing'; do
+  has "$f" "$s" "configured"
+done
+has_line "$f" '| Spec of a story | `s/<N>-<slug>` |' "configured"
+has_line "$f" '| Implementation of a story | `f/<N>-<slug>` |' "configured"
+has_line "$f" '| Fix of a bug | `b/<issue number>-<slug>` |' "configured"
+has_line "$f" '    just verify && just lint | tee \d.log' "configured"
+has_line "$f" '      gh pr merge <number> --auto --merge' "configured"
+! grep -qwE 'Backlog|Ready|Spec review|Approved|In progress|Review|Done' "$f" || fail "a default status name is left: $(grep -wE 'Backlog|Ready|Spec review|Approved|In progress|Review|Done' "$f")"
+! grep -q '{{' "$f" || fail "placeholder left in the configured rules file"
+
+echo "== rules, values in the table: pipes escaped, control characters become spaces, empty takes the default"
+p="$tmp/rules-values"
+new_project "$p" '{
+  "github": { "owner": "acme", "repo": "widgets", "projectNumber": 1 },
+  "maintainer": { "name": "Al\nex|B" },
+  "areas": ["core"],
+  "verification": { "check": "make\tcheck", "manualCheckText": "" },
+  "board": { "statuses": { "backlog": "", "ready": "A|B" } }
+}'
+bash "$R" --project "$p" --rules rules.md >/dev/null || fail "--rules failed"
+f="$p/rules.md"
+got=$(status_rows "$f")
+[ "$got" = "$(who_rows Backlog 'A\|B' Spec 'Spec review' Approved 'In progress' Review Done)" ] || fail "status rows with a pipe and an empty name are wrong: $got"
+has "$f" 'Al ex\|B' "maintainer name with a line feed and a pipe"
+has_line "$f" '    make check' "check command with a tab"
+has "$f" 'Manual check as the story describes' "empty manual check text"
+
+echo "== rules, existing file: kept without --force, overwritten with it"
+p="$tmp/rules-existing"
+new_project "$p" "$rules_min"
+bash "$R" --project "$p" --rules AGENTS.md >/dev/null || fail "--rules failed"
+cp "$p/AGENTS.md" "$tmp/rules-rendered.md"
+out=$(bash "$R" --project "$p" --rules AGENTS.md)
+! grep -q 'kept' <<<"$out" || fail "an unchanged rules file was reported as kept: $out"
+awk '{ printf "%s\r\n", $0 }' "$tmp/rules-rendered.md" > "$p/AGENTS.md"
+out=$(bash "$R" --project "$p" --rules AGENTS.md)
+! grep -q 'kept' <<<"$out" || fail "a rules file with CRLF line ends was reported as kept: $out"
+echo "hand edited" > "$p/AGENTS.md"
+out=$(bash "$R" --project "$p" --rules AGENTS.md) || fail "a kept rules file did not exit 0"
+grep -q '^kept (.*AGENTS\.md' <<<"$out" || fail "the edited rules file is not on the kept line: $out"
+[ "$(cat "$p/AGENTS.md")" = "hand edited" ] || fail "the edited rules file was overwritten without --force"
+out=$(bash "$R" --project "$p" --force --rules AGENTS.md)
+cmp -s "$p/AGENTS.md" "$tmp/rules-rendered.md" || fail "--force did not overwrite the rules file"
+grep -qxF "wrote $p/AGENTS.md" <<<"$out" || fail "the overwritten rules file was not reported as written: $out"
+
+# a refused run: exit 1, one line on standard error, nothing written in or beside the project
+refused() { # base-dir what args...
+  local base=$1 what=$2 before after rc=0; shift 2
+  before=$(find "$base" | LC_ALL=C sort)
+  bash "$R" --project "$base/project" "$@" >/dev/null 2>"$tmp/rules-err" || rc=$?
+  [ "$rc" = 1 ] || fail "$what: exit $rc, not 1"
+  [ "$(wc -l < "$tmp/rules-err" | tr -d ' ')" = 1 ] || fail "$what: not one line on standard error: $(cat "$tmp/rules-err")"
+  after=$(find "$base" | LC_ALL=C sort)
+  [ "$after" = "$before" ] || fail "$what: something was written: $after"
+}
+
+echo "== rules, refused paths"
+base="$tmp/rules-badpath"
+new_project "$base/project" "$rules_min"
+# the control: the same project takes a good path, so the refusals below are about the path
+bash "$R" --project "$base/project" --rules ok..name.md >/dev/null || fail "--rules refused a good path"
+[ -f "$base/project/ok..name.md" ] || fail "--rules wrote no file for a good path"
+rm -rf "$base/project/ok..name.md" "$base/project/.github"
+mkdir "$base/project/docs"
+refused "$base" "missing value" --rules
+refused "$base" "empty value" --rules ""
+for bad in "$base/absolute.md" 'newdir/' '../outside.md' 'docs/../inside.md' 'docs/..' 'docs'; do
+  refused "$base" "path $bad" --rules "$bad"
+done
+
+echo "== rules, refused without a required key, the first missing one named"
+i=0
+missing_key() { # key config
+  i=$((i + 1)); local base="$tmp/rules-nokey$i"
+  new_project "$base/project" "$2"
+  refused "$base" "missing $1" --rules rules.md
+  [ "$(tr -d '\r' < "$tmp/rules-err")" = "nightmill.json needs $1 for --rules" ] || fail "missing $1: wrong message: $(cat "$tmp/rules-err")"
+}
+missing_key github.owner "${rules_min/\"owner\": \"acme\", /}"
+missing_key github.repo "${rules_min/\"repo\": \"widgets\"/\"repo\": \"\"}"
+missing_key github.projectNumber "${rules_min/, \"projectNumber\": 1/}"
+missing_key maintainer.name "${rules_min/\"name\": \"Alex\"/}"
+missing_key verification.check "${rules_min/\"check\": \"make check\"/\"check\": \"\"}"
+missing_key github.repo '{ "github": { "owner": "acme" }, "areas": ["core"] }'
+
 echo "RENDER OK"

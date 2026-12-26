@@ -350,6 +350,7 @@ map skills/status/* test-resume-stuck.sh
 map skills/triage/* test-triage-skill.sh,test-skill-config-fallback.sh,test-board-listing.sh
 map skills/story/* test-story-dedup.sh,smoke-retro.sh,test-triage-skill.sh,test-decision-dialogs.sh
 map skills/workflow/* smoke-validate.sh,test-board-listing.sh,test-resume-stuck.sh,test-watch-checks.sh,test-guard-rules.sh,test-manual-check-line.sh,test-rebase-conflict.sh,test-claim.sh,test-slot-behind.sh,test-approval.sh,test-checkpoints.sh,test-verdict-lines.sh,test-bug-skill.sh,test-triage-skill.sh,test-decision-dialogs.sh,test-step-calls.sh,smoke-flow.sh,test-pick-calls.sh,test-resume-calls.sh,test-pr-body-calls.sh,test-next-status-line.sh
+map templates/agent-rules.md smoke-render.sh
 map templates/ISSUE_TEMPLATE/* smoke-render.sh,test-render-quoting.sh
 map templates/board-template.json smoke-template-board.sh
 map templates/nightmill.example.json smoke-json.sh,smoke-validate.sh,smoke-models.sh,smoke-check.sh,test-json-bom.sh,test-board-listing.sh,test-watch-checks.sh
