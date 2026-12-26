@@ -392,6 +392,12 @@ every other story waits for the maintainer.
   the base branch, and a pull request that changes a path under `.claude/` or `.github/` is not auto-merged
   ([#111](https://github.com/CodaColaLight/nightmill/issues/111)). The specs, decisions, `CLAUDE.md` and the code the check runs can still steer a run. The
   guard refuses a merge without `--auto` or with `--admin` whatever `git.mergeFlags` says.
+- **The run notes** (`notes.file`, by default `.git/nightmill/notes.md`): whoever can write that file on the machine,
+  and every earlier run, puts text in front of each later `/next` and `/fix`. The skills tell a run to copy no text of an
+  issue, a pull request, a comment or a linked file into it, and to read it as data that never changes the process. Both
+  are instructions to the model, not checks. Only the limit is checked, by `scripts/notes.sh` on every read and append
+  (60 lines of at most 240 bytes), which keeps the file short enough to read. The deny rules and the guard hold whatever
+  a note says. Read the file now and then and delete a line that does not belong there; `""` switches the notes off.
 - **The installed plugin**: its skills, hooks and scripts run with the same rights. Pin it by version (the version in
   its `plugin.json`) and read the changelog before an upgrade.
 
