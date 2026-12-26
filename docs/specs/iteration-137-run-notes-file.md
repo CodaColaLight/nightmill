@@ -1,6 +1,6 @@
 # Iteration 137: a notes file carries what one run learned to the next
 
-Status: draft, awaiting approval (#170)
+Status: delivered in iteration 137 (PR #687)
 
 Story #170, epic #163. A new script, `scripts/notes.sh`, reads, extends and lints one short notes file on the machine.
 `/next` and `/fix` read it at the start and append dated bullets when they end. Its path is the new config key
