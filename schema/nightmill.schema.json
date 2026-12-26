@@ -286,6 +286,7 @@
       "description": "The unattended driver (scripts/drive.*, iteration 52). Read by scripts/drive.* only; unattended.session is also shown by scripts/models.*.",
       "properties": {
         "maxMinutes": { "type": "integer", "minimum": 1, "default": 240, "description": "No step of a driver run starts once this many minutes have passed since the driver started (1 to 1440); the running step is not stopped. Read by scripts/drive.* only; another value stops the driver before anything else." },
+        "maxRunsWithoutProgress": { "type": "integer", "minimum": 1, "maximum": 100, "default": 3, "description": "The driver stops, with exit code 1, after this many headless runs in a row that made no progress (1 to 100). A run made progress when the board status of one of its items changed, or when a local branch has a new commit that is not on the base branch of origin; a new branch without a commit of its own is none. A run that could not be judged (the board or git could not be read) leaves the count as it is, and each driver run starts at 0. Read by scripts/drive.* only; another value stops the driver before anything else." },
         "summaryIssue": { "type": "integer", "minimum": 1, "description": "The issue the driver's summary is posted on as a comment (a whole number of at least 1). Default: none; when absent the summary is printed only. Read by scripts/drive.* only." },
         "session": {
           "type": "object",

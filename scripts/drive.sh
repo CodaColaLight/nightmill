@@ -3,16 +3,17 @@
 # after round, until no Ready bug and no Approved story is left, its time limit is reached or its kill switch is set,
 # then prints and posts one summary. The rules and the texts are in
 # docs/specs/iteration-52-unattended-driver.md, and for the pause flag, the limits and the run ledger
-# docs/specs/iteration-53-run-limits.md (decisions 7 to 9).
+# docs/specs/iteration-53-run-limits.md (decisions 7 to 9). The stop after unattended.maxRunsWithoutProgress headless runs
+# in a row that made no commit and changed no board status: docs/specs/iteration-136-loop-circuit-breaker.md (decisions 1 to 4).
 #
 #   drive.sh            # no arguments; -h | --help prints the usage line on standard output and exits 0
 #
 # Run it from inside any checkout of the project. It reads the base branch's .claude/nightmill.json
 # (scripts/lib/baseconfig.sh; github, board, labels, git.baseBranch, worktrees, unattended.maxMinutes,
-# unattended.summaryIssue, unattended.session, parallel.fixAllMaxBugs and limits), and calls only: gh auth status, gh project item-list,
+# unattended.maxRunsWithoutProgress, unattended.summaryIssue, unattended.session, parallel.fixAllMaxBugs and limits), and calls only: gh auth status, gh project item-list,
 # gh pr list, gh issue comment (the summary, and the comment of a breached limit), gh api user, gh issue view (the
 # comments of an issue whose limit is breached), gh issue edit <n> --add-label blocked (a breached limit), git rev-parse /
-# fetch origin / symbolic-ref / status, slot.sh --reap, slot.sh --status --porcelain, room.sh, gate.sh (the pause
+# fetch origin / symbolic-ref / status / for-each-ref / rev-list (the last two: did a run make a commit), slot.sh --reap, slot.sh --status --porcelain, room.sh, gate.sh (the pause
 # flag and the limits, before every step; its gh api graphql query), history.sh --run <its start> (for the summary,
 # docs/specs/iteration-54-history-metrics.md decision 9; its gh api graphql query), pick.sh (--from, no gh call: the pick of
 # each round from the board just read, docs/specs/iteration-114-one-command-pick.md decision 9), retro.sh (the Retrospective line of
@@ -34,7 +35,7 @@
 # The run's files (each step's .json and .err, summary.md) are kept in a mktemp folder named on the last line.
 # Exit code 0 the run ended for a reason of the loop (nothing to pick, a tie, the time limit, the kill switch after
 # the start, no slot or no room after a step), 1 it could not start, a step's claude exited non-zero, the session's model
-# was refused (unattended.session.model), a board read failed or the summary could not be posted, 2 a usage error or an unusable configuration, 130 / 143 after SIGINT /
+# was refused (unattended.session.model), unattended.maxRunsWithoutProgress runs in a row made no progress, a board read failed or the summary could not be posted, 2 a usage error or an unusable configuration, 130 / 143 after SIGINT /
 # SIGTERM.
 set -uo pipefail
 usage_text="usage: drive.sh"
@@ -92,6 +93,7 @@ whole() {
   return 1
 }
 max_minutes=$(whole maxMinutes 1 1440 240) || exit 2
+max_idle=$(whole maxRunsWithoutProgress 1 100 3) || exit 2
 summary_issue=$(whole summaryIssue 1 "" "") || exit 2
 
 # the session's model and effort (unattended.session, docs/specs/iteration-108-session-model.md decisions 2, 3 and 6 A):
@@ -184,6 +186,7 @@ not_ended=""
 cleaning=0
 : > "$run/tried.tsv"
 : > "$run/outcome.tsv"   # number TAB blocked|not started TAB the outcome's text (a breach or a pause of the item)
+idle=0             # the runs in a row that made no commit and changed no board status (iteration 136)
 started=0          # the items of this run whose board status after their step differs from before it
 agent_login=""     # gh api user -q .login (the short form of the flag), read once at the first breach
 login_read=0
@@ -717,16 +720,34 @@ slot_room() {
   done
 }
 
+# refs_before <k>: every commit a local or remote-tracking branch points at before run k, each as an exclusion for
+# commit_made; a failure leaves no file
+refs_before() {
+  git -C "$main" for-each-ref --format='^%(objectname)' refs/heads refs/remotes > "$run/refs-$1.txt" 2> "$run/refs-$1.err" ||
+    rm -f "$run/refs-$1.txt"
+}
+# commit_made <k>: 0 when a local branch has a commit that no branch had before run k and that is not on the base branch of
+# origin, 1 when none has, 2 when git could not say (iteration 136 decision 2)
+commit_made() {
+  local n
+  [ -f "$run/refs-$1.txt" ] || return 2
+  n=$(git -C "$main" rev-list --count --branches "^refs/remotes/origin/$base" --stdin < "$run/refs-$1.txt" 2>> "$run/refs-$1.err") || return 2
+  [[ "$n" =~ ^[0-9]+$ ]] || return 2
+  [ "$n" -gt 0 ]
+}
+
 # run_step <prompt> <issues> <T> <B> <k of the limits>: one headless step in the main checkout, as its own process group;
-# then its run line, and the breach of every item it left undone when a limit inside it ended it
+# then its run line, the breach of every item it left undone when a limit inside it ended it, and the stop after
+# unattended.maxRunsWithoutProgress runs in a row without progress (iteration 136 decisions 3 and 4)
 run_step() {
-  local prompt=$1 k rc left how="" sub="" dur="" cst="" trn="" changed="" n before now limit_kind="" reason iserr="" refused
+  local prompt=$1 k rc left how="" sub="" dur="" cst="" trn="" changed="" n before now limit_kind="" reason iserr="" refused board_read=0 made=0
   step_issues=$2
   steps=$((steps + 1)); k=$steps
   step_prompt[$k]=$prompt; step_rc[$k]="?"; step_cost[$k]="?"; step_turns[$k]="?"; step_dur[$k]="0s"
   tok_usage=""; tok_models=""; tok_note=""
   ledger_clock; step_t0=$ledger_s
   left=$((lim_issues - started))
+  refs_before "$k"
   set -m
   (cd "$main" && NIGHTMILL_RUN_STARTED=$step_t0 NIGHTMILL_ISSUES_LEFT=$left exec claude -p "$prompt" --permission-mode manual --output-format json --max-turns "$3" --max-budget-usd "$4" ${sess_args[@]+"${sess_args[@]}"}) < /dev/null > "$run/step-$k.json" 2> "$run/step-$k.err" &
   step_pg=$!
@@ -758,12 +779,17 @@ run_step() {
   fi
   # the items whose board status the step changed (field 6 for /fix all, and the count of started items)
   if read_board "$run/board-post-$k" >/dev/null 2>&1; then
+    board_read=1
     while IFS=$'\037' read -r n _ kk before _; do
       [ "$kk" = "$k" ] || continue
       now=$(status_of "$run/board-post-$k.tsv" "$n")
       if [ -n "$now" ] && [ "$now" != "$before" ]; then changed="$changed${changed:+,}$n"; started=$((started + 1)); fi
     done < "$run/tried.tsv"
   fi
+  # progress sets the count to 0, a run without it adds 1; a run that could not be judged leaves it
+  commit_made "$k" || made=$?
+  if [ -n "$changed" ] || [ "$made" = 0 ]; then idle=0
+  elif [ "$board_read" = 1 ] && [ "$made" = 1 ]; then idle=$((idle + 1)); fi
   if [ "$prompt" = "/nightmill:fix all" ]; then step_issues=$changed; fi
   run_line "$k" "$how" "$step_issues" "$dur" "$cst" "$trn"
   token_lines "$k" "$step_issues"
@@ -792,9 +818,12 @@ run_step() {
       breach "$n" "$reason" "${now:-?}" "$work_text"
       printf '%s\t%s\t%s\n' "$n" blocked "$reason" >> "$run/outcome.tsv"
     done
-    return 0
+  elif [ "$rc" != 0 ]; then
+    ended "claude exited $rc in $prompt" 1
   fi
-  if [ "$rc" != 0 ]; then ended "claude exited $rc in $prompt" 1; fi
+  if [ "$idle" -ge "$max_idle" ]; then
+    ended "$idle runs in a row made no commit and changed no board status (unattended.maxRunsWithoutProgress)" 1
+  fi
 }
 
 # pick_stop <records file> <exit code>: an exit of pick.sh but 0, 5 and 6 stops the run with its first line, without a
