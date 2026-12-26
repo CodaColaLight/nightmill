@@ -1,6 +1,6 @@
 # Iteration 135: the repository's community files, attributes and tag history are complete
 
-Status: draft, awaiting approval (#162)
+Status: delivered in iteration 135 (PR #682)
 
 Story #162 of epic #107 lists seven hygiene items from the code review of 0.2.0 (finding LOW-HYGIENE) and wants each one
 done or declined with a line in the pull request. This spec does five (`CODEOWNERS`, `CODE_OF_CONDUCT.md`, `*.png` as
