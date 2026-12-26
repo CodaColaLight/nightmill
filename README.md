@@ -1366,8 +1366,9 @@ At the end of every run the driver prints one summary and, when `unattended.summ
 comment on that issue (no default: without it the summary is printed only). Use one open issue kept for the purpose.
 The summary holds the start, the end and why the run ended; a table of every item a step ran for with its status
 before and after, its outcome (merged, pull request open, blocked with the reason, not started) and its pull request;
-one count line; one line per step with its exit code, duration, cost and turns, and the total cost; the Ready stories
-the driver did not run; a driver run before this one that died without a summary (`Crashed driver runs:`, from the lock it
+one count line; one line per step with its exit code, duration, cost and turns, and the total cost; how many of the
+steps crashed and which (`Crashed runs:`, a step whose `claude` exited non-zero or gave no result; one that a turn or
+budget limit or a signal ended did not crash); the Ready stories the driver did not run; a driver run before this one that died without a summary (`Crashed driver runs:`, from the lock it
 left); what the start reconciled (`Leftovers at the start:`, the slots freed, the items labelled `blocked` and what could
 not be checked), these two also in the summary of a run that could not start; whether any process was left behind; and each step's final message, folded. The comment names
 no local path. The cost is `total_cost_usd` as Claude Code reports it in each step's JSON result; with a subscription

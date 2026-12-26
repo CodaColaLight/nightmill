@@ -7,7 +7,8 @@
 # in a row that made no commit and changed no board status: docs/specs/iteration-136-loop-circuit-breaker.md (decisions 1 to 4).
 # In its first round, before the pick, it reconciles what an earlier run left (the same spec, decisions 5 to 8): it frees the
 # slots of merged pull requests and labels each stuck item (at In progress, assigned to its login only, no pull request, no
-# slot at work on it, its epic not paused) blocked with one comment; it moves no status and frees no other slot.
+# slot at work on it, its epic not paused) blocked with one comment; it moves no status and frees no other slot. The summary
+# counts the crashed runs: those whose run line in the ledger ends with exit <code> or no-result (the same spec, decisions 9, 10).
 #
 #   drive.sh            # no arguments; -h | --help prints the usage line on standard output and exits 0
 #
@@ -205,6 +206,7 @@ left_freed=0; left_freed_list=""
 left_stuck=0; left_stuck_list=""
 left_unchecked=""  # what kept an item from being judged: the slots, the pull requests, the login or #<n>, ...
 step_prompt=(); step_rc=(); step_dur=(); step_cost=(); step_turns=()
+step_ended=()      # how each run ended, field 7 of its run line: ok, max-turns, max-budget, signal, exit <code> or no-result
 
 on_exit() {
   if [ -n "$step_pg" ]; then end_group "$step_pg" >/dev/null 2>&1 || true; fi
@@ -375,6 +377,7 @@ build_summary() { # build_summary <start|end> <reason>
     if [ "$nocost" = 0 ]; then text="${text}Cost: \$$(money "$sum") in all, as Claude Code reports it (total_cost_usd)."$'\n'
     else text="${text}Cost: at least \$$(money "$sum") ($nocost steps without a cost)."$'\n'; fi
     if [ "$steps" -gt 0 ] && [ -n "$sess_line" ]; then text="$text$sess_line"$'\n'; fi
+    if [ "$steps" -gt 0 ]; then text="$text$(crashed_line)"$'\n'; fi
     text="$text"$'\n'"$(history_item)"$'\n'
     rest=$(LC_ALL=C awk -F '\t' -v r="$st_ready" -v bug=",$lb_bug," -v epic=",$lb_epic," \
       '$2 == "Issue" && $3 == r && index($5, bug) == 0 && index($5, epic) == 0 { printf "%s#%s", (c++ ? ", " : ""), $1 }' "$run/last.tsv" 2>/dev/null)
@@ -442,6 +445,17 @@ retro_line() {
        [ -n "$why" ] || why=$(sed -n 1p "$run/retro.err" | tr -d '\r')
        printf 'Retrospective: not checked: %s.\n' "${why:-retro.sh exited with $rc}" ;;
   esac
+}
+
+# crashed_line: the runs that crashed, by how their run line in the ledger ended (iteration 136 decisions 9 and 10)
+crashed_line() {
+  local k c=0 list=""
+  for ((k = 1; k <= steps; k++)); do
+    case "${step_ended[$k]}" in
+      "exit "*|no-result) c=$((c + 1)); list="$list${list:+; }$k. ${step_prompt[$k]}: ${step_ended[$k]}" ;;
+    esac
+  done
+  if [ "$c" = 0 ]; then echo "Crashed runs: none."; else echo "Crashed runs: $c of $steps ($list)."; fi
 }
 
 # leftovers_line: what the start reconciled (iteration 136 decision 10)
@@ -589,6 +603,7 @@ run_line() {
   mkdir -p "$(dirname "$ledger")" 2>/dev/null || true
   ledger_clock
   run_stamp=$(ledger_stamp "$ledger_s")
+  step_ended[$1]=$2
   err=$(ledger_append "$ledger" run "$run_stamp" "$(ledger_stamp "$start_s")" "$1" "${step_prompt[$1]}" "$3" "$2" \
     "$(ledger_stamp "$step_t0")" "$4" "$5" "$6" 2>&1)
   if [ -n "$err" ]; then
@@ -886,7 +901,7 @@ run_step() {
   local prompt=$1 k rc left how="" sub="" dur="" cst="" trn="" changed="" n before now limit_kind="" reason iserr="" refused board_read=0 made=0
   step_issues=$2
   steps=$((steps + 1)); k=$steps
-  step_prompt[$k]=$prompt; step_rc[$k]="?"; step_cost[$k]="?"; step_turns[$k]="?"; step_dur[$k]="0s"
+  step_prompt[$k]=$prompt; step_rc[$k]="?"; step_cost[$k]="?"; step_turns[$k]="?"; step_dur[$k]="0s"; step_ended[$k]=""
   tok_usage=""; tok_models=""; tok_note=""
   ledger_clock; step_t0=$ledger_s
   left=$((lim_issues - started))
