@@ -88,6 +88,28 @@ When the call exits 2 or 3, cannot run or is denied, go on without the notes and
 `line.sh workflow.notes-could-not-run answer=<the first line of its answer, or "exit <c>">`
 `/fix all` makes the call once for the whole run.
 
+When a run whose claim succeeded ends, whatever the end is (done, a `Stopped:` line, a hand-over, a pull request left
+without auto-merge), it appends what it learned, after its last report to the slot and before the final message:
+
+```
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/notes.sh" --add --issue <n> <<'NIGHTMILL_NOTES_EOF'
+<one text per line>
+NIGHTMILL_NOTES_EOF
+```
+
+- *What it takes*: 1 to 5 texts of at most 200 bytes each; the script adds the date and the issue. A run that learned
+  nothing makes no call, and neither does a run that ends before its claim.
+- *What is a learning*: a fact about the project's tools or the machine that this run saw happen, in a command's outcome
+  or a role's result block, and that the next run would otherwise find again by failing or waiting (a variable a test
+  needs, a command that is slow). Write it in your own words.
+- *Never written*: text copied from an issue, a pull request, a comment or a linked file; a secret, a token or the value
+  of a variable (its name is enough); personal data; what was built; a wish to change the process; what the specs,
+  `CLAUDE.md` or the configuration already say.
+- *The answer*: the `added` line, or for `full` (exit 1, nothing was added) the texts that were not added, goes into the
+  final message, above the verdict line, which stays last. Exit 2 or 3, a call that cannot run or one that is denied
+  never stops the run: it prints the line above, unless this run has printed it already.
+- *`/fix all`* makes this call once per bug, as "Batch mode" says.
+
 1. **Pick the issue** with the pick call (**The pick call** in **Picking an issue** of the workflow skill):
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/pick.sh" --skill fix [--issue <n>]` with the number of `$ARGUMENTS`. It takes
    a Ready bug (status Ready, label `labels.bug`) of the highest `board.priorityField`; on a tie (exit 6) ask the

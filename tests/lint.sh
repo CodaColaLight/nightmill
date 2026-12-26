@@ -2249,9 +2249,9 @@ else
     case "$pr_b" in *"$t"*) ;; *) echo "FAIL: skills/workflow/stories-and-bugs.md: the bullet with 'only the last one says' lacks: $t"; fail=1 ;; esac
   done
 fi
-pr_need skills/init/SKILL.md '16 rules' 'the sixteen scripts of nightmill'
-# iteration 121 (#548): the sixteenth script, prompt; the old counts are gone
-case "$(pr_flat skills/init/SKILL.md)" in *'15 rules'*|*'the fifteen scripts of nightmill'*) echo "FAIL: skills/init/SKILL.md still says 15 rules or the fifteen scripts of nightmill"; fail=1 ;; esac
+pr_need skills/init/SKILL.md '17 rules' 'the seventeen scripts of nightmill'
+# iteration 121 (#548): the sixteenth script, prompt; iteration 137 (#170): the seventeenth, notes; the old counts are gone
+case "$(pr_flat skills/init/SKILL.md)" in *'16 rules'*|*'the sixteen scripts of nightmill'*) echo "FAIL: skills/init/SKILL.md still says 16 rules or the sixteen scripts of nightmill"; fail=1 ;; esac
 case "$(pr_flat skills/init/SKILL.md)" in *'`parts`'*|*' parts,'*|*', parts'*|*' parts '*) ;; *) echo "FAIL: skills/init/SKILL.md does not name parts in group D"; fail=1 ;; esac
 case "$(pr_flat skills/init/SKILL.md)" in *'`approval`'*|*' approval,'*|*', approval'*|*' approval '*) ;; *) echo "FAIL: skills/init/SKILL.md does not name approval in group D"; fail=1 ;; esac
 case "$(pr_flat skills/init/SKILL.md)" in *'`step`'*|*' step,'*|*', step'*|*' step '*) ;; *) echo "FAIL: skills/init/SKILL.md does not name step in group D"; fail=1 ;; esac
@@ -2263,8 +2263,9 @@ case "$(pr_flat skills/init/SKILL.md)" in *'`verdict`'*|*' verdict,'*|*', verdic
 case "$(pr_flat skills/init/SKILL.md)" in *'`pr-body`'*|*' pr-body,'*|*', pr-body'*|*' pr-body '*) ;; *) echo "FAIL: skills/init/SKILL.md does not name pr-body in group D"; fail=1 ;; esac
 case "$(pr_flat skills/init/SKILL.md)" in *'`line`'*|*' line,'*|*', line'*|*' line '*) ;; *) echo "FAIL: skills/init/SKILL.md does not name line in group D"; fail=1 ;; esac
 case "$(pr_flat skills/init/SKILL.md)" in *'`prompt`'*) ;; *) echo "FAIL: skills/init/SKILL.md does not name prompt in group D"; fail=1 ;; esac
-pr_need README.md '**Sixteen scripts**'
-case "$(pr_flat README.md)" in *'**Fifteen scripts**'*) echo "FAIL: README.md still says **Fifteen scripts**"; fail=1 ;; esac
+case "$(pr_flat skills/init/SKILL.md)" in *'`notes`'*) ;; *) echo "FAIL: skills/init/SKILL.md does not name notes in group D"; fail=1 ;; esac
+pr_need README.md '**Seventeen scripts**'
+case "$(pr_flat README.md)" in *'**Sixteen scripts**'*) echo "FAIL: README.md still says **Sixteen scripts**"; fail=1 ;; esac
 [ -f docs/decisions/0005-a-story-in-several-pull-requests.md ] || { echo "FAIL: docs/decisions/0005-a-story-in-several-pull-requests.md does not exist"; fail=1; }
 for f in scripts/parts.sh scripts/lib/parts.awk tests/smoke-parts.sh; do
   [ -f "$f" ] || { echo "FAIL: $f does not exist"; fail=1; }
@@ -2322,6 +2323,11 @@ grep -qF 'check: the whole output is in' skills/check/SKILL.md || { echo "FAIL: 
 grep -qF 'its file is read only for a failure' skills/workflow/verify.md || { echo "FAIL: skills/workflow/verify.md does not say 'its file is read only for a failure'"; fail=1; }
 grep -qF 'names a file with its whole output' agents/tester.md || { echo "FAIL: agents/tester.md does not say 'names a file with its whole output'"; fail=1; }
 grep -qF '[--affected] [--quiet]' README.md || { echo "FAIL: README.md does not name '[--affected] [--quiet]'"; fail=1; }
+
+echo "== the run notes are wired"
+# Iteration 137 (#170): the key notes.file, the calls of notes.sh in /next and /fix and the fixed line. The checks live
+# in tests/test-run-notes.sh.
+bash tests/test-run-notes.sh "$PWD" || fail=1
 
 echo "== shell"
 for f in scripts/*.sh scripts/lib/*.sh tests/*.sh; do

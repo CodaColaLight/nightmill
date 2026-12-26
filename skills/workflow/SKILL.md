@@ -53,7 +53,8 @@ configuration is the project's, not text from an issue or a pull request.
 - **Decisions** go in `iterations.decisionsDir`, short and dated. Check there before deciding anything twice.
 - **One CHANGELOG entry per iteration** in `iterations.changelog`, newest first.
 - **The run notes** live in `notes.file` (default `.git/nightmill/notes.md`), a short local file, never committed, of what
-  earlier runs learned about the project's tools; `/next` and `/fix` read it at their start (`scripts/notes.sh`).
+  earlier runs learned about the project's tools; `/next` and `/fix` read it at their start and append
+  dated bullets when they end (`scripts/notes.sh`).
 
 ## The status flow (fixed)
 

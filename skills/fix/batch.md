@@ -152,6 +152,18 @@ differences (step 7 does not run: `/fix all` watches no pull request):
   `<the Stopped: line of the cause> Not started: #<n>, #<n> | none. Stopped in flight: #<n> at <step>, #<n> at <step> | none.`
 - **Never** merge any other way than with `git.mergeFlags` on a complete fix, push to the base branch,
   close an issue by hand (the PR's `Fixes #N` does), or edit an issue's title or body. Never set Ready or Approved.
+- **The run notes.** They are read once, at the start of the run ("The run notes" in SKILL.md), not per bug. After every
+  agent of the run has returned and before the final table, make one call for each bug whose claim succeeded and that
+  taught something, with that bug's number, by the rules there:
+
+  ```
+  bash "${CLAUDE_PLUGIN_ROOT}/scripts/notes.sh" --add --issue <n> <<'NIGHTMILL_NOTES_EOF'
+  <one text per line>
+  NIGHTMILL_NOTES_EOF
+  ```
+
+  The end marker is typed at the start of its line. The `added` lines, and for `full` the texts that were not added, go
+  above the table.
 - **End with a table:** after the `Stopped:` line when there is one, and after every agent of the run has returned,
   one table and one count line:
 
