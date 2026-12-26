@@ -297,10 +297,8 @@ markers c
 run_in "$tmp/work" c
 
 echo "== reads only"
-for c in 'project item-list' 'pr list' 'api graphql'; do
-  grep -q "$c" "$tmp/gh.log" || fail "gh $c was never called"
-done
-if grep -E 'item-edit|item-add|item-archive|pr merge|issue edit|issue comment|issue close|mutation' "$tmp/gh.log"; then fail "status.sh changed something"; fi
+# iteration 134 (#161): the exact calls, so any other call fails, whatever its name
+fake_gh_expect "text of c" "$FIX/a/expected-gh-text.txt" || exit 1
 
 echo "== errors"
 run_in "$tmp/work" a --nope
@@ -416,13 +414,9 @@ code=$?
 set -e
 [ "$code" = 2 ] && grep -q 'bad credentials' "$tmp/err.txt" || fail "json with a failing gh must exit 2 with its message: $code $(cat "$tmp/err.txt")"
 [ ! -s "$tmp/out.txt" ] || fail "json with a failing gh printed on standard output: $(cat "$tmp/out.txt")"
-# --json makes the same gh calls as the text form and changes nothing
-: > "$tmp/gh.log"
+# --json makes exactly the calls of --porcelain: no other one
 run_in "$tmp/work" a --json
-for c in 'project item-list' 'pr list' 'api graphql'; do
-  grep -q "$c" "$tmp/gh.log" || fail "json: gh $c was never called"
-done
-if grep -E 'item-edit|item-add|item-archive|pr merge|issue edit|issue comment|issue close|mutation' "$tmp/gh.log"; then fail "status.sh --json changed something"; fi
+fake_gh_expect "json, the calls" "$FIX/a/expected-gh.txt" || exit 1
 echo "== the text form and the porcelain form are unchanged"
 for scn in a b c; do
   markers "$scn"
@@ -711,7 +705,7 @@ want="retro: not due: 0 of 10 stories merged since $START; median CI time not me
 [ "$(tail -n 1 "$tmp/out-full.txt")" = "$want" ] || fail "retro line: without a check budget it is the last line: $(tail -n 2 "$tmp/out-full.txt")"
 [ "$(tail -n 2 "$tmp/out-full.txt" | head -n 1)" = "capacity: slots 4 (config), agents 2 (default)" ] || fail "retro line: it does not follow the capacity line"
 grep -q -- '--state merged --base main --limit 100 --json number,headRefName,mergedAt,closingIssuesReferences,statusCheckRollup' "$tmp/gh.log" || fail "retro line: no merged listing in the gh calls: $(cat "$tmp/gh.log")"
-if grep -E 'item-edit|item-add|issue edit|issue comment|mutation' "$tmp/gh.log"; then fail "retro line: a gh call that changes something"; fi
+fake_gh_expect "retro line, the calls" "$FIX/a/expected-gh-text.txt" || exit 1
 # directly before the check time line
 rt_cfg '"afterStories": 10, "ciMinutes": 15' '"checkBudgetSeconds": 120'
 run_in "$tmp/work" retro
@@ -881,6 +875,27 @@ for form in porcelain json text; do
   [ "$(cat "$tmp/err.txt")" = "status.sh: gh api graphql did not give the items of project 1 of acme" ] || fail "no board ($form): standard error is [$(cat "$tmp/err.txt")]"
   [ ! -s "$tmp/out.txt" ] || fail "no board ($form): standard output is not empty"
 done
+markers a
+
+echo "== the ages of a second page reach the output (iteration 134, #161)"
+# fixtures/status/a-pages: the nodes of a/ages.json, items 1 to 9 on page 1 and the rest on page 2
+markers a
+rm -f "$tmp/gh.log.pages"
+export GH_PAGES_DIR="$FIX/a-pages"
+run_in "$tmp/work" a --porcelain
+unset GH_PAGES_DIR
+[ "$code" = 0 ] || fail "two pages: exit code $code: $(cat "$tmp/err.txt")"
+expect "two pages" "$FIX/a/expected-porcelain.txt"
+[ "$(wc -l < "$tmp/gh.log" | tr -d ' ')" = 4 ] || fail "two pages: not 4 gh calls: $(cat "$tmp/gh.log")"
+# the control: page 1 alone gives another output, so the second page is what the comparison above needs
+mkdir "$tmp/one-page"
+sed 's/"hasNextPage":true/"hasNextPage":false/' "$FIX/a-pages/page1.json" > "$tmp/one-page/page1.json"
+rm -f "$tmp/gh.log.pages"
+export GH_PAGES_DIR="$tmp/one-page"
+run_in "$tmp/work" a --porcelain
+unset GH_PAGES_DIR
+[ "$code" = 0 ] || fail "page 1 alone: exit code $code: $(cat "$tmp/err.txt")"
+if cmp -s "$FIX/a/expected-porcelain.txt" "$tmp/out.txt"; then fail "page 1 alone gives the output of both pages, so the two-page case proves nothing"; fi
 markers a
 
 echo "== the lint notices a status script that changes the board"

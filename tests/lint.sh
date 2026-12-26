@@ -7,8 +7,8 @@
 #      main fails and a pull request passes with a warning annotation (FORBIDDEN_WORDS_MISSING, set by ci.yml).
 #      Tracked files, file names and the pull request's commit messages (FORBIDDEN_WORDS_COMMITS) are checked.
 #   2. Every JSON file parses.
-#   3. Every skill has frontmatter with name and description; every skill that reads the config
-#      injects it with the !` ` preamble.
+#   3. Every skill and agent has a closed frontmatter with one name (its folder or file) and one description; every
+#      skill that reads the config injects it with the !` ` preamble.
 #   4. Shell scripts pass bash -n; shellcheck runs when installed.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -18,17 +18,21 @@ fail=0
 # tests/check.sh). The flags: --words "forbidden words" (iteration 88), --release-metadata "release metadata agrees",
 # --schema-keywords "schema keywords are supported", --schema "every schema key is described" (iteration 93),
 # --role-defaults "the role defaults follow the comparison", --agent-roles "agent roles are defined in the workflow
-# skill", --status-wired "status is wired", --specs "specs follow the template" (bug #280). The smoke tests run one
-# section on a small copy of the repository. Any other argument prints the usage line and exits 2.
+# skill", --status-wired "status is wired", --specs "specs follow the template" (bug #280), --skills "skills"
+# (iteration 134). The smoke tests run one section on a small copy of the repository. Any other argument prints the
+# usage line and exits 2.
 lint_sel=" "
 for lint_arg in "$@"; do
   case "$lint_arg" in
-    --specs|--words|--release-metadata|--schema-keywords|--schema|--role-defaults|--agent-roles|--status-wired)
+    --specs|--words|--release-metadata|--schema-keywords|--schema|--role-defaults|--agent-roles|--status-wired|--skills)
       case "$lint_sel" in *" $lint_arg "*) ;; *) lint_sel="$lint_sel$lint_arg " ;; esac ;;
-    *) echo "usage: bash tests/lint.sh [--specs] [--words] [--release-metadata] [--schema-keywords] [--schema] [--role-defaults] [--agent-roles] [--status-wired]" >&2; exit 2 ;;
+    *) echo "usage: bash tests/lint.sh [--specs] [--words] [--release-metadata] [--schema-keywords] [--schema] [--role-defaults] [--agent-roles] [--status-wired] [--skills]" >&2; exit 2 ;;
   esac
 done
 lint_on() { case "$lint_sel" in *" $1 "*) return 0 ;; esac; return 1; } # lint_on <flag>: the flag was given
+# lint_load <file>: json_load that does not end the lint under set -e when the file does not parse (iteration 134). One
+# line, outside every section: tests/smoke-check.sh reads it for the section it runs alone.
+lint_load() { json_load "$1" || { echo "FAIL: $1 does not parse"; fail=1; }; }
 lint_specs() {
 echo "== specs follow the template"
 # Specs are written from templates/spec.md (iteration 40): the title, a status line and seven required headings, once
@@ -85,7 +89,7 @@ rc=0; cases_out=$(spec_cases "$spec_tmp") || rc=$?
 rm -rf "$spec_tmp"
 [ -z "$cases_out" ] || { printf '%s\n' "$cases_out"; fail=1; }
 [ "$rc" = 0 ] || { echo "FAIL: the spec form self-test exited $rc"; fail=1; }
-json_load .claude/nightmill.json
+lint_load .claude/nightmill.json
 spec_dir=$(json_get iterations.specDir)
 spec_pat=$(json_get iterations.specPattern)
 if [ -z "$spec_dir" ]; then
@@ -277,14 +281,14 @@ if ! rd_text=$(bash scripts/models.sh --compare "$rd_file" 2>/dev/null) || [ -z 
   echo "FAIL: bash scripts/models.sh --compare $rd_file prints no defaults"; fail=1; return 0
 fi
 rd_roles="specWriter specReviewer tester implementer codeReviewer fixer worker retrospective"
-json_load schema/nightmill.schema.json
+lint_load schema/nightmill.schema.json
 rd_schema=""
 for r in $rd_roles; do
   p=properties.roles.properties.$r.properties
   rd_schema="$rd_schema$r	$(json_get "$p.model.default")	$(json_get "$p.effort.default")	$(json_get "properties.roles.properties.$r.description")
 "
 done
-json_load templates/nightmill.example.json
+lint_load templates/nightmill.example.json
 rd_example=""
 for r in $rd_roles; do
   rd_example="$rd_example$r	$(json_get "roles.$r.model")	$(json_get "roles.$r.effort")
@@ -320,7 +324,7 @@ for r in $rd_roles; do
   [ "$e_model" = "$rd_model" ] || { echo "FAIL: templates/nightmill.example.json: roles.$r.model is '$e_model', the comparison gives '$rd_model'"; fail=1; }
   [ "$e_eff" = "$rd_eff_set" ] || { echo "FAIL: templates/nightmill.example.json: roles.$r.effort is '$e_eff', the comparison gives '${rd_eff_set:-not set}'"; fail=1; }
 done
-json_load schema/nightmill.schema.json # the state the sections after this one expect
+lint_load schema/nightmill.schema.json # the state the sections after this one expect
 }
 lint_release_metadata() {
 echo "== release metadata agrees"
@@ -333,6 +337,46 @@ rd_version=$(sed -nE 's/^Version ([0-9]+\.[0-9]+\.[0-9]+)\..*/\1/p' README.md | 
 if [ -z "$pj_version" ] || [ "$pj_version" != "$cl_version" ] || [ "$pj_version" != "$rd_version" ]; then
   echo "FAIL: versions disagree: plugin.json='$pj_version' CHANGELOG.md='$cl_version' (heading: '$cl_heading') README.md='$rd_version'"; fail=1
 fi
+# Iteration 134 (#161): one "## Unreleased", the first heading; every other heading is a version with its date, each
+# version below the one above it, compared number by number. The V lines are the versions in file order.
+local cl_out cl_first2 cl_tag prefix
+cl_out=$(LC_ALL=C awk '
+  { sub(/[ \t\r]+$/, "") }
+  !/^## / { next }
+  { nh++ }
+  $0 == "## Unreleased" { nu++; if (nh == 1) first = 1; next }
+  !/^## [0-9]+\.[0-9]+\.[0-9]+ \([0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\)$/ {
+    printf "FAIL: CHANGELOG.md: \047%s\047 is not \047## X.Y.Z (YYYY-MM-DD)\047\n", $0; next
+  }
+  {
+    split($2, v, ".")
+    if (above != "") {
+      d = 0
+      for (i = 1; i <= 3 && d == 0; i++) d = a[i] - v[i]
+      if (d <= 0) printf "FAIL: CHANGELOG.md: %s is not below %s\n", $2, above
+    }
+    for (i = 1; i <= 3; i++) a[i] = v[i]
+    above = $2; print "V " $2
+  }
+  END { if (nu != 1 || !first) printf "FAIL: CHANGELOG.md: %d \047## Unreleased\047 headings, or not the first\n", nu }' CHANGELOG.md)
+if grep '^FAIL' <<<"$cl_out"; then fail=1; fi
+# The newest tag reachable from HEAD is the first version, or the second between a release pull request and --publish.
+if ! prefix=$(git rev-parse --show-prefix 2>/dev/null) || [ -n "$prefix" ]; then
+  echo "skipped: the latest tag (not the top of a git checkout)"; return 0
+fi
+cl_tag=$({ git tag --no-column --merged HEAD 2>/dev/null || true; } | LC_ALL=C awk '
+  /^v[0-9]+\.[0-9]+\.[0-9]+$/ {
+    t = substr($0, 2); split(t, v, "."); d = (best == "") ? 1 : 0
+    for (i = 1; i <= 3 && d == 0; i++) d = v[i] - b[i]
+    if (d > 0) { best = t; for (i = 1; i <= 3; i++) b[i] = v[i] }
+  }
+  END { print best }')
+if [ -z "$cl_tag" ]; then echo "skipped: the latest tag (no tag vX.Y.Z is reachable from HEAD)"; return 0; fi
+cl_first2=$(awk '$1 == "V" && ++n <= 2 { printf "|%s|", $2 }' <<<"$cl_out")
+case "$cl_first2" in
+  *"|$cl_tag|"*) ;;
+  *) echo "FAIL: the latest tag v$cl_tag is not one of the first two versions of CHANGELOG.md"; fail=1 ;;
+esac
 }
 lint_schema_keywords() {
 echo "== schema keywords are supported"
@@ -377,7 +421,7 @@ echo "== agent roles are defined in the workflow skill"
 # shellcheck source=scripts/lib/json.sh
 . scripts/lib/json.sh
 wf=skills/workflow/roles.md
-json_load schema/nightmill.schema.json
+lint_load schema/nightmill.schema.json
 while IFS= read -r r; do
   [ -n "$r" ] || continue
   grep -qF -- "\`$r\`" "$wf" || { echo "FAIL: $wf does not name the role $r"; fail=1; }
@@ -404,8 +448,42 @@ for f in scripts/status.sh scripts/lib/status.awk; do
   fi
 done
 }
+lint_skills() {
+echo "== skills"
+# Iteration 134 (#161): the frontmatter of every skill and agent starts on line 1 and closes, and holds exactly one name,
+# the folder of the skill or the file name of the agent, and exactly one description. A trailing carriage return is ignored.
+local f want out
+for f in skills/*/SKILL.md agents/*.md; do
+  case "$f" in
+    skills/*) want=${f#skills/}; want=${want%/SKILL.md} ;;
+    *) want=${f#agents/}; want=${want%.md} ;;
+  esac
+  out=$(FM_WANT=$want LC_ALL=C awk '
+    { sub(/\r$/, "") }
+    NR == 1 { if ($0 != "---") exit; open = 1; next }
+    $0 == "---" { closed = 1; exit }
+    /^name: / { nn++; name = substr($0, 7) }
+    /^description: / { nd++; desc = substr($0, 14) }
+    END {
+      if (!open) { print "has no frontmatter"; exit }
+      if (!closed) { print "the frontmatter does not close"; exit }
+      if (nn > 1) print "has " nn " name lines"
+      else if (name !~ /[^ \t]/) print "has no name"
+      else if (name != ENVIRON["FM_WANT"]) printf "the name is \047%s\047, expected \047%s\047\n", name, ENVIRON["FM_WANT"]
+      if (nd > 1) print "has " nd " description lines"
+      else if (desc !~ /[^ \t]/) print "has no description"
+    }' "$f") || true
+  [ -z "$out" ] || { awk -v f="$f" '{ print "FAIL: " f " " $0 }' <<<"$out"; fail=1; }
+done
+for f in skills/*/SKILL.md; do
+  if grep -q 'nightmill.json' "$f" && ! grep -q '^!`' "$f"; then
+    echo "FAIL: $f mentions the config but does not inject it"; fail=1
+  fi
+done
+}
 if [ "$lint_sel" != " " ]; then
   if lint_on --words; then lint_words; fi
+  if lint_on --skills; then lint_skills; fi
   if lint_on --release-metadata; then lint_release_metadata; fi
   if lint_on --schema-keywords; then lint_schema_keywords; fi
   if lint_on --schema; then lint_schema; fi
@@ -428,18 +506,7 @@ while IFS= read -r f; do
   JSON_MODE=check JSON_FILE="$f" LC_ALL=C awk -f scripts/lib/json.awk || { echo "FAIL: $f does not parse"; fail=1; }
 done < <(find . -path ./.git -prune -o -name '*.json' -print)
 
-echo "== skills"
-for s in skills/*/SKILL.md; do
-  head -1 "$s" | grep -x -- '---' >/dev/null || { echo "FAIL: $s has no frontmatter"; fail=1; }
-  grep -q '^name: ' "$s" || { echo "FAIL: $s has no name"; fail=1; }
-  grep -q '^description: ' "$s" || { echo "FAIL: $s has no description"; fail=1; }
-  if grep -q 'nightmill.json' "$s" && ! grep -q '^!`' "$s"; then
-    echo "FAIL: $s mentions the config but does not inject it"; fail=1
-  fi
-done
-for a in agents/*.md; do
-  grep -q '^name: ' "$a" || { echo "FAIL: $a has no name"; fail=1; }
-done
+lint_skills
 
 echo "== skills use the status names of the schema"
 # The status names /spec and /next move a story by are the schema's defaults of board.statuses (ready, specReview,
@@ -543,7 +610,7 @@ echo "== roles and models are described"
 . scripts/lib/json.sh
 role_defaults="specWriter:opus specReviewer:opus tester:sonnet implementer:opus codeReviewer:opus fixer:opus worker:haiku retrospective:opus"
 rank_default="haiku sonnet opus fable"
-json_load schema/nightmill.schema.json
+lint_load schema/nightmill.schema.json
 for k in roles models review; do
   json_has "properties.$k" || { echo "FAIL: schema has no $k"; fail=1; }
   [ -n "$(json_get "properties.$k.description")" ] || { echo "FAIL: schema: $k has no description"; fail=1; }
@@ -582,7 +649,7 @@ p=properties.review.properties.maxFixRounds
 [ "$(json_get "$p.default")" = 3 ] || { echo "FAIL: schema: review.maxFixRounds default is not 3"; fail=1; }
 [ -n "$(json_get "$p.description")" ] || { echo "FAIL: schema: review.maxFixRounds has no description"; fail=1; }
 for f in templates/nightmill.example.json .claude/nightmill.json; do
-  json_load "$f"
+  lint_load "$f"
   for pair in $role_defaults; do
     r=${pair%%:*}; d=${pair#*:}
     json_has "roles.$r.model" || { echo "FAIL: $f has no roles.$r.model"; fail=1; continue; }
@@ -622,7 +689,7 @@ done
 
 # the session of the driver (iteration 108, #535): unattended.session, an object with a model and an effort, both strings
 # that may be empty, not set by default, optional; the example carries both as the empty string; the README names them
-json_load schema/nightmill.schema.json
+lint_load schema/nightmill.schema.json
 p=properties.unattended.properties.session
 [ "$(json_get "$p.type")" = object ] || { echo "FAIL: schema: unattended.session is not an object"; fail=1; }
 [ -n "$(json_get "$p.description")" ] || { echo "FAIL: schema: unattended.session has no description"; fail=1; }
@@ -635,7 +702,7 @@ for pair in 'model:^(sonnet|opus|haiku|fable|claude-.*)?$' 'effort:^(low|medium|
   [ -n "$(json_get "$q.description")" ] || { echo "FAIL: schema: unattended.session.$leaf has no description"; fail=1; }
   if json_has "$q.required"; then echo "FAIL: schema: unattended.session.$leaf has a required list"; fail=1; fi
 done
-json_load templates/nightmill.example.json
+lint_load templates/nightmill.example.json
 for leaf in model effort; do
   json_has "unattended.session.$leaf" && [ -z "$(json_get "unattended.session.$leaf")" ] || { echo "FAIL: templates/nightmill.example.json: unattended.session.$leaf is not the schema default (the empty string)"; fail=1; }
 done
@@ -685,7 +752,7 @@ for f in scripts/models.sh scripts/lib/models.awk; do
     echo "FAIL: $f writes or calls out; /models only reads"; fail=1
   fi
 done
-json_load schema/nightmill.schema.json
+lint_load schema/nightmill.schema.json
 while IFS= read -r r; do
   [ -n "$r" ] || continue
   grep -qF -- "$r" scripts/lib/models.awk || { echo "FAIL: scripts/lib/models.awk does not know the role $r of the schema"; fail=1; }
@@ -837,7 +904,7 @@ rfmt='^(Retro: findings \| no findings|Findings: <n>|Finding: <.*|Area: <.*|Cont
 if [ -f "$ra" ]; then
   grep -qx 'name: retrospective' "$ra" || { echo "FAIL: $ra has no 'name: retrospective'"; fail=1; }
   [ "$(sed -n 's/^tools:[[:space:]]*//p' "$ra" | head -1)" = "Read, Grep, Glob" ] || { echo "FAIL: $ra: the tools must be exactly 'Read, Grep, Glob' (no Bash, Write, Edit or Agent)"; fail=1; }
-  json_load schema/nightmill.schema.json
+  lint_load schema/nightmill.schema.json
   ra_default=$(json_get properties.roles.properties.retrospective.properties.model.default)
   [ "$ra_default" = opus ] || { echo "FAIL: schema: roles.retrospective.model default is not opus"; fail=1; }
   [ "$(sed -n 's/^model:[[:space:]]*//p' "$ra" | head -1)" = "$ra_default" ] || { echo "FAIL: $ra: model is not the schema default of roles.retrospective.model ($ra_default)"; fail=1; }
@@ -891,7 +958,7 @@ fmt='^(Review: findings \| no findings|Blocking: <n>|Advisory: <n>|- blocking <f
 if [ -f "$cr" ]; then
   grep -qx 'name: code-reviewer' "$cr" || { echo "FAIL: $cr has no 'name: code-reviewer'"; fail=1; }
   [ "$(sed -n 's/^tools:[[:space:]]*//p' "$cr" | head -1)" = "Read, Grep, Glob" ] || { echo "FAIL: $cr: the tools must be exactly 'Read, Grep, Glob' (no Bash, Write, Edit or Agent)"; fail=1; }
-  json_load schema/nightmill.schema.json
+  lint_load schema/nightmill.schema.json
   cr_default=$(json_get properties.roles.properties.codeReviewer.properties.model.default)
   [ "$(sed -n 's/^model:[[:space:]]*//p' "$cr" | head -1)" = "$cr_default" ] || { echo "FAIL: $cr: model is not the schema default of roles.codeReviewer.model ($cr_default)"; fail=1; }
   # the format of the block is the same in the agent file and in the workflow skill
@@ -1016,7 +1083,7 @@ nx=skills/next/SKILL.md
 if [ -f "$ta" ]; then
   grep -qx 'name: tester' "$ta" || { echo "FAIL: $ta has no 'name: tester'"; fail=1; }
   [ "$(sed -n 's/^tools:[[:space:]]*//p' "$ta" | head -1)" = "Read, Grep, Glob, Write, Edit, Bash" ] || { echo "FAIL: $ta: the tools must be exactly 'Read, Grep, Glob, Write, Edit, Bash' (no Agent)"; fail=1; }
-  json_load schema/nightmill.schema.json
+  lint_load schema/nightmill.schema.json
   ta_default=$(json_get properties.roles.properties.tester.properties.model.default)
   [ "$(sed -n 's/^model:[[:space:]]*//p' "$ta" | head -1)" = "$ta_default" ] || { echo "FAIL: $ta: model is not the schema default of roles.tester.model ($ta_default)"; fail=1; }
   for w in 'Result: complete | partial | failed' 'Criteria:' 'Tests:' 'Failing:' 'Files:' 'Left:'; do
@@ -1109,7 +1176,7 @@ sfmt='^(Review: findings \| no findings|Blocking: <n>|Advisory: <n>|- blocking <
 if [ -f "$sr" ]; then
   grep -qx 'name: spec-reviewer' "$sr" || { echo "FAIL: $sr has no 'name: spec-reviewer'"; fail=1; }
   [ "$(sed -n 's/^tools:[[:space:]]*//p' "$sr" | head -1)" = "Read, Grep, Glob" ] || { echo "FAIL: $sr: the tools must be exactly 'Read, Grep, Glob' (no Bash, Write, Edit or Agent)"; fail=1; }
-  json_load schema/nightmill.schema.json
+  lint_load schema/nightmill.schema.json
   sr_default=$(json_get properties.roles.properties.specReviewer.properties.model.default)
   [ "$(sed -n 's/^model:[[:space:]]*//p' "$sr" | head -1)" = "$sr_default" ] || { echo "FAIL: $sr: model is not the schema default of roles.specReviewer.model ($sr_default)"; fail=1; }
   # the format of the block is the same in the three files
@@ -1153,7 +1220,7 @@ f=scripts/lib/load.sh
 for w in NIGHTMILL_LOAD_FIXTURE /proc/stat /proc/meminfo MemAvailable vm_stat hw.memsize; do
   grep -qF -- "$w" "$f" 2>/dev/null || { echo "FAIL: $f does not carry the reader item: $w"; fail=1; }
 done
-json_load schema/nightmill.schema.json
+lint_load schema/nightmill.schema.json
 for spec in maxSuggestedAgents:4:1 memoryPerAgentGB:8:1 loadWindowSeconds:10:2; do
   k=${spec%%:*}; rest=${spec#*:}; d=${rest%%:*}; lo=${rest#*:}; p=properties.parallel.properties.$k
   [ "$(json_get "$p.type")" = integer ] || { echo "FAIL: schema: parallel.$k is not an integer"; fail=1; }
@@ -1161,7 +1228,7 @@ for spec in maxSuggestedAgents:4:1 memoryPerAgentGB:8:1 loadWindowSeconds:10:2; 
   [ "$(json_get "$p.default")" = "$d" ] || { echo "FAIL: schema: parallel.$k default is not $d"; fail=1; }
   [ "$(json_get "$p.minimum")" = "$lo" ] || { echo "FAIL: schema: parallel.$k minimum is not $lo"; fail=1; }
 done
-json_load templates/nightmill.example.json
+lint_load templates/nightmill.example.json
 for spec in maxSuggestedAgents:4 memoryPerAgentGB:8 loadWindowSeconds:10; do
   k=${spec%%:*}; d=${spec#*:}
   [ "$(json_get "parallel.$k")" = "$d" ] || { echo "FAIL: templates/nightmill.example.json: parallel.$k is not the schema default $d"; fail=1; }
@@ -1187,7 +1254,7 @@ fi
 for w in 'load_measure 3' 'room_settings' '--since'; do
   grep -qF -- "$w" scripts/room.sh 2>/dev/null || { echo "FAIL: scripts/room.sh does not carry: $w"; fail=1; }
 done
-json_load schema/nightmill.schema.json
+lint_load schema/nightmill.schema.json
 p=properties.parallel.properties.roomCheck
 [ "$(json_get "$p.type")" = boolean ] || { echo "FAIL: schema: parallel.roomCheck is not a boolean"; fail=1; }
 [ "$(json_get "$p.default")" = true ] || { echo "FAIL: schema: parallel.roomCheck default is not true"; fail=1; }
@@ -1199,7 +1266,7 @@ for spec in roomMinFreeMB:2000 roomMaxCpuPercent:90 roomPauseSeconds:60 roomMaxW
   [ "$(json_get "$p.default")" = "$d" ] || { echo "FAIL: schema: parallel.$k default is not $d"; fail=1; }
   [ "$(json_get "$p.minimum")" = 1 ] || { echo "FAIL: schema: parallel.$k minimum is not 1"; fail=1; }
 done
-json_load templates/nightmill.example.json
+lint_load templates/nightmill.example.json
 for spec in roomCheck:true roomMinFreeMB:2000 roomMaxCpuPercent:90 roomPauseSeconds:60 roomMaxWaitMinutes:30; do
   k=${spec%%:*}; d=${spec#*:}
   [ "$(json_get "parallel.$k")" = "$d" ] || { echo "FAIL: templates/nightmill.example.json: parallel.$k is not the schema default $d"; fail=1; }
@@ -1242,7 +1309,7 @@ done
 for w in control_settings controlMode; do
   grep -qF -- "$w" scripts/lib/load.sh || { echo "FAIL: scripts/lib/load.sh does not carry: $w"; fail=1; }
 done
-json_load schema/nightmill.schema.json
+lint_load schema/nightmill.schema.json
 p=properties.parallel.properties.controlMode
 [ "$(json_get "$p.type")" = string ] || { echo "FAIL: schema: parallel.controlMode is not a string"; fail=1; }
 [ "$(json_get "$p.default")" = off ] || { echo "FAIL: schema: parallel.controlMode default is not off"; fail=1; }
@@ -1257,7 +1324,7 @@ for spec in controlMinAgents:1 controlMaxAgents:4 controlCooldownMinutes:15 cont
   [ "$(json_get "$p.default")" = "$d" ] || { echo "FAIL: schema: parallel.$k default is not $d"; fail=1; }
   [ "$(json_get "$p.minimum")" = 1 ] || { echo "FAIL: schema: parallel.$k minimum is not 1"; fail=1; }
 done
-json_load templates/nightmill.example.json
+lint_load templates/nightmill.example.json
 for spec in controlMode:off controlMinAgents:1 controlMaxAgents:4 controlCooldownMinutes:15 controlIntervalMinutes:5; do
   k=${spec%%:*}; d=${spec#*:}
   [ "$(json_get "parallel.$k")" = "$d" ] || { echo "FAIL: templates/nightmill.example.json: parallel.$k is not the schema default $d"; fail=1; }
@@ -1313,7 +1380,7 @@ done
 grep -qF -- 'status.sh" --porcelain' scripts/dashboard.sh 2>/dev/null || { echo "FAIL: scripts/dashboard.sh does not call status.sh --porcelain"; fail=1; }
 grep -qF -- '--porcelain)' scripts/status.sh || { echo "FAIL: scripts/status.sh has no --porcelain"; fail=1; }
 grep -qF -- '"dashboardRefreshSeconds": { "type": "integer", "minimum": 10, "default": 300,' schema/nightmill.schema.json || { echo "FAIL: schema: worktrees.dashboardRefreshSeconds is not an integer of at least 10, default 300"; fail=1; }
-json_load templates/nightmill.example.json
+lint_load templates/nightmill.example.json
 [ "$(json_get worktrees.dashboardRefreshSeconds)" = 300 ] || { echo "FAIL: templates/nightmill.example.json: worktrees.dashboardRefreshSeconds is not 300"; fail=1; }
 for w in dashboard.sh dashboardRefreshSeconds --porcelain; do
   grep -qF -- "$w" README.md || { echo "FAIL: README.md does not mention $w"; fail=1; }
@@ -1354,7 +1421,7 @@ if [ -f "$f" ]; then
   if printf '%s\n' "$panel_script" | grep -E '(^|[^A-Za-z0-9_-])gh +[a-z]' >/dev/null; then echo "FAIL: $f calls gh; the panel needs no gh"; fail=1; fi
 fi
 grep -qF '"panelRefreshSeconds": { "type": "integer", "minimum": 5, "default": 15,' schema/nightmill.schema.json || { echo "FAIL: schema: worktrees.panelRefreshSeconds is not an integer of at least 5, default 15"; fail=1; }
-json_load templates/nightmill.example.json
+lint_load templates/nightmill.example.json
 [ "$(json_get worktrees.panelRefreshSeconds)" = 15 ] || { echo "FAIL: templates/nightmill.example.json: worktrees.panelRefreshSeconds is not 15"; fail=1; }
 for w in /nightmill-slots panelRefreshSeconds; do
   grep -qF -- "$w" README.md || { echo "FAIL: README.md does not mention $w"; fail=1; }
@@ -1459,10 +1526,10 @@ fi
 chk_np=$(grep -o 'ALL CHECKS PASSED' tests/check.sh | wc -l | tr -d ' ')
 [ "$chk_np" = 1 ] || { echo "FAIL: tests/check.sh prints ALL CHECKS PASSED in more than one place"; fail=1; }
 grep -qF '"checkJobs"' schema/nightmill.schema.json || { echo "FAIL: schema/nightmill.schema.json does not mention \"checkJobs\""; fail=1; }
-json_load templates/nightmill.example.json
+lint_load templates/nightmill.example.json
 [ "$(json_get verification.checkJobs)" = 4 ] || { echo "FAIL: templates/nightmill.example.json does not mention verification.checkJobs 4"; fail=1; }
 # Iteration 56 (#307): verification.platform is wired in the schema, the example, the README, the init skill and the check
-json_load schema/nightmill.schema.json
+lint_load schema/nightmill.schema.json
 pf=properties.verification.properties.platform
 [ "$(json_get "$pf.type")" = string ] || { echo "FAIL: schema: verification.platform is not a string"; fail=1; }
 [ "$(json_get "$pf.default")" = all ] || { echo "FAIL: schema: verification.platform default is not all"; fail=1; }
@@ -1471,21 +1538,21 @@ for j in 0 1 2; do
   case $j in 0) m=all ;; 1) m=windows ;; 2) m=unix ;; esac
   [ "$(json_get "$pf.enum[$j]")" = "$m" ] || { echo "FAIL: schema: verification.platform enum[$j] is not $m"; fail=1; }
 done
-json_load templates/nightmill.example.json
+lint_load templates/nightmill.example.json
 [ "$(json_get verification.platform)" = all ] || { echo "FAIL: templates/nightmill.example.json does not mention verification.platform all"; fail=1; }
 for fw in 'README.md' 'skills/init/SKILL.md' 'tests/check.sh'; do
   grep -qF -- 'verification.platform' "$fw" || { echo "FAIL: $fw does not mention verification.platform"; fail=1; }
 done
 grep -E '^\| `verification` \|.*`platform`' README.md >/dev/null || { echo "FAIL: README.md: the verification row of the configuration table does not mention platform"; fail=1; }
 # Iteration 90 (#324): github.ghTimeoutSeconds is wired in the schema, the example and the README
-json_load schema/nightmill.schema.json
+lint_load schema/nightmill.schema.json
 gt=properties.github.properties.ghTimeoutSeconds
 [ "$(json_get "$gt.type")" = integer ] || { echo "FAIL: schema: github.ghTimeoutSeconds is not an integer"; fail=1; }
 [ "$(json_get "$gt.minimum")" = 1 ] || { echo "FAIL: schema: github.ghTimeoutSeconds minimum is not 1"; fail=1; }
 [ "$(json_get "$gt.maximum")" = 600 ] || { echo "FAIL: schema: github.ghTimeoutSeconds maximum is not 600"; fail=1; }
 [ "$(json_get "$gt.default")" = 60 ] || { echo "FAIL: schema: github.ghTimeoutSeconds default is not 60"; fail=1; }
 [ -n "$(json_get "$gt.description")" ] || { echo "FAIL: schema: github.ghTimeoutSeconds has no description"; fail=1; }
-json_load templates/nightmill.example.json
+lint_load templates/nightmill.example.json
 [ "$(json_get github.ghTimeoutSeconds)" = 60 ] || { echo "FAIL: templates/nightmill.example.json does not mention github.ghTimeoutSeconds 60"; fail=1; }
 grep -E '^\| `github` \|.*`ghTimeoutSeconds`' README.md >/dev/null || { echo "FAIL: README.md: the github row of the configuration table does not mention ghTimeoutSeconds"; fail=1; }
 for fw in 'README.md|checkJobs' 'README.md|--quick' 'CONTRIBUTING.md|--quick' \
@@ -1969,7 +2036,7 @@ for w in 'parallel.fixAllMaxBugs' 'parallel.hotFiles' 'parallel.doNotPair' 'git.
   grep -qF -- "$w" "$fx" || { echo "FAIL: $fx does not say the /fix all item: $w"; fail=1; }
 done
 grep -qF '"fixAllMaxBugs": { "type": "integer", "minimum": 0, "default": 0,' schema/nightmill.schema.json || { echo "FAIL: schema: parallel.fixAllMaxBugs is not an integer with minimum 0 and default 0"; fail=1; }
-json_load templates/nightmill.example.json
+lint_load templates/nightmill.example.json
 [ "$(json_get parallel.fixAllMaxBugs)" = 0 ] || { echo "FAIL: templates/nightmill.example.json: parallel.fixAllMaxBugs is not the schema default 0"; fail=1; }
 grep -qF -- 'fixAllMaxBugs' README.md || { echo "FAIL: README.md does not mention fixAllMaxBugs"; fail=1; }
 
@@ -2045,7 +2112,7 @@ echo "== the invariant is Bash only (#363)"
 # config and the two issue forms (rendered from the config). Earlier issues keep their old checkbox text; the files
 # below do not.
 bash_only='Bash only — every script is bash and behaves the same in bash on Linux and macOS and in Git Bash on Windows; the PowerShell files are frozen, and no new one is added'
-json_load .claude/nightmill.json
+lint_load .claude/nightmill.json
 bo_n=$(json_len invariants); bo_have=0; bo_both=0; bo_i=0
 while [ "$bo_i" -lt "$bo_n" ]; do
   bo_v=$(json_get "invariants[$bo_i]")
@@ -2128,7 +2195,7 @@ sp_need_line() { # sp_need_line <key> <text>...: the record of the key holds the
 sp_need_line spec.slot-held 'Slot {s} is held:'
 sp_need_line spec.no-slot-free 'Stopped: no slot is free for the spec of #{n}: all {k} slots are busy'
 sp_need schema/nightmill.schema.json '"specWarmup": { "type": "boolean", "default": false,'
-json_load templates/nightmill.example.json
+lint_load templates/nightmill.example.json
 [ "$(json_get worktrees.specWarmup)" = false ] || { echo "FAIL: templates/nightmill.example.json: worktrees.specWarmup is not false"; fail=1; }
 sp_need README.md 'specWarmup' '`/spec` writes and reviews the spec in a slot'
 sp_gone README.md '`/spec` takes no slot'

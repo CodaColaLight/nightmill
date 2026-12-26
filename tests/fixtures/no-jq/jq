@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# The stand-in for jq (iteration 134, #161): tests/check.sh puts this folder first on the PATH of every bash step that is
+# not marked jq, so a step that uses jq unnoticed fails.
+echo 'jq: hidden by tests/check.sh: only a step marked jq may use jq' >&2
+exit 127
