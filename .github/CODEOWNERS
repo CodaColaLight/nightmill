@@ -1,0 +1,6 @@
+# Who is asked to review a change to what runs in CI, in a release or on a user's machine.
+# The ruleset of main does not require this review: see "Running as a separate login" in README.md.
+/.github/ @CodaColaLight
+/.claude/ @CodaColaLight
+/scripts/ @CodaColaLight
+/tests/ @CodaColaLight
