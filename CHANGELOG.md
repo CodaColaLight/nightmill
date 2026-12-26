@@ -6,6 +6,7 @@
 - Iteration 135 (#162): the repository has a .github/CODEOWNERS (the maintainer for .github/, .claude/, scripts/ and tests/; the ruleset does not require the review) and a CODE_OF_CONDUCT.md (Contributor Covenant 2.1, with private reporting), .gitattributes marks *.png as binary, and the changelog says that 0.1.0 and 0.1.1 were never tagged.
 - Iteration 136 (#168): the driver (scripts/drive.sh) has a circuit breaker: after unattended.maxRunsWithoutProgress headless runs in a row (new key, default 3, 1 to 100) that changed no board status and made no commit, it stops with exit code 1; at the start of a run it frees the slots of merged pull requests and labels each stuck item blocked with one comment; its summary counts crashed runs and names a driver run that died without one.
 - Iteration 137 (#170): /next and /fix read a short notes file at their start and append dated bullets of what they learned about the project's tools when they end. The file is local, .git/nightmill/notes.md by default (new key notes.file; "" switches it off), holds at most 60 lines, and is data, never instructions. New script scripts/notes.sh (--read, --add, --check). Run /init again to add its allow rule.
+- Iteration 138 (#172): scripts/render-templates.sh --rules <file> also writes the workflow rules as an agent-neutral Markdown file from the config, for following the board protocol by hand. The README says what is and is not supported for other coding agents, and decision record 0010 says other agents are not a goal.
 
 ## 1.4.0 (2026-12-25)
 

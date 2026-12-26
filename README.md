@@ -90,7 +90,7 @@ not a conversation.
 | `scripts/session-start.sh` | The SessionStart hook: where the project has no `.claude/nightmill.json`, one line that makes Claude offer `/nightmill:init`. |
 | `scripts/release.sh` | For nightmill's own releases: `--version X.Y.Z` opens the release pull request, `--publish` tags it and creates the GitHub Release. |
 | `scripts/new-worktree.sh` | An ad-hoc extra checkout outside the slot system. |
-| `scripts/render-templates.sh` | Writes the project's issue forms from `areas` and `invariants`. |
+| `scripts/render-templates.sh` | Writes the project's issue forms from `areas` and `invariants`; with `--rules <file>` also the workflow rules for other coding agents. |
 | `scripts/template-board.sh` | Read-only check of whether `/init` can copy nightmill's template board for a config; prints one line. |
 | `templates/workflows/nightmill-drive.yml` | A workflow for the project to copy: runs the driver on a schedule and on demand on a self-hosted runner. |
 | `schema/nightmill.schema.json` | Every configuration key, described. |
@@ -1416,6 +1416,28 @@ The change goes through a pull request and is not auto-merged (a `.github/` chan
 **Warning:** a self-hosted runner on a public repository can be given work by a pull request from a fork. A public
 repository either requires approval for every outside contributor's workflow runs, or uses a local scheduler (the
 cron line above) instead. See the [Security model](#security-model).
+
+## Other coding agents
+
+nightmill is built for Claude Code; other coding agents are not a goal
+([docs/decisions/0010](docs/decisions/0010-other-agents-are-not-a-goal.md)). What there is for them is one file with
+the workflow rules (the statuses, who sets them, the branch and pull request rules) in plain Markdown, filled in from
+`.claude/nightmill.json`. Write it from the project's folder, where `<nightmill>` is the folder of the plugin:
+
+```sh
+bash <nightmill>/scripts/render-templates.sh --project . --rules docs/workflow-rules.md
+```
+
+Point your agent at that file. After a change of the configuration, render it again with `--force`. `--force` also
+rewrites the issue forms, and it replaces whatever file is at that path, so do not name one you wrote by hand.
+
+- **Works without Claude Code:** the board, the issue forms and the rules file. The scripts are plain bash and may be
+  run by hand, but they are tested only as the skills call them.
+- **Not supported:** the skills, the agent roles and their reviews, the guard hook and the deny rules, the slots pane
+  and the unattended driver.
+
+So nothing in nightmill stops another agent from breaking a rule: branch protection on GitHub is the only thing that
+still holds (see [What to restrict](#what-to-restrict)). Bugs that come from using another agent are not taken.
 
 ## Developing nightmill
 
