@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Iteration 135 (#162): the repository has a .github/CODEOWNERS (the maintainer for .github/, .claude/, scripts/ and tests/; the ruleset does not require the review) and a CODE_OF_CONDUCT.md (Contributor Covenant 2.1, with private reporting), .gitattributes marks *.png as binary, and the changelog says that 0.1.0 and 0.1.1 were never tagged.
+
 ## 1.4.0 (2026-12-25)
 
 - Iteration 129 (#653): a project can let a low-risk spec pass Approved by rule: the new key approval.byRule (enabled, default false; priorities; areas), read from the base branch, lets /spec run scripts/approval.sh --by-rule at its stop, which sets Approved only when the story is at Spec review, its priority and every area are on the lists, the spec comment is exact and the body unchanged since, the spec pull request merged with green checks and a last review with 0 blocking findings, and the spec says "Story trigger: none.", and then comments naming each condition; /next re-checks the rule for an Approved no admin set. docs/decisions/0009 amends who sets Approved; the guard and step.sh still refuse every other way, and Ready stays the maintainer's.
@@ -727,6 +729,9 @@
 - The PowerShell scripts read the config, templates and markers as UTF-8. Windows PowerShell 5.1
   otherwise used the ANSI code page, which turned an em dash in an invariant into mojibake in the
   rendered issue forms.
+
+0.1.0 and 0.1.1 have no tag and no GitHub Release: the first tag is `v0.2.0`. Their commits are dff0c18 (0.1.0) and
+01f5bde (0.1.1).
 
 ## 0.1.0 (2026-11-03)
 
