@@ -2,23 +2,24 @@
 
   python3 "<plugin>/companion" sync      copy the board's items, the slots' record and the slot markers into the
                                          project's local database, once
+  python3 "<plugin>/companion" sync --watch   the same at once and then every companion.syncSeconds seconds, until Ctrl-C
   python3 "<plugin>/companion" -h        print the usage
 
 Run it from any checkout or worktree of the project. The first sync creates the database. No skill, hook or script needs
 it. The rules are in docs/specs/iteration-140-local-state-database.md. Exit: 0 every part succeeded, 1 a part failed,
-2 it could not start.
+2 it could not start, 130 after Ctrl-C.
 """
 # This file runs before the version check, so it keeps to syntax every Python 3 reads.
 import sys
 
-USAGE = "usage: companion sync | -h | --help"
+USAGE = "usage: companion sync [--watch] | -h | --help"
 
 
 def main(args):
     if "-h" in args or "--help" in args:
         print(USAGE)
         return 0
-    if args != ["sync"]:
+    if args not in (["sync"], ["sync", "--watch"]):
         sys.stderr.write(USAGE + "\n")
         return 2
     if sys.version_info[:2] < (3, 9):
@@ -32,7 +33,7 @@ def main(args):
     sys.dont_write_bytecode = True  # no __pycache__ in the plugin's folder
     import sync
     try:
-        return sync.main()
+        return sync.main(watching="--watch" in args)
     except KeyboardInterrupt:
         return 130
 

@@ -1,7 +1,15 @@
-"""companion/store.py - the local database: its path, its tables and the writes (iteration 140, decisions 3 and 6)."""
+"""companion/store.py - the local database: its path, its tables, the locks and the writes (iteration 140, decisions 3, 6
+and 9)."""
 import os
 import sqlite3
+import time
 from contextlib import contextmanager
+
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None
+    import msvcrt
 
 VERSION = 1  # PRAGMA user_version
 
@@ -18,6 +26,41 @@ TABLES = {
 
 class CannotOpen(Exception):
     """The database cannot be used; the file was left as it is."""
+
+
+class Locked(Exception):
+    """Another process holds the lock."""
+
+
+def try_lock(f):
+    try:
+        if fcntl:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        else:
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+    except (BlockingIOError, PermissionError):
+        return False
+    except OSError as e:
+        raise CannotOpen("%s cannot be locked: %s" % (f.name, e.strerror))
+    return True
+
+
+@contextmanager
+def lock(path, seconds=0):
+    """Hold the system lock on a file, after a wait of at most that many seconds. The system frees it when the process
+    ends, however it ends; the file stays."""
+    try:
+        f = open(path, "ab")
+    except OSError as e:
+        raise CannotOpen("%s cannot be opened: %s" % (path, e.strerror))
+    with f:
+        deadline = time.monotonic() + seconds
+        while not try_lock(f):
+            if time.monotonic() >= deadline:
+                raise Locked(path)
+            time.sleep(0.2)
+        yield
 
 
 def database_path(gitdir):

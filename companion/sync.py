@@ -1,4 +1,5 @@
-"""companion/sync.py - one sync: the configuration, the local part and the board part (iteration 140, #520)."""
+"""companion/sync.py - the sync, once or on an interval: the configuration, the local part and the board part (iteration
+140, #520)."""
 import json
 import os
 import re
@@ -14,6 +15,7 @@ import store
 CONFIG = ".claude/nightmill.json"
 MAX_PAGES = 20
 REASON_LENGTH = 300
+LOCK_SECONDS = 30  # how long a sync waits for another one to end
 
 
 class Stop(Exception):
@@ -113,6 +115,14 @@ def working_config(main, why):
             return parse_config(f.read(), path)
     except OSError:
         raise Stop("no %s (run /nightmill:init)" % path)
+
+
+def sync_seconds(config):
+    """The seconds between two syncs of the watch."""
+    value = get(config, "companion.syncSeconds", 300)
+    if type(value) is not int or not 60 <= value <= 3600:
+        raise Stop("companion.syncSeconds must be a whole number from 60 to 3600, got %s" % json.dumps(value))
+    return value
 
 
 def gh_seconds(config):
@@ -365,7 +375,7 @@ def board_part(config, db):
 # --- the command ---
 
 def start():
-    """The configuration, the main checkout and the open database."""
+    """The configuration, the main checkout, the database's path and the seconds between two syncs."""
     gitdir = git(None, "rev-parse", "--path-format=absolute", "--git-common-dir")
     if gitdir is None:
         raise Stop("run it from inside a git checkout of the project")
@@ -375,17 +385,11 @@ def start():
     number = get(config, "github.projectNumber")
     if not (text_of(config, "github.owner", "") and text_of(config, "github.repo", "") and type(number) is int):
         raise Stop("github.owner, github.repo and github.projectNumber are needed in the configuration")
-    return config, main_checkout, store.open_database(store.database_path(gitdir))
+    return config, main_checkout, store.database_path(gitdir), sync_seconds(config)
 
 
-def main():
-    sys.stdout.reconfigure(errors="replace")
-    sys.stderr.reconfigure(errors="replace")
-    try:
-        config, main_checkout, db = start()
-    except (Stop, store.CannotOpen) as e:
-        sys.stderr.write("sync: %s\n" % one_line(str(e)))
-        return 2
+def sync_parts(config, main_checkout, db):
+    """Both parts; one that fails does not stop the other. 0 when both succeeded, else 1."""
     code = 0
     parts = (("local", lambda: local_part(config, main_checkout, db)), ("board", lambda: board_part(config, db)))
     for source, part in parts:
@@ -400,5 +404,58 @@ def main():
                     store.record_failure(db, source, now(), reason)
             except sqlite3.Error as error:
                 sys.stderr.write("sync: the failure was not recorded: %s\n" % one_line(str(error)))
-    db.close()
     return code
+
+
+def stopped(why, code):
+    sys.stderr.write("sync: %s\n" % one_line(str(why)))
+    return code
+
+
+def sync_once(config, main_checkout, path):
+    """One sync under the sync lock, which also covers the creation of the database; its exit code."""
+    try:
+        with store.lock(path + ".sync-lock", LOCK_SECONDS):
+            db = store.open_database(path)
+            try:
+                return sync_parts(config, main_checkout, db)
+            finally:
+                db.close()
+    except store.Locked:
+        return stopped("another sync is running", 1)
+    except store.CannotOpen as e:
+        return stopped(e, 2)
+
+
+def watch(config, main_checkout, path, seconds):
+    """One sync at once, then one every so many seconds after the end of the last, until Ctrl-C. Only a first sync that
+    cannot start ends it. For the tests only, NIGHTMILL_SYNC_WAITS=<k> prints the waits and ends after the k-th."""
+    waits = os.environ.get("NIGHTMILL_SYNC_WAITS", "")
+    left = int(waits) if re.fullmatch(r"[1-9][0-9]{0,3}", waits) else None
+    code = sync_once(config, main_checkout, path)
+    if code == 2:
+        return code
+    while True:
+        if left is None:
+            time.sleep(seconds)
+        else:
+            print("sync: the next sync is in %d s" % seconds, flush=True)
+            left -= 1
+            if left == 0:
+                return 0
+        sync_once(config, main_checkout, path)
+
+
+def main(watching=False):
+    sys.stdout.reconfigure(errors="replace")
+    sys.stderr.reconfigure(errors="replace")
+    try:
+        config, main_checkout, path, seconds = start()
+        if not watching:
+            return sync_once(config, main_checkout, path)
+        with store.lock(path + ".watch-lock"):  # held between the syncs too, so that a second watch ends at once
+            return watch(config, main_checkout, path, seconds)
+    except store.Locked:
+        return stopped("another sync --watch is running", 1)
+    except (Stop, store.CannotOpen) as e:
+        return stopped(e, 2)

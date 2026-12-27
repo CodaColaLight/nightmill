@@ -1267,6 +1267,10 @@ main checkout on its branch and the driver ends before the next step. What it do
    `unattended.maxRunsWithoutProgress` runs in a row made no commit and changed no board status, or no slot or no room is
    there.
 
+After each step, when the file of `companion.database` exists (the optional companion was started in this project), the
+driver also runs `companion sync` once. A sync that fails prints one line, `drive: the companion was not synced: <reason>`,
+and changes nothing else.
+
 In its first round, after the checks of point 1 and the board read and before the pick, it reconciles once what an earlier
 run left, also when nothing is Ready or Approved:
 
