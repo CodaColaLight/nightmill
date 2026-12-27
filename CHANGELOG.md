@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Iteration 139 (#519): decision record 0011 lets an optional companion in the folder companion/ use Python 3 (standard library only) and SQLite; no skill, hook or script may need it, and a project that never starts it sees no change. The invariant Bash only names the exception, and the lint now fails on a script in any other language outside that folder. Nothing of the companion is built yet.
+- Iteration 140 (#520): the optional companion keeps a local copy of the board's items, the slots' record and the slot markers in one SQLite file (.git/nightmill/state.db). python3 "<plugin>/companion" sync refreshes it once, sync --watch every companion.syncSeconds seconds (default 300), and the driver once after every step when the file exists. New keys companion.database and companion.syncSeconds. It needs Python 3.9 or later; a project that never starts it sees no change.
 
 ## 1.5.0 (2026-12-26)
 
