@@ -1,0 +1,35 @@
+# 0011: the optional companion in companion/ may use Python 3 and SQLite
+
+Date: 2026-12-27
+
+Status: accepted by the maintainer's approval of the spec of iteration 139 (#519)
+
+Amends: 0004, for the folder companion/ only
+
+## Decision
+
+- **The runtime** is Python 3, version 3.9 or later, with its standard library only. The web server is its
+  `http.server` module. No package is installed.
+- **The database engine** is SQLite, through Python's `sqlite3` module.
+- **The folder** is `companion/` at the top of the repository. Python is allowed there and nowhere else.
+- The page the companion serves may hold HTML, CSS and JavaScript that run in the browser, with no build step and
+  nothing loaded from another host.
+- A second language, a package or a second folder takes a new record.
+
+## Why
+
+A page that takes input and a database need a server and an engine, which bash and the POSIX tools do not have. Python
+brings both in one install with no packages. SQLite is one local file with no server of its own. Version 3.9 is the
+oldest because it is the one found on macOS when this was decided.
+
+`http.server` is not made for production. It is enough here only because the companion serves one person on their own
+machine: it listens on the loopback address alone.
+
+Node with its built-in SQLite module was the other choice. It needs a recent Node, and that module is newer and less
+settled.
+
+## What of 0004 this changes
+
+0004 chose bash only and turned down a second runtime because every user would have to install it. This record adds a
+runtime for those who choose the companion and for nobody else. Every other rule of 0004 stands: all scripts are bash,
+and no PowerShell file is added, in `companion/` either.
