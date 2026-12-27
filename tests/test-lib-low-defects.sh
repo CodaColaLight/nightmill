@@ -3,6 +3,7 @@
 #   1. json_load keeps the previous document when a parse fails
 #   2. an exported CDPATH corrupts JSON_LIB_DIR and the here= of status.sh
 #   3. status.awk cuts a title inside a UTF-8 character and counts bytes for the column widths
+# and, for iteration 141 (#521, criterion 6), that status.sh asks for no dependencies when no shown item can wait.
 # Needs bash and awk, no network.
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -40,8 +41,12 @@ cat > "$tmp/work/.claude/nightmill.json" <<'JSON'
 }
 JSON
 cp -r "$here/scripts" "$tmp/work/scripts"
+export FAKE_DEPS="$here/tests/fixtures/deps/gh-deps.sh"
+unset DEPS_FIX DEPS_MODE DEPS_BOARD DEPS_LOG
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
+# iteration 141 (#521): the dependency query of status.sh, answered without dependencies
+case "$*" in *blockedBy*) exec bash "$FAKE_DEPS" "$@" ;; esac
 case "$1 $2" in
   "project item-list") cat "$GH_FIX/items.json" ;;
   "project view") echo '{"id": "PVT_test", "number": 1}' ;;
@@ -92,4 +97,27 @@ whole=$(tr -d -c '\303' < "$tmp/out.txt" | wc -c | tr -d ' ')
 cont=$(tr -d -c '\200-\277' < "$tmp/out.txt" | wc -c | tr -d ' ')
 [ "$whole" = "$cont" ] || fail "a title is cut in the middle of a UTF-8 character ($whole lead bytes, $cont continuation bytes)"
 [ "$broken" = 33 ] || fail "the title is not cut after 33 characters ($broken)"
+
+echo "== status.sh makes no dependency call when no shown item is at Backlog, Ready, Spec review or Approved"
+at() { # at <number> <status> [<label>]: one board item
+  printf '{"id":"PVTI_%s","content":{"number":%s,"title":"[Story] s%s","type":"Issue","repository":"acme/widgets"},"labels":["%s"],"status":"%s","title":"[Story] s%s"}' "$1" "$1" "$1" "${3:-story}" "$2" "$1"
+}
+deps_calls() { # deps_calls <case> <want> <items> [<status.sh args>]: the dependency calls are <want>, one 'deps <n>...' per call
+  local name=$1 want=$2 got
+  printf '{"items":[%s]}\n' "$3" > "$tmp/fix/items.json"
+  shift 3
+  : > "$tmp/deps.log"
+  (cd "$tmp/work" && PATH="$tmp/bin:$PATH" GH_FIX="$tmp/fix" DEPS_LOG="$tmp/deps.log" NIGHTMILL_NOW=1793880000 NIGHTMILL_PROCS_FIXTURE="$tmp/procs-empty" bash scripts/status.sh "$@") > "$tmp/out.txt" 2> "$tmp/err.txt" ||
+    fail "$name: status.sh exit code $?: $(cat "$tmp/err.txt")"
+  got=$(cat "$tmp/deps.log")
+  [ "$got" = "$want" ] || fail "$name: the dependency calls are '$got', expected '$want'"
+}
+started="$(at 4 "In progress"),$(at 5 Review),$(at 6 Spec),$(at 7 Done)"
+deps_calls "an empty board" "" ""
+deps_calls "started items, and a Backlog item that is not shown" "" "$started,$(at 8 Backlog)"
+deps_calls "started items with --all" "" "$started" --all
+deps_calls "an epic at Ready, which is not shown" "" "$started,$(at 9 Ready epic)"
+# the counterpart: one shown item that can wait is asked for, alone
+for s in Ready "Spec review" Approved; do deps_calls "an item at $s" "deps 8" "$started,$(at 8 "$s")"; done
+deps_calls "an item at Backlog with --all" "deps 8" "$started,$(at 8 Backlog)" --all
 echo "ok"

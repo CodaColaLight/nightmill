@@ -18,6 +18,9 @@ NOW=1793880000
 export FAKE_GH_LIB="$here/tests/fake-gh.sh"
 export GH_LOG="$tmp/gh.log"
 export FAKE_GH_TMP="$tmp"
+# iteration 141 (#521): the dependency query is answered by tests/fixtures/deps/gh-deps.sh and logged as 'deps <n> ...'
+export FAKE_DEPS="$here/tests/fixtures/deps/gh-deps.sh"
+unset DEPS_FIX DEPS_MODE DEPS_BOARD DEPS_STATUS_FIELD
 # shellcheck source=fake-gh.sh
 . "$FAKE_GH_LIB"
 
@@ -47,7 +50,9 @@ mkdir "$tmp/plain" && git init -q -b main "$tmp/plain"
 mkdir "$tmp/bin"
 cat > "$tmp/bin/gh" <<'EOF'
 #!/usr/bin/env bash
-. "$FAKE_GH_LIB"; fake_gh_log "$@"
+. "$FAKE_GH_LIB"
+case "$*" in *blockedBy*) DEPS_LOG=$GH_LOG exec bash "$FAKE_DEPS" "$@" ;; esac
+fake_gh_log "$@"
 if [ -n "${GH_FAIL:-}" ]; then echo "HTTP 401: bad credentials" >&2; exit 1; fi
 # iteration 130 (#446): GH_RATE=<first words> makes the first call that starts with them answer with a rate-limit
 # message (once; the marker file is GH_LOG.rated); GH_RATE_FIX=<file> is the answer of api rate_limit, else it fails
@@ -298,7 +303,7 @@ run_in "$tmp/work" c
 
 echo "== reads only"
 # iteration 134 (#161): the exact calls, so any other call fails, whatever its name
-fake_gh_expect "text of c" "$FIX/a/expected-gh-text.txt" || exit 1
+fake_gh_expect "text of c" "$FIX/c/expected-gh-text.txt" || exit 1
 
 echo "== errors"
 run_in "$tmp/work" a --nope
@@ -425,6 +430,57 @@ for scn in a b c; do
   run_in "$tmp/work" "$scn" --porcelain
   expect "porcelain $scn" "$FIX/$scn/expected-porcelain.txt"
 done
+
+echo "== waits for (iteration 141, #521): the Flag cell of an item that has not started"
+markers a
+DEPS_FIX="$tmp/deps.tsv"; export DEPS_FIX
+dep() { printf '%s\tOPEN\t-\t%s\t%s\t-\n' "$1" "$2" "$3" >> "$DEPS_FIX"; }
+: > "$DEPS_FIX"
+dep 2 'Spec review' 'Depends on: #90'
+dep 3 Approved 'Depends on: #90'
+dep 10 Ready 'Depends on: #90, #91'
+dep 11 Backlog 'Depends on: #90'
+dep 12 Backlog 'Depends on: #12, #99'
+dep 4 'In progress' 'Depends on: #90'
+dep 90 'In progress' -
+printf '99\tMISSING\t-\t-\t-\t-\n' >> "$DEPS_FIX"
+flag_of() { awk -F '\t' -v n="$1" '$1 == "item" && $2 == n { print $7 }' "$tmp/out.txt"; }
+want_flag() { [ "$(flag_of "$1")" = "$2" ] || fail "waits for: the flag of #$1 is [$(flag_of "$1")], [$2] expected"; }
+run_in "$tmp/work" a --porcelain
+[ "$code" = 0 ] || fail "waits for, porcelain: exit code $code: $(cat "$tmp/err.txt")"
+want_flag 2 'waits for #90 (In progress)'
+want_flag 3 'waits for #90 (In progress)'
+want_flag 10 'waits for #90 (In progress), #91 (Ready)'
+want_flag 4 ''
+awk -F '\t' '$1 == "item" && NF != 8 { bad = 1 } END { exit bad }' "$tmp/out.txt" || fail "waits for: an item record has not eight fields"
+[ "$(grep -c '^deps 2 3 10$' "$tmp/gh.log")" = 1 ] || fail "waits for: not one dependency call for #2, #3 and #10: $(cat "$tmp/gh.log")"
+cp "$tmp/out.txt" "$tmp/porcelain.out"
+run_in "$tmp/work" a --json
+[ "$code" = 0 ] || fail "waits for, json: exit code $code: $(cat "$tmp/err.txt")"
+cells_match "waits for, json" "$tmp/out.txt" "$tmp/porcelain.out"
+run_in "$tmp/work" a
+[ "$code" = 0 ] || fail "waits for, table: exit code $code: $(cat "$tmp/err.txt")"
+for n in 2 3; do
+  grep -q "^ *$n  .*  waits for #90 (In progress)\$" "$tmp/out.txt" || fail "waits for: the table row of #$n has no flag: $(grep "^ *$n " "$tmp/out.txt")"
+done
+grep -q '^ *10  .*Ready.*  waits for #90 (In progress), #91 (Ready)$' "$tmp/out.txt" || fail "waits for: the table row of #10: $(grep '^ *10 ' "$tmp/out.txt")"
+if grep -q '^ *4  .*waits for' "$tmp/out.txt"; then fail "waits for: an item at In progress shows a flag"; fi
+run_in "$tmp/work" a --all --porcelain
+[ "$code" = 0 ] || fail "waits for, --all: exit code $code: $(cat "$tmp/err.txt")"
+want_flag 11 'waits for #90 (In progress)'
+want_flag 12 'waits for #12 (Backlog), #99 (no such issue); circle of dependencies: #12 > #12'
+echo "== waits for: a failed read and a rate limit end the script"
+DEPS_MODE=fail; export DEPS_MODE
+run_in "$tmp/work" a
+[ "$code" = 2 ] && grep -q 'fake gh: boom' "$tmp/err.txt" || fail "waits for, failed read: exit $code: $(cat "$tmp/err.txt")"
+[ ! -s "$tmp/out.txt" ] || fail "waits for, failed read: printed on standard output: $(cat "$tmp/out.txt")"
+DEPS_MODE=rate
+printf '{"resources":{"core":{"limit":5000,"remaining":4000,"reset":%s},"graphql":{"limit":5000,"remaining":0,"reset":%s}}}\n' $((NOW + 720)) $((NOW + 720)) > "$tmp/deps-rl.json"
+GH_RATE_FIX="$tmp/deps-rl.json"; export GH_RATE_FIX
+run_in "$tmp/work" a --porcelain
+[ "$code" = 2 ] && grep -q 'GitHub rate limit exceeded (the GraphQL limit); it resets at ' "$tmp/err.txt" || fail "waits for, rate limit: exit $code: $(cat "$tmp/err.txt")"
+[ "$(grep -c '^api rate_limit' "$tmp/gh.log")" = 1 ] || fail "waits for, rate limit: not one call of api rate_limit: $(cat "$tmp/gh.log")"
+unset GH_RATE_FIX DEPS_MODE DEPS_FIX
 
 echo "== the check time line"
 # The record is a file in the git common dir of the main checkout (nightmill-check.tsv, written by tests/check.sh); the
@@ -838,11 +894,12 @@ for form in porcelain json text; do
   run_in "$tmp/work" a ${fargs[@]+"${fargs[@]}"}
   [ "$code" = 0 ] || fail "fewer calls ($form): exit code $code: $(cat "$tmp/err.txt")"
   if grep -q '^project view' "$tmp/gh.log"; then fail "fewer calls ($form): gh project view was called: $(cat "$tmp/gh.log")"; fi
-  want=3; [ "$form" != text ] || want=4
+  want=4; [ "$form" != text ] || want=5 # iteration 141 (#521): one of them is the dependency query
   [ "$(wc -l < "$tmp/gh.log" | tr -d ' ')" = "$want" ] || fail "fewer calls ($form): $(wc -l < "$tmp/gh.log" | tr -d ' ') calls, $want expected: $(cat "$tmp/gh.log")"
+  [ "$(grep -c '^deps 2 3 10$' "$tmp/gh.log")" = 1 ] || fail "fewer calls ($form): not one dependency call for #2, #3 and #10: $(cat "$tmp/gh.log")"
   grep -q '^api graphql .* -f o=acme -F n=1$' "$tmp/gh.log" || fail "fewer calls ($form): the page query is not called with -f o=acme -F n=1: $(cat "$tmp/gh.log")"
 done
-# three pages of the board: 2 calls and one per page
+# three pages of the board: 2 calls, one per page and the dependency query
 mkdir "$tmp/pages3"
 cp "$FIX/a/items.json" "$FIX/a/prs.json" "$tmp/pages3/"
 page_json() { # page_json <n> <hasNextPage> <cursor>
@@ -855,7 +912,8 @@ set +e
 code=$?
 set -e
 [ "$code" = 0 ] || fail "three pages: exit code $code: $(cat "$tmp/err.txt")"
-[ "$(wc -l < "$tmp/gh.log" | tr -d ' ')" = 5 ] || fail "three pages: not 2 + 3 calls: $(cat "$tmp/gh.log")"
+[ "$(wc -l < "$tmp/gh.log" | tr -d ' ')" = 6 ] || fail "three pages: not 2 + 3 + 1 calls: $(cat "$tmp/gh.log")"
+[ "$(grep -c '^deps 2 3 10$' "$tmp/gh.log")" = 1 ] || fail "three pages: not one dependency call for #2, #3 and #10: $(cat "$tmp/gh.log")"
 [ "$(grep -c '^api graphql ' "$tmp/gh.log")" = 3 ] || fail "three pages: not three page queries: $(cat "$tmp/gh.log")"
 [ "$(grep -c -- '-f after=c1' "$tmp/gh.log")" = 1 ] && [ "$(grep -c -- '-f after=c2' "$tmp/gh.log")" = 1 ] || fail "three pages: the cursors are not passed: $(cat "$tmp/gh.log")"
 if grep -q '^project view' "$tmp/gh.log"; then fail "three pages: gh project view was called"; fi
@@ -886,7 +944,8 @@ run_in "$tmp/work" a --porcelain
 unset GH_PAGES_DIR
 [ "$code" = 0 ] || fail "two pages: exit code $code: $(cat "$tmp/err.txt")"
 expect "two pages" "$FIX/a/expected-porcelain.txt"
-[ "$(wc -l < "$tmp/gh.log" | tr -d ' ')" = 4 ] || fail "two pages: not 4 gh calls: $(cat "$tmp/gh.log")"
+[ "$(wc -l < "$tmp/gh.log" | tr -d ' ')" = 5 ] || fail "two pages: not 5 gh calls: $(cat "$tmp/gh.log")"
+[ "$(grep -c '^deps 2 3 10$' "$tmp/gh.log")" = 1 ] || fail "two pages: not one dependency call for #2, #3 and #10: $(cat "$tmp/gh.log")"
 # the control: page 1 alone gives another output, so the second page is what the comparison above needs
 mkdir "$tmp/one-page"
 sed 's/"hasNextPage":true/"hasNextPage":false/' "$FIX/a-pages/page1.json" > "$tmp/one-page/page1.json"

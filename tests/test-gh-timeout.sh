@@ -261,10 +261,14 @@ got=$(set -e; caller)
 # ---- the other scripts: a timed-out call shows its time line (spec decision 4) ----
 # hanggh <hang spec>: a fake gh in $tmp/hbin that hangs on "$1 $2" = $GH_HANG, logs every call, answers the rest
 hbin="$tmp/hbin"; mkdir -p "$hbin"
+export FAKE_DEPS="$root/tests/fixtures/deps/gh-deps.sh"
+unset DEPS_FIX DEPS_MODE DEPS_BOARD DEPS_LOG
 cat > "$hbin/gh" <<'EOF2'
 #!/usr/bin/env bash
 echo "$*" >> "${GH_LOG:-/dev/null}"
 if [ "${1:-} ${2:-}" = "${GH_HANG:-none}" ]; then exec sleep 30; fi
+# iteration 141 (#521): the dependency query of the driver's pick, answered without dependencies
+case "$*" in *blockedBy*) exec bash "$FAKE_DEPS" "$@" ;; esac
 case "${1:-} ${2:-}" in
   "project view") echo '{}' ;;
   "project field-list") echo '{"fields":[]}' ;;

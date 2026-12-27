@@ -40,6 +40,26 @@ or `/nightmill:init` again) and adds it, as the admin login, to a story at Appro
 different agent can pick a story up at any stage because the board and the repository hold the state,
 not a conversation.
 
+### Dependencies between issues
+
+An issue that needs another one first says so in its body, with a line of its own:
+
+```
+Depends on: #12, #14
+```
+
+The line starts with `Depends on: ` in exactly this spelling, and a body may have several. A sentence such as
+`Depends on #12.`, a list item, a line in a code block and a comment are not read. GitHub's own "blocked by" relation
+counts too, for issues of the same repository. `/spec`, `/next`, `/fix` and the driver do not start the issue before
+every one of those is done: at Done on the board, or closed as completed when it has no card there or an archived one.
+Until then a pick leaves it out and says `Not started: #20 waits for #12 (In progress).`, and an issue named by number is
+refused with the same line. An issue that does not exist and a circle of dependencies hold it too; correct the line or
+the relation. No status changes because of a dependency.
+
+After writing the line, look at `/nightmill:status` (`--all` for an issue at Backlog): the Flag column shows what was
+understood, such as `waits for #12 (In progress)`. A misspelled line is ignored without a message, so when an issue that
+should wait has no such flag, correct the line before a run starts it.
+
 ## What is in the plugin
 
 | Piece | What it does |
@@ -73,7 +93,7 @@ not a conversation.
 | `scripts/drive.sh` | Runs `/nightmill:fix all` and `/nightmill:next <N>` headless in a loop until nothing is Ready or Approved, the time limit is reached, the kill switch is set or several runs in a row made no progress, then posts one summary. At its start it frees the slots of merged pull requests and labels stuck items `blocked`. Sets no status. |
 | `scripts/gate.sh` | Checks the pause flag and the limits before a step: exit 0 go, 1 paused, 2 cannot check, 3 a limit is breached, 4 the epic is paused. Changes nothing on GitHub; with `--role` and `--model` it appends the launch's line to the slots' record. |
 | `scripts/step.sh` | The bookkeeping of a step in one call: the gate, the slot's report, the board status change and its read-back, in that order, stopping at the first that fails; refuses Ready and Approved before any call. |
-| `scripts/pick.sh` | The pick and the claim of an issue in one call each: lists the board once, applies the picking rules and the gate's point 2, and prints the picking line, a tie or why there is none; the claim assigns, reads back and takes the assignment back when another run claimed the issue. Text from the board is printed without control characters. |
+| `scripts/pick.sh` | The pick and the claim of an issue in one call each: lists the board once, applies the picking rules (an issue that waits for another one is left out and named) and the gate's point 2, and prints the picking line, a tie or why there is none; the claim assigns, reads back and takes the assignment back when another run claimed the issue. Text from the board is printed without control characters. |
 | `scripts/watch-checks.sh` | Watches a pull request's checks in one call: the gate and the slot's report first, then `gh pr checks` until green, red, its own limit (call again with the start it printed) or the bound `review.watchChecksMinutes`; a red check comes with the failing job and the end of its log (at most 200 lines, 16000 bytes, control characters removed); a rate limit or a failed call is said as such. Keeps the slot's report time fresh while it waits. |
 | `scripts/resume.sh` | Read-only: where a run of /next or /spec resumes. From the story's pull requests, branch, slot, tree, commits, stash and spec file it prints the resume line, a refusal or a state the table does not know, the rows that decided, the facts of the next step and the evidence it read. Changes nothing. |
 | `scripts/tester-files.sh` | The tester's files of a run, one call each: --record keeps each file's content in git's object store and a record in the checkout's git folder, which a resumed run reads back (--list); --check names the files changed since and prints nothing when none did; --restore takes the round's commits back and writes the tester's text back into the changed files, leaving every other file as it is. |
@@ -1283,8 +1303,11 @@ main checkout on its branch and the driver ends before the next step. What it do
 3. Otherwise it takes the Approved story with the highest priority, checks the pause of its epic and its cost
    (`gate --issue <N>`) and runs `/nightmill:next <N>` the same way. When two or more Approved stories share the
    highest priority it does not choose: the run ends and the maintainer sets one higher.
-4. Each item is tried at most once per run. The run ends when no Ready bug and no Approved story is left (or every one
-   left was tried), when the time limit is reached, the kill switch is set, a step's `claude` fails, Claude Code refuses the
+   A bug or story that waits for another issue ([Dependencies between issues](#dependencies-between-issues)) is not taken;
+   the driver prints `drive: not started: #<n> waits for #<a> (<status>)` once per run.
+4. Each item is tried at most once per run; one that waits does not count as tried, so a later round takes it once its
+   dependencies are Done. The run ends when no Ready bug and no Approved story is left (or every one left was tried or
+   waits for other issues; it does not stay to wait for a merge), when the time limit is reached, the kill switch is set, a step's `claude` fails, Claude Code refuses the
    session's model (`unattended.session.model`; the run ends after that step and nothing is started on another model),
    `unattended.maxRunsWithoutProgress` runs in a row made no commit and changed no board status, or no slot or no room is
    there.
@@ -1403,7 +1426,8 @@ The summary holds the start, the end and why the run ended; a table of every ite
 before and after, its outcome (merged, pull request open, blocked with the reason, not started) and its pull request;
 one count line; one line per step with its exit code, duration, cost and turns, and the total cost; how many of the
 steps crashed and which (`Crashed runs:`, a step whose `claude` exited non-zero or gave no result; one that a turn or
-budget limit or a signal ended did not crash); the Ready stories the driver did not run; a driver run before this one that died without a summary (`Crashed driver runs:`, from the lock it
+budget limit or a signal ended did not crash); the Ready stories the driver did not run; the bugs and stories that wait for other issues, when there are any
+(`Waiting for other issues:`); a driver run before this one that died without a summary (`Crashed driver runs:`, from the lock it
 left); what the start reconciled (`Leftovers at the start:`, the slots freed, the items labelled `blocked` and what could
 not be checked), these two also in the summary of a run that could not start; whether any process was left behind; and each step's final message, folded. The comment names
 no local path. The cost is `total_cost_usd` as Claude Code reports it in each step's JSON result; with a subscription
@@ -1411,7 +1435,7 @@ login it is what the same use would cost through the API, not a bill.
 After the cost lines the summary carries the history of the run, the text of `scripts/history.sh --run <its start>`
 ([How the work went](#how-the-work-went)), so the night report and the command show the same numbers; the two notes
 that would name a local path or another program's message are shortened, and `history.txt` in the run files keeps them.
-After the line of the Ready stories not run, one `Retrospective:` line gives the line of `scripts/retro.sh` (due and
+After the line of the Ready stories not run and the one of the waiting issues, one `Retrospective:` line gives the line of `scripts/retro.sh` (due and
 why, not due, off, or not checked and why); the driver never runs a retrospective, and nothing prompts.
 
 ### The workflow template

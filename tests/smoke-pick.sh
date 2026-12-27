@@ -3,7 +3,8 @@
 # docs/specs/iteration-114-one-command-pick.md, decisions 1 to 8 and "Tests"). The script picks the issue a skill works
 # on (the rules of picking.md: status, label, priority order, ties, a named issue's refusals), runs the gate's point 2
 # right after the picking line, prints every value from the board without control characters, and claims the issue
-# (assign, read back, take the assignment back when another run claimed it). Needs bash, git, awk and gh's fake; no
+# (assign, read back, take the assignment back when another run claimed it). Iteration 141 (#521;
+# docs/specs/iteration-141-issue-dependencies.md): an issue that waits for another one is not picked. Needs bash, git, awk and gh's fake; no
 # network. Every gh call is logged through tests/fake-gh.sh. Fixtures: tests/fixtures/pick/.
 # bash 3.2 and Git Bash: no associative arrays, no printf %q, no ${x,,}, no mapfile.
 set -uo pipefail
@@ -15,6 +16,7 @@ trap 'rm -rf "$tmp"' EXIT
 tmp=$(cd -- "$tmp" && pwd)
 unset NIGHTMILL_RUN_STARTED NIGHTMILL_ISSUES_LEFT NIGHTMILL_CLOCK_FILE WORKER_SLOTS CLAUDE_PLUGIN_ROOT
 export FAKE_GH_LIB="$here/tests/fake-gh.sh"
+export FAKE_DEPS="$here/tests/fixtures/deps/gh-deps.sh"
 # shellcheck source=fake-gh.sh
 . "$FAKE_GH_LIB"
 
@@ -28,10 +30,13 @@ mkdir -p "$tmp/bin" "$tmp/state"
 # <name>), FAKE_RACE=<login> (an add also adds that login), FAKE_RACE_READ=<login> (the second assignee view also lists
 # that login, which is then assigned), FAKE_FAIL=<word> (the call holding the word fails with "fake gh: boom"),
 # FAKE_EPIC (the file the gate's parent query answers), FAKE_SNAPSHOT=<copy> with FAKE_PICK_OUT=<file> (the parent query
-# first copies that file to <copy>).
+# first copies that file to <copy>). The dependency query is answered by tests/fixtures/deps/gh-deps.sh (DEPS_FIX,
+# DEPS_MODE, DEPS_STATUS_FIELD) and logged as 'deps <n> ...'.
 cat > "$tmp/bin/gh" <<'GH'
 #!/usr/bin/env bash
-. "$FAKE_GH_LIB"; fake_gh_log "$@"
+. "$FAKE_GH_LIB"
+case "$*" in *blockedBy*) DEPS_LOG=$GH_LOG exec bash "$FAKE_DEPS" "$@" ;; esac
+fake_gh_log "$@"
 S=$FAKE_DIR
 bad() { echo "unexpected gh call: $*" >&2; exit 1; }
 if [ -n "${FAKE_FAIL:-}" ]; then
@@ -97,7 +102,7 @@ export GH_LOG="$c/gh.log"
 
 # set_cfg <extra members or empty> [no-project]: write, commit and push the config on main in the main checkout
 set_cfg() {
-  local gh='"github": { "owner": "acme", "repo": "widgets", "projectNumber": 1 }'
+  local gh='"github": { "owner": "acme", "repo": "widgets", "projectNumber": 1'"${GH_EXTRA:-}"' }'
   [ "${2:-}" != no-project ] || gh='"github": { "owner": "acme", "repo": "widgets" }'
   mkdir -p "$main/.claude"
   printf '{\n  %s,\n  "maintainer": { "name": "Alex" },\n  "verification": { "check": "true" },\n  "worktrees": { "root": "../wt", "slots": 2 }%s\n}\n' "$gh" "${1:+,$'\n'  $1}" > "$main/.claude/nightmill.json"
@@ -113,7 +118,7 @@ PATH="$tmp/bin:$PATH"
 export PATH
 
 # knobs_off: no knob of the fake gh is set
-knobs_off() { unset FAKE_STATE FAKE_STATUS_AFTER FAKE_RACE FAKE_RACE_READ FAKE_FAIL FAKE_EPIC FAKE_SNAPSHOT FAKE_PICK_OUT NIGHTMILL_RUN_STARTED NIGHTMILL_CLOCK_FILE; }
+knobs_off() { unset FAKE_STATE FAKE_STATUS_AFTER FAKE_RACE FAKE_RACE_READ FAKE_FAIL FAKE_EPIC FAKE_SNAPSHOT FAKE_PICK_OUT NIGHTMILL_RUN_STARTED NIGHTMILL_CLOCK_FILE DEPS_FIX DEPS_MODE DEPS_STATUS_FIELD; }
 # board <fixture>: the board the fake gh answers; knobs off
 board() { FAKE_BOARD="$fx/$1"; export FAKE_BOARD; knobs_off; }
 # claim_state <assignees, comma separated or empty> <status>: the issue's state for a claim; knobs off
@@ -153,7 +158,7 @@ want_log() {
 LIST='project item-list 1 --owner acme --limit 200 --format json'
 gate_line() { printf 'api graphql -f "query=query { repository(owner: \\"acme\\", name: \\"widgets\\") { issue(number: %s) { parent { number labels(first: 100) { nodes { name } } } } } }"\n' "$1"; }
 state_line() { printf 'issue view %s --json state --jq .state\n' "$1"; }
-no_gate() { if grep -q 'api graphql' "$GH_LOG"; then fail "$1: the gate was run: $(cat "$GH_LOG")"; fi; }
+no_gate() { if grep -q 'parent {' "$GH_LOG"; then fail "$1: the gate was run: $(cat "$GH_LOG")"; fi; }
 no_edit() { if grep -q 'issue edit' "$GH_LOG"; then fail "$1: an issue was edited: $(cat "$GH_LOG")"; fi; }
 TAB=$'\t'
 
@@ -211,10 +216,10 @@ want_code 0 "spec"; want_out "spec" 'Picking #11 "[Story] Eleven": Ready, High, 
 fake_gh_expect "spec pick" "$fx/expected-pick-spec.txt" || exit 1
 run --skill next
 want_code 0 "next"; want_out "next" 'Picking #21 "[Story] Twenty-one": Approved, Critical, highest priority of 2 Approved stories'; want_quiet "next"
-want_log "next" "$LIST" "$(gate_line 21)"
+want_log "next" "$LIST" "deps 21 23" "$(gate_line 21)"
 run --skill fix
 want_code 0 "fix"; want_out "fix" 'Picking #14 "[Bug] Fourteen": Ready, High, highest priority of 2 Ready bugs'; want_quiet "fix"
-want_log "fix" "$LIST" "$(gate_line 14)"
+want_log "fix" "$LIST" "deps 13 14" "$(gate_line 14)"
 
 echo "== one candidate, and priorities outside the list"
 board board-one.json
@@ -228,7 +233,7 @@ want_code 6 "unranked tie"
 want_out "unranked tie" 'Tie: 2 issues at Approved and no priority.
 Picking #81 "[Story] Eighty-one": Approved, no priority, highest priority of 2 Approved stories
 Picking #82 "[Story] Eighty-two": Approved, no priority, highest priority of 2 Approved stories'
-want_log "unranked tie"
+want_log "unranked tie" "deps 81 82"
 
 echo "== a tie: the issues in the order of the listing, and no gate"
 board board-tie.json
@@ -238,7 +243,7 @@ want_out "tie" 'Tie: 2 issues at Approved and High.
 Picking #25 "[Story] Twenty-five": Approved, High, highest priority of 3 Approved stories
 Picking #24 "[Story] Twenty-four": Approved, High, highest priority of 3 Approved stories'
 want_quiet "tie"
-want_log "tie" "$LIST"
+want_log "tie" "$LIST" "deps 24 25 27"
 
 echo "== a named issue (rule 1): every refusal and every acceptance"
 board board.json
@@ -286,17 +291,17 @@ refused "next: another status" next 90 '#90 is at Parked, not Approved, In progr
 refused "fix: Approved" fix 22 '#22 is at Approved, not Ready; /fix only takes Ready bugs.'
 
 named "spec: Ready" 0 spec 11 'Picking #11 "[Story] Eleven": Ready, High, named by number'
-want_log "named spec: Ready" "$LIST" "$(gate_line 11)"
+want_log "named spec: Ready" "$LIST" "deps 11" "$(gate_line 11)"
 named "spec: Spec" 0 spec 31 'Picking #31 "[Story] Thirty-one": Spec, no priority, named by number'
 want_log "named spec: Spec" "$LIST" "$(gate_line 31)"
 named "spec: Spec review" 0 spec 32 'Picking #32 "[Story] Thirty-two": Spec review, no priority, named by number'
 named "next: Approved" 0 next 21 'Picking #21 "[Story] Twenty-one": Approved, Critical, named by number'
-want_log "named next: Approved" "$LIST" "$(state_line 21)" "$(gate_line 21)"
+want_log "named next: Approved" "$LIST" "$(state_line 21)" "deps 21" "$(gate_line 21)"
 named "next: In progress" 0 next 41 'Picking #41 "[Story] Forty-one": In progress, no priority, named by number'
 want_log "named next: In progress" "$LIST" "$(state_line 41)" "$(gate_line 41)"
 named "next: Review" 0 next 42 'Picking #42 "[Story] Forty-two": Review, no priority, named by number'
 named "fix: Ready" 0 fix 13 'Picking #13 "[Bug] Thirteen": Ready, Low, named by number'
-want_log "named fix: Ready" "$LIST" "$(gate_line 13)"
+want_log "named fix: Ready" "$LIST" "deps 13" "$(gate_line 13)"
 named "next: Done" 8 next 61 'Picking #61 "[Story] Sixty-one": Done, no priority, named by number'
 FAKE_STATE=CLOSED; export FAKE_STATE
 named "next: closed" 8 next 21 'Picking #21 "[Story] Twenty-one": Approved, Critical, named by number'
@@ -366,7 +371,7 @@ set_cfg ""
 knobs_off
 run --skill spec --no-gate
 want_code 0 "--no-gate"; want_out "--no-gate" "$PL11"
-want_log "--no-gate" "$LIST"
+want_log "--no-gate" "$LIST" "deps 11 12"
 run --skill next --issue 41 --no-gate
 want_code 0 "--no-gate named"; want_log "--no-gate named" "$LIST" "$(state_line 41)"
 echo "== the order: the picking line is written before the gate runs"
@@ -397,14 +402,14 @@ want_code 0 "--all"
 want_out "--all" '#14 "[Bug] Fourteen": Ready, High
 #13 "[Bug] Thirteen": Ready, Low'
 want_quiet "--all"
-want_log "--all" "$LIST"
+want_log "--all" "$LIST" "deps 13 14"
 
-echo "== the driver's form: --from, --except, --porcelain, no gh call"
+echo "== the driver's form: --from, --except, --porcelain, no gh call but the dependencies"
 P="$fx/board.json"
 run --from "$P" --except 21 --porcelain --no-gate --skill next
 want_code 0 "porcelain pick"
 want_out "porcelain pick" "pick${TAB}23${TAB}Approved${TAB}no priority${TAB}[Story] Twenty-three"
-want_log "porcelain pick"
+want_log "porcelain pick" "deps 23"
 run --from "$P" --except 21 --porcelain --skill next --no-gate
 want_code 0 "porcelain pick, flags in another order"
 want_out "porcelain pick, flags in another order" "pick${TAB}23${TAB}Approved${TAB}no priority${TAB}[Story] Twenty-three"
@@ -418,15 +423,16 @@ run --from "$fx/board-tie.json" --porcelain --no-gate --skill next
 want_code 6 "porcelain tie"
 want_out "porcelain tie" "tie${TAB}25${TAB}Approved${TAB}High${TAB}[Story] Twenty-five
 tie${TAB}24${TAB}Approved${TAB}High${TAB}[Story] Twenty-four"
-want_log "porcelain tie"
+want_log "porcelain tie" "deps 24 25 27"
 run --from "$P" --skill fix --all --porcelain --no-gate
 want_code 0 "porcelain bugs"
 want_out "porcelain bugs" "bug${TAB}14${TAB}Ready${TAB}High${TAB}[Bug] Fourteen
 bug${TAB}13${TAB}Ready${TAB}Low${TAB}[Bug] Thirteen"
-want_log "porcelain bugs"
+want_log "porcelain bugs" "deps 13 14"
 run --from "$P" --skill fix --all --except 14 --porcelain --no-gate
 want_code 0 "porcelain bugs, one left out"
 want_out "porcelain bugs, one left out" "bug${TAB}13${TAB}Ready${TAB}Low${TAB}[Bug] Thirteen"
+want_log "porcelain bugs, one left out" "deps 13"
 echo "== the driver's form: the listing is a file that is not JSON"
 printf 'this is not json\n' > "$c/notjson.json"
 run --from "$c/notjson.json" --porcelain --no-gate --skill next
@@ -503,6 +509,281 @@ LC_ALL=C awk '/[\001-\010\012-\037\177]/ { bad = 1 } END { exit bad }' "$c/out.t
 run --skill spec --issue 109
 want_code 5 "control, status"
 want_out "control, status" '#109 is at Board, not Ready, Spec or Spec review.'
+board board.json
+
+# ============================== dependencies (iteration 141, #521) ==============================
+# deps_new: an empty dependency fixture; an issue not listed in it is open, at Ready and depends on nothing
+deps_new() { DEPS_FIX="$c/deps.tsv"; export DEPS_FIX; : > "$DEPS_FIX"; }
+# dep <n> [state] [stateReason] [cards] [body as inside a JSON string] [blockedBy] (tests/fixtures/deps/gh-deps.sh)
+dep() { printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "${2:-OPEN}" "${3:--}" "${4:-Ready}" "${5:--}" "${6:--}" >> "$DEPS_FIX"; }
+# needs <n> <card> <body> [blockedBy]: an open issue
+needs() { dep "$1" OPEN - "$2" "$3" "${4:--}"; }
+# held <label> <skill> <issue> <text>: the named issue is refused with that text and nothing is changed
+held() {
+  run --skill "$2" --issue "$3"
+  want_code 5 "$1"; want_out "$1" "Not started: $4."; want_quiet "$1"
+  no_gate "$1"; no_edit "$1"
+}
+# taken <label> <skill> <issue> <picking line>
+taken() {
+  run --skill "$2" --issue "$3"
+  want_code 0 "$1"; want_out "$1" "$4"; want_quiet "$1"
+}
+want_err() { [ "$err" = "$2" ] || fail "$1: standard error is [$err], [$2] expected"; }
+# read_once <label>: no number stands twice in the dependency calls, and no call asks more than 50
+read_once() {
+  awk '$1 == "deps" { if (NF > 51) big = 1; for (i = 2; i <= NF; i++) if (seen[$i]++) twice = 1 } END { exit (big || twice) }' "$GH_LOG" ||
+    fail "$1: an issue was read twice, or more than 50 in one call: $(cat "$GH_LOG")"
+}
+P11='Picking #11 "[Story] Eleven": Ready, High, named by number'
+P12='Picking #12 "[Story] Twelve": Ready, Medium, only Ready story'
+
+echo "== dependency form: only a line 'Depends on: #<n>[, #<n>]' outside a fence is read"
+board board.json
+deps_new
+needs 11 Ready 'Depends on: #101\r\nDepends on: #102, #103\nDepends on: #104  \n\nThis depends on #201.\nDepends on #202.\nDepends on: #203.\n- Depends on: #204\n> Depends on: #205\n  Depends on: #206\ndepends on: #207\nDepends On: #208\nDepends on:#209\nDepends on: #210,#211\nDepends on: #212 and #213\nDepends on: 214\nDepends on: #0\nDepends on: #0215\nDepends on: #1234567890\n```\nDepends on: #216\n```\n~~~\nDepends on: #217\n~~~\n```sh\nDepends on: #218\n```\nDepends on: #105'
+held "dependency form" spec 11 '#11 waits for #101 (Ready), #102 (Ready), #103 (Ready), #104 (Ready), #105 (Ready)'
+want_log "dependency form" "$LIST" "deps 11" "deps 101 102 103 104 105"
+deps_new
+needs 11 Ready 'Depends on #101.\n- Depends on: #102\n```\nDepends on: #103\n```\nDepends on: #0'
+taken "dependency form: nothing that counts" spec 11 "$P11"
+want_log "dependency form: nothing that counts" "$LIST" "deps 11" "$(gate_line 11)"
+
+echo "== dependency relation: blockedBy, joined with the body, of this repository only"
+deps_new
+needs 11 Ready '-' '12'
+held "dependency relation" spec 11 '#11 waits for #12 (Ready)'
+deps_new
+needs 11 Ready 'Depends on: #14, #12' '12,13@other/thing'
+held "dependency relation: joined" spec 11 '#11 waits for #12 (Ready), #14 (Ready)'
+deps_new
+needs 11 Ready '-' '13@other/thing'
+taken "dependency relation: another repository" spec 11 "$P11"
+want_log "dependency relation: another repository" "$LIST" "deps 11" "$(gate_line 11)"
+
+echo "== dependency done: the card at Done, or closed as completed with no card on the board"
+deps_new
+needs 11 Ready 'Depends on: #201, #202, #203, #204, #205, #206, #207, #208, #209, #210, #211'
+dep 201 OPEN - Done
+dep 202 CLOSED COMPLETED arch:Review
+dep 203 CLOSED COMPLETED -
+dep 204 OPEN - -
+dep 205 CLOSED NOT_PLANNED -
+dep 206 CLOSED COMPLETED Review
+dep 207 OPEN - @
+dep 208 OPEN - arch:Review
+dep 209 OPEN - arch:Done
+dep 210 OPEN - other:Done
+dep 211 OPEN - "$(printf 'Re\177vi\302\205ew')"
+held "dependency done" spec 11 '#11 waits for #204 (not on the board), #205 (not on the board), #206 (Review), #207 (no status), #208 (not on the board), #210 (not on the board), #211 (Review)'
+deps_new
+needs 11 Ready 'Depends on: #201, #202, #203, #209'
+dep 201 CLOSED COMPLETED Done
+dep 202 CLOSED COMPLETED arch:Review
+dep 203 CLOSED COMPLETED -
+dep 209 CLOSED NOT_PLANNED arch:Done
+taken "dependency done: all done" spec 11 "$P11"
+want_log "dependency done: all done" "$LIST" "deps 11" "deps 201 202 203 209" "$(gate_line 11)"
+
+echo "== dependency done: a renamed Done status and status field are used"
+set_cfg '"board": { "statusField": "Stage", "statuses": { "done": "Shipped" } }'
+printf '{"items":[{"id":"PVTI_11","content":{"number":11,"title":"[Story] Eleven","type":"Issue"},"labels":["story"],"stage":"Ready","priority":"High","title":"[Story] Eleven"}],"totalCount":1}\n' > "$c/board-stage.json"
+FAKE_BOARD="$c/board-stage.json"
+deps_new
+needs 11 Ready 'Depends on: #201, #202'
+dep 201 OPEN - Shipped
+dep 202 OPEN - Done
+DEPS_STATUS_FIELD=Stage; export DEPS_STATUS_FIELD
+held "dependency done: renamed" spec 11 '#11 waits for #202 (Done)'
+set_cfg ""
+
+echo "== held: the best candidate waits, so the next one is picked (/spec, /next, /fix)"
+board board.json
+deps_new
+needs 11 Ready 'Depends on: #90'
+dep 90 OPEN - "In progress"
+run --skill spec
+want_code 0 "held spec"; want_out "held spec" "$P12"
+want_err "held spec" 'Not started: #11 waits for #90 (In progress).'
+want_log "held spec" "$LIST" "deps 11 12" "deps 90" "$(gate_line 12)"
+deps_new
+needs 21 Approved 'Depends on: #90'
+run --skill next
+want_code 0 "held next"; want_out "held next" 'Picking #23 "[Story] Twenty-three": Approved, no priority, only Approved story'
+want_err "held next" 'Not started: #21 waits for #90 (Ready).'
+deps_new
+needs 14 Ready 'Depends on: #90'
+run --skill fix
+want_code 0 "held fix"; want_out "held fix" 'Picking #13 "[Bug] Thirteen": Ready, Low, only Ready bug'
+want_err "held fix" 'Not started: #14 waits for #90 (Ready).'
+run --skill fix --all
+want_code 0 "held --all"; want_out "held --all" '#13 "[Bug] Thirteen": Ready, Low'
+want_err "held --all" 'Not started: #14 waits for #90 (Ready).'
+run --from "$fx/board.json" --skill fix --all --porcelain --no-gate
+want_code 0 "held --all porcelain"
+want_out "held --all porcelain" "held${TAB}14${TAB}Ready${TAB}High${TAB}#14 waits for #90 (Ready)
+bug${TAB}13${TAB}Ready${TAB}Low${TAB}[Bug] Thirteen"
+want_quiet "held --all porcelain"
+
+echo "== held: a waiting issue is no part of a tie, and K counts only what can start"
+board board-tie.json
+deps_new
+needs 25 Approved 'Depends on: #90'
+run --skill next
+want_code 0 "held tie"; want_out "held tie" 'Picking #24 "[Story] Twenty-four": Approved, High, highest priority of 2 Approved stories'
+want_err "held tie" 'Not started: #25 waits for #90 (Ready).'
+
+echo "== held: all waiting"
+board board.json
+deps_new
+needs 11 Ready 'Depends on: #90'
+needs 12 Ready 'Depends on: #91, #90'
+run --skill spec
+want_code 5 "all held spec"; want_out "all held spec" 'No Ready story can start: 2 waiting for other issues.'
+want_err "all held spec" 'Not started: #11 waits for #90 (Ready).
+Not started: #12 waits for #90 (Ready), #91 (Ready).'
+no_gate "all held spec"
+run --skill spec --except 11
+want_code 5 "all held, except"; want_out "all held, except" 'No Ready story can start: 1 waiting for other issues, 1 left out by --except.'
+want_err "all held, except" 'Not started: #12 waits for #90 (Ready), #91 (Ready).'
+deps_new
+needs 21 Approved 'Depends on: #90'
+needs 23 Approved 'Depends on: #90'
+run --skill next
+want_code 5 "all held next"; want_out "all held next" 'No Approved story can start: 2 waiting for other issues.'
+run --from "$fx/board.json" --skill next --porcelain --no-gate
+want_code 5 "all held porcelain"
+want_out "all held porcelain" "held${TAB}21${TAB}Approved${TAB}Critical${TAB}#21 waits for #90 (Ready)
+held${TAB}23${TAB}Approved${TAB}no priority${TAB}#23 waits for #90 (Ready)
+none${TAB}0"
+want_quiet "all held porcelain"
+run --from "$fx/board.json" --skill next --except 21 --porcelain --no-gate
+want_code 5 "all held porcelain, except"
+want_out "all held porcelain, except" "held${TAB}23${TAB}Approved${TAB}no priority${TAB}#23 waits for #90 (Ready)
+none${TAB}1"
+deps_new
+needs 13 Ready 'Depends on: #90'
+needs 14 Ready 'Depends on: #90'
+run --skill fix --all
+want_code 5 "all held bugs"; want_out "all held bugs" 'No Ready bug can start: 2 waiting for other issues.'
+
+echo "== held, named: the same text on standard output, and nothing is changed (/spec, /next, /fix)"
+board board.json
+deps_new
+needs 11 Ready 'Depends on: #90'
+needs 21 Approved 'Depends on: #90'
+needs 13 Ready 'Depends on: #90'
+held "named held spec" spec 11 '#11 waits for #90 (Ready)'
+held "named held next" next 21 '#21 waits for #90 (Ready)'
+held "named held fix" fix 13 '#13 waits for #90 (Ready)'
+echo "== held, named: an issue already started is still taken, and today's refusals come first"
+deps_new
+needs 31 Spec 'Depends on: #90'
+needs 32 'Spec review' 'Depends on: #90'
+needs 41 'In progress' 'Depends on: #90'
+needs 42 Review 'Depends on: #90'
+needs 51 Backlog 'Depends on: #90'
+taken "started: Spec" spec 31 'Picking #31 "[Story] Thirty-one": Spec, no priority, named by number'
+want_log "started: Spec" "$LIST" "$(gate_line 31)"
+taken "started: Spec review" spec 32 'Picking #32 "[Story] Thirty-two": Spec review, no priority, named by number'
+taken "started: In progress" next 41 'Picking #41 "[Story] Forty-one": In progress, no priority, named by number'
+want_log "started: In progress" "$LIST" "$(state_line 41)" "$(gate_line 41)"
+taken "started: Review" next 42 'Picking #42 "[Story] Forty-two": Review, no priority, named by number'
+run --skill spec --issue 51
+want_code 5 "refusal first"; want_out "refusal first" '#51 is at Backlog, not Ready, Spec or Spec review; only the maintainer moves a story to Ready.'
+want_log "refusal first" "$LIST"
+
+echo "== no such issue: a missing number and a pull request's number hold the issue"
+deps_new
+needs 11 Ready 'Depends on: #99, #70'
+dep 99 MISSING - -
+dep 70 MISSING - -
+held "no such issue" spec 11 '#11 waits for #70 (no such issue), #99 (no such issue)'
+run --skill spec
+want_code 0 "no such issue, pick"; want_out "no such issue, pick" "$P12"
+want_err "no such issue, pick" 'Not started: #11 waits for #70 (no such issue), #99 (no such issue).'
+deps_new
+dep 11 MISSING - -
+taken "the given issue itself is not found" spec 11 "$P11"
+want_log "the given issue itself is not found" "$LIST" "deps 11" "$(gate_line 11)"
+
+echo "== circle"
+deps_new
+needs 11 Ready 'Depends on: #11'
+held "circle: itself" spec 11 '#11 waits for #11 (Ready); circle of dependencies: #11 > #11'
+deps_new
+needs 11 Ready 'Depends on: #12'
+needs 12 Ready - 11
+run --skill spec
+want_code 5 "circle of two"; want_out "circle of two" 'No Ready story can start: 2 waiting for other issues.'
+want_err "circle of two" 'Not started: #11 waits for #12 (Ready); circle of dependencies: #11 > #12 > #11.
+Not started: #12 waits for #11 (Ready); circle of dependencies: #12 > #11 > #12.'
+read_once "circle of two"
+deps_new
+needs 11 Ready 'Depends on: #12'
+needs 12 Ready - 31
+needs 31 Spec 'Depends on: #11'
+held "circle of three" spec 11 '#11 waits for #12 (Ready); circle of dependencies: #11 > #12 > #31 > #11'
+read_once "circle of three"
+deps_new
+needs 11 Ready 'Depends on: #14, #12'
+needs 12 Ready 'Depends on: #11'
+needs 14 Ready 'Depends on: #11'
+held "circle: the lowest number first" spec 11 '#11 waits for #12 (Ready), #14 (Ready); circle of dependencies: #11 > #12 > #11'
+deps_new
+needs 11 Ready 'Depends on: #31'
+needs 31 Spec 'Depends on: #32'
+needs 32 'Spec review' 'Depends on: #31'
+held "leads into a circle" spec 11 '#11 waits for #31 (Spec)'
+read_once "leads into a circle"
+deps_new
+needs 11 Ready 'Depends on: #31'
+dep 31 OPEN - Done 'Depends on: #11'
+taken "circle with a done member" spec 11 "$P11"
+want_log "circle with a done member" "$LIST" "deps 11" "deps 31" "$(gate_line 11)"
+
+echo "== dependencies: up to 50 issues in one call"
+awk 'BEGIN { printf "{\"items\":["; for (i = 1001; i <= 1060; i++) printf "%s{\"id\":\"PVTI_%d\",\"content\":{\"number\":%d,\"title\":\"B%d\",\"type\":\"Issue\"},\"labels\":[\"bug\"],\"status\":\"Ready\",\"title\":\"B%d\"}", (i > 1001 ? "," : ""), i, i, i, i; print "],\"totalCount\":60}" }' > "$c/board60.json"
+deps_new
+run --from "$c/board60.json" --skill fix --all --porcelain --no-gate
+want_code 0 "60 bugs"
+[ "$(awk '$1 == "deps" { c++; n += NF - 1 } END { print c + 0, n + 0 }' "$GH_LOG")" = "2 60" ] || fail "60 bugs: not two calls for 60 issues: $(cat "$GH_LOG")"
+read_once "60 bugs"
+
+echo "== dependencies not read: exit 2, no gate, no edit"
+board board.json
+unread() { # unread <label> <reason> <args>...
+  local label=$1 want="Stopped: the dependencies could not be read: $2. Nothing was changed."
+  shift 2
+  run "$@"
+  want_code 2 "not read: $label"; want_out "not read: $label" "$want"
+  no_gate "not read: $label"; no_edit "not read: $label"
+}
+deps_new
+DEPS_MODE=fail; export DEPS_MODE
+unread "gh fails" 'fake gh: boom' --skill spec
+unread "gh fails, named" 'fake gh: boom' --skill spec --issue 11
+unread "gh fails, --from" 'fake gh: boom' --skill next --from "$fx/board.json" --porcelain --no-gate
+DEPS_MODE=internal
+unread "another error" 'gh: Something went wrong' --skill spec
+DEPS_MODE=norepo
+unread "no repository" 'gh: Could not resolve to a Repository' --skill spec
+DEPS_MODE=slow
+GH_EXTRA=', "ghTimeoutSeconds": 1' set_cfg ""
+unread "timeout" 'no answer from gh api graphql within 1 s (github.ghTimeoutSeconds)' --skill spec
+set_cfg ""
+unset DEPS_MODE
+# 500 issues are walked, 501 are not
+many() { awk -v n="$1" 'BEGIN { printf "Depends on: #1001"; for (i = 2; i <= n; i++) printf ", #%d", 1000 + i }'; }
+deps_new
+needs 11 Ready "$(many 499)"
+run --skill spec --issue 11
+want_code 5 "a walk of 500"
+case "$out" in "Not started: #11 waits for #1001 (Ready), "*"#1499 (Ready).") ;; *) fail "a walk of 500: the line is: $out" ;; esac
+read_once "a walk of 500"
+deps_new
+needs 11 Ready "$(many 500)"
+unread "a walk of 501" 'more than 500 issues' --skill spec --issue 11
 board board.json
 
 echo "== the claim (criterion 3)"

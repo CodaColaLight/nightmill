@@ -110,7 +110,11 @@ written below.
   `$ARGUMENTS`, and `--no-gate` exactly when the budget line above ends with `: OVER BUDGET`. Named by number it
   also takes Spec and Spec review, only to finish the story's own work (see "Resuming a story" below); its refusals
   (Backlog, Approved, In progress, Review, Done, an epic, a bug) and `Nothing is Ready.` (with
-  `Approved: #N ... Run /next to implement.`) are its lines: print them, change nothing and stop. Its picking line
+  `Approved: #N ... Run /next to implement.`) or `No <status> story can start: ...` are its lines: print them, change
+  nothing and stop. A story it leaves out because it waits for another issue is named on standard error,
+  `Not started: #<n> waits for ...` (**Dependencies** in **Picking an issue**): print that line too. Named by
+  number, it is refused with the same line on standard output when it is at Ready (exit 5): print it, change nothing
+  and stop. Its picking line
   `Picking #N "<title>": <status>, <priority>, <reason>` comes before the first change.
 - Read the issue with `gh issue view N --json number,title,labels,body,milestone`, its parent epic,
   and every spec and decision either references. Of its comments read only those of the maintainer: take the

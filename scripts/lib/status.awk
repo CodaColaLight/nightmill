@@ -4,9 +4,12 @@
 #   ST_PRS       gh pr list --json number,title,headRefName,state,isDraft,updatedAt,statusCheckRollup,closingIssuesReferences
 #   ST_AGEFILES  space separated; the pages of the GraphQL query that gives the time of each item's last status change
 #   ST_SLOTS     slot.sh --status --porcelain (plain lines, not flat records)
+#   ST_WAITS     what deps_read of lib/deps.sh wrote, "<n> TAB #<n> waits for ..." per issue that waits (iteration 141)
 # and the settings in ST_* environment variables (see BEGIN). Prints the table of what waits and what is stuck,
 # or with ST_PORCELAIN=1 the same cells as tab separated records (item, note, slot; iteration 31), or with ST_JSON=1
 # the same cells as one JSON object on one line (iteration 54; ST_CAPACITY holds the capacity cell, or is unset).
+# With ST_LIST=1 it reads only ST_ITEMS and prints one number per line: the shown items that have not started, whose
+# dependencies status.sh then asks for (iteration 141).
 # The rules are in docs/specs/iteration-8-status.md.
 
 function days(y, m, d,   era, yoe, doy, doe) {
@@ -52,6 +55,29 @@ function load_items(f,   line, r, p, idx, rest, n) {
       else if (rest ~ /^\.labels\[[0-9]+\]$/) ilabels[idx] = ilabels[idx] "," r[3] ","
       else if (rest == ".assignees[0]") iwho[idx] = r[3]
     }
+  }
+  close(f)
+}
+
+# an issue the table can show: not an epic, at one of the eight statuses
+function listed(i) {
+  if (itype[i] != "Issue") return 0
+  if (epic != "" && index(ilabels[i], "," epic ",") > 0) return 0
+  return (istatus[i] in rank)
+}
+
+# a status whose items have not started, so what they wait for is shown (iteration 141 decision 11)
+function notstarted(s) {
+  return (s == st_specreview || s == st_approved || s == st_ready || s == st_backlog)
+}
+
+# the text of each issue that waits, without its leading "#<n> "
+function load_waits(f,   line, t, n) {
+  while ((getline line < f) > 0) {
+    t = index(line, "\t")
+    if (t == 0) continue
+    n = substr(line, 1, t - 1)
+    waits[n] = substr(line, t + 1 + length("#" n " "))
   }
   close(f)
 }
@@ -323,8 +349,14 @@ BEGIN {
   for (i = 1; i <= nrank; i++) rank[order[i]] = i
   st_review = order[4]; st_inprogress = order[3]; st_spec = order[5]; st_specreview = order[1]
   st_backlog = order[7]; st_done = order[8]
+  st_approved = order[2]; st_ready = order[6]
 
   load_items(ENVIRON["ST_ITEMS"])
+  if (ENVIRON["ST_LIST"] == "1") {
+    for (i = 0; i < ni; i++) if (listed(i) && notstarted(istatus[i]) && (all || istatus[i] != st_backlog)) print inum[i]
+    exit 0
+  }
+  load_waits(ENVIRON["ST_WAITS"])
   load_prs(ENVIRON["ST_PRS"])
   nf = split(ENVIRON["ST_AGEFILES"], agefiles, " ")
   for (i = 1; i <= nf; i++) load_ages(agefiles[i])
@@ -354,9 +386,7 @@ BEGIN {
   # the items to show
   hidden_backlog = 0; hidden_done = 0; ns = 0
   for (i = 0; i < ni; i++) {
-    if (itype[i] != "Issue") continue
-    if (epic != "" && index(ilabels[i], "," epic ",") > 0) continue
-    if (!(istatus[i] in rank)) continue
+    if (!listed(i)) continue
     # a Done item closed after an earlier part of its story is shown, and not counted as hidden (iteration 82)
     if (!all && (istatus[i] == st_backlog || (istatus[i] == st_done && closed_early(inum[i]) == ""))) {
       if (istatus[i] == st_backlog) hidden_backlog++; else hidden_done++
@@ -408,6 +438,8 @@ BEGIN {
       flag = closed_early(n)
     } else if (s == st_spec) {
       if (count_prs(n, "spec", "open draft merged") == 0 && !young && (n in age_at)) flag = "stale: Spec but no spec PR"
+    } else if (notstarted(s) && (n in waits)) {
+      flag = waits[n]
     }
     R[a, 1] = n; R[a, 2] = title; R[a, 3] = s; R[a, 4] = who; R[a, 5] = prcell(k)
     R[a, 6] = (n in age_at) ? span(sage[a]) : "-"

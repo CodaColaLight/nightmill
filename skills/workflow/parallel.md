@@ -48,7 +48,8 @@
   merging**.
 - Prefer a fresh agent with a short, specific prompt over a fork. Give a role's agent the model and the effort that
   **Agent roles and models** gives it.
-- Do not launch agents just to wait on a dependency; start them when it has merged.
+- Do not launch agents just to wait on a dependency; the pick leaves an issue out until its dependencies are Done
+  (**Dependencies** in **Picking an issue**).
 
 **The pause and the limits** (#165). The pause flag and the limits of every run are checked by the gate,
 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh" [--issue <n> | --started <seconds>] [--slot <s>] [--role <role> [--turns <t>] [--model <model> [--tokens <n>] [--ms <d>]]]`
