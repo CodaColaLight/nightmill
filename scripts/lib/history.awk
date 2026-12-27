@@ -175,7 +175,8 @@ function readledger(f,   line, r, n, kind, slot, at, t, rc, key, x) {
     t = cur[slot]
     tlast[t] = at
     event(line, at, t)
-    takeissues(t, r[11])
+    # a step line names one issue; a value not of that form counts as empty (iteration 143, criterion 5)
+    if (kind != "step" || r[11] ~ /^[1-9][0-9]*$/) takeissues(t, r[11])
     if (kind == "step") { tsteps[t] = tsteps[t] "\t" r[5]; continue }
     tstate[t] = "freed"; tfree[t] = at; tissues[t] = r[11]
     cur[slot] = 0
