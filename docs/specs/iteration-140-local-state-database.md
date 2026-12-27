@@ -1,6 +1,6 @@
 # Iteration 140: the companion keeps a local copy of the board and the slots' record
 
-Status: draft, awaiting approval (#520)
+Status: delivered in iteration 140 (PR #697)
 
 Story #520, epic #518. The first part of the optional companion: `python3 "<plugin>/companion" sync` copies the board's
 items, the slots' record and the slot markers into one SQLite file, once or on an interval, and the driver runs it once
