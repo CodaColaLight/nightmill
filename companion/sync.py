@@ -1,0 +1,346 @@
+"""companion/sync.py - one sync: the configuration, the local part and the board part (iteration 140, #520)."""
+import json
+import os
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+
+import store
+
+CONFIG = ".claude/nightmill.json"
+MAX_PAGES = 20
+REASON_LENGTH = 300
+
+
+class Stop(Exception):
+    """The sync cannot start: one line, exit 2."""
+
+
+class PartFailed(Exception):
+    """One part of the sync failed; the other one still runs."""
+
+
+def one_line(text):
+    """The text as one line without control characters, at most REASON_LENGTH characters."""
+    text = re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]+", " ", text).strip()
+    return text[:REASON_LENGTH].rstrip()
+
+
+def now():
+    """The time as YYYY-MM-DDTHH:MM:SSZ, from NIGHTMILL_CLOCK_FILE when a test sets it (scripts/lib/ledger.sh)."""
+    seconds = time.time()
+    clock = os.environ.get("NIGHTMILL_CLOCK_FILE")
+    if clock:
+        try:
+            with open(clock, encoding="ascii") as f:
+                line = f.readline().strip()
+        except (OSError, ValueError):
+            line = ""
+        if re.fullmatch(r"[0-9]{1,12}", line):
+            seconds = int(line)
+        else:
+            sys.stderr.write("sync: NIGHTMILL_CLOCK_FILE is not usable; using the system clock\n")
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(seconds))
+
+
+# --- the configuration: the rule of scripts/lib/baseconfig.sh; a change to one is a change to the other ---
+
+def git(folder, *args):
+    """The output of a git command as bytes, or None when it fails."""
+    try:
+        done = subprocess.run(("git",) + args, cwd=folder, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL)
+    except OSError:
+        raise Stop("git cannot be run")
+    return done.stdout if done.returncode == 0 else None
+
+
+def parse_config(text, where):
+    try:
+        config = json.loads(text.decode("utf-8-sig"))
+    except ValueError as e:
+        raise Stop("the configuration %s is not valid JSON: %s" % (where, e))
+    if not isinstance(config, dict):
+        raise Stop("the configuration %s is not a JSON object" % where)
+    return config
+
+
+def get(config, path, default=None):
+    """The value at a dotted path, or the default when it is absent."""
+    for name in path.split("."):
+        if not isinstance(config, dict) or name not in config:
+            return default
+        config = config[name]
+    return config
+
+
+def text_of(config, path, default):
+    """The string at a dotted path; absent, empty or no string is the default."""
+    value = get(config, path)
+    return value if isinstance(value, str) and value else default
+
+
+def base_config(main):
+    """The configuration on the base branch, or the working tree's where the rule falls back to it."""
+    head = (git(main, "symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD") or b"").decode().strip()
+    if not head:
+        if git(main, "for-each-ref", "--count=1", "refs/remotes/origin"):
+            raise Stop("origin/HEAD is not set, so the base branch's configuration cannot be found; "
+                       "run git remote set-head origin --auto once")
+        return working_config(main, "no branch of origin is known")
+    shown = git(main, "show", "origin/HEAD:" + CONFIG)
+    if shown is None:
+        return working_config(main, "origin/HEAD has no " + CONFIG)
+    config = parse_config(shown, "on origin/HEAD")
+    base = text_of(config, "git.baseBranch", "main")
+    if head != "origin/" + base:
+        shown = git(main, "show", "origin/%s:%s" % (base, CONFIG))
+        if shown is None:
+            raise Stop("origin/%s has no %s (git.baseBranch of the configuration on origin/HEAD)" % (base, CONFIG))
+        config = parse_config(shown, "on origin/" + base)
+    return config
+
+
+def working_config(main, why):
+    sys.stderr.write("nightmill: %s; the configuration is read from the working tree.\n" % why)
+    path = os.path.join(main, CONFIG)
+    try:
+        with open(path, "rb") as f:
+            return parse_config(f.read(), path)
+    except OSError:
+        raise Stop("no %s (run /nightmill:init)" % path)
+
+
+def gh_seconds(config):
+    value = get(config, "github.ghTimeoutSeconds")
+    if type(value) is int and 1 <= value <= 600:
+        return value
+    if value is not None:
+        sys.stderr.write("sync: github.ghTimeoutSeconds must be a whole number from 1 to 600; 60 is used\n")
+    return 60
+
+
+# --- the local part ---
+
+def local_part(config, main, db):
+    root = text_of(config, "worktrees.root", "../%s-wt" % os.path.basename(main))
+    folder = os.path.join(main, root, ".slots")
+    try:
+        names = os.listdir(folder)
+    except FileNotFoundError:
+        names = []
+    except OSError as e:
+        raise PartFailed("%s cannot be read: %s" % (folder, e.strerror))
+    if any(name == "ledger.tsv" or re.fullmatch(r"slot-[0-9]+\.json", name) for name in names):
+        # criterion 2 of #520 replaces this with the import (decision 4); until then it is no success
+        raise PartFailed("the import of the slots' record and the slot markers is not implemented yet")
+    with store.transaction(db):
+        store.replace_rows(db, "record", [])
+        store.replace_rows(db, "slots", [])
+        store.record_success(db, "local", now())
+    return "0 record lines, 0 busy slots"
+
+
+# --- the board part (decision 5) ---
+
+QUERY = """
+query($owner: String!, $repo: String!, $number: Int!, $after: String, $first: Boolean!,
+      $status: String!, $priority: String!, $area: String!) {
+  repositoryOwner(login: $owner) { ... on ProjectV2Owner { projectV2(number: $number) {
+    field(name: $status) @include(if: $first) { ... on ProjectV2SingleSelectField { id } }
+    items(first: 100, after: $after) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        id isArchived
+        status: fieldValueByName(name: $status) { ...option }
+        priority: fieldValueByName(name: $priority) { ...option }
+        area: fieldValueByName(name: $area) { ...option }
+        content {
+          __typename
+          ... on DraftIssue { title }
+          ... on Issue { number title url labels(first: 100) { nodes { name } } }
+          ... on PullRequest { number title url labels(first: 100) { nodes { name } } }
+        }
+      }
+    }
+  } } }
+  repository(owner: $owner, name: $repo) @include(if: $first) {
+    pullRequests(first: 100, orderBy: {field: CREATED_AT, direction: DESC}) {
+      nodes {
+        number title url state isDraft headRefName updatedAt
+        closingIssuesReferences(first: 100) { nodes { number } }
+      }
+    }
+  }
+}
+fragment option on ProjectV2ItemFieldSingleSelectValue { name }
+"""
+
+
+def end_process(process):
+    """End a gh that has not answered. On Windows gh may be a .cmd, whose children have to go too."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        process.terminate()
+    try:
+        process.wait(2)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+
+
+def graphql(variables, deadline, seconds):
+    """The data of one GraphQL request. The body goes through standard input, so no shell on the way can change it."""
+    program = shutil.which("gh")
+    if not program:
+        raise PartFailed("gh is not installed or not on the PATH")
+    # files, not pipes: a child that outlives gh cannot keep the sync waiting for the end of a pipe
+    with tempfile.TemporaryFile() as body, tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        body.write(json.dumps({"query": QUERY, "variables": variables}).encode())
+        body.seek(0)
+        try:
+            process = subprocess.Popen([program, "api", "graphql", "--input", "-"], stdin=body, stdout=out, stderr=err,
+                                       env=dict(os.environ, GH_PROMPT_DISABLED="1"))
+        except OSError as e:
+            raise PartFailed("gh cannot be run: %s" % e.strerror)
+        try:
+            code = process.wait(max(0, deadline - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            raise PartFailed("no answer from gh api graphql within %d s (github.ghTimeoutSeconds)" % seconds)
+        finally:
+            if process.poll() is None:
+                end_process(process)
+        out.seek(0)
+        err.seek(0)
+        if code != 0:
+            raise PartFailed(one_line(err.read().decode("utf-8", "replace")) or "gh api graphql failed")
+        try:
+            data = json.loads(out.read().decode("utf-8"))["data"]
+        except (ValueError, KeyError, TypeError):
+            data = None
+    if not isinstance(data, dict):
+        raise PartFailed("gh api graphql gave no data")
+    return data
+
+
+def pull_state(pull):
+    if pull["state"] in ("MERGED", "CLOSED"):
+        return pull["state"].lower()
+    return "draft" if pull["isDraft"] else "open"
+
+
+def linked_pull(number, want_spec, spec_prefix, pulls):
+    """The pull request /status shows for the issue: pick() and score() of scripts/lib/status.awk, the same rule; a
+    change to one is a change to the other."""
+    best = best_score = None
+    for pull in pulls:
+        closes = any(issue["number"] == number for issue in pull["closingIssuesReferences"]["nodes"] if issue)
+        if not closes and "(#%d)" % number not in pull["title"]:
+            continue
+        if (spec_prefix != "" and pull["headRefName"].startswith(spec_prefix)) != want_spec:
+            continue
+        rank = {"open": 3, "draft": 3, "merged": 2, "closed": 1}[pull_state(pull)]
+        score = (rank, pull["updatedAt"])
+        if best is None or score > best_score:
+            best, best_score = pull, score
+    return best
+
+
+def item_row(node, config, pulls):
+    """The row of one project item, in the column order of store.TABLES."""
+    content = node["content"]
+    kind = content["__typename"]
+    number = content.get("number")
+    status, priority, area = ((node[name] or {}).get("name") for name in ("status", "priority", "area"))
+    labels = sorted(label["name"] for label in content.get("labels", {}).get("nodes", []) if label)
+    pull = None
+    if kind == "Issue":
+        spec_statuses = (text_of(config, "board.statuses.spec", "Spec"),
+                         text_of(config, "board.statuses.specReview", "Spec review"))
+        pull = linked_pull(number, status in spec_statuses, get(config, "git.specPrefix", "spec/"), pulls)
+    link = (pull["number"], pull_state(pull), pull["url"]) if pull else (None, None, None)
+    return (node["id"], kind, number, content["title"], content.get("url"), status, priority, area,
+            json.dumps(labels, ensure_ascii=False)) + link
+
+
+def read_board(config):
+    """The rows of every item of the board that is not archived."""
+    seconds = gh_seconds(config)
+    deadline = time.monotonic() + seconds  # one limit for all calls of the sync
+    status_field = text_of(config, "board.statusField", "Status")
+    variables = {
+        "owner": config["github"]["owner"], "repo": config["github"]["repo"],
+        "number": config["github"]["projectNumber"], "after": None, "first": True, "status": status_field,
+        "priority": text_of(config, "board.priorityField", "Priority"),
+        "area": text_of(config, "board.areaField", "Area"),
+    }
+    nodes, pulls = [], []
+    for page in range(1, MAX_PAGES + 1):
+        data = graphql(variables, deadline, seconds)
+        project = (data.get("repositoryOwner") or {}).get("projectV2")
+        if not project:
+            raise PartFailed("gh api graphql gave no board items")
+        if page == 1:
+            if not project["field"]:
+                raise PartFailed("the board has no single select field %s (board.statusField)" % status_field)
+            if not data["repository"]:
+                raise PartFailed("gh api graphql gave no pull requests")
+            pulls = [pull for pull in data["repository"]["pullRequests"]["nodes"] if pull]
+        nodes += project["items"]["nodes"]
+        info = project["items"]["pageInfo"]
+        if not info["hasNextPage"]:
+            # an item whose content the account may not see has none, and so nothing to copy
+            return [item_row(node, config, pulls) for node in nodes
+                    if node and node["content"] and not node["isArchived"]]
+        variables.update(after=info["endCursor"], first=False)
+    raise PartFailed("the board has more than %d items; a list that is cut is not stored" % (MAX_PAGES * 100))
+
+
+def board_part(config, db):
+    rows = read_board(config)
+    with store.transaction(db):
+        store.replace_rows(db, "items", rows)
+        store.record_success(db, "board", now())
+    return "%d items" % len(rows)
+
+
+# --- the command ---
+
+def start():
+    """The configuration, the main checkout and the open database."""
+    gitdir = git(None, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    if gitdir is None:
+        raise Stop("run it from inside a git checkout of the project")
+    gitdir = os.path.realpath(os.fsdecode(gitdir).rstrip("\r\n"))
+    main_checkout = os.path.dirname(gitdir)
+    config = base_config(main_checkout)
+    number = get(config, "github.projectNumber")
+    if not (text_of(config, "github.owner", "") and text_of(config, "github.repo", "") and type(number) is int):
+        raise Stop("github.owner, github.repo and github.projectNumber are needed in the configuration")
+    return config, main_checkout, store.open_database(store.database_path(gitdir))
+
+
+def main():
+    sys.stdout.reconfigure(errors="replace")
+    sys.stderr.reconfigure(errors="replace")
+    try:
+        config, main_checkout, db = start()
+    except (Stop, store.CannotOpen) as e:
+        sys.stderr.write("sync: %s\n" % one_line(str(e)))
+        return 2
+    code = 0
+    parts = (("local", lambda: local_part(config, main_checkout, db)), ("board", lambda: board_part(config, db)))
+    for source, part in parts:
+        try:
+            print("%s: %s" % (source, part()), flush=True)
+        except (PartFailed, sqlite3.Error) as e:
+            print("%s: failed: %s" % (source, one_line(str(e))), flush=True)
+            code = 1
+    db.close()
+    return code

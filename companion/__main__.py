@@ -1,0 +1,40 @@
+"""companion/__main__.py - the optional companion of nightmill (decision record 0011, iteration 140, #520).
+
+  python3 "<plugin>/companion" sync      copy the board's items into the project's local database, once
+  python3 "<plugin>/companion" -h        print the usage
+
+Run it from any checkout or worktree of the project. The first sync creates the database. No skill, hook or script needs
+it. The rules are in docs/specs/iteration-140-local-state-database.md. Exit: 0 every part succeeded, 1 a part failed,
+2 it could not start.
+"""
+# This file runs before the version check, so it keeps to syntax every Python 3 reads.
+import sys
+
+USAGE = "usage: companion sync | -h | --help"
+
+
+def main(args):
+    if "-h" in args or "--help" in args:
+        print(USAGE)
+        return 0
+    if args != ["sync"]:
+        sys.stderr.write(USAGE + "\n")
+        return 2
+    if sys.version_info[:2] < (3, 9):
+        sys.stderr.write("companion: Python 3.9 or later is needed, this is %d.%d\n" % sys.version_info[:2])
+        return 2
+    try:
+        import sqlite3  # noqa: F401
+    except ImportError:
+        sys.stderr.write("companion: this Python has no sqlite3 module\n")
+        return 2
+    sys.dont_write_bytecode = True  # no __pycache__ in the plugin's folder
+    import sync
+    try:
+        return sync.main()
+    except KeyboardInterrupt:
+        return 130
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
