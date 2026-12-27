@@ -29,13 +29,18 @@ export FAKE_GH_LIB="$here/tests/fake-gh.sh"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 [ -f "$FIX/pass.txt" ] || fail "tests/fixtures/flow/pass.txt does not exist"
 
+export FAKE_DEPS="$here/tests/fixtures/deps/gh-deps.sh"
+unset DEPS_FIX DEPS_MODE DEPS_BOARD DEPS_LOG
 # the fake gh: the board lives in $FLOW_STATE (issues i<n>.*, pull requests pr.<k>.*); it keys on the subcommand and on
 # the arguments it needs and ignores every other flag, because the comparison with expected-gh.txt checks every flag of
 # every call. It fails, exit 1, on a call it does not know.
 write_gh() { # write_gh <file>
   cat > "$1" <<'GH'
 #!/usr/bin/env bash
-. "$FAKE_GH_LIB"; fake_gh_log "$@"
+. "$FAKE_GH_LIB"
+# iteration 141 (#521): the dependency query of pick.sh and status.sh, answered without dependencies and not logged
+case "$*" in *blockedBy*) exec bash "$FAKE_DEPS" "$@" ;; esac
+fake_gh_log "$@"
 S=$FLOW_STATE
 bad() { echo "unexpected gh call: $*" >&2; exit 1; }
 die() { echo "$*" >&2; exit 1; }

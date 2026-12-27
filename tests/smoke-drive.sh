@@ -15,9 +15,14 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 [ -f "$D" ] || fail "scripts/drive.sh does not exist"
 
 # --- the fake gh ---
+# iteration 141 (#521): the dependency query is answered by tests/fixtures/deps/gh-deps.sh, without dependencies unless
+# a case sets DEPS_FIX; the card of an issue of kind board is its status on $BOARD
+export FAKE_DEPS="$here/tests/fixtures/deps/gh-deps.sh"
 cat > "$tmp/bin/gh" <<'GH'
 #!/usr/bin/env bash
-echo "$*" >> "${GH_LOG:-/dev/null}"
+all="$*"
+echo "${all//$'\n'/ }" >> "${GH_LOG:-/dev/null}"
+case "$*" in *blockedBy*) DEPS_BOARD=${BOARD:-} exec bash "$FAKE_DEPS" "$@" ;; esac
 case "${1:-} ${2:-}" in
   "auth status")
     if [ -n "${GH_AUTH_FAIL:-}" ]; then echo "fake gh: not logged in" >&2; exit 1; fi
@@ -203,7 +208,7 @@ new_case() {
   export ISSUES="$c/issues" BOARDFAIL="$c/boardfail"
   mkdir -p "$ISSUES"
   : > "$PRS"; : > "$SCRIPT"; echo 1800000000 > "$NIGHTMILL_CLOCK_FILE"
-  unset GH_AUTH_FAIL GH_COMMENT_FAIL GH_EDIT_FAIL GH_PR_FAIL GH_VIEW_FAIL EPIC_FOR ISSUE_COMMENTS HIST_GH_FAIL
+  unset GH_AUTH_FAIL GH_COMMENT_FAIL GH_EDIT_FAIL GH_PR_FAIL GH_VIEW_FAIL EPIC_FOR ISSUE_COMMENTS HIST_GH_FAIL DEPS_FIX DEPS_MODE
 }
 board() { cp "$fx/$1" "$BOARD"; }
 script() { printf '%s\n' "$@" > "$SCRIPT"; }

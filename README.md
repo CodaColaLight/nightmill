@@ -40,6 +40,22 @@ or `/nightmill:init` again) and adds it, as the admin login, to a story at Appro
 different agent can pick a story up at any stage because the board and the repository hold the state,
 not a conversation.
 
+### Dependencies between issues
+
+An issue that needs another one first says so in its body, with a line of its own:
+
+```
+Depends on: #12, #14
+```
+
+The line starts with `Depends on: ` in exactly this spelling, and a body may have several. A sentence such as
+`Depends on #12.`, a list item, a line in a code block and a comment are not read. GitHub's own "blocked by" relation
+counts too, for issues of the same repository. `/spec`, `/next` and `/fix` do not start the issue before
+every one of those is done: at Done on the board, or closed as completed when it has no card there or an archived one.
+Until then a pick leaves it out and says `Not started: #20 waits for #12 (In progress).`, and an issue named by number is
+refused with the same line. An issue that does not exist and a circle of dependencies hold it too; correct the line or
+the relation. No status changes because of a dependency.
+
 ## What is in the plugin
 
 | Piece | What it does |
@@ -73,7 +89,7 @@ not a conversation.
 | `scripts/drive.sh` | Runs `/nightmill:fix all` and `/nightmill:next <N>` headless in a loop until nothing is Ready or Approved, the time limit is reached, the kill switch is set or several runs in a row made no progress, then posts one summary. At its start it frees the slots of merged pull requests and labels stuck items `blocked`. Sets no status. |
 | `scripts/gate.sh` | Checks the pause flag and the limits before a step: exit 0 go, 1 paused, 2 cannot check, 3 a limit is breached, 4 the epic is paused. Changes nothing on GitHub; with `--role` and `--model` it appends the launch's line to the slots' record. |
 | `scripts/step.sh` | The bookkeeping of a step in one call: the gate, the slot's report, the board status change and its read-back, in that order, stopping at the first that fails; refuses Ready and Approved before any call. |
-| `scripts/pick.sh` | The pick and the claim of an issue in one call each: lists the board once, applies the picking rules and the gate's point 2, and prints the picking line, a tie or why there is none; the claim assigns, reads back and takes the assignment back when another run claimed the issue. Text from the board is printed without control characters. |
+| `scripts/pick.sh` | The pick and the claim of an issue in one call each: lists the board once, applies the picking rules (an issue that waits for another one is left out and named) and the gate's point 2, and prints the picking line, a tie or why there is none; the claim assigns, reads back and takes the assignment back when another run claimed the issue. Text from the board is printed without control characters. |
 | `scripts/watch-checks.sh` | Watches a pull request's checks in one call: the gate and the slot's report first, then `gh pr checks` until green, red, its own limit (call again with the start it printed) or the bound `review.watchChecksMinutes`; a red check comes with the failing job and the end of its log (at most 200 lines, 16000 bytes, control characters removed); a rate limit or a failed call is said as such. Keeps the slot's report time fresh while it waits. |
 | `scripts/resume.sh` | Read-only: where a run of /next or /spec resumes. From the story's pull requests, branch, slot, tree, commits, stash and spec file it prints the resume line, a refusal or a state the table does not know, the rows that decided, the facts of the next step and the evidence it read. Changes nothing. |
 | `scripts/tester-files.sh` | The tester's files of a run, one call each: --record keeps each file's content in git's object store and a record in the checkout's git folder, which a resumed run reads back (--list); --check names the files changed since and prints nothing when none did; --restore takes the round's commits back and writes the tester's text back into the changed files, leaving every other file as it is. |

@@ -21,8 +21,12 @@ cat > "$tmp/work/.claude/nightmill.json" <<'JSON'
   "git": { "baseBranch": "main", "specPrefix": "spec/" }
 }
 JSON
+export FAKE_DEPS="$here/tests/fixtures/deps/gh-deps.sh"
+unset DEPS_FIX DEPS_MODE DEPS_BOARD DEPS_LOG
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
+# iteration 141 (#521): the dependency query of status.sh, answered without dependencies
+case "$*" in *blockedBy*) exec bash "$FAKE_DEPS" "$@" ;; esac
 case "$1 $2" in
   "project item-list") cat "$GH_FIX/items.json" ;;
   "project view") echo '{"id": "PVT_test", "number": 1}' ;;

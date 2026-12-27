@@ -42,8 +42,12 @@ mkdir "$tmp/nogit"
 
 # A fake gh: it answers from $GH_FIX, logs every call to $GH_LOG, fails when GH_FAIL is set.
 mkdir "$tmp/bin"
+export FAKE_DEPS="$here/tests/fixtures/deps/gh-deps.sh"
+unset DEPS_FIX DEPS_MODE DEPS_BOARD DEPS_LOG
 cat > "$tmp/bin/gh" <<'EOF'
 #!/usr/bin/env bash
+# iteration 141 (#521): the dependency query of status.sh, answered without dependencies and not logged
+case "$*" in *blockedBy*) exec bash "$FAKE_DEPS" "$@" ;; esac
 echo "$*" >> "$GH_LOG"
 if [ -n "${GH_FAIL:-}" ]; then echo "HTTP 401: bad credentials" >&2; exit 1; fi
 # iteration 130 (#446): GH_RATE=<first words> makes the first call that starts with them answer with a rate-limit

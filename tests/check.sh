@@ -363,6 +363,7 @@ map tests/shared-step.sh test-checkpoints.sh
 map tests/fixtures/approval/* smoke-approval.sh
 map tests/fixtures/ci-summary/* test-ci-summary.sh
 map tests/fixtures/dashboard/* smoke-dashboard.sh
+map tests/fixtures/deps/* smoke-pick.sh,smoke-status.sh,smoke-drive-stuck.sh,smoke-drive.sh,smoke-flow.sh,smoke-dashboard.sh,test-status-controls.sh,test-gh-timeout.sh
 map tests/fixtures/drive/* smoke-drive-stuck.sh,smoke-drive.sh
 map tests/fixtures/flow/* smoke-flow.sh
 map tests/fixtures/gate/* smoke-gate.sh,smoke-history.sh

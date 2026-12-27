@@ -8,25 +8,33 @@
 #   pick.sh -h | --help        # print the usage line on standard output and exit 0, in any position
 #
 # Run it from inside any checkout of the project. It reads the base branch's .claude/nightmill.json
-# (scripts/lib/baseconfig.sh; github.owner, github.projectNumber, github.ghTimeoutSeconds, board.statusField,
-# board.priorityField, board.priorities, board.statuses.*, labels.bug, labels.epic). Every gh call goes through
-# scripts/lib/gh.sh (gh_call); it sets no board status.
-# The pick lists the board once (gh project item-list, or the listing in --from: no gh call), keeps the issues at the
-# skill's status (spec: Ready, next: Approved, fix: Ready) without the epic label, without the bug label (with it for
+# (scripts/lib/baseconfig.sh; github.owner, github.repo, github.projectNumber, github.ghTimeoutSeconds,
+# board.statusField, board.priorityField, board.priorities, board.statuses.*, labels.bug, labels.epic). Every gh call
+# goes through scripts/lib/gh.sh (gh_call); it sets no board status.
+# The pick lists the board once (gh project item-list, or the listing in --from: no gh call for the board), keeps
+# the issues at the skill's status (spec: Ready, next: Approved, fix: Ready) without the epic label, without the bug label (with it for
 # fix), not named in --except, and picks the one of the best priority rank (the first place in board.priorities, else
 # last); two or more at that rank are a tie (exit 6). --issue <n> checks a named issue instead (the refusals of rule 1,
 # exit 5; for next the state of the issue, exit 8 when it is closed or at Done). Once the issue is known it prints the
 # picking line and, unless --no-gate, runs gate.sh --issue <n> right after it (point 2 of Parallel work), its exits
-# mapped as step.sh maps them. --all (fix) prints every Ready bug, by rank, then by number. --porcelain prints records
-# of five tab-separated fields (pick, tie or bug; the number, the status, the priority, the title) or "none<TAB><k>".
+# mapped as step.sh maps them.
+# An issue that waits for another one is not picked (iteration 141, #521; docs/specs/iteration-141-issue-dependencies.md,
+# decisions 6 to 8; scripts/lib/deps.sh reads the dependencies, one gh api graphql call or more when there is a
+# candidate). Without --issue it is left out before the ranking and named on standard error, 'Not started: #<n> waits for
+# #<a> (<status>).', with --porcelain as a record "held" (the fifth field is that text); with none left, exit 5. A named
+# issue at the status the skill starts from is refused with the same line on standard output, exit 5, before the picking
+# line and the gate; at a later status it is not looked at. Dependencies that cannot be read are exit 2.
+# --all (fix) prints every Ready bug, by rank, then by number. --porcelain prints records of five tab-separated fields
+# (pick, tie, bug or held; the number, the status, the priority, the title) or "none<TAB><k>".
 # The claim: gh api user, the assignees, the assignment when the login is not listed, the assignees and the status read
 # back, and the assignment taken back when another login is now assigned (exit 0, 5 refused, 7 failed or claimed
 # meanwhile). Every value from the board or gh is printed without control characters (C0, DEL, C1; the escapes \n, \t
 # and \r of a flat record removed).
-# Every line goes to standard output, but the usage error and the warning at 200 items (standard error).
+# Every line goes to standard output, but the usage error, the warning at 200 items and the issues that wait (standard
+# error).
 # Exit codes: 0 an issue (or the bugs of --all), 1 and 4 the gate's pause, 2 the gate could not check, the
-# configuration, the board or the state could not be read, a usage error, 3 the gate's limit, 5 nothing to pick or a
-# refusal, 6 a tie, 7 the claim failed, 8 a named issue of next that is closed or at Done.
+# configuration, the board, the state or the dependencies could not be read, a usage error, 3 the gate's limit, 5
+# nothing to pick or a refusal, 6 a tie, 7 the claim failed, 8 a named issue of next that is closed or at Done.
 # Portability: bash 3.2 and Git Bash; no associative arrays, no mapfile, no ${x,,}; awk without GNU extensions.
 set -uo pipefail
 usage_text="usage: pick.sh --skill <spec|next|fix> [--issue <n> | [--all] [--from <file>] [--except <n>[,<n>...]] [--porcelain]] [--no-gate] | --claim --issue <n> --expected <status>"
@@ -95,6 +103,8 @@ here=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$here/lib/baseconfig.sh"
 # shellcheck source=scripts/lib/gh.sh
 . "$here/lib/gh.sh"
+# shellcheck source=scripts/lib/deps.sh
+. "$here/lib/deps.sh"
 
 tmpfiles=()
 cleanup() { [ ${#tmpfiles[@]} -eq 0 ] || rm -f "${tmpfiles[@]}"; }
@@ -314,6 +324,15 @@ fi
 shown_prio() {
   if [ -n "$1" ] && printf '%s' "$prios" | awk -v p="$1" '$0 == p { f = 1 } END { exit !f }'; then printf '%s' "$1"; else printf 'no priority'; fi
 }
+# read_deps <n>...: the issues among these that wait, in $held (lib/deps.sh); a failed read ends the pick (decision 8)
+held=""
+newtmp held || board_stop "cannot make a temporary file"
+deps_set "$owner" "$(json_get github.repo)" "$project" "$(json_text board.statusField Status)" "$st_done"
+read_deps() {
+  deps_read "$held" "$@" && return 0
+  echo "Stopped: the dependencies could not be read: $(printf '%s\n' "$DEPS_WHY" | clean_text). Nothing was changed."
+  exit 2
+}
 shown_status() { if [ -n "$1" ]; then printf '%s' "$1"; else printf 'no status'; fi; }
 
 # --- the gate's point 2, right after the picking line (decision 5) ---
@@ -374,6 +393,11 @@ if [ -n "$issue" ]; then
     [ "$is_bug" = 0 ] || refuse "#$n is a bug; /fix takes it."
   fi
   s=$(shown_status "$status")
+  # not_waiting: refuse the issue when it waits for another one (iteration 141, decision 7)
+  not_waiting() {
+    read_deps "$n"
+    [ ! -s "$held" ] || refuse "Not started: $(cut -f 2 "$held")."
+  }
   line="Picking #$n \"$title\": $s, $(shown_prio "$prio"), named by number"
   if [ "$skill" = next ]; then
     rc=0; ghc issue view "$n" --json state --jq .state || rc=$?
@@ -389,7 +413,8 @@ if [ -n "$issue" ]; then
   case "$skill" in
     spec)
       case "$status" in
-        "$st_ready"|"$st_spec"|"$st_specreview") echo "$line"; run_gate "$n" 0 ;;
+        "$st_ready") not_waiting; echo "$line"; run_gate "$n" 0 ;;
+        "$st_spec"|"$st_specreview") echo "$line"; run_gate "$n" 0 ;;
         "$st_backlog") refuse "#$n is at $s, not $st_ready, $st_spec or $st_specreview; only the maintainer moves a story to $st_ready." ;;
         "$st_approved"|"$st_inprogress"|"$st_review") refuse "#$n is at $s, not $st_ready, $st_spec or $st_specreview; /next takes it." ;;
         "$st_done") refuse "#$n is at $s; nothing is left to do." ;;
@@ -397,14 +422,15 @@ if [ -n "$issue" ]; then
       esac ;;
     next)
       case "$status" in
-        "$st_approved"|"$st_inprogress"|"$st_review") echo "$line"; run_gate "$n" 0 ;;
+        "$st_approved") not_waiting; echo "$line"; run_gate "$n" 0 ;;
+        "$st_inprogress"|"$st_review") echo "$line"; run_gate "$n" 0 ;;
         "$st_backlog") refuse "#$n is at $s, not $st_approved, $st_inprogress or $st_review; only the maintainer moves a story to $st_ready." ;;
         "$st_ready"|"$st_spec") refuse "#$n is at $s, not $st_approved, $st_inprogress or $st_review; /spec takes it." ;;
         "$st_specreview") refuse "#$n is at $s, not $st_approved, $st_inprogress or $st_review; the maintainer approves its spec first." ;;
         *) refuse "#$n is at $s, not $st_approved, $st_inprogress or $st_review." ;;
       esac ;;
     fix)
-      if [ -n "$status" ] && [ "$status" = "$st_ready" ]; then echo "$line"; run_gate "$n" 0; fi
+      if [ -n "$status" ] && [ "$status" = "$st_ready" ]; then not_waiting; echo "$line"; run_gate "$n" 0; fi
       refuse "#$n is at $s, not $st_ready; /fix only takes Ready bugs." ;;
   esac
 fi
@@ -417,20 +443,23 @@ case "$skill" in
 esac
 numf=""
 newtmp numf || board_stop "cannot make a temporary file"
-pc=0
-PRIOS=$prios TAKE=$take RD=$st_ready AP=$st_approved BUG=",$lb_bug," EPIC=",$lb_epic," EXCEPT=",$except," \
-  SKILL=$skill WANTBUG=$want_bug ONE=$one MANY=$many ALL=${has_all:-0} PORC=${has_porc:-0} NUMF=$numf \
+# choose <list>: the pick from the rows; with <list> 1 only the numbers of the candidates, one per line. The issues in
+# $held are left out before the ranking (iteration 141, decision 6)
+choose() {
+  LIST=$1 HELD=$held PRIOS=$prios TAKE=$take RD=$st_ready AP=$st_approved BUG=",$lb_bug," EPIC=",$lb_epic," \
+  EXCEPT=",$except," SKILL=$skill WANTBUG=$want_bug ONE=$one MANY=$many ALL=${has_all:-0} PORC=${has_porc:-0} NUMF=$numf \
   LC_ALL=C awk -F '\t' '
   function rank_of(p) { return (p != "" && (p in rank)) ? rank[p] : 999999 }
   function prio_of(p) { return (p != "" && (p in rank)) ? p : "no priority" }
   function shown(s) { return s == "" ? "no status" : s }
   # order <count> <array> <by number>: the rows in the array sorted by rank, then by place in the listing (or, with
-  # by number, by number), in place
+  # by number 1, by number; with 2 by number alone), in place
   function order(m, idx, bynum,   i, j, x, a, b) {
     for (i = 2; i <= m; i++) {
       x = idx[i]
       for (j = i - 1; j >= 1; j--) {
         a = idx[j]
+        if (bynum == 2) { if (kn[a] + 0 <= kn[x] + 0) break; idx[j + 1] = a; continue }
         if (kr[a] > kr[x] || (kr[a] == kr[x] && ((bynum && kn[a] + 0 > kn[x] + 0) || (!bynum && a > x)))) idx[j + 1] = a
         else break
       }
@@ -440,6 +469,8 @@ PRIOS=$prios TAKE=$take RD=$st_ready AP=$st_approved BUG=",$lb_bug," EPIC=",$lb_
   BEGIN {
     np = split(ENVIRON["PRIOS"], pl, "\n"); for (i = 1; i <= np; i++) if (pl[i] != "" && !(pl[i] in rank)) rank[pl[i]] = i
     take = ENVIRON["TAKE"]; bug = ENVIRON["BUG"]; epic = ENVIRON["EPIC"]; ex = ENVIRON["EXCEPT"]; wantbug = ENVIRON["WANTBUG"] + 0
+    while ((getline l < ENVIRON["HELD"]) > 0) { i = index(l, "\t"); held[substr(l, 1, i - 1)] = substr(l, i + 1) }
+    list = ENVIRON["LIST"] + 0
     skill = ENVIRON["SKILL"]; porc = ENVIRON["PORC"] + 0; all = ENVIRON["ALL"] + 0
   }
   $1 == "#" { next }
@@ -449,14 +480,27 @@ PRIOS=$prios TAKE=$take RD=$st_ready AP=$st_approved BUG=",$lb_bug," EPIC=",$lb_
     isbug = index($5, bug) > 0
     if ($3 == take && isbug == wantbug) {
       if (index(ex, "," $1 ",") > 0) { left++; next }
+      if (list) { print $1; next }
+      if ($1 in held) { nh++; hr[nh] = r; next }
       nc++; cand[nc] = r
     }
     if (!isbug && $3 == ENVIRON["AP"]) { na++; appr[na] = r }
     if (!isbug && $3 == ENVIRON["RD"]) { nr++; rdy[nr] = r }
   }
   END {
+    if (list) exit 0
+    order(nh, hr, 2)
+    for (i = 1; i <= nh; i++) {
+      x = hr[i]
+      if (porc) print "held\t" kn[x] "\t" shown(ks[x]) "\t" prio_of(kp[x]) "\t" held[kn[x]]
+      else print "Not started: " held[kn[x]] "." > "/dev/stderr"
+    }
     if (nc == 0) {
       if (porc) { print "none\t" left + 0; exit 5 }
+      if (nh > 0) {
+        print "No " take " " ENVIRON["ONE"] " can start: " nh " waiting for other issues" (left > 0 ? ", " left " left out by --except" : "") "."
+        exit 5
+      }
       if (left > 0) { print "Nothing new is " take ": " left " left out by --except."; exit 5 }
       if (skill == "spec") {
         order(na, appr, 0)
@@ -498,7 +542,14 @@ PRIOS=$prios TAKE=$take RD=$st_ready AP=$st_approved BUG=",$lb_bug," EPIC=",$lb_
     if (nt > 1) exit 6
     print kn[tied[1]] > ENVIRON["NUMF"]
     exit 0
-  }' "$rows" || pc=$?
+  }' "$rows"
+}
+cands=$(choose 1) || board_stop "the listing could not be read (awk failed)"
+# the candidates are numbers, one per line
+# shellcheck disable=SC2086
+read_deps $cands
+pc=0
+choose 0 || pc=$?
 case "$pc" in
   0)
     [ -z "$has_all" ] || exit 0

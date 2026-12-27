@@ -85,6 +85,8 @@ checks() {
     *) bad "skills/workflow/picking.md: the bullet of exit 0 lacks: print the picking line, then run the gate's point 2" ;;
   esac
   before "skills/workflow/picking.md: the bullet of exit 0" "$seg" 'Budget' "print the picking line, then run the gate's point 2"
+  # iteration 141 (#521): picking.md names the one form of a dependency the pick reads
+  has "$r" skills/workflow/picking.md 'Depends on: #<n>'
   # (3b) /spec and /next: --no-gate in the pick call, and the gate's point 2 after the Budget dialog
   for f in skills/spec/SKILL.md skills/next/SKILL.md; do
     t=$(text_of "$r" "$f")
@@ -140,6 +142,7 @@ broke paragraph-gone "skills/workflow/picking.md: missing: **The pick call**" sk
 broke exit-code-gone "skills/workflow/picking.md: The pick call lacks the exit code - **6**" skills/workflow/picking.md 's#- \*\*6\*\*#- **66**#g'
 broke no-gate-flag-gone "skills/workflow/picking.md: The pick call lacks [--no-gate]" skills/workflow/picking.md 's#\[--no-gate\]#[--nogate]#g'
 broke gate-order "skills/workflow/picking.md: the bullet of exit 0 lacks: print the picking line, then run the gate's point 2" skills/workflow/picking.md "s#print the picking line, then run the gate's point 2#run the gate's point 2, then print the picking line#g"
+broke dependency-form "skills/workflow/picking.md: missing: Depends on: #<n>" skills/workflow/picking.md 's/Depends on: #<n>/Needs #<n>/g'
 broke no-gate-spec "skills/spec/SKILL.md: the pick call lacks --no-gate" skills/spec/SKILL.md 's#--no-gate#--nogate#g'
 broke budget-gate-next "skills/next/SKILL.md: The time budget of the check lacks: Print the picking line, then run the gate's point 2" skills/next/SKILL.md "s#Print the picking line, then run the gate's point 2#Print the line#g"
 broke driver-fix-all "scripts/drive.sh: missing: pick.sh\" --skill fix --all --from" scripts/drive.sh 's#pick\.sh" --skill fix --all --from#pickx.sh" --skill fix --all --from#g'
