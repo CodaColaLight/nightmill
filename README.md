@@ -965,6 +965,23 @@ The pane runs `scripts/panel.sh` with bash on every platform; on Windows that is
 `bash` on the PATH of Claude Code's process (Git Bash, from Git for Windows), and where none starts the pane shows the
 slots as unknown with the reason.
 
+### The optional companion
+
+The companion keeps a local copy of the board's items, the slots' record `ledger.tsv` and the slot markers in one SQLite
+file, `.git/nightmill/state.db`, so that something that only reads the state can ask the copy instead of GitHub. It
+needs Python 3.9 or later with `sqlite3` (on Windows start it with `py -3`), and you start it by hand:
+
+```
+python3 "<plugin>/companion" sync           # one sync; the first one creates the database
+python3 "<plugin>/companion" sync --watch   # one now and then one on an interval, until Ctrl-C
+```
+
+It is only a copy. The scripts go on writing `ledger.tsv` and the markers, which stay the record; the companion reads
+them and never changes them, and it writes nothing to the board. No skill, hook or script reads the database or needs
+it: without it nothing looks for Python and nothing changes, and with it only the driver starts a sync
+([The driver](#the-driver)). To remove the companion from a project, stop a running `--watch` and delete the database
+with its two lock files (`state.db.sync-lock`, `state.db.watch-lock`).
+
 ### Changing the numbers during a session
 
 The slot count and the agent limit (how many agents run at once) can be raised or lowered while a session runs,
