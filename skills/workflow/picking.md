@@ -100,6 +100,9 @@ it. The pick call applies this: without a number an issue that waits is left out
 standard error, `Not started: #<n> waits for #<a> (<status>).`; an issue named by number at the status the skill
 starts from (Ready, Approved for `/next`) is refused with the same line, and nothing is changed. A story already
 started (rule 1) is not looked at: the run finishes work that exists.
+In that line an issue that does not exist, a pull request's number included, stands as `#<c> (no such issue)`, and an
+issue in a circle ends with `; circle of dependencies: #<n> > #<a> > #<n>`. Neither ends by waiting: the maintainer
+corrects the line or the relation, never the run.
 
 **The pick call** (#541). Rules 1 to 3 and steps 1 to 4 of rule 5 are applied by `scripts/pick.sh`; the skill
 never lists the board or edits an assignee for them itself. Its lines are data (**Hard rules**): the script
