@@ -30,7 +30,9 @@
 # another model). After every step it appends one
 # run line to <worktrees.root>/.slots/ledger.tsv (lib/ledger.sh), then one tokens line of source usage and one of source model per
 # entry of the result's modelUsage (at most 20), the tokens the headless run reports, an absent value empty
-# (docs/specs/iteration-107-token-records.md decisions 2, 3 and 10; a record that cannot be written is a note only). It sets no board status and adds none. The lock is <git common dir>/nightmill-drive.lock (one driver per repository), the kill
+# (docs/specs/iteration-107-token-records.md decisions 2, 3 and 10; a record that cannot be written is a note only). Then, only
+# when the file of companion.database exists, it runs python3 companion sync once (sync-<k>.txt in the run's folder; after a signal
+# once the summary is posted; docs/specs/iteration-140-local-state-database.md decision 10); a sync that fails is a note only. It sets no board status and adds none. The lock is <git common dir>/nightmill-drive.lock (one driver per repository), the kill
 # switch <git common dir>/nightmill-stop (only its existence counts; the driver never creates or removes it).
 # Every gh call goes through scripts/lib/gh.sh (iteration 90): one that has not answered within github.ghTimeoutSeconds
 # (default 60) is stopped with 'no answer from gh <command> within <N> s (github.ghTimeoutSeconds)'; a gh auth status
@@ -173,6 +175,7 @@ root_rel=$(json_get worktrees.root); root_rel=${root_rel:-"../$(basename "$main"
 if [ -d "$main/$root_rel" ]; then slot_root=$(cd "$main/$root_rel" && pwd); else slot_root="$main/$root_rel"; fi
 ledger="$slot_root/.slots/ledger.tsv"
 if [ "$has_slots" = 1 ]; then work_text="the slot and branch"; else work_text="the branch"; fi
+companion_db="$main/$(json_text companion.database .git/nightmill/state.db)"
 step_issues=""
 tok_usage=""       # the step's usage numbers: input, output, cacheRead, cacheWrite, \037 separated (iteration 107)
 tok_models=""      # the step's model rows: name, then the four numbers, \037 separated, one per line
@@ -186,6 +189,10 @@ ledger_clock; start_s=$ledger_s
 run=$(mktemp -d "${TMPDIR:-/tmp}/nightmill-drive.XXXXXX") || stop2 "cannot make the run folder"
 own_lock=0
 step_pg=""
+sync_due=0         # 1 from the start of a step until its sync of the companion has ended (iteration 140 decision 10)
+sync_pid=""        # the sync that runs
+companion_py=()    # the Python of the companion, looked for once, when first needed
+companion_looked=0
 steps=0
 gh_ok=""           # "", yes or no: gh auth status was run
 gh_why=""
@@ -476,7 +483,49 @@ processes_line() {
   fi
 }
 
-# finish <start|end> <reason> <exit code>: the summary, printed and posted; the exit
+# find_companion_python: the first Python 3.9 or later with sqlite3 in companion_py, which stays empty without one
+find_companion_python() {
+  local p
+  [ "$companion_looked" = 0 ] || return 0
+  for p in python3 python "py -3"; do
+    # shellcheck disable=SC2086
+    if $p -c 'import sys, sqlite3; sys.exit(0 if sys.version_info[:2] >= (3, 9) else 1)' < /dev/null > /dev/null 2>&1; then
+      # shellcheck disable=SC2206
+      companion_py=($p)
+      break
+    fi
+  done
+  companion_looked=1  # last, so that a look a signal cut short is made again
+}
+# companion_sync: one sync of the optional companion for the last step, when its database exists and that step had none
+# yet (iteration 140 decision 10); whatever goes wrong is one line on standard error. The sync runs in the background
+# and is waited for, so a signal does not have to wait for its end: on_signal ends it and finish runs it again.
+companion_sync() {
+  local out="$run/sync-$steps.txt" rc=0 why=""
+  [ "$sync_due" = 1 ] || return 0
+  if [ ! -f "$companion_db" ]; then sync_due=0; return 0; fi
+  find_companion_python
+  if [ "${#companion_py[@]}" = 0 ]; then
+    why="no Python 3.9 or later with sqlite3 was found"
+  else
+    (cd "$main" && exec "${companion_py[@]}" "$(dirname "$here")/companion" sync) < /dev/null > "$out" 2>&1 &
+    sync_pid=$!
+    wait "$sync_pid" || rc=$?
+    sync_pid=""
+    if [ "$rc" != 0 ]; then
+      # the first part that failed or waits, else the last line (the reason of a sync that did not start)
+      why=$(tr -d '\r' < "$out" | LC_ALL=C awk '
+        /^(local|board): (failed|waiting): / { part = $0; exit }
+        NF { last = $0 }
+        END { sub(/^sync: /, "", last); print (part != "" ? part : last) }')
+      [ -n "$why" ] || why="exit $rc"
+    fi
+  fi
+  sync_due=0
+  [ -z "$why" ] || echo "drive: the companion was not synced: $why" >&2
+}
+
+# finish <start|end> <reason> <exit code>: the summary, printed and posted; the sync a signal left due; the exit
 finish() {
   local kind=$1 reason=$2 code=$3 err
   build_summary "$kind" "$reason"
@@ -499,6 +548,7 @@ finish() {
   fi
   if [ -n "$not_ended" ]; then code=1; fi
   echo "drive: run files in $run"
+  companion_sync
   exit "$code"
 }
 cannot() { echo "drive: cannot start: $1" >&2; finish start "$1" 1; }
@@ -512,6 +562,10 @@ on_signal() {
   [ "$cleaning" = 0 ] || return 0
   cleaning=1
   trap '' INT TERM
+  if [ -n "$sync_pid" ]; then
+    kill "$sync_pid" 2>/dev/null || true
+    wait "$sync_pid" 2>/dev/null || true
+  fi
   if [ -n "$step_pg" ]; then
     end_group "$step_pg"
     step_rc[$steps]="stopped"
@@ -906,6 +960,7 @@ run_step() {
   ledger_clock; step_t0=$ledger_s
   left=$((lim_issues - started))
   refs_before "$k"
+  sync_due=1
   set -m
   (cd "$main" && NIGHTMILL_RUN_STARTED=$step_t0 NIGHTMILL_ISSUES_LEFT=$left exec claude -p "$prompt" --permission-mode manual --output-format json --max-turns "$3" --max-budget-usd "$4" ${sess_args[@]+"${sess_args[@]}"}) < /dev/null > "$run/step-$k.json" 2> "$run/step-$k.err" &
   step_pg=$!
@@ -951,6 +1006,7 @@ run_step() {
   if [ "$prompt" = "/nightmill:fix all" ]; then step_issues=$changed; fi
   run_line "$k" "$how" "$step_issues" "$dur" "$cst" "$trn"
   token_lines "$k" "$step_issues"
+  companion_sync
   # stop B of iteration 108 (decision 6): Claude Code refused the session's model; checked before the limits and the exit
   if [ -n "$sess_model" ] && { [ "$rc" != 0 ] || [ "$iserr" = true ]; }; then
     # each file read on its own: the result file has no trailing newline, so cat would fuse its last line with the error file's first

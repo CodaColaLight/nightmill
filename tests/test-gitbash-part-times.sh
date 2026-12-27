@@ -46,6 +46,7 @@ inlist() { # inlist <name> <list>: the name is a word of the list
 
 weight() {
   case $1 in
+    smoke-companion.sh) echo $((2 * 60)) ;; # an estimate (iteration 140), no recorded time yet
     smoke-drive.sh) echo $((42 * 60 + 38)) ;;
     smoke-drive-stuck.sh) echo $((13 * 60)) ;;
     test-gh-call-keeps-caller-tmp.sh) echo $((17 * 60 + 55)) ;;

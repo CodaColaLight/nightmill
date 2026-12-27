@@ -990,4 +990,154 @@ for s in '{ "model": "", "effort": "" }' '{}'; do
   hasnt "$COMMENT" "Session:" "empty session key $s"
 done
 
+# ---------- iteration 140 (#520): the driver syncs the companion once after every step ----------
+
+# A fake python3, python and py in $tmp/pybin: a call of 'companion sync' is logged with what the ledger and the summary
+# comment were at that moment; every other call (the driver's look for a usable Python) goes to the real one.
+# FAKE_PY_UNUSABLE lists the names that are no usable Python; FAKE_SYNC: ok, fail or slow.
+realpy=""
+for p in python3 python; do
+  if "$p" -c 'import sys, sqlite3; sys.exit(0 if sys.version_info[:2] >= (3, 9) else 1)' >/dev/null 2>&1; then
+    realpy=$("$p" -c 'import sys; print(sys.executable)' | tr -d '\r'); break
+  fi
+done
+mkdir -p "$tmp/pybin"
+cat > "$tmp/pybin/python3" <<'PYF'
+#!/usr/bin/env bash
+name=$(basename "$0")
+dir="" sync=""
+for a in "$@"; do
+  case "$a" in *companion|*companion/) dir=1 ;; sync) sync=1 ;; esac
+done
+if [ -n "$dir" ] && [ -n "$sync" ]; then
+  k=$(($(cat "$PY_LOG.n" 2>/dev/null || echo 0) + 1)); echo "$k" > "$PY_LOG.n"
+  cp "$LEDGER" "$PY_LOG.ledger.$k" 2>/dev/null
+  posted=no; [ ! -e "$COMMENT" ] || posted=yes
+  echo "sync by=$name posted=$posted args=$*" >> "$PY_LOG"
+  case "${FAKE_SYNC:-ok}" in
+    fail) echo "local: 1 record lines, 0 busy slots"; echo "board: failed: fake board down"; exit 1 ;;
+    slow) if [ "$k" = 1 ]; then : > "$PY_LOG.slow"; sleep 4; fi ;;
+  esac
+  echo "local: 1 record lines, 0 busy slots"
+  echo "board: 4 items"
+  exit 0
+fi
+echo "probe by=$name" >> "$PY_LOG"
+case " ${FAKE_PY_UNUSABLE:-} " in *" $name "*) exit 1 ;; esac
+[ -n "$REALPY" ] || exit 1
+[ "${1:-}" != -3 ] || shift
+exec "$REALPY" "$@"
+PYF
+cp "$tmp/pybin/python3" "$tmp/pybin/python"
+cp "$tmp/pybin/python3" "$tmp/pybin/py"
+chmod +x "$tmp/pybin/python3" "$tmp/pybin/python" "$tmp/pybin/py"
+export REALPY="$realpy"
+
+# py_case [config members] [database path below the case's folder]: a new case with the fake Python on the PATH
+py_case() {
+  if [ $# -gt 0 ]; then new_case "$1"; else new_case; fi
+  export PY_LOG="$c/py.log"; : > "$PY_LOG"
+  unset FAKE_SYNC FAKE_PY_UNUSABLE
+  board board-loop.tsv
+  if [ $# -gt 1 ]; then
+    if [ -n "$2" ]; then mkdir -p "$(dirname "$c/$2")"; : > "$c/$2"; fi
+  else mkdir -p "$main/.git/nightmill"; : > "$main/.git/nightmill/state.db"; fi
+}
+py_drive() { local old=$PATH; PATH="$tmp/pybin:$PATH"; drive; PATH=$old; }
+syncs() { grep -c '^sync ' "$PY_LOG" || true; }
+probes() { grep -c '^probe ' "$PY_LOG" || true; }
+# synced_runs <k>: the run lines the ledger held when sync k ran
+synced_runs() { awk -F'\t' '$1 == "run"' "$PY_LOG.ledger.$1" 2>/dev/null | wc -l | tr -d ' '; }
+not_synced() { grep -c '^drive: the companion was not synced: ' "$c/err.txt" || true; }
+TWO='"unattended": { "summaryIssue": 9, "maxMinutes": 60 }, "limits": { "issuesPerRun": 2 }'
+two_script() { script "status:11:Review pr:101:OPEN:11" "status:21:Done pr:121:MERGED:21"; }
+
+# companion without a database: no Python is looked for and no line is printed
+py_case '"unattended": { "summaryIssue": 9, "maxMinutes": 60 }' ""; loop_script; py_drive
+want_code 0 "companion without a database"
+[ ! -s "$PY_LOG" ] || fail "companion without a database: Python was called: $(cat "$PY_LOG")"
+[ "$(not_synced)" = 0 ] || fail "companion without a database: a line about the companion"
+hasnt "$c/out.txt" "companion" "companion without a database"
+[ ! -e "$main/.git/nightmill/state.db" ] || fail "companion without a database: the driver created it"
+
+# no usable Python: one line per step, the same exit code and summary
+py_case "$TWO"; two_script
+export FAKE_PY_UNUSABLE="python3 python py"
+py_drive
+want_code 0 "companion without Python"; [ "$(calls)" = 2 ] || fail "companion without Python: $(calls) claude calls, 2 expected"
+[ "$(syncs)" = 0 ] || fail "companion without Python: a sync ran"
+[ "$(not_synced)" = 2 ] || fail "companion without Python: $(not_synced) lines, one per step (2) expected: $(cat "$c/err.txt")"
+has "$COMMENT" "Picked 2, merged 1, pull request open 1, blocked 0, not started 0." "companion without Python"
+audit "companion without Python"
+
+if [ -z "$realpy" ]; then
+  [ -z "${CI:-}" ] || fail "companion: no Python 3.9 or later with sqlite3"
+  echo "SKIPPED: the companion cases of smoke-drive.sh (no Python 3.9 or later with sqlite3)"
+else
+  # companion: two steps, two syncs, each with that step's run line written; the output in the run's folder
+  py_case "$TWO"; two_script; py_drive
+  want_code 0 companion; [ "$(calls)" = 2 ] || fail "companion: $(calls) claude calls, 2 expected"
+  [ "$(syncs)" = 2 ] || fail "companion: $(syncs) syncs, 2 expected"
+  [ "$(synced_runs 1)" = 1 ] && [ "$(synced_runs 2)" = 2 ] || fail "companion: the syncs ran with $(synced_runs 1) and $(synced_runs 2) run lines, 1 and 2 expected"
+  rd=$(sed -n 's/^drive: run files in //p' "$c/out.txt")
+  for k in 1 2; do
+    [ -f "$rd/sync-$k.txt" ] || fail "companion: $rd/sync-$k.txt is missing"
+    has "$rd/sync-$k.txt" "board: 4 items" "companion: sync-$k.txt"
+  done
+  [ "$(not_synced)" = 0 ] || fail "companion: a failure line after a good sync: $(cat "$c/err.txt")"
+  audit companion
+  two_probes=$(probes)
+  py_case; script "exit:3"; py_drive
+  want_code 1 "companion, a failing step"
+  [ "$(syncs)" = 1 ] || fail "companion, a failing step: $(syncs) syncs, 1 expected"
+  [ "$(synced_runs 1)" = 1 ] || fail "companion, a failing step: the sync ran before the step's run line"
+  [ "$(probes)" = "$two_probes" ] || fail "companion: Python is looked for $two_probes times in a run of two steps and $(probes) times in a run of one, once per run expected"
+  audit "companion, a failing step"
+
+  # companion: a configured database
+  py_case '"unattended": { "summaryIssue": 9, "maxMinutes": 60 }, "companion": { "database": "../other.db" }' other.db; script "exit:3"; py_drive
+  [ "$(syncs)" = 1 ] || fail "companion, a configured database: $(syncs) syncs, 1 expected"
+
+  # companion: the first usable Python
+  py_case; script "exit:3"; export FAKE_PY_UNUSABLE="python3"; py_drive
+  [ "$(syncs)" = 1 ] && grep -q '^sync by=python ' "$PY_LOG" || fail "companion, python3 unusable: the sync did not run with python: $(cat "$PY_LOG")"
+
+  # companion: a sync that fails changes nothing but for one line per step
+  py_case "$TWO"; two_script; export FAKE_SYNC=fail; py_drive
+  want_code 0 "companion, a failing sync"; [ "$(calls)" = 2 ] || fail "companion, a failing sync: $(calls) claude calls, 2 expected"
+  [ "$(grep -cxF 'drive: the companion was not synced: board: failed: fake board down' "$c/err.txt")" = 2 ] ||
+    fail "companion, a failing sync: the line is not printed once per step: $(cat "$c/err.txt")"
+  has "$COMMENT" "Picked 2, merged 1, pull request open 1, blocked 0, not started 0." "companion, a failing sync"
+  hasnt "$COMMENT" "companion" "companion, a failing sync"
+  audit "companion, a failing sync"
+
+  # companion signal: TERM during a step: one sync, after the summary was posted, with the step's signal run line
+  py_case; script "hang"
+  (cd "$main" && PATH="$tmp/pybin:$tmp/bin:$PATH" exec bash "$D") > "$c/out.txt" 2> "$c/err.txt" &
+  dpid=$!
+  for _ in $(seq 1 240); do [ -s "$BGPID" ] && break; sleep 0.25; done
+  [ -s "$BGPID" ] || { kill "$dpid" 2>/dev/null; fail "companion signal: the step never started"; }
+  kill -TERM "$dpid"
+  wait "$dpid"; code=$?
+  kill "$(cat "$BGPID")" 2>/dev/null
+  want_code 143 "companion signal"
+  [ "$(syncs)" = 1 ] || fail "companion signal: $(syncs) syncs, 1 expected"
+  grep -q '^sync .*posted=yes ' "$PY_LOG" || fail "companion signal: the sync ran before the summary was posted: $(cat "$PY_LOG")"
+  [ "$(awk -F'\t' '$1 == "run" { print $7 }' "$PY_LOG.ledger.1")" = signal ] || fail "companion signal: the sync ran without the step's signal run line"
+  audit "companion signal"
+
+  # companion signal between the step and the end of its sync: the sync runs again on the signal path
+  py_case; script "status:11:Review pr:101:OPEN:11"; export FAKE_SYNC=slow
+  (cd "$main" && PATH="$tmp/pybin:$tmp/bin:$PATH" exec bash "$D") > "$c/out.txt" 2> "$c/err.txt" &
+  dpid=$!
+  for _ in $(seq 1 240); do [ -e "$PY_LOG.slow" ] && break; sleep 0.25; done
+  [ -e "$PY_LOG.slow" ] || { kill "$dpid" 2>/dev/null; fail "companion signal in the sync: no sync started after the step"; }
+  kill -TERM "$dpid"
+  wait "$dpid"; code=$?
+  want_code 143 "companion signal in the sync"
+  [ "$(syncs)" = 2 ] || fail "companion signal in the sync: $(syncs) syncs, 2 expected"
+  grep '^sync ' "$PY_LOG" | tail -n 1 | grep 'posted=yes ' >/dev/null || fail "companion signal in the sync: no sync after the summary: $(cat "$PY_LOG")"
+  audit "companion signal in the sync"
+fi
+
 echo "smoke-drive.sh: ok"

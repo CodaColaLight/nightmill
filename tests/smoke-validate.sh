@@ -43,6 +43,13 @@ echo "== the example is clean"
 check "example" "$ex" 0 "" "0 errors, 0 warnings"
 check "example strict" "$ex" 0 "--strict" "0 errors, 0 warnings"
 
+echo "== the companion's keys"
+companion_cfg() { printf '{"github":{"owner":"o","repo":"r","projectNumber":1},"maintainer":{"name":"M"},"verification":{"check":"true"},"companion":%s}' "$1"; }
+check "companion keys" "$(companion_cfg '{"database":".git/nightmill/state.db","syncSeconds":300}')" 0 "--strict" "0 errors, 0 warnings"
+check "companion syncSeconds 59" "$(companion_cfg '{"syncSeconds":59}')" 1 "" "error: companion.syncSeconds: must be at least 60, got 59" "1 error, 0 warnings"
+check "companion syncSeconds a string" "$(companion_cfg '{"syncSeconds":"300"}')" 1 "" "error: companion.syncSeconds: expected integer, got string" "1 error, 0 warnings"
+check "companion database a number" "$(companion_cfg '{"database":3}')" 1 "" "error: companion.database: expected string, got integer" "1 error, 0 warnings"
+
 echo "== errors name the key"
 check "owner missing" "$(edit "$ex" '"owner": "acme", ' '')" 1 "" "error: github.owner: required key is missing" "1 error, 0 warnings"
 check "slots a string" "$(edit "$ex" '"slots": 2' '"slots": "two"')" 1 "" "error: worktrees.slots: expected integer, got string"

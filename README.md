@@ -93,6 +93,7 @@ not a conversation.
 | `scripts/render-templates.sh` | Writes the project's issue forms from `areas` and `invariants`; with `--rules <file>` also the workflow rules for other coding agents. |
 | `scripts/template-board.sh` | Read-only check of whether `/init` can copy nightmill's template board for a config; prints one line. |
 | `templates/workflows/nightmill-drive.yml` | A workflow for the project to copy: runs the driver on a schedule and on demand on a self-hosted runner. |
+| `companion/` | Optional, in Python 3: `companion sync [--watch]` copies the board's items, the slots' record and the slot markers into one SQLite file ([The optional companion](#the-optional-companion)). No skill, hook or script needs it. |
 | `schema/nightmill.schema.json` | Every configuration key, described. |
 
 Every script in the table except the two hooks (`guard.sh` and `session-start.sh`) answers `-h` and `--help` with its usage on standard output (exit 0).
@@ -590,6 +591,7 @@ The schema documents every key; the short version:
 | `parallel` | Agent cap, hot files, task pairs to avoid, and for `scripts/load.*` the ceiling of its suggestion (`maxSuggestedAgents`, default 4), the memory one agent needs (`memoryPerAgentGB`, default 8) and the measurement window (`loadWindowSeconds`, default 10); and for the room check before each start (`scripts/room.*`) whether it runs (`roomCheck`, default true), the free memory it needs (`roomMinFreeMB`, default 2000), the highest CPU load (`roomMaxCpuPercent`, default 90), the pause between checks (`roomPauseSeconds`, default 60) and the longest wait (`roomMaxWaitMinutes`, default 30); and for the load controller (`scripts/control.*`, `/nightmill:control`) its mode (`controlMode`: `off` by default, `report`, `apply`), its bounds (`controlMinAgents`, default 1; `controlMaxAgents`, default 4), its cooldown (`controlCooldownMinutes`, default 15) and how often it runs (`controlIntervalMinutes`, default 5); and for `/fix all` the most bugs one run starts (`fixAllMaxBugs`, default 0: no limit) |
 | `worktrees` | Slot root, count, port bases, warm-up commands (bash syntax: both `slot.*` and `new-worktree.*` run each in bash), run hints, and `stalledAfterMinutes` (default 30): the minutes without a report after which a busy slot's agent counts as stalled, and `reportRefreshMinutes` (default 5): the minutes between the refreshes of a busy slot's report time while `slot.sh --run-check` runs the check in it, and `dashboardRefreshSeconds` (default 300): how often `scripts/dashboard.*` rewrites the page in the browser, and `panelRefreshSeconds` (default 15): how often the slots pane beside the chat reads the slots again, and specWarmup (default false): run the warm-up when /spec takes a slot, which it otherwise skips |
 | `notes.file` | The run notes: a short local file of what earlier runs learned about the project's tools, which `/next` and `/fix` read at their start and append dated bullets to when they end (`scripts/notes.sh`). Relative to the main checkout, default `.git/nightmill/notes.md`; optional and never committed; a path in the checkout must be ignored by git; `""` switches the notes off. Read from the base branch only |
+| `companion` | The optional companion ([The optional companion](#the-optional-companion)): the path of its SQLite file, relative to the main checkout (`database`, default `.git/nightmill/state.db`; a path in the checkout must be ignored by git), and the seconds between two syncs of `sync --watch` (`syncSeconds`, default 300, 60 to 3600). Read from the base branch only |
 | `unattended` | For `scripts/drive.*`: the most minutes one driver run starts steps for (`maxMinutes`, default 240), the headless runs in a row without a commit or a status change after which it stops (`maxRunsWithoutProgress`, default 3, 1 to 100) and the issue its summary is posted on (`summaryIssue`, no default: printed only), and the model and effort of the session it starts for every step (`session.model`: an alias or a full model name starting with `claude-`; `session.effort`: `low` to `max`; default not set: no `--model` or `--effort` is passed and the step runs on Claude Code's default) |
 | `retro` | When a retrospective is due (`scripts/retro.*`): after this many stories have merged since the last one (`afterStories`, default 10, 0 to 1000; 0: never by count), and when the median CI time of the last 10 merged code pull requests is above this many minutes (`ciMinutes`, default 15, 0 to 1440; 0: never by CI time). Read from the base branch only |
 | `limits` | The pause flag (`paused`, default false) and the limits of every run: minutes per issue (`minutesPerIssue`, default 180, 1 to 10080: working minutes; the time after the slot reports `stopped`, `handed-over` or `done` until its next ledger line does not count); with gate.sh --started, a run on no issue (/nightmill:retro) counts the minutes since its start, turns per launch of each role and of a headless session per issue (`turnsPerRole.<role>`, default `session` 200, `specWriter` 150, `specReviewer` 80, `tester` 150, `implementer` 300, `codeReviewer` 80, `fixer` 200, `worker` 40, `retrospective` 300), issues per run (`issuesPerRun`, default 10), cost per issue (`costPerIssueUsd`, default 25), how long the gate reuses its answer for an issue's epic (`epicCacheSeconds`, default 300, 0 to 3600; 0 asks GitHub every time). Read from the base branch only ([Limits and the kill switch](#limits-and-the-kill-switch)) |
@@ -965,6 +967,26 @@ The pane runs `scripts/panel.sh` with bash on every platform; on Windows that is
 `bash` on the PATH of Claude Code's process (Git Bash, from Git for Windows), and where none starts the pane shows the
 slots as unknown with the reason.
 
+### The optional companion
+
+The companion keeps a local copy of the board's items, the slots' record `ledger.tsv` and the slot markers in one SQLite
+file, `.git/nightmill/state.db` by default (`companion.database`), so that something that only reads the state can ask the copy instead of GitHub. It
+needs Python 3.9 or later with `sqlite3` (on Windows start it with `py -3`), and you start it by hand:
+
+```
+python3 "<plugin>/companion" sync           # one sync; the first one creates the database
+python3 "<plugin>/companion" sync --watch   # one now and then one every companion.syncSeconds seconds (default 300), until Ctrl-C
+```
+
+Both keys are read from the base branch's configuration. When you put the database in the checkout, let git ignore its
+whole folder: the two lock files are written beside it.
+
+It is only a copy. The scripts go on writing `ledger.tsv` and the markers, which stay the record; the companion reads
+them and never changes them, and it writes nothing to the board. No skill, hook or script reads the database or needs
+it: without it nothing looks for Python and nothing changes, and with it only the driver starts a sync
+([The driver](#the-driver)). To remove the companion from a project, stop a running `--watch` and delete the database
+with its two lock files (by default `state.db.sync-lock` and `state.db.watch-lock`).
+
 ### Changing the numbers during a session
 
 The slot count and the agent limit (how many agents run at once) can be raised or lowered while a session runs,
@@ -1267,6 +1289,10 @@ main checkout on its branch and the driver ends before the next step. What it do
    `unattended.maxRunsWithoutProgress` runs in a row made no commit and changed no board status, or no slot or no room is
    there.
 
+After each step, when the file of `companion.database` exists (the optional companion was started in this project), the
+driver also runs `companion sync` once. A sync that fails prints one line, `drive: the companion was not synced: <reason>`,
+and changes nothing else.
+
 In its first round, after the checks of point 1 and the board read and before the pick, it reconciles once what an earlier
 run left, also when nothing is Ready or Approved:
 
@@ -1463,6 +1489,7 @@ bash tests/smoke-models.sh  # models.sh: the table of the role models
 bash tests/smoke-load.sh    # load.sh against a fixture of readings
 bash tests/smoke-room.sh   # room.sh against a fixture of readings
 bash tests/smoke-strays.sh # strays.sh: the leftover processes against a fixture and real busy loops
+bash tests/smoke-companion.sh # the companion's sync against a fake gh and a throwaway repository (needs Python 3.9 or later)
 bash tests/smoke-control.sh # control.sh against fixtures of readings and a fixed clock
 bash tests/smoke-dashboard.sh # dashboard.sh against fixtures and a fake gh
 bash tests/smoke-panel.sh   # panel.sh against fixtures

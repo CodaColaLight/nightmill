@@ -125,11 +125,21 @@ add() { # add <kind> <name> [first] [slow] [jq] [nogitbash] [alone]
   n=$((n + 1))
 }
 
+has_companion_python() {
+  local p
+  for p in python3 python "py -3"; do
+    # shellcheck disable=SC2086
+    $p -c 'import sys, sqlite3; sys.exit(0 if sys.version_info[:2] >= (3, 9) else 1)' >/dev/null 2>&1 </dev/null && return 0
+  done
+  return 1
+}
+
 real_steps() {
 # steps: begin
 add lint lint
 add bash smoke-approval.sh
 add bash smoke-check.sh alone
+add bash smoke-companion.sh
 add bash smoke-control.sh
 add bash smoke-dashboard.sh
 add bash smoke-drive-stuck.sh alone
@@ -248,6 +258,13 @@ add bash test-watch-checks.sh
 add bash test-wc-padding.sh
 add bash test-worker-merge.sh
 # steps: end
+  # iteration 140 (#520): the companion's test needs Python 3.9 or later with sqlite3; CI never skips it
+  if [ -z "${CI:-}" ] && ! has_companion_python; then
+    local i
+    for ((i = 0; i < n; i++)); do
+      [ "${k_name[i]}" != smoke-companion.sh ] || k_skip[i]="smoke-companion.sh (no Python 3.9 or later with sqlite3)"
+    done
+  fi
   add claude "claude plugin validate"
   add claude "claude plugin test"
   if command -v claude >/dev/null 2>&1; then
@@ -287,6 +304,7 @@ map README.md smoke-release.sh,smoke-check.sh,test-release-resume.sh,test-releas
 map agents/* test-script-modes.sh,test-guard-rules.sh,claude plugin validate,claude plugin test
 map agents/spec-reviewer.md test-spec-template.sh,test-approval.sh
 map agents/worker.md test-worker-merge.sh
+map companion/* smoke-companion.sh
 map evals/* test-evals.sh
 map hooks/* claude plugin validate,claude plugin test
 map hooks/hooks.json smoke-hook.sh,smoke-guard.sh,test-guard-rules.sh
@@ -362,6 +380,7 @@ map tests/fake-gh.sh smoke-status.sh,smoke-template-board.sh,test-fake-gh.sh,smo
 map tests/shared-step.sh test-checkpoints.sh
 map tests/fixtures/approval/* smoke-approval.sh
 map tests/fixtures/ci-summary/* test-ci-summary.sh
+map tests/fixtures/companion/* smoke-companion.sh
 map tests/fixtures/dashboard/* smoke-dashboard.sh
 map tests/fixtures/drive/* smoke-drive-stuck.sh,smoke-drive.sh
 map tests/fixtures/flow/* smoke-flow.sh
