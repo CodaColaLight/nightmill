@@ -395,8 +395,9 @@ def sync_parts(config, main_checkout, db):
     for source, part in parts:
         try:
             print("%s: %s" % (source, part()), flush=True)
-        except (PartFailed, sqlite3.Error) as e:
-            reason = one_line(str(e))
+        except Exception as e:  # an error nobody foresaw is recorded too, and does not end the other part or the watch
+            known = isinstance(e, (PartFailed, sqlite3.Error))
+            reason = one_line(str(e) if known else "unexpected %s: %s" % (type(e).__name__, e))
             print("%s: failed: %s" % (source, reason), flush=True)
             code = 1
             try:
