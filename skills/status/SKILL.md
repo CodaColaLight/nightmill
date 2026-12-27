@@ -19,8 +19,8 @@ none of the three lines below.
 Show the table as the script printed it, then add at most three lines:
 
 1. What waits for the maintainer: the issue numbers at **Spec review** (spec to read and approve) and
-   **Approved** (waiting for a worker; `/next` takes it). A `retro: due` line means a retrospective is due, for the
-   reasons it names, and the maintainer runs `/nightmill:retro`.
+   **Approved** (waiting for a worker; `/next` takes it; leave out one with a `waits for` flag). A `retro: due` line
+   means a retrospective is due, for the reasons it names, and the maintainer runs `/nightmill:retro`.
 2. What is flagged (`stale: ...`) and who fixes it: Review with a merged PR is board automation or the
    maintainer; a busy slot with a merged PR is `slot --release N`, a dropped one `slot --abandon N`;
    `stale: closed after part <k> of <m> (gh issue reopen <n>)` is an issue at Done whose story was delivered in
@@ -34,6 +34,9 @@ Show the table as the script printed it, then add at most three lines:
    `done` the run is over and the slot waits for its merge): a `/next` run left there is continued by `/next N` (the
    issue of the slot's iteration), or the maintainer looks at it and, if it was dropped, frees
    it with `slot --abandon N`; a merged one is freed by `slot --release N`, `--reap` or the next take.
+   A `waits for #<a> (<status>)` flag is not stale: the item depends on the issues named and can be started once they
+   are Done, with nothing to fix. Only one with `no such issue` or `circle of dependencies` is for the maintainer, who
+   corrects the `Depends on:` line or the "blocked by" relation in the issue.
    A `leftover:` line is a process an earlier run left behind: the maintainer decides whether to stop it; say so and
    stop nothing.
 3. That nothing was changed.

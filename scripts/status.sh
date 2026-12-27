@@ -41,6 +41,10 @@
 # scripts/retro.sh and prints its one line ('retro: off', 'retro: due: ...', 'retro: not due: ...') or
 # 'retro: not checked: <reason>' after the leftover lines and before the check time line; that adds one
 # gh pr list --state merged. --porcelain, --json and --budget do not run it, and it never changes the exit code.
+# The dependencies (iteration 141, docs/specs/iteration-141-issue-dependencies.md decision 11): a shown item at Backlog,
+# Ready, Spec review or Approved that waits for other issues has 'waits for #<a> (<status>), ...' in its Flag cell, in
+# all three forms. lib/deps.sh reads them, one gh api graphql call or more when there is such an item; a failed read
+# ends the script with exit 2 like every other gh call.
 # NIGHTMILL_NOW (seconds since 1970, with the local time zone taken as UTC) fixes the clock; the smoke test uses it.
 set -euo pipefail
 usage_text="usage: status.sh [--all] [--porcelain | --json] | --budget"
@@ -71,6 +75,8 @@ here=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$here/lib/json.sh"
 . "$here/lib/ledger.sh"
 . "$here/lib/gh.sh"
+# shellcheck source=scripts/lib/deps.sh
+. "$here/lib/deps.sh"
 
 [ "$budget" = 1 ] || command -v gh >/dev/null 2>&1 || die "gh is not installed or not on the PATH"
 gitdir=$(git rev-parse --git-common-dir 2>/dev/null) || die "run status.sh from inside a git checkout of the project"
@@ -173,6 +179,17 @@ while :; do
   { [ "$more" = true ] && [ -n "$after" ] && [ "$page" -lt 20 ]; } || break
 done
 
+# what the items that have not started wait for (iteration 141); status.awk names them, so the rule of what is shown is
+# in one place
+epic=$(json_text labels.epic epic)
+waiting=$(ST_LIST=1 ST_ALL=$all ST_EPIC=$epic ST_ORDER=$order ST_ITEMS="$tmp/items.flat" LC_ALL=C awk -f "$here/lib/status.awk") ||
+  die "awk could not read the board items"
+deps_set "$owner" "$repo" "$number" "$(json_text board.statusField Status)" "$(st 'done' Done)"
+read_waits() { deps_read "$tmp/waits.tsv" "$@" || { printf '%s\n' "$DEPS_WHY" >&2; return 1; }; }
+# issue numbers, split on purpose
+# shellcheck disable=SC2086
+run "gh api graphql (dependencies)" "$tmp/waits.out" read_waits $waiting
+
 # the slots, only when the project has a worktrees section
 slots_configured=0
 capline=""
@@ -188,9 +205,9 @@ if json_has worktrees; then
 fi
 
 
-ST_ALL=$all ST_PORCELAIN=$porcelain ST_JSON=$json ST_CAPACITY="${capline#capacity: }" ST_NOW=$now ST_NOWL=$nowl ST_SPECPREFIX=$(json_get git.specPrefix spec/) ST_EPIC=$(json_text labels.epic epic) \
+ST_ALL=$all ST_PORCELAIN=$porcelain ST_JSON=$json ST_CAPACITY="${capline#capacity: }" ST_NOW=$now ST_NOWL=$nowl ST_SPECPREFIX=$(json_get git.specPrefix spec/) ST_EPIC=$epic \
   ST_ORDER=$order ST_ITEMS="$tmp/items.flat" ST_PRS="$tmp/prs.flat" ST_AGEFILES="${agefiles# }" ST_SLOTS="$tmp/slots.tsv" \
-  ST_SLOTS_CONFIGURED=$slots_configured LC_ALL=C awk -f "$here/lib/status.awk"
+  ST_WAITS="$tmp/waits.tsv" ST_SLOTS_CONFIGURED=$slots_configured LC_ALL=C awk -f "$here/lib/status.awk"
 if [ "$slots_configured" = 1 ] && [ "$json" = 0 ]; then
   if [ "$porcelain" = 1 ]; then printf 'capacity\t%s\n' "${capline#capacity: }"; else printf '%s\n' "$capline"; fi
 fi
