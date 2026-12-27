@@ -86,3 +86,10 @@ def replace_rows(db, table, rows):
 def record_success(db, source, at):
     db.execute("INSERT INTO sync (source, ok_at) VALUES (?, ?) "
                "ON CONFLICT (source) DO UPDATE SET ok_at = excluded.ok_at, retry_at = NULL", (source, at))
+
+
+def record_failure(db, source, at, reason):
+    """The time and the reason of the last failure; the last success stays."""
+    db.execute("INSERT INTO sync (source, failed_at, reason) VALUES (?, ?, ?) "
+               "ON CONFLICT (source) DO UPDATE SET failed_at = excluded.failed_at, reason = excluded.reason",
+               (source, at, reason))

@@ -124,7 +124,55 @@ def gh_seconds(config):
     return 60
 
 
-# --- the local part ---
+# --- the local part (decision 4): it only reads the files, and makes no GitHub call ---
+
+def read_file(path):
+    """The bytes of a file, or None when it does not exist."""
+    try:
+        with open(path, "rb") as f:
+            return f.read()
+    except FileNotFoundError:
+        return None
+    except OSError as e:
+        raise PartFailed("%s cannot be read: %s" % (path, e.strerror))
+
+
+def record_rows(data):
+    """A row for every complete line of ledger.tsv; a last line without a line feed waits for the next sync."""
+    rows = []
+    for number, line in enumerate(data.split(b"\n")[:-1], 1):
+        text = line.decode("utf-8", "replace")
+        fields = text.split("\t")
+        rows.append((number, fields[0] or None, (fields[1] or None) if len(fields) > 1 else None, text))
+    return rows
+
+
+def slot_row(slot, data):
+    """The row of one marker, in the column order of store.TABLES. One that is not a JSON object is a busy slot too, as
+    in slot.sh, and has only its text."""
+    text = data.decode("utf-8", "replace")
+    try:
+        marker = json.loads(text)
+    except (ValueError, RecursionError):
+        marker = None
+    if not isinstance(marker, dict):
+        marker = {}
+
+    def field(name):
+        value = marker.get(name)
+        # an escaped half of a surrogate pair is valid JSON, but no text that SQLite can store
+        return value.encode("utf-8", "replace").decode("utf-8") if isinstance(value, str) and value else None
+
+    pid = marker.get("pid")
+    if type(pid) is not int or not 0 < pid < 2 ** 63:
+        pid = None
+    # the pair counts only when both are usable: the rule of marker_fields in scripts/slot.sh
+    issue, issue_kind = marker.get("issue"), marker.get("issueKind")
+    if type(issue) is not int or not 1 <= issue <= 999999999 or issue_kind not in ("story", "bug"):
+        issue = issue_kind = None
+    return (slot, field("state"), pid, field("branch"), field("since"), issue, issue_kind, field("skill"),
+            field("role"), field("step"), field("reported"), text)
+
 
 def local_part(config, main, db):
     root = text_of(config, "worktrees.root", "../%s-wt" % os.path.basename(main))
@@ -135,14 +183,18 @@ def local_part(config, main, db):
         names = []
     except OSError as e:
         raise PartFailed("%s cannot be read: %s" % (folder, e.strerror))
-    if any(name == "ledger.tsv" or re.fullmatch(r"slot-[0-9]+\.json", name) for name in names):
-        # criterion 2 of #520 replaces this with the import (decision 4); until then it is no success
-        raise PartFailed("the import of the slots' record and the slot markers is not implemented yet")
+    record = record_rows(read_file(os.path.join(folder, "ledger.tsv")) or b"")
+    slots = []
+    for name in names:
+        match = re.fullmatch(r"slot-([1-9][0-9]{0,8})\.json", name)
+        data = read_file(os.path.join(folder, name)) if match else None
+        if data is not None:  # None: the slot was released after the folder was listed
+            slots.append(slot_row(int(match.group(1)), data))
     with store.transaction(db):
-        store.replace_rows(db, "record", [])
-        store.replace_rows(db, "slots", [])
+        store.replace_rows(db, "record", record)
+        store.replace_rows(db, "slots", slots)
         store.record_success(db, "local", now())
-    return "0 record lines, 0 busy slots"
+    return "%d record lines, %d busy slots" % (len(record), len(slots))
 
 
 # --- the board part (decision 5) ---
@@ -340,7 +392,13 @@ def main():
         try:
             print("%s: %s" % (source, part()), flush=True)
         except (PartFailed, sqlite3.Error) as e:
-            print("%s: failed: %s" % (source, one_line(str(e))), flush=True)
+            reason = one_line(str(e))
+            print("%s: failed: %s" % (source, reason), flush=True)
             code = 1
+            try:
+                with store.transaction(db):
+                    store.record_failure(db, source, now(), reason)
+            except sqlite3.Error as error:
+                sys.stderr.write("sync: the failure was not recorded: %s\n" % one_line(str(error)))
     db.close()
     return code

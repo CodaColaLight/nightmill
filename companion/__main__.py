@@ -1,6 +1,7 @@
 """companion/__main__.py - the optional companion of nightmill (decision record 0011, iteration 140, #520).
 
-  python3 "<plugin>/companion" sync      copy the board's items into the project's local database, once
+  python3 "<plugin>/companion" sync      copy the board's items, the slots' record and the slot markers into the
+                                         project's local database, once
   python3 "<plugin>/companion" -h        print the usage
 
 Run it from any checkout or worktree of the project. The first sync creates the database. No skill, hook or script needs
