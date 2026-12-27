@@ -56,6 +56,10 @@ Until then a pick leaves it out and says `Not started: #20 waits for #12 (In pro
 refused with the same line. An issue that does not exist and a circle of dependencies hold it too; correct the line or
 the relation. No status changes because of a dependency.
 
+After writing the line, look at `/nightmill:status` (`--all` for an issue at Backlog): the Flag column shows what was
+understood, such as `waits for #12 (In progress)`. A misspelled line is ignored without a message, so when an issue that
+should wait has no such flag, correct the line before a run starts it.
+
 ## What is in the plugin
 
 | Piece | What it does |
