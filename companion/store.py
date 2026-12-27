@@ -138,10 +138,11 @@ def transaction(db):
     db.execute("BEGIN IMMEDIATE")
     try:
         yield
+        db.execute("COMMIT")  # in the try: a reader can keep it from the lock, and the transaction would stay open
     except BaseException:
-        db.execute("ROLLBACK")
+        if db.in_transaction:  # SQLite ends it by itself after some errors
+            db.execute("ROLLBACK")
         raise
-    db.execute("COMMIT")
 
 
 def replace_rows(db, table, rows):
