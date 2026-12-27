@@ -10,9 +10,24 @@ it. The rules are in docs/specs/iteration-140-local-state-database.md. Exit: 0 e
 2 it could not start, 130 after Ctrl-C.
 """
 # This file runs before the version check, so it keeps to syntax every Python 3 reads.
+import os
 import sys
 
 USAGE = "usage: companion sync [--watch] | -h | --help"
+
+
+def drop_own_cache():
+    """No __pycache__ in the plugin's folder: Python has cached this file before its first line runs."""
+    sys.dont_write_bytecode = True
+    cached = getattr(__spec__, "cached", None)
+    folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), "__pycache__")
+    if not cached or os.path.dirname(os.path.abspath(cached)) != folder:
+        return
+    try:
+        os.remove(cached)
+        os.rmdir(folder)
+    except OSError:  # it was not written, or the folder holds something else
+        pass
 
 
 def main(args):
@@ -30,7 +45,6 @@ def main(args):
     except ImportError:
         sys.stderr.write("companion: this Python has no sqlite3 module\n")
         return 2
-    sys.dont_write_bytecode = True  # no __pycache__ in the plugin's folder
     import sync
     try:
         return sync.main(watching="--watch" in args)
@@ -39,4 +53,5 @@ def main(args):
 
 
 if __name__ == "__main__":
+    drop_own_cache()
     sys.exit(main(sys.argv[1:]))
