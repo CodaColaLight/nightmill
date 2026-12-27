@@ -91,7 +91,7 @@ should wait has no such flag, correct the line before a run starts it.
 | `workflow` skill | The process rules. Claude loads it when it touches an issue, a spec, a slot or a PR. |
 | `worker` agent | A cheap subagent for mechanical, fully specified jobs. |
 | `retrospective` agent | Reviews the code or the CI time for `/nightmill:retro` and reports findings in a fixed form; it can only read. |
-| `scripts/slot.sh` | Permanent worktree slots: `--take <branch> [--issue N --kind story\|bug]`, `--release N`, `--abandon N`, `--reap`, `--status`, `--capacity`, `--report <step>`, `--run-check --slot N [--affected] [--quiet]`, `--run-check --slot N --quiet --docs-since <ref>`. |
+| `scripts/slot.sh` | Permanent worktree slots: `--take <branch> [--issue N --kind story\|bug]`, `--release N`, `--abandon N`, `--reap`, `--status`, `--capacity`, `--report <step> [--issue N] [--criterion <list>] [--round <r>]`, `--run-check --slot N [--affected] [--quiet]`, `--run-check --slot N --quiet --docs-since <ref>`. |
 | `scripts/stages.sh` | Read-only: the time a story spent in each stage, from the slots' record `ledger.tsv`, for one issue (`--issue N`) or the last N takes (`--last N`). |
 | `scripts/history.sh` | Read-only: how the work went in a window - time per board status, fix rounds and check fix rounds, cost and tokens per issue (or two periods compared, `--compare`), slot utilisation - from `ledger.tsv` and the board's status changes, as text, JSON (`--json`) or one static page (`--html <dir>`). |
 | `scripts/load.sh` | Read-only: measures CPU load and free memory over a short window, shows the agent limit and the slots in use, and suggests an agent limit with the reason. Changes nothing. |
@@ -103,7 +103,7 @@ should wait has no such flag, correct the line before a run starts it.
 | `scripts/control.sh` | One controller pass: measures like the load command and changes the live agent limit (and slot count) only through `slot --capacity`, only in `apply` mode. Stops nothing. |
 | `scripts/drive.sh` | Runs `/nightmill:fix all` and `/nightmill:next <N>` headless in a loop until nothing is Ready or Approved, the time limit is reached, the kill switch is set or several runs in a row made no progress, then posts one summary. At its start it frees the slots of merged pull requests and labels stuck items `blocked`. Sets no status. |
 | `scripts/gate.sh` | Checks the pause flag and the limits before a step: exit 0 go, 1 paused, 2 cannot check, 3 a limit is breached, 4 the epic is paused. Changes nothing on GitHub; with `--role` and `--model` it appends the launch's line to the slots' record. |
-| `scripts/step.sh` | The bookkeeping of a step in one call: the gate, the slot's report, the board status change and its read-back, in that order, stopping at the first that fails; refuses Ready and Approved before any call. |
+| `scripts/step.sh` | The bookkeeping of a step in one call: the gate, the slot's report, the board status change and its read-back, in that order, stopping at the first that fails; refuses Ready and Approved before any call. `--criterion <list>` and `--round <r>` go into the report and never make the call fail. |
 | `scripts/pick.sh` | The pick and the claim of an issue in one call each: lists the board once, applies the picking rules (an issue that waits for another one is left out and named) and the gate's point 2, and prints the picking line, a tie or why there is none; the claim assigns, reads back and takes the assignment back when another run claimed the issue. Text from the board is printed without control characters. |
 | `scripts/watch-checks.sh` | Watches a pull request's checks in one call: the gate and the slot's report first, then `gh pr checks` until green, red, its own limit (call again with the start it printed) or the bound `review.watchChecksMinutes`; a red check comes with the failing job and the end of its log (at most 200 lines, 16000 bytes, control characters removed); a rate limit or a failed call is said as such. Keeps the slot's report time fresh while it waits. |
 | `scripts/resume.sh` | Read-only: where a run of /next or /spec resumes. From the story's pull requests, branch, slot, tree, commits, stash and spec file it prints the resume line, a refusal or a state the table does not know, the rows that decided, the facts of the next step and the evidence it read. Changes nothing. |
@@ -791,7 +791,10 @@ leaves a claim that slot --status shows as ended; --abandon N frees it.
 ### What a slot's agent is doing
 
 `/next`, `/fix` and `/spec`, and the implementer and fixer they launch, record their skill, role and current step in the
-slot's marker at each step (`--report <step>`). `/nightmill:status` lists every slot with its agent
+slot's marker at each step (`--report <step>`). A report also puts the issue, the criterion in work and the round
+(`<k>` for fix round k, `0` before any, `check-<k>` for a round that fixes a red check) into the slots' record,
+`<worktrees.root>/.slots/ledger.tsv`, never into the marker; one of them that is missing or not usable is recorded as
+empty with a note, and the report is still made. `/nightmill:status` lists every slot with its agent
 state: **running** while the last report, or its refresh during the check, is at most
 `worktrees.stalledAfterMinutes` minutes old (default 30), **stalled** when it is older (the session may have ended,
 crashed or been abandoned, or a step other than the check runs long, such as a long code review or the implementation

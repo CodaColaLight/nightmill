@@ -14,3 +14,4 @@ value max-rounds 2
 value log npm ERR! test failed
 value log   1) export writes a file
 value log Error: ENOENT: no such file or directory, open 'out/widgets.json'
+value slot 1

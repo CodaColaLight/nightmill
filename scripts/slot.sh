@@ -7,7 +7,8 @@
 #   slot.sh --reap                      # free every busy slot whose PR has merged (--take does this first)
 #   slot.sh --capacity [--slot-count N] [--agent-limit M] [--porcelain]   # show or set the numbers for the session
 #   slot.sh --capacity --clear          # back to the configuration's numbers
-#   slot.sh --report <step> --slot N --skill <skill> --role <role>   # record what the slot's agent is doing
+#   slot.sh --report <step> --slot N --skill <skill> --role <role> [--issue N] [--criterion <list>] [--round <r>]
+#                                       # record what the slot's agent is doing
 #   slot.sh --run-check --slot N [--affected] [--quiet]   # run verification.check in slot N, its report time kept fresh
 #   slot.sh --run-check --slot N --quiet --docs-since <ref>   # the docs pass: the affected check of the docs changed since <ref>
 #   slot.sh --keep-fresh --slot N       # keep slot N's report time fresh until TERM, the parent's end or the cap
@@ -51,6 +52,10 @@
 # ended.
 # Record (iteration 41): the take, every report and every freeing append one line to <root>/.slots/ledger.tsv (see
 # scripts/stages.sh); a failed append prints one note and changes nothing else.
+# Criterion, round, issue (iteration 143): a report writes --criterion (numbers joined by ","), --round (<k> or
+# check-<k>) and --issue (without the flag the marker's issue) into fields 8, 9 and 11 of its line, never into the
+# marker. A missing or bad value is recorded as empty and a repeated flag counts once, each with one "report: ..." line
+# on standard error; the report still exits 0.
 # Failures (iteration 57): --release and --abandon exit 1 on every failure; a failed git or gh call ends with one line
 # of their own after its text (git fetch failed, gh pr list failed, git switch failed). --release frees the slot
 # also when the local branch cannot be deleted. A marker that is not a JSON object is a busy slot in --status (the
@@ -105,7 +110,7 @@
 # 0, its temporary file removed), when its parent process ($PPID) is gone, or after limits.minutesPerIssue (default
 # 180) minutes.
 set -euo pipefail
-usage_text="usage: slot.sh --status | --take <branch> [--slot N] [--base <ref>] [--skip-warmup] [--issue N --kind story|bug] | --release N | --abandon N | --reap | --capacity [--slot-count N] [--agent-limit M] [--clear] [--porcelain] | --report <step> --slot N --skill <s> --role <r> | --run-check --slot N [--affected] [--quiet] | --run-check --slot N [--quiet] --docs-since <ref> | --keep-fresh --slot N"
+usage_text="usage: slot.sh --status | --take <branch> [--slot N] [--base <ref>] [--skip-warmup] [--issue N --kind story|bug] | --release N | --abandon N | --reap | --capacity [--slot-count N] [--agent-limit M] [--clear] [--porcelain] | --report <step> --slot N --skill <s> --role <r> [--issue N] [--criterion <list>] [--round <r>] | --run-check --slot N [--affected] [--quiet] | --run-check --slot N [--quiet] --docs-since <ref> | --keep-fresh --slot N"
 for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
 
 usage() {
@@ -117,13 +122,23 @@ take=""; release=0; abandon=0; status=0; slot=0; base=""; skip=0; porcelain=0; r
 capacity=0; clear=0; set_slots=""; set_agents=""; has_slots=0; has_agents=0
 report=""; has_report=0; skill=""; has_skill=0; role=""; has_role=0
 run_check=0; affected=0; quiet=0; keep_fresh=0; docs_since=""; has_docs=0
-issue=""; has_issue=0; issue_kind=""; has_kind=0
+issue=""; has_issue=0; issue_twice=0; issue_kind=""; has_kind=0
+criterion=""; has_criterion=0; criterion_twice=0; round=""; has_round=0; round_twice=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --report) [ $# -ge 2 ] || usage; report=$2; has_report=1; shift ;;
     --skill) [ $# -ge 2 ] || usage; skill=$2; has_skill=1; shift ;;
     --role) [ $# -ge 2 ] || usage; role=$2; has_role=1; shift ;;
-    --issue) { [ $# -ge 2 ] && [ "$has_issue" = 0 ]; } || usage; issue=$2; has_issue=1; shift ;;
+    --issue|--criterion|--round)
+      # read without a refusal, because a report never fails on them (iteration 143): no value (the last word, or a next
+      # word that starts with --) is the empty value, which is of no form; the first occurrence counts
+      flag=$1; v=""
+      if [ $# -ge 2 ]; then case "$2" in --*) ;; *) v=$2; shift ;; esac; fi
+      case "$flag" in
+        --issue) if [ "$has_issue" = 0 ]; then issue=$v; has_issue=1; else issue_twice=1; fi ;;
+        --criterion) if [ "$has_criterion" = 0 ]; then criterion=$v; has_criterion=1; else criterion_twice=1; fi ;;
+        --round) if [ "$has_round" = 0 ]; then round=$v; has_round=1; else round_twice=1; fi ;;
+      esac ;;
     --kind) { [ $# -ge 2 ] && [ "$has_kind" = 0 ]; } || usage; issue_kind=$2; has_kind=1; shift ;;
     --reap) reap=1 ;;
     --run-check) run_check=1 ;;
@@ -147,9 +162,10 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-if [ "$has_issue" = 1 ] || [ "$has_kind" = 1 ]; then
-  # --issue N --kind story|bug: both, only with --take, N 1 to 999999999 in digits (iteration 79)
-  { [ "$has_issue" = 1 ] && [ "$has_kind" = 1 ] && [ -n "$take" ] && [ "$release" = 0 ] && [ "$abandon" = 0 ] &&
+if [ "$has_kind" = 1 ] || { [ "$has_issue" = 1 ] && [ "$has_report" = 0 ]; }; then
+  # --issue N --kind story|bug: both, only with --take, N 1 to 999999999 in digits (iteration 79); --issue alone also
+  # with --report (iteration 143)
+  { [ "$has_issue" = 1 ] && [ "$issue_twice" = 0 ] && [ "$has_kind" = 1 ] && [ -n "$take" ] && [ "$release" = 0 ] && [ "$abandon" = 0 ] &&
     [ "$reap" = 0 ] && [ "$status" = 0 ] && [ "$capacity" = 0 ] && [ "$clear" = 0 ] && [ "$has_slots" = 0 ] &&
     [ "$has_agents" = 0 ] && [ "$has_report" = 0 ] && [ "$has_skill" = 0 ] && [ "$has_role" = 0 ] &&
     [ "$run_check" = 0 ] && [ "$keep_fresh" = 0 ] && [ "$porcelain" = 0 ] && [[ "$issue" =~ ^[1-9][0-9]{0,8}$ ]] &&
@@ -174,7 +190,7 @@ elif [ "$affected" = 1 ] || [ "$quiet" = 1 ] || [ "$has_docs" = 1 ]; then
 fi
 if [ "$has_report" = 1 ]; then
   { [ -z "$take" ] && [ "$release" = 0 ] && [ "$abandon" = 0 ] && [ "$reap" = 0 ] && [ "$status" = 0 ] && [ "$capacity" = 0 ]; } || usage
-elif [ "$has_skill" = 1 ] || [ "$has_role" = 1 ]; then
+elif [ "$has_skill" = 1 ] || [ "$has_role" = 1 ] || [ "$has_criterion" = 1 ] || [ "$has_round" = 1 ]; then
   usage
 fi
 
@@ -780,7 +796,8 @@ fi
 if [ "$clear" = 1 ] || [ "$has_slots" = 1 ] || [ "$has_agents" = 1 ]; then usage; fi
 
 if [ "$has_report" = 1 ]; then
-  # --report <step> --slot N --skill <skill> --role <role>: rewrite the marker of slot N with the report
+  # --report <step> --slot N --skill <skill> --role <role> [--issue N] [--criterion <list>] [--round <r>]: rewrite the
+  # marker of slot N with the report; the last three go only into the record
   if ! [[ "$slot" =~ ^[0-9]+$ ]] || [ $((10#$slot)) = 0 ]; then echo "report needs a slot number" >&2; exit 1; fi
   n=$((10#$slot))
   has_marker "$n" || { echo "slot $n is not in use" >&2; exit 1; }
@@ -798,13 +815,29 @@ if [ "$has_report" = 1 ]; then
   r_issue=""; r_kind=""
   if r_f=$(marker_fields "$n" 2>/dev/null); then IFS=$'\037' read -r _ _ _ _ _ _ _ _ r_issue r_kind <<<"$r_f" || true; fi
   json_marker_report "$n" "$(json_get branch)" "$(json_get since)" "$skill" "$role" "$report" "$(date +%Y-%m-%dT%H:%M:%S)" "$r_issue" "$r_kind" > "$tmpr"
+  # the issue, the criterion and the round of the record's line; one that is not of its form is empty (iteration 143)
+  re_ev_issue='^[1-9][0-9]*$'; re_ev_criterion='^[1-9][0-9]{0,3}(,[1-9][0-9]{0,3})*$'; re_ev_round='^(check-)?[0-9]{1,2}$'
+  ev_notes=""
+  not_usable() { ev_notes="${ev_notes}report: $1 is not usable; recorded without it"$'\n'; }
+  given_twice() { ev_notes="${ev_notes}report: $1 is given twice; the first one counts"$'\n'; }
+  if [ "$has_issue" = 0 ]; then issue=$r_issue
+  elif ! [[ "$issue" =~ $re_ev_issue ]]; then issue=""; not_usable --issue; fi
+  [ "$issue_twice" = 0 ] || given_twice --issue
+  if [ "$has_criterion" = 1 ] && ! { [[ "$criterion" =~ $re_ev_criterion ]] && [ "${#criterion}" -le 40 ]; }; then
+    criterion=""; not_usable --criterion
+  fi
+  [ "$criterion_twice" = 0 ] || given_twice --criterion
+  if [ "$has_round" = 1 ] && ! [[ "$round" =~ $re_ev_round ]]; then round=""; not_usable --round; fi
+  [ "$round_twice" = 0 ] || given_twice --round
   # moved over the marker only while it still exists: a report never brings back a released slot
   if [ -f "$mk" ]; then
     mv -f "$tmpr" "$mk"
-    record step "$n" "$(json_get branch)" "$report" "$skill" "$role" "" "" "" ""
+    record step "$n" "$(json_get branch)" "$report" "$skill" "$role" "$criterion" "$round" "" "$issue"
   else
     rm -f "$tmpr"
   fi
+  # the notes only after a report that was made; a standard error that cannot be written changes nothing
+  printf '%s' "$ev_notes" >&2 || true
   exit 0
 fi
 

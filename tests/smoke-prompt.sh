@@ -613,6 +613,79 @@ ck_ok next-implementer
 cmp -s "$PFILE" "$tmp/exp" || fail_ "one tail: the file is not the prompt, an empty line and the part line: $(diff "$tmp/exp" "$PFILE" | head -n 8)"
 
 # ---------------------------------------------------------------------------------------------------------------
+echo "== 4b: the prompts carry the criterion and the round to the roles (iteration 143)"
+reset_state
+setargs next
+L_K='Add `--criterion 2` to every report of this launch.'
+L_KS='Add `--criterion <k>` to every report of this launch, `<k>` the number of the criterion you are working on; for a report that covers several of them, their numbers joined with `,`.'
+L_CHECK='Add `--round check-1` to every report of this launch.'
+L_ROUND='Add `--round 2` to every report of this launch.'
+V_K="k 2${NL}iteration 121${NL}text x${NL}tests none${NL}done 1"
+V_CF="pr 44${NL}check-name smoke-linux${NL}workflow CI${NL}k 1${NL}log npm ERR! test failed"
+last_line() { [ "$(tail -n 1 "$PFILE")" = "$2" ] || fail_ "$1: the last line is [$(tail -n 1 "$PFILE" | cut -c1-100)], expected [$2]"; }
+# in_order <label> <line prefix>...: the file has the lines in this order
+in_order() {
+  local label=$1 p n prev=0; shift
+  for p in "$@"; do
+    n=$(P="$p" awk 'index($0, ENVIRON["P"]) == 1 { print NR; exit }' "$PFILE")
+    [ -n "$n" ] && [ "$n" -gt "$prev" ] || { fail_ "$label: the line starting [$p] is missing or out of order"; return 0; }
+    prev=$n
+  done
+}
+IN="$V_IMPL${NL}$V_K${NL}"
+T "the criterion of a launch" --template next-implementer --tail tail-criterion "${A[@]}" --criteria all
+ck_ok next-implementer
+last_line "the criterion of a launch" "$L_K"
+IN="$V_IMPL${NL}$V_GROUP${NL}"
+T "the criteria of a group" --template next-implementer --tail tail-criteria "${A[@]}" --criteria all
+ck_ok next-implementer
+last_line "the criteria of a group" "$L_KS"
+IN="$V_IMPL${NL}$V_CF${NL}"
+T "the round of a check fix round" --template next-implementer --tail tail-check-fix "${A[@]}" --criteria all
+ck_ok next-implementer
+last_line "the round of a check fix round" "$L_CHECK"
+IN="$V_IMPL${NL}round 2${NL}"
+T "tail-round" --template next-implementer --tail tail-round "${A[@]}" --criteria all
+ck_ok next-implementer
+last_line "tail-round" "$L_ROUND"
+IN="$V_IMPL${NL}$V_K${NL}round 2${NL}answers writes_file: revised: stubbed${NL}"
+T "a criterion's relaunch" --template next-implementer --tail tail-round --tail tail-criterion --tail tail-dispute-answered "${A[@]}" --criteria all
+ck_ok next-implementer
+in_order "a criterion's relaunch" "The tester has answered the dispute:" "This launch makes criterion 2 of 3" "$L_K" "$L_ROUND"
+last_line "a criterion's relaunch" "$L_ROUND"
+IN="$V_IMPL${NL}$V_GROUP${NL}round 2${NL}undone-paths tests/test-a.sh${NL}"
+T "a group's relaunch" --template next-implementer --tail tail-round --tail tail-criteria --tail tail-undone "${A[@]}" --criteria all
+ck_ok next-implementer
+in_order "a group's relaunch" "The previous round changed the tester" "This launch makes criteria 2, 3 of 3" "$L_KS" "$L_ROUND"
+last_line "a group's relaunch" "$L_ROUND"
+IN="behind none${NL}tester-criteria 1. x -> t (tests/test-a.sh)${NL}tester-failing t: fails${NL}round 2${NL}reason too large${NL}lane-diff +x${NL}"
+setargs fix
+GH_MODE=bug
+T "tail-round before the fast lane attempt" --template fix-fixer --tail tail-lane-attempt --tail tail-round "${A[@]}"
+ck_ok fix-fixer
+[ "$code" != 0 ] || in_order "tail-round before the fast lane attempt" "$L_ROUND" "An earlier one-pass attempt"
+GH_MODE=""
+# without slots no prompt has the lines
+setargs next none
+IN="$V_IMPL${NL}$V_K${NL}"
+T "no slot, a criterion" --template next-implementer --tail tail-criterion "${A[@]}" --criteria all
+ck_ok next-implementer
+lacks "no slot, a criterion" "Add \`--"
+IN="$V_IMPL${NL}$V_GROUP${NL}"
+T "no slot, a group" --template next-implementer --tail tail-criteria "${A[@]}" --criteria all
+ck_ok next-implementer
+lacks "no slot, a group" "Add \`--"
+IN="$V_IMPL${NL}$V_CF${NL}"
+T "no slot, a check fix round" --template next-implementer --tail tail-check-fix "${A[@]}" --criteria all
+ck_ok next-implementer
+lacks "no slot, a check fix round" "Add \`--"
+# each of the four templates ends with exactly one line feed
+for t in tail-criterion tail-criteria tail-check-fix tail-round; do
+  f="$here/templates/prompts/$t.md"
+  [ -f "$f" ] && [ "$(tail -c 1 "$f" | od -An -c | tr -d ' ')" = '\n' ] && [ -n "$(tail -n 1 "$f")" ] || fail_ "templates/prompts/$t.md does not exist or does not end with exactly one line feed"
+done
+
+# ---------------------------------------------------------------------------------------------------------------
 echo "== 5: failures (decision 7)"
 reset_state
 setargs next

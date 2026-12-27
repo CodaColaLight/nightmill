@@ -4,8 +4,8 @@
   script (`--take <branch>`), free it after the merge (`--release N`), or, in `/fix all` and in `/spec`,
   once its pull request is open and its branch pushed or its run stopped (`--abandon N`; see those skills), list them (`--status`). The
   script is at `${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh`. A skill
-  that works in a slot reports each step with `--report <step>` (the steps are in `/next`,
-  `/fix` and `/spec`), and `/status` shows the slot `running` while the last report is at most `worktrees.stalledAfterMinutes`
+  that works in a slot reports each step with `--report <step>` (the steps, and the criterion and the round some of them
+  name, are in `/next`, `/fix` and `/spec`), and `/status` shows the slot `running` while the last report is at most `worktrees.stalledAfterMinutes`
   old, `stalled` after that (also a slot that waits for its merge after its last step, `done`), `unknown` without a
   report.
 - **A take behind the base** (iteration 95). When a take's output has a line that starts with `Behind: ` after
@@ -125,16 +125,17 @@ label, so `/retro` only stops with `line.sh workflow.limit-stop-filed reason=<re
 `/nightmill:triage` stops with `line.sh workflow.limit-stop-commented reason=<reason>`
 
 **The step call** (#540). The bookkeeping of a step is one call,
-`bash "${CLAUDE_PLUGIN_ROOT}/scripts/step.sh" --issue <n> [--slot <s> [--skill <skill> --role <role> --step <step>]] [--status "<status>" [--keep "<status>" | --again-after <seconds>]]`
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/step.sh" --issue <n> [--slot <s> [--skill <skill> --role <role> --step <step> [--criterion <list>] [--round <r>]]] [--status "<status>" [--keep "<status>" | --again-after <seconds>]]`
 (`scripts/step.sh`). It runs, in this order, the gate (with `--issue`, and `--slot` when given), the slot's report
-(with `--step`), and the status change and its read-back (with `--status`: a status already at `<status>` or at the
+(with `--step`; `--criterion` and `--round` say which criterion and which round are in flight and never make a call
+fail), and the status change and its read-back (with `--status`: a status already at `<status>` or at the
 `--keep` status is not set again but read back; one read back as anything else is set once more, as after board
 automation; with `--again-after` it is read once more after that many seconds and set once more when it moved). It
 stops at the first that fails; a failed report does not stop it. It never sets `board.statuses.ready` or
 `board.statuses.approved` and refuses them before any call. The skills set every status with it, and never with
 `gh project item-edit`. What the skill does with its exit code:
 - **0**: go on. A line with `; the report <step> to slot <s> failed: ` names a failed report: say it once in the
-  final message.
+  final message. One that ends with `; report: ...` made the report without the flag it names: go on.
 - **3**: **A breach** below, with `<reason>` its line without `gate: limit: `.
 - **1, 2, 4, 5 or 6**: its line starts with `Stopped: `; stop with it as the run's `Stopped:` line, with the clean-up
   and the `stopped` report (`slot.sh --report`) of the skill's other `Stopped:` lines. In `/fix all` 1 and 2 stop

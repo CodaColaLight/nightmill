@@ -3,14 +3,16 @@
 # report, the board status change and its read-back, in that order. The rules and the texts are in
 # docs/specs/iteration-113-one-command-per-step.md (decisions 1 to 5 and 11).
 #
-#   step.sh --issue <n> [--slot <s> [--skill <skill> --role <role> --step <step>]] [--status <status> [--keep <status> | --again-after <seconds>]]
+#   step.sh --issue <n> [--slot <s> [--skill <skill> --role <role> --step <step> [--criterion <list>] [--round <r>]]] [--status <status> [--keep <status> | --again-after <seconds>]]
 #   step.sh -h | --help        # print the usage line on standard output and exit 0, in any position
 #
 # Run it from inside any checkout of the project. In this order, each part only when its flags are given:
 #   1. with --status: the refusal of Ready and Approved (exit 6), before any call; a status that is not one of the
 #      five an agent sets (board.statuses.backlog, spec, specReview, inProgress, review) is exit 2;
 #   2. the gate: gate.sh --issue <n> [--slot <s>], its output captured;
-#   3. with --step: slot.sh --report <step> --slot <s> --skill <skill> --role <role>; a failed report does not stop it;
+#   3. with --step: slot.sh --report <step> --slot <s> --skill <skill> --role <role> --issue <n>, then --criterion and
+#      --round as given (iteration 143); a failed report does not stop it. slot.sh checks the two: one that is
+#      missing, bad or given twice is no usage error here, and slot.sh's "report: ..." lines end the line of exit 0;
 #   4. with --status: the status change and its read-back (gh project item-list, field-list, view, item-edit, every
 #      call through scripts/lib/gh.sh); a status already at <status> or at the --keep status is not set again; one read
 #      back as anything else is set once more (board automation); with --again-after <w> it is read once more after
@@ -21,13 +23,14 @@
 # read back, 6 Ready or Approved refused.
 # Portability: bash 3.2 and Git Bash; no associative arrays, no mapfile, no ${x,,}; awk without GNU extensions.
 set -uo pipefail
-usage_text="usage: step.sh --issue <n> [--slot <s> [--skill <skill> --role <role> --step <step>]] [--status <status> [--keep <status> | --again-after <seconds>]]"
+usage_text="usage: step.sh --issue <n> [--slot <s> [--skill <skill> --role <role> --step <step> [--criterion <list>] [--round <r>]]] [--status <status> [--keep <status> | --again-after <seconds>]]"
 for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
 
 usage() { echo "$usage_text" >&2; exit 2; }
 
 issue=""; slot=""; skill=""; role=""; step=""; status=""; keep=""; again=""
 has_status=""; has_keep=""
+event_args=() # --criterion and --round as given, each with its value or bare
 name_re='^[A-Za-z0-9][A-Za-z0-9-]{0,39}$'
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -50,6 +53,9 @@ while [ $# -gt 0 ]; do
           again=$v ;;
       esac
       shift ;;
+    --criterion|--round)
+      event_args+=("$1")
+      if [ $# -ge 2 ]; then case "$2" in --*) ;; *) event_args+=("$2"); shift ;; esac; fi ;;
     *) usage ;;
   esac
   shift
@@ -192,12 +198,15 @@ fi
 line="step: #$issue: gate go"
 
 # --- 3. the report ---
+notes="" # the "report: ..." lines of slot.sh, each after "; "
 if [ -n "$step" ]; then
   newtmp rerr || rerr=/dev/null
   rc=0
-  bash "$here/slot.sh" --report "$step" --slot "$slot" --skill "$skill" --role "$role" > /dev/null 2> "$rerr" || rc=$?
+  bash "$here/slot.sh" --report "$step" --slot "$slot" --skill "$skill" --role "$role" --issue "$issue" \
+    ${event_args[@]+"${event_args[@]}"} > /dev/null 2> "$rerr" || rc=$?
   if [ "$rc" = 0 ]; then
     line="$line; reported $step to slot $slot"
+    [ "$rerr" = /dev/null ] || notes=$(tr -d '\r' < "$rerr" | awk 'index($0, "report: ") == 1 { printf "; %s", $0 }')
   else
     why=""; [ "$rerr" = /dev/null ] || why=$(first_line "$rerr")
     line="$line; the report $step to slot $slot failed: ${why:-exit $rc}"
@@ -205,7 +214,7 @@ if [ -n "$step" ]; then
 fi
 
 if [ -z "$has_status" ]; then
-  echo "$line"
+  echo "$line$notes"
   exit 0
 fi
 
@@ -351,5 +360,5 @@ if [ -n "$again" ]; then
     part="$part, set again after $again s (the board had moved it to $moved)"
   fi
 fi
-echo "$line; $part"
+echo "$line; $part$notes"
 exit 0

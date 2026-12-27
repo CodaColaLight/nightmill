@@ -2633,13 +2633,13 @@ rtake 0 30 --take feat/st1 --slot 1
 [ "$(rline 1)" = "take${T}2026-11-07T08:00:30Z${T}1${T}feat/st1${T}take${T}${T}${T}${T}2026-11-07T08:00:00Z${T}2026-11-07T08:00:30Z${T}" ] || fail "record: the take line: $(rline 1)"
 
 # 2 every report appends one step line with its stamp; the marker keeps the seven keys of iteration 23
-rclock 35; rep --report slot-taken --slot 1 --skill next --role session
+rclock 35; rep --report slot-taken --slot 1 --skill next --role session --issue 41
 [ "$rc" = 0 ] && [ -z "$out$err" ] || fail "record: report 1: exit $rc: $out / $err"
-rclock 100; rep --report implement --slot 1 --skill next --role implementer
+rclock 100; rep --report implement --slot 1 --skill next --role implementer --issue 41
 [ "$rc" = 0 ] && [ -z "$out$err" ] || fail "record: report 2: exit $rc: $out / $err"
 [ "$(rlines)" = 3 ] || fail "record: two reports gave $(rlines) lines in all: $(cat "$RL")"
-[ "$(rline 2)" = "step${T}2026-11-07T08:00:35Z${T}1${T}feat/st1${T}slot-taken${T}next${T}session${T}${T}${T}${T}" ] || fail "record: the step line of the first report: $(rline 2)"
-[ "$(rline 3)" = "step${T}2026-11-07T08:01:40Z${T}1${T}feat/st1${T}implement${T}next${T}implementer${T}${T}${T}${T}" ] || fail "record: the step line of the second report: $(rline 3)"
+[ "$(rline 2)" = "step${T}2026-11-07T08:00:35Z${T}1${T}feat/st1${T}slot-taken${T}next${T}session${T}${T}${T}${T}41" ] || fail "record: the step line of the first report: $(rline 2)"
+[ "$(rline 3)" = "step${T}2026-11-07T08:01:40Z${T}1${T}feat/st1${T}implement${T}next${T}implementer${T}${T}${T}${T}41" ] || fail "record: the step line of the second report: $(rline 3)"
 [ "$(grep -o '"[a-z]*":' "$(marker 1)" | tr -d '\n')" = '"slot":"branch":"since":"skill":"role":"step":"reported":' ] || fail "record: marker keys: $(mtext 1)"
 [ "$(mget 1 step)/$(mget 1 skill)/$(mget 1 role)/$(mget 1 branch)" = "implement/next/implementer/feat/st1" ] || fail "record: the marker is read by key: $(mtext 1)"
 
@@ -2742,6 +2742,83 @@ bad=$(awk -F '\t' 'NF != 11 { print NR ": " $0 }' "$RL")
 if grep -q $'\r' "$RL"; then fail "record: the record has carriage returns"; fi
 # the record is no marker: the slot status does not see it
 [ "$(bash "$S" --status --porcelain)" = "$(printf '1\tfree\n2\tfree')" ] || fail "record: the status changed with a record: $(bash "$S" --status --porcelain)"
+
+echo "== a report records the criterion, the round and the issue (iteration 143)"
+# fields 8 (criterion), 9 (round) and 11 (issue) of the step line; a bad, missing or repeated flag never fails the report
+nu() { printf 'report: %s is not usable; recorded without it' "$1"; }
+tw() { printf 'report: %s is given twice; the first one counts' "$1"; }
+NL143=$'\n'
+plain_marker() { json_marker 1 feat/ev 2026-11-05T09:00:00 > "$(marker 1)"; }
+pair_marker() { json_marker 1 feat/ev 2026-11-05T09:00:00 203 story > "$(marker 1)"; }
+new_fields() { tail -n 1 "$RL" | awk -F '\t' '{ print $8 "|" $9 "|" $10 "|" $11 }'; }
+# evr <label> <fields 8|9|10|11> <standard error> <the further arguments of the report>...
+evr() {
+  local label=$1 want=$2 werr=$3 n0; shift 3
+  n0=$(rlines)
+  rep --report check --slot 1 --skill next --role implementer "$@"
+  [ "$rc" = 0 ] || fail "report $label: exit $rc: $err"
+  [ -z "$out" ] || fail "report $label: printed $out"
+  [ "$err" = "$werr" ] || fail "report $label: standard error is [$err], expected [$werr]"
+  [ "$(rlines)" = $((n0 + 1)) ] || fail "report $label: not one record line more"
+  [ "$(tail -n 1 "$RL" | awk -F '\t' '{ print NF }')" = 11 ] || fail "report $label: not eleven fields: $(tail -n 1 "$RL")"
+  [ "$(new_fields)" = "$want" ] || fail "report $label: fields 8 to 11 are [$(new_fields)], expected [$want]"
+}
+rclock 4000
+plain_marker
+evr "with all three flags" "2|1||77" "" --issue 77 --criterion 2 --round 1
+[ "$(grep -o '"[a-zA-Z]*":' "$(marker 1)" | tr -d '\n')" = '"slot":"branch":"since":"skill":"role":"step":"reported":' ] || fail "a report with the flags changed the marker's keys: $(mtext 1)"
+n0=$(rlines)
+rep --round 0 --criterion 1,2,3 --issue 5 --report check --slot 1 --skill next --role implementer
+[ "$rc" = 0 ] && [ -z "$out$err" ] && [ "$(rlines)" = $((n0 + 1)) ] && [ "$(new_fields)" = "1,2,3|0||5" ] || fail "report: the flags before --report: exit $rc: $err: $(tail -n 1 "$RL")"
+evr "without the flags, no issue in the marker" "|||" ""
+pair_marker
+evr "without --issue, the marker's issue" "|||203" ""
+evr "a criterion, the marker's issue" "2|||203" "" --criterion 2
+evr "with --issue over the marker's" "|||77" "" --issue 77
+[ "$(mget 1 issue)/$(mget 1 issueKind)" = 203/story ] || fail "a report's --issue was written to the marker: $(mtext 1)"
+[ "$(grep -o '"[a-zA-Z]*":' "$(marker 1)" | tr -d '\n')" = '"slot":"branch":"since":"issue":"issueKind":"skill":"role":"step":"reported":' ] || fail "report with flags: marker keys: $(mtext 1)"
+for v in check-1 check-12 99; do evr "round $v" "|$v||203" "" --round "$v"; done
+long40c=1000,1000,1000,1000,1000,1000,1000,100,1
+evr "a criterion list of 40 characters" "$long40c|||203" "" --criterion "$long40c"
+for v in "" 0 01 1,,2 ,1 "1," 12345 a "1 2" -1 1000,1000,1000,1000,1000,1000,1000,100,10; do
+  evr "criterion '$v'" "|||203" "$(nu --criterion)" --criterion "$v"
+done
+for v in "" 100 check- check-100 x -1 check1 1,2; do evr "round '$v'" "|||203" "$(nu --round)" --round "$v"; done
+for v in "" 0 01 x -1; do evr "issue '$v' is empty, not the marker's" "|||" "$(nu --issue)" --issue "$v"; done
+evr "--criterion as the last word" "|||203" "$(nu --criterion)" --criterion
+evr "--round as the last word" "|||203" "$(nu --round)" --round
+evr "--issue as the last word" "|||" "$(nu --issue)" --issue
+evr "--criterion before another flag" "|1||203" "$(nu --criterion)" --criterion --round 1
+evr "--round before another flag" "2|||203" "$(nu --round)" --round --criterion 2
+evr "--issue before another flag" "2|||" "$(nu --issue)" --issue --criterion 2
+evr "--criterion twice" "1|||203" "$(tw --criterion)" --criterion 1 --criterion 2
+evr "--round three times" "|1||203" "$(tw --round)" --round 1 --round 2 --round 3
+evr "--issue twice" "|||5" "$(tw --issue)" --issue 5 --issue 6
+evr "a first --round without a value counts" "|||203" "$(nu --round)$NL143$(tw --round)" --round --round 2
+evr "the order of the notes" "|||" "$(nu --issue)$NL143$(tw --issue)$NL143$(nu --criterion)$NL143$(tw --criterion)$NL143$(nu --round)$NL143$(tw --round)" \
+  --round x --criterion x --issue x --round 1 --criterion 1 --issue 1
+# a refused report prints only its refusal
+n0=$(rlines)
+rep --report check --slot 2 --skill next --role implementer --round x --criterion 1 --criterion 2
+[ "$rc" = 1 ] && [ "$err" = "slot 2 is not in use" ] && [ -z "$out" ] || fail "a refused report with a bad flag: exit $rc: [$err]"
+rep --report "bad name" --slot 1 --skill next --role implementer --criterion x
+[ "$rc" = 1 ] && [ "$err" = 'report: the step must be 1 to 40 letters, digits or -, got "bad name"' ] || fail "a refused step name with a bad criterion: exit $rc: [$err]"
+# --kind with a report, and --criterion or --round without one, are refused
+for args in "--report check --slot 1 --skill next --role implementer --criterion 1 --kind story" "--status --criterion 1" "--slot 1 --round 1"; do
+  # shellcheck disable=SC2086
+  rep $args
+  [ "$rc" = 1 ] && [[ "$err" == "usage: "* ]] || fail "refusal ($args): exit $rc: [$err]"
+done
+[ "$(rlines)" = "$n0" ] || fail "a refused report appended a record line: $(tail -n 1 "$RL")"
+# a record that cannot be written: the report still exits 0, also with a bad flag
+cp "$RL" "$tmp/ledger.saved"
+rm -f "$RL"; mkdir "$RL"
+rep --report check --slot 1 --skill next --role implementer --criterion 2 --round x
+[ "$rc" = 0 ] && [ -z "$out" ] || fail "a report with the flags and an unwritable record: exit $rc: $out / $err"
+grep -q '^slot: the record was not written (' <<<"$err" || fail "unwritable record with the flags: no record note: [$err]"
+grep -qxF "$(nu --round)" <<<"$err" || fail "unwritable record with the flags: no note about --round: [$err]"
+rmdir "$RL"; cp "$tmp/ledger.saved" "$RL"
+rm -f "$(marker 1)"
 unset NIGHTMILL_CLOCK_FILE
 claim_reset
 

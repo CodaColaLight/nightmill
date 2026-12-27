@@ -651,7 +651,9 @@ reports.
 A fix round after a dispute adds `--tail tail-dispute-answered` with the value `answers` (the tester's `Answers`
 lines), and the blocking findings of an earlier review that are still to fix are passed too (`--tail tail-findings`,
 "The code review"); the command writes the findings first. A fix round after an undone round adds
-`--tail tail-undone` with the value `undone-paths` (the paths undone, comma-separated).
+`--tail tail-undone` with the value `undone-paths` (the paths undone, comma-separated). With a slot, every fix round
+`<k>` of these, of "The code review" and of the extra review round also adds `--tail tail-round` with the value `round`
+(`<k>`), so the role reports its round; a check fix round never does.
 
 ## The checkpoints
 
@@ -676,8 +678,8 @@ lines. A group of 2 to 6 criteria is a group launch (**A group launch** below). 
 dispute (rule 5) the criteria of the group whose last checkpoint is not met, or that have none, are launched again as
 one group, in order (one left: a single launch). The clean stop is not checked between a launch and its relaunches.
 
-**The launch.** Every launch is a fresh agent ("The implementer", steps 1 and 2; report `implement` before it, and rule
-2 of "The tester's files" records `<round base>`) with the prompt call of "The implementer", word for word, plus
+**The launch.** Every launch is a fresh agent ("The implementer", steps 1 and 2; report `implement` before it, with
+`--criterion <k>`, for a group its numbers joined with `,`, and in a relaunch also `--round <k>` of its fix round; and rule 2 of "The tester's files" records `<round base>`) with the prompt call of "The implementer", word for word, plus
 `--tail tail-criterion` and the values `k`, `iteration` (N), `text` (the `<text>` of "The message"), `tests` (the
 tester's `Criteria` line for it, or `unknown` when the tester's lines are not known, a resumed run) and `done` (the
 numbers already committed as met, comma-separated, or `none`); the command writes that tail after the undo or dispute
@@ -794,9 +796,9 @@ After a launch returns, in this order:
    pull request's CI.
 5. **Then** a dispute exchange (rule 5 of "The tester's files"), or the next launch. A dispute is exchanged after the
    launch's checkpoint was pushed and counts as a fix round; the same criterion (of a group, its criteria as **The groups** says) is then launched again with
-   `--tail tail-dispute-answered`, so one criterion can have a not-met checkpoint followed by a met one. An undone
+   `--tail tail-dispute-answered` and, with a slot, `--tail tail-round`, so one criterion can have a not-met checkpoint followed by a met one. An undone
    launch counts as a fix round as today; while a round is left the same criterion (of a group, the same group) is launched again with
-   `--tail tail-undone`. Fix rounds of the code review and of the checks are not
+   `--tail tail-undone` and, with a slot, `--tail tail-round`. Fix rounds of the code review and of the checks are not
    checkpoints: their commits name the story and are pushed where they are today (step 5, step 9, the extra round).
 
 **The result blocks.** No line is added to the implementer's block: per launch, `Criteria:` holds the line of each

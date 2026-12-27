@@ -34,6 +34,12 @@ lacks_in_dirs() { # lacks_in_dirs <root> <string> <dir>...
   done
 }
 
+row() { # row <root> <file> <step> <string>: the table row of the step holds the string
+  local l
+  l=$(grep -F "| $3 |" "$1/$2" 2> /dev/null)
+  case "$l" in *"$4"*) ;; *) bad "$2: the table row of $3 lacks: $4" ;; esac
+}
+
 checks() {
   local r=$1 s
   errs=0
@@ -60,9 +66,24 @@ checks() {
     has "$r" "$f" '--step <step>'
     has "$r" "$f" 'slot.sh" --report <step>'
   done
+  # (3b) iteration 143: the criterion and the round in the calls, and the tail that carries the round to a fix round
+  has "$r" skills/shared/reporting.md '--criterion '
+  has "$r" skills/shared/reporting.md '--round '
+  has "$r" skills/shared/reporting.md '--round check-<k>'
+  for f in skills/shared/testers-files.md skills/shared/code-review.md skills/shared/extra-round.md; do
+    has "$r" "$f" '--tail tail-round'
+  done
+  has "$r" skills/spec/SKILL.md 'scripts/slot.sh" --report <step> --slot <n> --skill spec --role <role> --issue <n>'
+  has "$r" skills/spec/SKILL.md 'scripts/step.sh" --issue <n> --slot <n> --skill spec --role <role> --step <step> [--round <r>]'
+  row "$r" skills/spec/SKILL.md '`fix-round-<k>`' '--round <k>'
+  row "$r" skills/spec/SKILL.md '`check-fix-<k>`' '--round check-<k>'
+  row "$r" skills/spec/SKILL.md '`check-review-<k>`' '--round check-<k>'
+  row "$r" skills/spec/SKILL.md '`spec-review`' '--round'
+  has "$r" skills/spec/extra-round.md '--round <k>'
+  lacks_in_dirs "$r" '--criterion' skills/spec
   # (4) the workflow skill: the paragraph, its exit codes, the gate points, and "the seven points" in the three skills
   has "$r" skills/workflow/parallel.md '**The step call**'
-  has "$r" skills/workflow/parallel.md 'scripts/step.sh" --issue <n> [--slot <s> [--skill <skill> --role <role> --step <step>]] [--status "<status>" [--keep "<status>" | --again-after <seconds>]]'
+  has "$r" skills/workflow/parallel.md 'scripts/step.sh" --issue <n> [--slot <s> [--skill <skill> --role <role> --step <step> [--criterion <list>] [--round <r>]]] [--status "<status>" [--keep "<status>" | --again-after <seconds>]]'
   has "$r" skills/workflow/parallel.md '- **0**: go on.'
   has "$r" skills/workflow/parallel.md '- **3**: **A breach** below'
   has "$r" skills/workflow/parallel.md '- **1, 2, 4, 5 or 6**: its line starts with `Stopped: `'
@@ -100,6 +121,9 @@ echo "== break cases"
 broke item-edit-back "skills/fix/SKILL.md: still names: gh project item-edit" skills/fix/SKILL.md "append:Then run gh project item-edit --id <item id> to set the status."
 broke again-after-gone "skills/next/parts.md: missing: --status \"<board.statuses.inProgress>\" --again-after 60" skills/next/parts.md 's/ --again-after 60//g'
 broke step-call-gone "skills/shared/reporting.md: missing: scripts/step.sh\" --issue <n> --slot <n>" skills/shared/reporting.md 's#scripts/step\.sh#scripts/stepx.sh#g'
+broke report-without-issue 'skills/spec/SKILL.md: missing: scripts/slot.sh" --report <step> --slot <n> --skill spec --role <role> --issue <n>' skills/spec/SKILL.md 's/(--report <step> --slot <n> --skill spec --role <role>) --issue <n>/\1/g'
+broke step-call-without-round 'skills/spec/SKILL.md: missing: scripts/step.sh" --issue <n> --slot <n> --skill spec --role <role> --step <step> [--round <r>]' skills/spec/SKILL.md 's/ \[--round <r>\]//g'
+broke spec-with-criterion "skills/spec/SKILL.md: still names: --criterion" skills/spec/SKILL.md "append:Report with --criterion 1."
 
 if [ "$real" = 0 ]; then
   echo "test-step-calls: ok"

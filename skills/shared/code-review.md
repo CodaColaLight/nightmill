@@ -91,7 +91,7 @@ findings format, the rounds and the pairing rule are in **Findings and fix round
      fix (a fresh <producer>, as in "The <producer>", with its prompt call plus `--tail tail-findings-answered`, the
      value `answers` the tester's `Answers` lines, when the tester was launched in this round, and
      `--tail tail-findings`, the value `findings` the code findings' lines as the reviewer wrote them, when there are
-     any), read its `Result:` block as in "The <producer>", step 3 (the tester's files first, then a
+     any, and, only with a slot, `--tail tail-round`, the value `round` `<k>`), read its `Result:` block as in "The <producer>", step 3 (the tester's files first, then a
      dispute) (`failed` stops the run as there), and review again from step 2 (the pairing is checked once, not
      again).
    - **Otherwise** (every test finding was answered `stands:` or stays open, the tester added no file, and there is no

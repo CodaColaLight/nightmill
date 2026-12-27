@@ -430,28 +430,32 @@ With slots, the slot records what its agent is doing, so `/status`, the dashboar
 `running` or `stalled`. A report is one call, with n the slot number the take printed (`Slot n is yours`). A report
 just before a launch of a role, of the manual check and of the pull request is the step call
 (**The step call** in **Parallel work**), made right after the room check where one is made:
-`bash "${CLAUDE_PLUGIN_ROOT}/scripts/step.sh" --issue <n> --slot <n> --skill spec --role <role> --step <step>`; every
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/step.sh" --issue <n> --slot <n> --skill spec --role <role> --step <step> [--round <r>]`; every
 other report is one call of `slot.sh --report`:
-`bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --report <step> --slot <n> --skill spec --role <role>`. The report `watch-checks`
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --report <step> --slot <n> --skill spec --role <role> --issue <n>`
+(`--slot <n>` the slot, `--issue <n>` the story, in every report). The report `watch-checks`
 is neither: the watch call makes it itself (**The watch call** in **CI and merging**), so the session makes no report
 before a watch call. The session makes every other report; the writer's prompt has no report paragraph. A report that fails never stops the run: go on, and
-name a failed report once in the final message (a step call names it in its line). A report is not a board status. Without slots nothing is reported.
+name a failed report once in the final message (a step call names it in its line; one that ends with `; report: ...` was
+made, without the flag it names). A report is not a board status. Without slots nothing is reported.
 Nothing is reported to a freed slot: its number may already belong to another run.
 
-| When | Role | Step |
-|---|---|---|
-| right after the take | `session` | `slot-taken` |
-| when a resumed run has its slot | `session` | `resumed` |
-| just before the writer's launch | `specWriter` | `write-spec` |
-| just before each launch of the spec reviewer | `specReviewer` | `spec-review` |
-| just before the writer's launch for fix round k ("The spec review" step 4; in the extra round k is `review.maxFixRounds + 1`) | `specWriter` | `fix-round-<k>` |
-| the commit, the push and the pull request (step 4) | `session` | `pull-request` |
-| before each watch call (step 5) (made by the watch call) | `session` | `watch-checks` |
-| just before the writer's launch of check fix round k | `specWriter` | `check-fix-<k>` |
-| just before the reviewer's launch of check fix round k | `specReviewer` | `check-review-<k>` |
-| after a hand-over | `session` | `handed-over` |
-| at step 6, before the slot is freed | `session` | `done` |
-| on any other `Stopped:` line after the take, before the clean-up | `session` | `stopped` |
+The last column is the flag the report also gets; `-` is none.
+
+| When | Role | Step | Round |
+|---|---|---|---|
+| right after the take | `session` | `slot-taken` | - |
+| when a resumed run has its slot | `session` | `resumed` | - |
+| just before the writer's launch | `specWriter` | `write-spec` | - |
+| just before each launch of the spec reviewer | `specReviewer` | `spec-review` | `--round` with the number of fix rounds used before it, `0` when none |
+| just before the writer's launch for fix round k ("The spec review" step 4; in the extra round k is `review.maxFixRounds + 1`) | `specWriter` | `fix-round-<k>` | `--round <k>` |
+| the commit, the push and the pull request (step 4) | `session` | `pull-request` | - |
+| before each watch call (step 5) (made by the watch call) | `session` | `watch-checks` | - |
+| just before the writer's launch of check fix round k | `specWriter` | `check-fix-<k>` | `--round check-<k>` |
+| just before the reviewer's launch of check fix round k | `specReviewer` | `check-review-<k>` | `--round check-<k>` |
+| after a hand-over | `session` | `handed-over` | - |
+| at step 6, before the slot is freed | `session` | `done` | - |
+| on any other `Stopped:` line after the take, before the clean-up | `session` | `stopped` | - |
 
 A writer that runs longer than `worktrees.stalledAfterMinutes` shows `stalled` until its next report.
 
