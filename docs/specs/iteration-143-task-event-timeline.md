@@ -27,13 +27,23 @@ stays:
 - iteration 54 decision 11, and iteration 107 decision 8 with its Not done, what the page of `--html` holds (decision 8).
 
 Manual check: applies, because files under `skills/` change. In a real project, with
-`claude --plugin-dir <this checkout>`, run `/next` on a small story with two criteria. Then:
+`claude --plugin-dir <this checkout>` and with slots, run `/next` on a small story with two criteria (steps 1 to 3),
+`/spec` on a Ready story (step 4) and `/fix` on a bug that does not take the fast lane (step 5). Then:
 
 1. `ledger.tsv` has `implement` and `tests` lines with the criterion in field 8, a `code-review` line with `0` in
    field 9 (when no fix round came before it), and the issue in field 11 of every new `step` line.
 2. `bash scripts/history.sh --html <dir>` writes a page whose timeline shows that story's events in order.
 3. `history.sh --from <t> --to <t>` and the same call with `--html <dir>`, around that story: the time per status, and
    the story's rounds and cost, are the same in the text and on the page.
+4. `/spec`: every new `step` line of the run has the story's issue in field 11, the direct reports `slot-taken` and
+   `done` included, and an empty field 8. The first `spec-review` line has `0` in field 9; `write-spec`, `slot-taken`,
+   `pull-request` and `done` have it empty. If the run has a fix round, `fix-round-1` and the `spec-review` after it
+   have `1`.
+5. `/fix`, **with a fix round**: every new `step` line has the bug's issue in field 11 and an empty field 8. Before the
+   round, `write-tests`, `fix` and the fixer's own lines (`test`, `code`, `check`, `commit`) have field 9 empty and
+   a `code-review` has `0`. In round 1, `fix-round-1`, the fixer's own lines after it and the next `code-review` have `1`.
+   A run in which no fixer was launched for a fix round does not pass this step: repeat it with another bug until one
+   was.
 
 ## Facts this rests on
 
@@ -321,6 +331,19 @@ Cases in existing tests only; no new test step, because the check is over its ti
   dispute, criterion, round, with both added lines; the same for a group with `tail-undone` and `tail-criteria`.
 - `tests/test-step-calls.sh`, `tests/test-shared-steps.sh`: the new usage line and the shared text, with the relaunch's step
   calls passing both flags, and `tail-round` named as added only when there is a slot.
+- `tests/test-step-calls.sh`, the calls of `/spec` (criterion 1), each pinned by fragment:
+  - `skills/spec/SKILL.md`, the direct report:
+    `scripts/slot.sh" --report <step> --slot <n> --skill spec --role <role> --issue <n>`;
+  - `skills/spec/SKILL.md`, the step call:
+    `scripts/step.sh" --issue <n> --slot <n> --skill spec --role <role> --step <step> [--round <r>]`;
+  - the table of "Reporting the steps" there names the round of each step that has one: `--round <k>` for
+    `fix-round-<k>`, `--round check-<k>` for `check-fix-<k>` and `check-review-<k>`, and for `spec-review` `--round` with
+    the number of fix rounds used before it, `0` when none;
+  - `skills/spec/extra-round.md` gives `--round <k>` for its `fix-round-<k>` and its `spec-review`;
+  - no file of `skills/spec/` names `--criterion`.
+
+  Three break cases must fail: the direct report without `--issue <n>`, the step call without `[--round <r>]`, and
+  `--criterion` added to `skills/spec/SKILL.md`.
 - `bash tests/check.sh` is green. `gh workflow run ci.yml --ref <branch>` is run once before merging, for bash 3.2 and
   Git Bash.
 
