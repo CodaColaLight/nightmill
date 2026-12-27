@@ -1,0 +1,30 @@
+{
+  "fields": ["Title", "Status", "Priority", "Area", "Labels"],
+  "items": [
+    { "id": "PVTI_01", "type": "ISSUE", "number": 1, "title": "[Story] All fields", "status": "In progress", "priority": "High", "area": "core", "labels": ["story", "area:core"] },
+    { "id": "PVTI_02", "type": "ISSUE", "number": 2, "title": "Nothing else", "status": "Backlog" },
+    { "id": "PVTI_DR", "type": "DRAFT_ISSUE", "title": "An idea", "status": "Backlog" },
+    { "id": "PVTI_AR", "type": "ISSUE", "number": 9, "title": "Archived", "status": "Done", "archived": true },
+    { "id": "PVTI_03", "type": "ISSUE", "number": 3, "title": "Linked by its title", "status": "Review" },
+    { "id": "PVTI_04", "type": "ISSUE", "number": 4, "title": "Spec under review", "status": "Spec review" },
+    { "id": "PVTI_05", "type": "ISSUE", "number": 5, "title": "Spec merged, code open", "status": "In progress" },
+    { "id": "PVTI_06", "type": "ISSUE", "number": 6, "title": "Spec merged only", "status": "In progress" },
+    { "id": "PVTI_07", "type": "ISSUE", "number": 7, "title": "Two merged, one closed", "status": "Review" },
+    { "id": "PVTI_08", "type": "ISSUE", "number": 8, "title": "Closed only", "status": "Done" },
+    { "id": "PVTI_PR", "type": "PULL_REQUEST", "number": 101, "title": "A pull request on the board", "status": "Review" }
+  ],
+  "prs": [
+    { "number": 101, "title": "All fields", "state": "OPEN", "head": "feat/one", "closes": [1], "at": "2027-01-01T01:00:00Z" },
+    { "number": 102, "title": "An earlier part (#1)", "state": "MERGED", "head": "feat/one-a", "at": "2027-01-01T02:00:00Z" },
+    { "number": 103, "title": "Iteration 1: thing (#3)", "state": "MERGED", "head": "feat/three", "at": "2027-01-01T03:00:00Z" },
+    { "number": 104, "title": "Spec four (#4)", "state": "OPEN", "head": "spec/four", "at": "2027-01-01T04:00:00Z" },
+    { "number": 105, "title": "Four", "state": "OPEN", "head": "feat/four", "closes": [4], "at": "2027-01-01T05:00:00Z" },
+    { "number": 106, "title": "Spec five (#5)", "state": "MERGED", "head": "spec/five", "at": "2027-01-01T06:00:00Z" },
+    { "number": 107, "title": "Five", "state": "OPEN", "draft": true, "head": "feat/five", "closes": [5], "at": "2027-01-01T07:00:00Z" },
+    { "number": 108, "title": "Spec six (#6)", "state": "MERGED", "head": "spec/six", "at": "2027-01-01T08:00:00Z" },
+    { "number": 109, "title": "Seven, first (#7)", "state": "MERGED", "head": "feat/seven-a", "at": "2027-01-01T09:00:00Z" },
+    { "number": 110, "title": "Seven, second", "state": "MERGED", "head": "feat/seven-b", "closes": [7], "at": "2027-01-01T10:00:00Z" },
+    { "number": 111, "title": "Seven, dropped (#7)", "state": "CLOSED", "head": "feat/seven-c", "at": "2027-01-01T11:00:00Z" },
+    { "number": 112, "title": "Eight", "state": "CLOSED", "head": "feat/eight", "closes": [8], "at": "2027-01-01T12:00:00Z" }
+  ]
+}

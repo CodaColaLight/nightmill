@@ -2134,6 +2134,18 @@ for bo_f in story.yml bug.yml; do
   if grep -qF -- 'Both shells —' "$bo_p" 2>/dev/null; then echo "FAIL: $bo_p still carries the Both shells invariant"; fail=1; fi
 done
 
+echo "== the companion's defaults agree (iteration 140, #520)"
+# Iteration 140 (#520): companion.database and companion.syncSeconds have the same default in the schema and the example.
+lint_load schema/nightmill.schema.json
+cd_db=$(json_get properties.companion.properties.database.default)
+cd_sec=$(json_get properties.companion.properties.syncSeconds.default)
+[ "$cd_db" = .git/nightmill/state.db ] || { echo "FAIL: schema: companion.database default is '$cd_db', not .git/nightmill/state.db"; fail=1; }
+[ "$cd_sec" = 300 ] || { echo "FAIL: schema: companion.syncSeconds default is '$cd_sec', not 300"; fail=1; }
+lint_load templates/nightmill.example.json
+[ "$(json_get companion.database)" = "$cd_db" ] || { echo "FAIL: templates/nightmill.example.json: companion.database is not the schema default"; fail=1; }
+[ "$(json_get companion.syncSeconds)" = "$cd_sec" ] || { echo "FAIL: templates/nightmill.example.json: companion.syncSeconds is not the schema default"; fail=1; }
+lint_load schema/nightmill.schema.json
+
 echo "== no PowerShell script is left, and none is named (#365)"
 # Iteration 68 (#365, decision record 0004 step 4): only tests/check.ps1 and the two image tools are PowerShell files, and
 # no text outside docs/ and CHANGELOG.md names another one (tests/test-no-powershell.sh, rules 1 and 2 and their cases).

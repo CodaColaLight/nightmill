@@ -288,6 +288,14 @@
         "file": { "type": "string", "default": ".git/nightmill/notes.md", "description": "The path of the notes file, relative to the main checkout, so all slots share one file. The file is optional and never committed: the path is under .git/nightmill, in the checkout and ignored by git, or in an existing folder outside the checkout; an absolute path, a symbolic link and any other path in the checkout or the git folder are refused. An empty string switches the notes off. Read from the base branch only." }
       }
     },
+    "companion": {
+      "type": "object",
+      "description": "The optional companion (the folder companion/, iteration 140): a local copy of the board's items, the slots' record and the slot markers in one SQLite file. It is started by hand and needs Python 3.9 or later; no script needs it. Read from the base branch only.",
+      "properties": {
+        "database": { "type": "string", "default": ".git/nightmill/state.db", "description": "The path of the database, relative to the main checkout, so all slots share one file. The first companion sync creates it; while it exists, scripts/drive.sh runs one sync after every step. The path is under .git/nightmill, in the checkout and ignored by git, or in an existing folder outside the checkout; an absolute path, a symbolic link and any other path in the checkout or the git folder are refused. Its lock files (.sync-lock, .watch-lock) are written beside it. An empty string is the default. Read by companion/ and scripts/drive.sh from the base branch only." },
+        "syncSeconds": { "type": "integer", "minimum": 60, "maximum": 3600, "default": 300, "description": "The seconds between two syncs of companion sync --watch, counted from the end of the last one (60 to 3600). Read by companion/ at its start, from the base branch only; another value stops the companion with exit 2." }
+      }
+    },
     "unattended": {
       "type": "object",
       "description": "The unattended driver (scripts/drive.*, iteration 52). Read by scripts/drive.* only; unattended.session is also shown by scripts/models.*.",

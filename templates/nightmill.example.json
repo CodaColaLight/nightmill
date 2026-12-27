@@ -95,6 +95,7 @@
     ]
   },
   "notes": { "file": ".git/nightmill/notes.md" },
+  "companion": { "database": ".git/nightmill/state.db", "syncSeconds": 300 },
   "unattended": { "maxMinutes": 240, "maxRunsWithoutProgress": 3, "session": { "model": "", "effort": "" } },
   "retro": { "afterStories": 10, "ciMinutes": 15 },
   "limits": {
