@@ -317,4 +317,58 @@ processes_at=$(grep -n -m1 '^Processes: ' "$COMMENT" | cut -d: -f1)
 [ "$crashed_at" -lt "$processes_at" ] || fail "crashed driver: the line is not before the Processes: line"
 audit "crashed driver"
 
+# ---------- iteration 141 (#521): an issue that waits for another one ----------
+
+# held_case: a new case with an empty board; #90, at Review, is what the others wait for (its card is its board status)
+held_case() {
+  new_case "$CFG"; : > "$BOARD"
+  export DEPS_FIX="$c/deps.tsv"
+  printf '90\tOPEN\t-\tboard\t-\t-\n' > "$DEPS_FIX"
+  row 90 Review story "[Story] The base"
+}
+waits() { printf '%s\tOPEN\t-\tboard\tDepends on: #90\t-\n' "$1" >> "$DEPS_FIX"; }
+said_once() { [ "$(grep -cxF -- "drive: not started: $1" "$c/out.txt")" = 1 ] || fail "$2: 'drive: not started: $1' is not printed once: $(head -30 "$c/out.txt")"; }
+
+echo "== held: a waiting story is not run, the free one is; with the dependency Done it runs in the next round"
+held_case; row 21 Approved story "[Story] Add export" High; waits 21; row 22 Approved story "[Story] Add import" Low
+script "status:22:Done pr:122:MERGED:22 status:90:Done" "status:21:Done pr:121:MERGED:21"; drive
+want_code 0 "held, later"
+[ "$(sed -n 1p "$CLAUDE_LOG")" = "-p /nightmill:next 22 $FLAGS" ] || fail "held, later: first call: $(sed -n 1p "$CLAUDE_LOG")"
+[ "$(sed -n 2p "$CLAUDE_LOG")" = "-p /nightmill:next 21 $FLAGS" ] || fail "held, later: second call: $(sed -n 2p "$CLAUDE_LOG")"
+[ "$(calls)" = 2 ] || fail "held, later: $(calls) claude calls, 2 expected"
+said_once '#21 waits for #90 (Review)' "held, later"
+hasnt "$COMMENT" "Waiting for other issues:" "held, later"
+audit "held, later"
+
+echo "== held: with only waiting items the run ends and says so"
+held_case; row 11 Ready bug "[Bug] Crash on start"; waits 11; row 21 Approved story "[Story] Add export" High; waits 21
+drive
+want_code 0 "only waiting"; [ "$(calls)" = 0 ] || fail "only waiting: claude was called"
+why='nothing can start: every Ready bug and Approved story left waits for other issues'
+line "$c/out.txt" "drive: ended: $why" "only waiting"
+has "$COMMENT" "Ended: $why." "only waiting"
+line "$COMMENT" "Waiting for other issues: #11 waits for #90 (Review); #21 waits for #90 (Review)." "only waiting"
+not_run_at=$(grep -n -m1 '^Not run by the driver: ' "$COMMENT" | cut -d: -f1)
+waiting_at=$(grep -n -m1 '^Waiting for other issues: ' "$COMMENT" | cut -d: -f1)
+[ "$not_run_at" -lt "$waiting_at" ] || fail "only waiting: the line is not after 'Not run by the driver'"
+said_once '#11 waits for #90 (Review)' "only waiting"
+said_once '#21 waits for #90 (Review)' "only waiting"
+audit "only waiting"
+
+echo "== held: tried and waiting items; the line of a waiting one is printed once per run"
+held_case; row 21 Approved story "[Story] Add export" High; row 22 Approved story "[Story] Add import" Low; waits 22
+script "cost:0.10"; drive
+want_code 0 "tried and waiting"; [ "$(calls)" = 1 ] || fail "tried and waiting: $(calls) claude calls, 1 expected"
+why='nothing new to pick: every Ready bug and Approved story left was tried in this run or waits for other issues'
+line "$c/out.txt" "drive: ended: $why" "tried and waiting"
+said_once '#22 waits for #90 (Review)' "tried and waiting"
+line "$COMMENT" "Waiting for other issues: #22 waits for #90 (Review)." "tried and waiting"
+audit "tried and waiting"
+
+echo "== held: the dependencies cannot be read, the run stops"
+held_case; row 21 Approved story "[Story] Add export" High; export DEPS_MODE=fail; drive
+want_code 1 "dependencies not read"; [ "$(calls)" = 0 ] || fail "dependencies not read: claude was called"
+has "$c/err.txt" "drive: cannot start: the dependencies could not be read: fake gh: boom" "dependencies not read"
+audit "dependencies not read"
+
 echo "smoke-drive-stuck.sh: ok"

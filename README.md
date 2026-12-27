@@ -50,7 +50,7 @@ Depends on: #12, #14
 
 The line starts with `Depends on: ` in exactly this spelling, and a body may have several. A sentence such as
 `Depends on #12.`, a list item, a line in a code block and a comment are not read. GitHub's own "blocked by" relation
-counts too, for issues of the same repository. `/spec`, `/next` and `/fix` do not start the issue before
+counts too, for issues of the same repository. `/spec`, `/next`, `/fix` and the driver do not start the issue before
 every one of those is done: at Done on the board, or closed as completed when it has no card there or an archived one.
 Until then a pick leaves it out and says `Not started: #20 waits for #12 (In progress).`, and an issue named by number is
 refused with the same line. An issue that does not exist and a circle of dependencies hold it too; correct the line or
@@ -1277,8 +1277,11 @@ main checkout on its branch and the driver ends before the next step. What it do
 3. Otherwise it takes the Approved story with the highest priority, checks the pause of its epic and its cost
    (`gate --issue <N>`) and runs `/nightmill:next <N>` the same way. When two or more Approved stories share the
    highest priority it does not choose: the run ends and the maintainer sets one higher.
-4. Each item is tried at most once per run. The run ends when no Ready bug and no Approved story is left (or every one
-   left was tried), when the time limit is reached, the kill switch is set, a step's `claude` fails, Claude Code refuses the
+   A bug or story that waits for another issue ([Dependencies between issues](#dependencies-between-issues)) is not taken;
+   the driver prints `drive: not started: #<n> waits for #<a> (<status>)` once per run.
+4. Each item is tried at most once per run; one that waits does not count as tried, so a later round takes it once its
+   dependencies are Done. The run ends when no Ready bug and no Approved story is left (or every one left was tried or
+   waits for other issues; it does not stay to wait for a merge), when the time limit is reached, the kill switch is set, a step's `claude` fails, Claude Code refuses the
    session's model (`unattended.session.model`; the run ends after that step and nothing is started on another model),
    `unattended.maxRunsWithoutProgress` runs in a row made no commit and changed no board status, or no slot or no room is
    there.
@@ -1393,7 +1396,8 @@ The summary holds the start, the end and why the run ended; a table of every ite
 before and after, its outcome (merged, pull request open, blocked with the reason, not started) and its pull request;
 one count line; one line per step with its exit code, duration, cost and turns, and the total cost; how many of the
 steps crashed and which (`Crashed runs:`, a step whose `claude` exited non-zero or gave no result; one that a turn or
-budget limit or a signal ended did not crash); the Ready stories the driver did not run; a driver run before this one that died without a summary (`Crashed driver runs:`, from the lock it
+budget limit or a signal ended did not crash); the Ready stories the driver did not run; the bugs and stories that wait for other issues, when there are any
+(`Waiting for other issues:`); a driver run before this one that died without a summary (`Crashed driver runs:`, from the lock it
 left); what the start reconciled (`Leftovers at the start:`, the slots freed, the items labelled `blocked` and what could
 not be checked), these two also in the summary of a run that could not start; whether any process was left behind; and each step's final message, folded. The comment names
 no local path. The cost is `total_cost_usd` as Claude Code reports it in each step's JSON result; with a subscription
@@ -1401,7 +1405,7 @@ login it is what the same use would cost through the API, not a bill.
 After the cost lines the summary carries the history of the run, the text of `scripts/history.sh --run <its start>`
 ([How the work went](#how-the-work-went)), so the night report and the command show the same numbers; the two notes
 that would name a local path or another program's message are shortened, and `history.txt` in the run files keeps them.
-After the line of the Ready stories not run, one `Retrospective:` line gives the line of `scripts/retro.sh` (due and
+After the line of the Ready stories not run and the one of the waiting issues, one `Retrospective:` line gives the line of `scripts/retro.sh` (due and
 why, not due, off, or not checked and why); the driver never runs a retrospective, and nothing prompts.
 
 ### The workflow template

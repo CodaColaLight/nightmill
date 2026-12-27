@@ -154,8 +154,11 @@ written below.
   `$ARGUMENTS`, and `--no-gate` exactly when the budget line above ends with `: OVER BUDGET`. Named by number it
   also takes In progress and Review, only to finish the story's own work (see "Resuming a story" below); its
   refusals (Backlog, Ready, Spec, Spec review, an epic, a bug) and, with nothing Approved, the Ready stories with
-  `Nothing is Approved. Run /spec N to write a spec.` or `Nothing is Approved or Ready.` are its lines: print them,
-  change nothing and stop; `/next` never starts a spec itself. Its picking line
+  `Nothing is Approved. Run /spec N to write a spec.`, `Nothing is Approved or Ready.` or
+  `No <status> story can start: ...` are its lines: print them,
+  change nothing and stop; `/next` never starts a spec itself. A story it leaves out because it waits for another
+  issue is named on standard error, `Not started: #<n> waits for ...` (**Dependencies** in **Picking an issue**): print
+  that line too. Its picking line
   `Picking #N "<title>": <status>, <priority>, <reason>` comes before the first change.
   A named issue that is closed or at Done exits 8: the check for an issue **closed too early** ("A story in several
   pull requests" below) decides; a closed issue with a merged part pull request and no merged last part stops there,

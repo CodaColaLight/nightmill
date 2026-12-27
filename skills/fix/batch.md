@@ -79,7 +79,9 @@ differences (step 7 does not run: `/fix all` watches no pull request):
 - **Order, the run limit and new Ready bugs.** Waiting holds all `labels.bug` items with status Ready, by
   `board.priorities` (highest first; no priority ranks last), then by issue number, lowest first; no ties to ask about:
   the lines of `bash "${CLAUDE_PLUGIN_ROOT}/scripts/pick.sh" --skill fix --all` (`#<n> "<title>": <status>, <priority>`,
-  in that order; exit 5 `No bug is Ready.`), run at the start. Before each start, and once more when waiting is empty,
+  in that order; exit 5 `No bug is Ready.` or `No <status> bug can start: ...`), run at the start. A bug that waits for
+  another issue (**Dependencies** in **Picking an issue**) is not among them: the call names it on standard error,
+  `Not started: #<n> waits for ...`, and each later call may bring it in. Before each start, and once more when waiting is empty,
   run it again: every `labels.bug` issue at Ready that this run has not seen yet joins waiting in its place in the order. Each issue is
   processed at most once per run: a bug skipped as `needs a story` stays Ready and is not taken again. The run limit is
   `parallel.fixAllMaxBugs`, read from the configuration once at the start of the run: the most bugs one run starts; 0,
@@ -89,7 +91,8 @@ differences (step 7 does not run: `/fix all` watches no pull request):
   A limit that cannot be read is never taken as no limit. A bug counts when its take succeeds (or, without slots, when
   its step 3 begins); a bug skipped as `needs a story` before a take does not count. With the limit reached no new
   start happens: bugs in flight finish, and every bug still waiting (also one that became Ready later) is listed as not
-  started with `run limit of <k> reached`.
+  started with `run limit of <k> reached`. The bugs the last call named as waiting for other issues are listed as
+  `not started` too, with that text after `#<n> ` as the reason.
 - **One take at a time.** The session runs one take at a time: a take (`slot.sh --take`) only as a
   foreground shell call, never in the background and never in the same message as another take or an abandon, and the
   next slot command only after the previous one has exited. So two starts of this run never get the same slot.
@@ -181,7 +184,7 @@ differences (step 7 does not run: `/fix all` watches no pull request):
   | #<n> <title> | skipped | - | - | claim failed: <the stop line without "Stopped: "> | - |
   | #<n> <title> | stopped | - | <s> held | stopped at <step> | - |
   | #<n> <title> | stopped | #<pr>, draft, auto-merge off: rebase conflict | <s> held | rebase conflict in <files> | <...> |
-  | #<n> <title> | not started | - | - | run limit of <k> reached / the run stopped / no slot frees in this run: <...> | - |
+  | #<n> <title> | not started | - | - | run limit of <k> reached / the run stopped / no slot frees in this run: <...> / waits for #<a> (<status>) | - |
 
   <a> with a pull request, <b> skipped, <c> stopped, <d> not started; local branches kept by freed slots: <branches | none>.
   ```

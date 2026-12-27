@@ -20,8 +20,10 @@
 # stuck), gh issue edit <n> --add-label blocked (a breached limit, a stuck item), git rev-parse /
 # fetch origin / symbolic-ref / status / for-each-ref / rev-list (the last two: did a run make a commit), slot.sh --reap, slot.sh --status --porcelain, room.sh, gate.sh (the pause
 # flag and the limits, before every step; its gh api graphql query), history.sh --run <its start> (for the summary,
-# docs/specs/iteration-54-history-metrics.md decision 9; its gh api graphql query), pick.sh (--from, no gh call: the pick of
-# each round from the board just read, docs/specs/iteration-114-one-command-pick.md decision 9), retro.sh (the Retrospective line of
+# docs/specs/iteration-54-history-metrics.md decision 9; its gh api graphql query), pick.sh (--from: the pick of
+# each round from the board just read, docs/specs/iteration-114-one-command-pick.md decision 9; no gh call for the board,
+# its gh api graphql query for the dependencies of the candidates, docs/specs/iteration-141-issue-dependencies.md decision
+# 10: an issue that waits for another one is named, not started and not counted as tried), retro.sh (the Retrospective line of
 # the summary, docs/specs/iteration-100-retrospective.md decision 7; its gh pr list --state merged; the driver never
 # starts a retrospective) and
 # NIGHTMILL_RUN_STARTED=<s> NIGHTMILL_ISSUES_LEFT=<k> claude -p "<prompt>" --permission-mode manual
@@ -38,7 +40,7 @@
 # user or gh issue view prints 'drive: <the line>' on standard error, and the run goes on as after any other failure.
 # Each step runs as its own process group; whatever is left of it after the step is sent TERM, after 5 seconds KILL.
 # The run's files (each step's .json and .err, summary.md) are kept in a mktemp folder named on the last line.
-# Exit code 0 the run ended for a reason of the loop (nothing to pick, a tie, the time limit, the kill switch after
+# Exit code 0 the run ended for a reason of the loop (nothing to pick, only issues that wait for others, a tie, the time limit, the kill switch after
 # the start, no slot or no room after a step), 1 it could not start, a step's claude exited non-zero, the session's model
 # was refused (unattended.session.model), unattended.maxRunsWithoutProgress runs in a row made no progress, a board read failed or the summary could not be posted, 2 a usage error or an unusable configuration, 130 / 143 after SIGINT /
 # SIGTERM.
@@ -383,6 +385,8 @@ build_summary() { # build_summary <start|end> <reason>
       '$2 == "Issue" && $3 == r && index($5, bug) == 0 && index($5, epic) == 0 { printf "%s#%s", (c++ ? ", " : ""), $1 }' "$run/last.tsv" 2>/dev/null)
     if [ -n "$rest" ]; then text="$text"$'\n'"Not run by the driver: Ready stories wait for /spec: $rest."$'\n'
     else text="$text"$'\n'"Not run by the driver: none."$'\n'; fi
+    rest=$(cat "$run/held-fix.txt" "$run/held-next.txt" 2>/dev/null | LC_ALL=C awk '{ printf "%s%s", (NR > 1 ? "; " : ""), $0 }')
+    if [ -n "$rest" ]; then text="${text}Waiting for other issues: $rest."$'\n'; fi
     text="$text$(retro_line)"$'\n'
     if [ "$board_full" = 1 ]; then text="${text}The board listing returned 200 items, its limit; items past it may be missing."$'\n'; fi
   fi
@@ -985,14 +989,25 @@ run_step() {
 }
 
 # pick_stop <records file> <exit code>: an exit of pick.sh but 0, 5 and 6 stops the run with its first line, without a
-# leading "Stopped: " and a trailing " Nothing was changed."
+# leading "Stopped: " and a trailing ". Nothing was changed."
 pick_stop() {
   local l
   l=$(tr -d '\r' < "$1" 2>/dev/null | awk 'NF { print; exit }')
   [ -n "$l" ] || l=$(tr -d '\r' < "$1.err" 2>/dev/null | awk 'NF { print; exit }')
   [ -n "$l" ] || l="pick.sh ended with $2"
   l=${l#Stopped: }; l=${l% Nothing was changed.}
-  stop_at "$l" 1
+  stop_at "${l%.}" 1
+}
+# note_held <records file> <fix|next>: the issues this pick left out because they wait for others (iteration 141 decision
+# 10): their texts in held-<kind>.txt for the summary, and one line per run for each different text
+note_held() {
+  local t
+  LC_ALL=C awk -F '\t' '$1 == "held" { print $5 }' "$1" > "$run/held-$2.txt"
+  while IFS= read -r t; do
+    if grep -qxF -- "$t" "$run/held-seen.txt" 2>/dev/null; then continue; fi
+    printf '%s\n' "$t" >> "$run/held-seen.txt"
+    echo "drive: not started: $t"
+  done < "$run/held-$2.txt"
 }
 
 # --- the loop ---
@@ -1003,7 +1018,7 @@ while :; do
   if ! read_board "$run/board-$round"; then stop_at "the board could not be read: $board_why" 1; fi
   cp "$run/board-$round.tsv" "$run/last.tsv"
   if [ "$round" = 1 ]; then reconcile "$run/board-1.tsv"; fi
-  # the pick (iteration 114, #541): scripts/pick.sh on the board just read (--from, no gh call), the tried issues left
+  # the pick (iteration 114, #541): scripts/pick.sh on the board just read (--from), the tried issues left
   # out; first the Ready bugs (/nightmill:fix all), else the Approved story of the best rank
   tried=$(LC_ALL=C awk 'BEGIN { FS = "\037" } $1 != "" { printf "%s%s", (c++ ? "," : ""), $1 }' "$run/tried.tsv")
   ex=(); [ -z "$tried" ] || ex=(--except "$tried")
@@ -1011,6 +1026,7 @@ while :; do
   pc=0
   bash "$here/pick.sh" --skill fix --all --from "$run/board-$round.json" ${ex[@]+"${ex[@]}"} --porcelain --no-gate > "$pf" 2> "$pf.err" || pc=$?
   case "$pc" in 0|5) ;; *) pick_stop "$pf" "$pc" ;; esac
+  note_held "$pf" fix
   if [ "$pc" = 0 ]; then
     slot_room
     nr=0
@@ -1032,6 +1048,7 @@ while :; do
   pc=0
   bash "$here/pick.sh" --skill next --from "$run/board-$round.json" ${ex[@]+"${ex[@]}"} --porcelain --no-gate > "$pn" 2> "$pn.err" || pc=$?
   case "$pc" in 0|5|6) ;; *) pick_stop "$pn" "$pc" ;; esac
+  note_held "$pn" next
   if [ "$pc" = 6 ]; then
     tie=$(LC_ALL=C awk -F '\t' '$1 == "tie" { print $2 "\t" $4 }' "$pn" | sort -n -k 1,1 |
       LC_ALL=C awk -F '\t' '{ o = o (NR > 1 ? ", " : "") "#" $1; p = $2 } END { print o "\t" p }')
@@ -1065,6 +1082,10 @@ while :; do
   fi
   # exit 5 of both calls: X is the sum of their none counts (the Ready bugs and Approved stories left out as tried)
   x=$(LC_ALL=C awk -F '\t' '$1 == "none" { x += $2 } END { print x + 0 }' "$pf" "$pn")
+  if [ -s "$run/held-fix.txt" ] || [ -s "$run/held-next.txt" ]; then
+    if [ "$x" = 0 ]; then ended "nothing can start: every Ready bug and Approved story left waits for other issues" 0; fi
+    ended "nothing new to pick: every Ready bug and Approved story left was tried in this run or waits for other issues" 0
+  fi
   if [ "$x" = 0 ]; then ended "nothing Ready or Approved" 0; fi
   ended "nothing new to pick: every Ready bug and Approved story left was tried in this run" 0
 done

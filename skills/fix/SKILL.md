@@ -123,7 +123,9 @@ NIGHTMILL_NOTES_EOF
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/pick.sh" --skill fix [--issue <n>]` with the number of `$ARGUMENTS`. It takes
    a Ready bug (status Ready, label `labels.bug`) of the highest `board.priorityField`; on a tie (exit 6) ask the
    `Tie` dialog of the workflow skill (**Picking an issue** rule 2), for the tied bugs, then run the gate's point 2
-   for the chosen one. Its picking line comes before the first change. Nothing Ready (`No bug is Ready.`) and its
+   for the chosen one. Its picking line comes before the first change. A bug it leaves out because it waits for another
+   issue is named on standard error, `Not started: #<n> waits for ...` (**Dependencies** in **Picking an issue**): print
+   that line too. Nothing Ready (`No bug is Ready.`), only waiting bugs (`No <status> bug can start: ...`) and its
    refusals of a named issue (a status other than Ready, for example
    `#12 is at Backlog, not Ready; /fix only takes Ready bugs.`, or an issue without the `labels.bug` label, a story
    or an epic, pointing to `/spec` or `/next`) are its lines: print them and stop. Nothing is changed: the refusal
