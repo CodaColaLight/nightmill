@@ -52,7 +52,10 @@ bash ones on Ubuntu and in Git Bash on Windows, so a skipped test is not a reaso
 The rules a change has to keep:
 
 - **Bash only.** Every script is bash and behaves the same in bash on Linux and macOS and in Git Bash on Windows,
-  with a smoke step in the bash tests. The PowerShell files are frozen: no new one is added.
+  with a smoke step in the bash tests. The PowerShell files are frozen: no new one is added. The one exception is
+  the optional companion: the folder companion/ may use Python 3 and SQLite, and no skill, hook or script may need it
+  (docs/decisions/0011-the-companion-may-use-python-and-sqlite.md). The lint fails on a script in another
+  language anywhere else.
 - **Config keys are a contract.** A new key goes into the schema with a description and a default, into the
   example file and into the README's configuration table. Renaming or removing a key is a story of its own.
 - **The status flow is fixed.** The eight statuses and who sets them change only with a decision record in

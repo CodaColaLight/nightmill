@@ -2111,7 +2111,13 @@ echo "== the invariant is Bash only (#363)"
 # Iteration 65 (#363, decision record 0004 step 2): the invariant Both shells becomes Bash only, one text in the project
 # config and the two issue forms (rendered from the config). Earlier issues keep their old checkbox text; the files
 # below do not.
-bash_only='Bash only — every script is bash and behaves the same in bash on Linux and macOS and in Git Bash on Windows; the PowerShell files are frozen, and no new one is added'
+bash_only='Bash only — every script is bash and behaves the same in bash on Linux and macOS and in Git Bash on Windows; the PowerShell files are frozen, and no new one is added; only the optional companion in companion/ may use Python 3 and SQLite (docs/decisions/0011)'
+# Iteration 139 (#519): the exception has its decision record, and the two contributor guides name it.
+bo_rec=docs/decisions/0011-the-companion-may-use-python-and-sqlite.md
+[ -f "$bo_rec" ] || { echo "FAIL: $bo_rec is missing"; fail=1; }
+for bo_f in CONTRIBUTING.md .claude/CLAUDE.md; do
+  grep -qF -- "$bo_rec" "$bo_f" || { echo "FAIL: $bo_f does not name $bo_rec"; fail=1; }
+done
 lint_load .claude/nightmill.json
 bo_n=$(json_len invariants); bo_have=0; bo_both=0; bo_i=0
 while [ "$bo_i" -lt "$bo_n" ]; do
@@ -2131,7 +2137,13 @@ done
 echo "== no PowerShell script is left, and none is named (#365)"
 # Iteration 68 (#365, decision record 0004 step 4): only tests/check.ps1 and the two image tools are PowerShell files, and
 # no text outside docs/ and CHANGELOG.md names another one (tests/test-no-powershell.sh, rules 1 and 2 and their cases).
+# Iteration 139 (#519, decision record 0011): its rule 4 refuses a script in any other language outside companion/.
 bash tests/test-no-powershell.sh "$PWD" || fail=1
+
+echo "== only companion/ holds a script in another language (iteration 139, #519)"
+# the cases of the rule of tests/test-no-powershell.sh that refuses a script in any other language outside companion/
+# (decision record 0011); the run above reads the repository itself
+bash tests/test-script-languages.sh || fail=1
 
 echo "== fixed lines come from one place (iteration 120, #547)"
 # the eight rules of tests/test-fixed-lines.sh: the keys of scripts/lib/lines.txt are used, the skills name keys and write

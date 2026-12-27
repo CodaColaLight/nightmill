@@ -23,7 +23,7 @@
   "invariants": [
     "Generic — no word from the private word list anywhere in the repository",
     "Fixed flow — the eight statuses and who sets them change only with a decision record",
-    "Bash only — every script is bash and behaves the same in bash on Linux and macOS and in Git Bash on Windows; the PowerShell files are frozen, and no new one is added",
+    "Bash only — every script is bash and behaves the same in bash on Linux and macOS and in Git Bash on Windows; the PowerShell files are frozen, and no new one is added; only the optional companion in companion/ may use Python 3 and SQLite (docs/decisions/0011)",
     "Config-driven — a project-specific value lives in .claude/nightmill.json, never in a skill or script",
     "Compatible — slot markers and config keys stay readable by the previous version"
   ],
