@@ -1,6 +1,6 @@
 # Iteration 139: a decision record says what the optional companion may use beyond bash
 
-Status: draft, awaiting approval (#519)
+Status: delivered in iteration 139 (PR #695)
 
 Story #519, epic #518. Decision record 0011 lets one folder, `companion/`, use Python 3 and SQLite, and says how it stays
 apart from the plugin's bash scripts. The invariant "Bash only" names that exception, and the lint, which today refuses

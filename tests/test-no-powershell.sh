@@ -4,15 +4,51 @@
 #   tests/test-no-powershell.sh [<root>]   # root: the checkout to read (default: this one)
 # Rule 3: tests/check.ps1 exists, runs tests/check.sh, has no -PowerShell or --powershell option.
 # Rule 1: the only PowerShell files are the three on the list below. Rule 2: no text file outside docs/ and
-# CHANGELOG.md names another one. The cases at the end run both rules on scratch trees; they build every name of a
+# CHANGELOG.md names another one. The cases at the end run rules 1 to 3 on scratch trees; they build every name of a
 # PowerShell file from a variable, so this file names none.
-# Exit 1 on any failure, else 0 with the line "OK: no PowerShell script is left or named". Needs bash, find, grep, sed.
+# Rule 4 (iteration 139, #519, decision record 0011): no file outside companion/ is a script in another language, by its
+# extension or its first line; hooks/panel.tsx and hooks/panel.test.tsx, which Claude Code runs, are exempt. Its cases
+# are in tests/test-script-languages.sh.
+# Exit 1 on any failure, else 0 with the line "OK: no PowerShell script is left or named, and no script outside
+# companion/ is in another language". Needs bash, find, grep, sed.
 set -euo pipefail
 root=${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
 
 ext=ps1
 
-# scan <root>: the FAIL lines of both rules on stdout
+# other_language <root>: reads paths below <root>, one per line, and prints the FAIL line of rule 4 for each one that is a
+# script in another language. Only builtins, no process per file: that is slow in Git Bash. A file that is gone is skipped.
+other_language() ( # a subshell, so that the options below end with it
+  set -f              # the first line is split into words, never expanded
+  shopt -s nocasematch # for the extensions; [ ] still compares the exact case
+  while IFS= read -r p; do
+    [ -f "$1/$p" ] && [ -r "$1/$p" ] || continue
+    found=0
+    case "$p" in
+      *.py | *.pyw | *.js | *.mjs | *.cjs | *.jsx | *.ts | *.mts | *.cts | *.tsx | *.rb | *.pl | *.pm | *.php | *.lua | \
+        *.tcl | *.r | *.go | *.rs | *.java | *.kt | *.cs | *.swift | *.bat | *.cmd | *.vbs | *.fish | *.zsh | *.ksh | *.csh)
+        found=1 ;;
+      *)
+        line=
+        IFS= read -r line < "$1/$p" || true # false on a last line without a newline
+        case "$line" in '#!'*) ;; *) continue ;; esac
+        line=${line%$'\r'}
+        read -r -a words <<< "${line#??}" || true
+        interp=${words[0]:-}
+        if [ "${interp##*/}" = env ]; then
+          interp=
+          for w in "${words[@]:1}"; do
+            case "$w" in -* | *=*) ;; *) interp=$w; break ;; esac
+          done
+        fi
+        [ "${interp##*/}" = bash ] || found=1 ;;
+    esac
+    [ "$found" = 0 ] ||
+      echo "FAIL: $p is a script in another language; every script is bash, and only companion/ may use another one (decision record 0011)"
+  done
+)
+
+# scan <root>: the FAIL lines of all rules on stdout
 scan() {
   local r=$1 f p files
   while IFS= read -r f; do
@@ -32,13 +68,17 @@ scan() {
       echo "FAIL: tests/check.$ext still has a PowerShell option (#365)"
     fi
   fi
-  # rule 2: one grep over every text file outside docs/, CHANGELOG.md and the three files of rule 1
+  # the files of rules 2 and 4 (quotePath: a name that is not ASCII is listed as it is, not quoted)
   if [ "$(git -C "$r" rev-parse --show-toplevel 2>/dev/null || true)" = "$(cd "$r" && pwd -P)" ]; then
-    files=$(git -C "$r" ls-files -co --exclude-standard)
+    files=$(git -C "$r" -c core.quotePath=false ls-files -co --exclude-standard)
   else
     files=$(find "$r" \( -name .git -o -path "$r/tmp" \) -prune -o -type f ! -name '*.log' ! -name .DS_Store \
       ! -path "$r/.claude/settings.local.json" ! -path "$r/tests/forbidden-words.local.txt" -print | sed "s#^$r/##")
   fi
+  # rule 4: a script in another language; companion/ in this exact case and the two files of the pane are exempt
+  printf '%s\n' "$files" | { grep -v -e '^companion/' -e '^hooks/panel\.tsx$' -e '^hooks/panel\.test\.tsx$' -e '^$' || true; } |
+    other_language "$r"
+  # rule 2: one grep over every text file outside docs/, CHANGELOG.md and the three files of rule 1
   files=$(printf '%s\n' "$files" | grep -v -e '^docs/' -e '^CHANGELOG\.md$' -e "^tests/check\\.$ext\$" \
     -e "^tools/make-icon\\.$ext\$" -e "^tools/make-social-preview\\.$ext\$" -e '^$' || true)
   [ -n "$files" ] || return 0
@@ -93,4 +133,4 @@ mktree; printf 'a="--powershell"\n& bash tests/check.sh\n' > "$d/tests/check.$ex
 mktree; printf 'param([switch]$Quick)\n' > "$d/tests/check.$ext"; expect 'rule 3 no bash call' "FAIL: tests/check.$ext does not run tests/check.sh"
 
 if [ "$bad" -ne 0 ]; then exit 1; fi
-echo "OK: no PowerShell script is left or named"
+echo "OK: no PowerShell script is left or named, and no script outside companion/ is in another language"

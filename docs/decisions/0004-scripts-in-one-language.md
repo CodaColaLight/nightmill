@@ -2,7 +2,7 @@
 
 Date: 2026-11-22
 
-Status: accepted 2026-11-22 (#361)
+Status: accepted 2026-11-22 (#361); amended by 0011 for the folder companion/
 
 ## Question
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Iteration 139 (#519): decision record 0011 lets an optional companion in the folder companion/ use Python 3 (standard library only) and SQLite; no skill, hook or script may need it, and a project that never starts it sees no change. The invariant Bash only names the exception, and the lint now fails on a script in any other language outside that folder. Nothing of the companion is built yet.
+
 ## 1.5.0 (2026-12-26)
 
 - Iteration 134 (#161): the tests and the lint are stricter: smoke-json.sh compares every value of the example, this repository's config and the schema with jq; the status test reads ages from a second page and compares the exact gh calls; tests/check.sh hides jq from the bash steps that are not marked jq; the lint checks that the frontmatter of every skill and agent closes and names its folder or file, goes on after a JSON file that does not parse, and checks that the changelog's versions descend and include the latest tag; the validate job runs a pinned Claude Code version and fails when the plugin is not valid.
