@@ -1,6 +1,8 @@
 """companion/store.py - the local database: its path, its tables, the locks and the writes (iteration 140, decisions 3, 6
 and 9)."""
+import json
 import os
+import re
 import sqlite3
 import time
 from contextlib import contextmanager
@@ -63,14 +65,47 @@ def lock(path, seconds=0):
         yield
 
 
-def database_path(gitdir):
-    """The database's path; the folder nightmill of the common git folder is created when it is missing."""
-    folder = os.path.join(gitdir, "nightmill")
-    try:
-        os.makedirs(folder, exist_ok=True)
-    except OSError as e:
-        raise CannotOpen("the folder %s cannot be made: %s" % (folder, e.strerror))
-    return os.path.join(folder, "state.db")
+def inside(path, folder):
+    return os.path.normcase(path).startswith(os.path.normcase(folder) + os.sep)
+
+
+def database_path(value, main, gitdir, ignored):
+    """The path companion.database names, relative to the main checkout, by the rule of notes.file (scripts/notes.sh).
+    ignored tells whether git ignores a path of the checkout. Only the folder nightmill of the common git folder is
+    created when it is missing."""
+    def refuse(why):
+        raise CannotOpen("companion.database %s: %s" % (why, value))
+
+    if not isinstance(value, str):
+        raise CannotOpen("companion.database is not a string: %s" % json.dumps(value))
+    if re.search(r"[\x00-\x1f\x7f\ud800-\udfff]", value):
+        raise CannotOpen("companion.database holds a character a path cannot have")
+    if re.match(r"[/\\]|[A-Za-z]:", value):
+        refuse("is an absolute path")
+    if value.endswith("/"):
+        refuse("names a folder")
+    folder, name = os.path.split(os.path.join(main, value))
+    folder = os.path.realpath(folder)
+    own = os.path.join(gitdir, "nightmill")
+    missing = not os.path.isdir(folder)
+    if missing and (os.path.normcase(folder) != os.path.normcase(own) or os.path.lexists(folder)):
+        refuse("is in a folder that does not exist")
+    path = os.path.join(folder, name)
+    if os.path.islink(path):
+        refuse("is a symbolic link")
+    if os.path.exists(path) and not os.path.isfile(path):
+        refuse("is not a regular file")
+    if inside(path, gitdir):
+        if not inside(path, own):
+            refuse("is in the git folder but not under .git/nightmill")
+    elif inside(path, main) and not ignored(os.path.relpath(path, main)):
+        refuse("is in the checkout and git does not ignore it")
+    if missing:
+        try:
+            os.makedirs(folder, exist_ok=True)
+        except OSError as e:
+            raise CannotOpen("the folder %s of companion.database cannot be made: %s" % (folder, e.strerror))
+    return path
 
 
 def open_database(path):

@@ -13,6 +13,7 @@ import time
 import store
 
 CONFIG = ".claude/nightmill.json"
+DATABASE = ".git/nightmill/state.db"  # the default of companion.database, in scripts/drive.sh too
 MAX_PAGES = 20
 REASON_LENGTH = 300
 LOCK_SECONDS = 30  # how long a sync waits for another one to end
@@ -452,7 +453,11 @@ def start():
     number = get(config, "github.projectNumber")
     if not (text_of(config, "github.owner", "") and text_of(config, "github.repo", "") and type(number) is int):
         raise Stop("github.owner, github.repo and github.projectNumber are needed in the configuration")
-    return config, main_checkout, store.database_path(gitdir), sync_seconds(config)
+    seconds = sync_seconds(config)  # before the path, which may create a folder
+    value = get(config, "companion.database", "")
+    path = store.database_path(DATABASE if value == "" else value, main_checkout, gitdir,
+                               lambda name: git(main_checkout, "check-ignore", "-q", "--", name) is not None)
+    return config, main_checkout, path, seconds
 
 
 def sync_parts(config, main_checkout, db):
