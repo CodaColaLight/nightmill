@@ -467,6 +467,21 @@ B "rule on: item-edit other status" "$EDIT SID3" 0
 B "spec approval by rule" 'bash "/p/scripts/approval.sh" --issue 5 --by-rule' 0
 proj="$tmp/proj"
 
+echo "== iteration 142: with approval.required false, the guard refuses every status edit to Approved and Ready as before"
+mkdir -p "$tmp/off/.claude"
+cat > "$tmp/off/.claude/nightmill.json" <<'JSON'
+{ "github": { "owner": "o", "projectNumber": 7 }, "approval": { "required": false } }
+JSON
+proj="$tmp/off"
+: > "$tmp/gh.log"
+B "approval off: item-edit Approved" "$EDIT AID2" 2 "setting Approved on the board."
+B "approval off: item-edit Ready" "$EDIT RID1" 2 "setting Ready on the board."
+B "approval off: graphql Approved" 'gh api graphql -f query='"'"'mutation { updateProjectV2ItemFieldValue(input: {projectId: "P", itemId: "I", fieldId: "F", value: {singleSelectOptionId: "AID2"}}) { clientMutationId } }'"'" 2 "setting Approved on the board."
+B "approval off: graphql Ready" 'gh api graphql -f query='"'"'mutation { updateProjectV2ItemFieldValue(input: {projectId: "P", itemId: "I", fieldId: "F", value: {singleSelectOptionId: "RID1"}}) { clientMutationId } }'"'" 2 "setting Ready on the board."
+B "approval off: spec passes" 'bash "/p/scripts/approval.sh" --issue 5 --by-rule' 0
+B "approval off: next's check" 'bash "/p/scripts/approval.sh" --issue 5 --marked' 0
+proj="$tmp/proj"
+
 echo "== the command hooks/hooks.json wires"
 cmd=$(grep '"command":' "$here/hooks/hooks.json" | grep 'guard.sh' | sed 's/^[^:]*: *"//; s/",* *$//; s/\\"/"/g')
 [ -n "$cmd" ] || fail "hooks/hooks.json wires no guard.sh command"
