@@ -1,6 +1,6 @@
 # Iteration 141: an issue names the issues it depends on, and no run starts it before they are Done
 
-Status: draft, awaiting approval (#521)
+Status: delivered in iteration 141 (PR #698)
 
 Story #521, epic #518. An issue says what it depends on with a line `Depends on: #12, #14` in its body or with GitHub's
 own "blocked by" relation. `scripts/pick.sh`, which `/spec`, `/next`, `/fix` and the driver all pick with, leaves out an
