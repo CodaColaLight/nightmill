@@ -35,6 +35,23 @@ extra: when the project has none, Python is missing or the call fails, the scrip
 the same exit code. The scripts stay bash, and the files they write (`ledger.tsv`, the slot markers) stay the record;
 the database is a copy or an addition.
 
+## How it is installed and started
+
+It comes with the plugin, in the plugin's folder; there is no second download. The user adds Python 3.9 or later. Git
+for Windows does not bring Python, so on Windows it is an extra install. `/nightmill:init` neither installs nor asks
+for it.
+
+The maintainer starts it by hand: `python3 "<plugin>/companion" <command>`, on Windows
+`py -3 "<plugin>/companion" <command>` (a folder with a `__main__.py`). The stories that build it name the commands. No
+skill, hook or script starts it for the first time. Without Python 3.9 or the `sqlite3` module it ends with one line
+that says what is missing.
+
+## A project without it sees no change
+
+The files come with the plugin, so a project has the companion once its maintainer has started it there, which creates
+its database (#520 names the path). Without that database no script calls the companion, and the project sees no new
+prompt, permission rule, process, file or line of output.
+
 ## What of 0004 this changes
 
 0004 chose bash only and turned down a second runtime because every user would have to install it. This record adds a
