@@ -1,6 +1,6 @@
 # Iteration 142: a project can turn the maintainer's approval of specs off and on
 
-Status: draft, awaiting approval (#522)
+Status: delivered in iteration 142 (PR #702)
 
 Story #522, epic #518. A new key, `approval.required`, on by default and read from the base branch only, says whether a
 person approves each spec. With it off, `scripts/approval.sh --by-rule`, which `/spec` already runs at its stop for
