@@ -131,8 +131,13 @@ def record_success(db, source, at):
                "ON CONFLICT (source) DO UPDATE SET ok_at = excluded.ok_at, retry_at = NULL", (source, at))
 
 
-def record_failure(db, source, at, reason):
-    """The time and the reason of the last failure; the last success stays."""
-    db.execute("INSERT INTO sync (source, failed_at, reason) VALUES (?, ?, ?) "
-               "ON CONFLICT (source) DO UPDATE SET failed_at = excluded.failed_at, reason = excluded.reason",
-               (source, at, reason))
+def record_failure(db, source, at, reason, retry_at=None):
+    """The time and the reason of the last failure, and when a rate limit ends; the last success stays."""
+    db.execute("INSERT INTO sync (source, failed_at, reason, retry_at) VALUES (?, ?, ?, ?) "
+               "ON CONFLICT (source) DO UPDATE SET failed_at = excluded.failed_at, reason = excluded.reason, "
+               "retry_at = excluded.retry_at", (source, at, reason, retry_at))
+
+
+def waiting(db, source):
+    """The reason and the retry_at of a source; (None, None) when it has no row yet."""
+    return db.execute("SELECT reason, retry_at FROM sync WHERE source = ?", (source,)).fetchone() or (None, None)

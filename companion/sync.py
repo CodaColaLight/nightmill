@@ -23,7 +23,15 @@ class Stop(Exception):
 
 
 class PartFailed(Exception):
-    """One part of the sync failed; the other one still runs."""
+    """One part of the sync failed; the other one still runs. retry_at: the time before which it is not tried again."""
+
+    def __init__(self, reason, retry_at=None):
+        super().__init__(reason)
+        self.retry_at = retry_at
+
+
+class Waiting(Exception):
+    """The board part waits for the end of a rate limit; nothing is recorded."""
 
 
 def one_line(text):
@@ -32,9 +40,9 @@ def one_line(text):
     return text[:REASON_LENGTH].rstrip()
 
 
-def now():
-    """The time as YYYY-MM-DDTHH:MM:SSZ, from NIGHTMILL_CLOCK_FILE when a test sets it (scripts/lib/ledger.sh)."""
-    seconds = time.time()
+def now_seconds():
+    """The seconds since 1970, from NIGHTMILL_CLOCK_FILE when a test sets it (scripts/lib/ledger.sh)."""
+    seconds = int(time.time())
     clock = os.environ.get("NIGHTMILL_CLOCK_FILE")
     if clock:
         try:
@@ -46,7 +54,15 @@ def now():
             seconds = int(line)
         else:
             sys.stderr.write("sync: NIGHTMILL_CLOCK_FILE is not usable; using the system clock\n")
+    return seconds
+
+
+def stamp(seconds):
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(seconds))
+
+
+def now():
+    return stamp(now_seconds())
 
 
 # --- the configuration: the rule of scripts/lib/baseconfig.sh; a change to one is a change to the other ---
@@ -257,35 +273,83 @@ def end_process(process):
         process.wait()
 
 
-def graphql(variables, deadline, seconds):
-    """The data of one GraphQL request. The body goes through standard input, so no shell on the way can change it."""
+def gh_api(what, deadline, seconds, body=None):
+    """The exit code, the output and the error text of 'gh api <what>'. The body goes through standard input, so no
+    shell on the way can change it."""
     program = shutil.which("gh")
     if not program:
         raise PartFailed("gh is not installed or not on the PATH")
     # files, not pipes: a child that outlives gh cannot keep the sync waiting for the end of a pipe
-    with tempfile.TemporaryFile() as body, tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
-        body.write(json.dumps({"query": QUERY, "variables": variables}).encode())
-        body.seek(0)
+    with tempfile.TemporaryFile() as sent, tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        sent.write(body or b"")
+        sent.seek(0)
         try:
-            process = subprocess.Popen([program, "api", "graphql", "--input", "-"], stdin=body, stdout=out, stderr=err,
-                                       env=dict(os.environ, GH_PROMPT_DISABLED="1"))
+            process = subprocess.Popen([program, "api", what] + (["--input", "-"] if body else []), stdin=sent,
+                                       stdout=out, stderr=err, env=dict(os.environ, GH_PROMPT_DISABLED="1"))
         except OSError as e:
             raise PartFailed("gh cannot be run: %s" % e.strerror)
         try:
             code = process.wait(max(0, deadline - time.monotonic()))
         except subprocess.TimeoutExpired:
-            raise PartFailed("no answer from gh api graphql within %d s (github.ghTimeoutSeconds)" % seconds)
+            raise PartFailed("no answer from gh api %s within %d s (github.ghTimeoutSeconds)" % (what, seconds))
         finally:
             if process.poll() is None:
                 end_process(process)
         out.seek(0)
         err.seek(0)
-        if code != 0:
-            raise PartFailed(one_line(err.read().decode("utf-8", "replace")) or "gh api graphql failed")
-        try:
-            data = json.loads(out.read().decode("utf-8"))["data"]
-        except (ValueError, KeyError, TypeError):
-            data = None
+        return code, out.read(), err.read().decode("utf-8", "replace")
+
+
+def rate_limited(error):
+    """Whether gh's error text is a rate limit: the rule of gh_rate_limited in scripts/lib/gh.sh; a change to one is a
+    change to the other."""
+    lines = error.lower().split("\n")
+    return any("http 429" in line or ("rate limit" in line and "exceeded" in line) for line in lines)
+
+
+def rate_limit_failure(seconds):
+    """The failure of a rate limit, with its kind and its reset from one call of gh api rate_limit: the rules of
+    gh_rate_line in scripts/lib/gh.sh; a change to one is a change to the other."""
+    try:
+        code, out, _ = gh_api("rate_limit", time.monotonic() + seconds, seconds)
+        answer = json.loads(out.decode("utf-8")) if code == 0 else None
+    except (PartFailed, ValueError):
+        answer = None
+
+    def whole(path):
+        value = get(answer, "resources." + path)
+        return value if type(value) is int and 0 <= value < 10 ** 12 else None
+
+    kind, reset = "the reset time could not be read; 60 s assumed", None
+    graphql_left, core_left = whole("graphql.remaining"), whole("core.remaining")
+    if graphql_left is not None and core_left is not None:
+        if graphql_left == 0:
+            name, reset = "the GraphQL limit", whole("graphql.reset")
+        elif core_left == 0:
+            name, reset = "the REST limit", whole("core.reset")
+        else:
+            kind = "a secondary limit; GitHub names no time, 60 s assumed"
+        if reset is not None:
+            kind = name
+    at = now_seconds()
+    if reset is None or reset <= at:
+        reset = at + 60
+    retry_at = stamp(reset)
+    return PartFailed("GitHub rate limit exceeded (%s); it resets at %s" % (kind, retry_at), retry_at)
+
+
+def graphql(variables, deadline, seconds):
+    """The data of one GraphQL request."""
+    body = json.dumps({"query": QUERY, "variables": variables}).encode()
+    code, out, error = gh_api("graphql", deadline, seconds, body)
+    if code != 0:
+        if rate_limited(error):
+            raise rate_limit_failure(seconds)
+        raise PartFailed(one_line(error) or "gh api graphql failed")
+    try:
+        data = json.loads(out.decode("utf-8"))["data"]
+    except (ValueError, KeyError, TypeError):
+        data = None
     if not isinstance(data, dict):
         raise PartFailed("gh api graphql gave no data")
     return data
@@ -365,6 +429,9 @@ def read_board(config):
 
 
 def board_part(config, db):
+    reason, retry_at = store.waiting(db, "board")
+    if retry_at and now() < retry_at:  # both have the form of stamp(), so the order of the text is the order in time
+        raise Waiting(reason)
     rows = read_board(config)
     with store.transaction(db):
         store.replace_rows(db, "items", rows)
@@ -389,12 +456,15 @@ def start():
 
 
 def sync_parts(config, main_checkout, db):
-    """Both parts; one that fails does not stop the other. 0 when both succeeded, else 1."""
+    """Both parts; one that fails or waits does not stop the other. 0 when both succeeded, else 1."""
     code = 0
     parts = (("local", lambda: local_part(config, main_checkout, db)), ("board", lambda: board_part(config, db)))
     for source, part in parts:
         try:
             print("%s: %s" % (source, part()), flush=True)
+        except Waiting as e:
+            print("%s: waiting: %s" % (source, e), flush=True)
+            code = 1
         except Exception as e:  # an error nobody foresaw is recorded too, and does not end the other part or the watch
             known = isinstance(e, (PartFailed, sqlite3.Error))
             reason = one_line(str(e) if known else "unexpected %s: %s" % (type(e).__name__, e))
@@ -402,7 +472,7 @@ def sync_parts(config, main_checkout, db):
             code = 1
             try:
                 with store.transaction(db):
-                    store.record_failure(db, source, now(), reason)
+                    store.record_failure(db, source, now(), reason, getattr(e, "retry_at", None))
             except sqlite3.Error as error:
                 sys.stderr.write("sync: the failure was not recorded: %s\n" % one_line(str(error)))
     return code
