@@ -3,7 +3,7 @@
 # repository? The board route of /next's approval check (nightmill, iteration 101, #490). The rules and the lines are
 # in docs/specs/iteration-101-approval-status-event.md (decisions 2 to 7, rule 3); docs/decisions/0007 records them.
 #
-#   approval.sh --issue <n> [--by-rule]
+#   approval.sh --issue <n> [--by-rule | --marked]
 #   approval.sh -h | --help    # print the usage line on standard output and exit 0, in any position
 #
 # Run it from inside any checkout of the project. It reads the base branch's .claude/nightmill.json
@@ -57,14 +57,28 @@
 # instead) and, when they hold, prints exit 0:
 #   0 by rule    Approval of #<n>: set to <A> by rule (approval.byRule, the comment of <t>), and every condition still holds.
 # else the refused line ends with " The rule approval.byRule does not hold: <reason>." and the fallback line is as before.
+#
+# The plain mode with approval off, or with --marked (iteration 142, decision 7; /next passes it when the issue has the
+# label approval-off), reads its login and the issue's comments once the last status change is to Approved. When that
+# change is not later than the last comment "Passed with approval off: " of its login after the spec comment, the script
+# made it, whoever its login is: with approval on it is refused, with approval off the conditions are checked again
+# (status and once left out). A later change is judged as above; with approval off, one that is no admin's is compared
+# once more, now also with a comment "Approved by rule: ", and the refused line then ends with
+# " It did not pass with approval off: <reason>.". With approval off, before the fallback line, the updatedAt of the
+# board's status value takes the place of the change. Its lines:
+#   0 found      Approval of #<n>: set to <A> with approval off (approval.required, the comment of <t>), and every condition still holds.
+#   1 refused    Stopped: #<n> passed with approval off (the comment of <t>), but <reason>. ...
+#   1 refused    Stopped: #<n> passed with approval off (the comment of <t>), and approval is on now. ...
+#   4 comments   Stopped: the approval of #<n> could not be read: <what>: <gh's first line>. ...
 set -uo pipefail
-usage_text="usage: approval.sh --issue <n> [--by-rule]"
+usage_text="usage: approval.sh --issue <n> [--by-rule | --marked]"
 for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
 
 usage() { echo "$usage_text" >&2; exit 2; }
 
 issue=""
 by_rule=""
+marked=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --issue)
@@ -76,11 +90,15 @@ while [ $# -gt 0 ]; do
     --by-rule)
       [ -z "$by_rule" ] || usage
       by_rule=1 ;;
+    --marked)
+      [ -z "$marked" ] || usage
+      marked=1 ;;
     *) usage ;;
   esac
   shift
 done
 [ -n "$issue" ] || usage
+[ -z "$by_rule" ] || [ -z "$marked" ] || usage
 
 here=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=scripts/lib/json.sh
@@ -138,9 +156,9 @@ first_err() {
 
 # ======================================================================================================================
 # The rule of approval.byRule (iteration 129, decisions 3 to 9). Read only when the key is on,
-# or with approval off (iteration 142, decision 3).
+# with approval off (iteration 142, decision 3) or with --marked (its decision 7).
 # ======================================================================================================================
-if [ -n "$rule_on$off" ]; then
+if [ -n "$rule_on$off$marked" ]; then
   SR=$(json_text board.statuses.specReview "Spec review")
   base=$(json_text git.baseBranch main)
   spec_dir=$(json_text iterations.specDir docs/specs)
@@ -191,16 +209,23 @@ if [ -n "$rule_on$off" ]; then
   pr_q='query($o: String!, $r: String!, $p: Int!) { repository(owner: $o, name: $r) { pullRequest(number: $p) { state mergedAt baseRefName author { login } editor { login } body autoMergeRequest { enabledAt } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } }'
   pr_f='.data.repository.pullRequest as $p | if ($p | type) == "object" then "ok", (["state", $p.state] | @tsv), (["merged", ($p.mergedAt // "")] | @tsv), (["base", $p.baseRefName] | @tsv), (["author", ($p.author.login // "")] | @tsv), (["editor", ($p.editor.login // "")] | @tsv), (["auto", ($p.autoMergeRequest.enabledAt // "")] | @tsv), (["rollup", ($p.commits.nodes[0].commit.statusCheckRollup.state // "none")] | @tsv), (($p.body // "") | gsub("\r"; "") | split("\n")[] | ["body", .] | @tsv) else "unreadable" end'
   fld_f="\"ok\", (.fields[] | select(.name == $(json_quote "$field")) | ([\"field\", .name, .id] | @tsv), (.options[]? | [\"option\", .name, .id] | @tsv))"
+  # approval off (iteration 142, decision 7): the value row gets a sixth field, the time the value was last changed
+  if [ -n "$off" ]; then
+    issue_q=${issue_q/'SingleSelectValue { name field'/'SingleSelectValue { name updatedAt field'}
+    issue_f=${issue_f/'.field.name, .name]'/'.field.name, .name, (.updatedAt // "")]'}
+  fi
   unread="an answer approval.sh cannot read"
 
   # row <file> <key>: the second field of the first row <key>; rows: of every such row, one per line
   row() { K=$2 LC_ALL=C awk -F '\t' '{ sub(/\r$/, "") } $1 == ENVIRON["K"] { print $2; exit }' "$1"; }
   rows() { K=$2 LC_ALL=C awk -F '\t' '{ sub(/\r$/, "") } $1 == ENVIRON["K"] { print $2 }' "$1"; }
-  # ivalue <field name>: the single-select value of the item of the configured project
-  ivalue() {
-    O=$lowner P=$project F=$1 LC_ALL=C awk -F '\t' '{ sub(/\r$/, "") }
-      $1 == "value" && tolower($2) == ENVIRON["O"] && $3 == ENVIRON["P"] && $4 == ENVIRON["F"] { print $5; exit }' "$t_issue"
+  # ivalue <field name>: the single-select value of the item of the configured project; iupdated: the time it was changed
+  icolumn() {
+    O=$lowner P=$project F=$1 C=$2 LC_ALL=C awk -F '\t' '{ sub(/\r$/, "") }
+      $1 == "value" && tolower($2) == ENVIRON["O"] && $3 == ENVIRON["P"] && $4 == ENVIRON["F"] { print $(ENVIRON["C"] + 0); exit }' "$t_issue"
   }
+  ivalue() { icolumn "$1" 5; }
+  iupdated() { icolumn "$1" 6; }
   # later <a> <b>: exit 0 when the time <a> is later than <b> (ISO 8601, compared as text)
   later() { A_=$1 B_=$2 LC_ALL=C awk 'BEGIN { exit !(ENVIRON["A_"] "" > ENVIRON["B_"] "") }'; }
   # gh_read <file> <what> <args...>: run gh into <file>; on a failure R_WHAT and R_MSG are set and it returns 4
@@ -231,6 +256,39 @@ if [ -n "$rule_on$off" ]; then
     gh_read "$t_pr" "PR #$spr" api graphql -f query="$pr_q" -f o="$owner" -f r="$repo" -F p="$spr" --jq "$pr_f" || return
     need_ok "$t_pr" "PR #$spr" || return
   }
+
+  # read_me, read_comments: the login the script runs as, and the comments of the issue; each is read once per run
+  have_me="" have_comments="" have_issue=""
+  read_me() {
+    [ -z "$have_me" ] || return 0
+    gh_read "$t_user" "the login approval.sh runs as" api user --jq .login || return
+    me=$(LC_ALL=C awk '{ sub(/\r$/, "") } NF { print; exit }' "$t_user")
+    [ -n "$me" ] || { R_WHAT="the login approval.sh runs as"; R_MSG=$unread; return 4; }
+    have_me=1
+  }
+  read_comments() {
+    [ -z "$have_comments" ] || return 0
+    gh_read "$t_cmt" "the comments of #$issue" api "repos/$owner/$repo/issues/$issue/comments" --paginate --jq "$cmt_f" || return
+    have_comments=1
+  }
+  # spec_comment: the last comment of the login that starts "Spec: " and holds "Waiting for approval." (sct, sb)
+  spec_comment() {
+    local sc
+    sc=$(ME=$me LC_ALL=C awk -F '\t' '{ sub(/\r$/, ""); sub(/[ \t]+$/, "") }
+      $1 == ENVIRON["ME"] && index($3, "Spec: ") == 1 && index($3, "Waiting for approval.") { t = $2; b = $3 }
+      END { if (t != "") print t "\t" b }' "$t_cmt")
+    [ -n "$sc" ] || { nope "no spec comment of $me is on it"; return; }
+    sct=${sc%%$'\t'*}
+    sb=${sc#*$'\t'}
+  }
+  # comment_after <start> [<start>]: the time of the last comment of the login after the spec comment that starts so
+  comment_after() {
+    ME=$me T=$sct S1=$1 S2=${2:-$1} LC_ALL=C awk -F '\t' '{ sub(/\r$/, "") }
+      $1 == ENVIRON["ME"] && (index($3, ENVIRON["S1"]) == 1 || index($3, ENVIRON["S2"]) == 1) && ($2 "") > (ENVIRON["T"] "") { t = $2 }
+      END { print t }' "$t_cmt"
+  }
+  by_rule_start="Approved by rule: "
+  off_start="Passed with approval off: "
 
   # rule_lists: the conditions 4 and 5 (priority, areas) on the labels rule_eval read
   rule_lists() {
@@ -264,11 +322,9 @@ EOF
   # rule_eval <set|check>: the conditions of decision 3 (set) or of the re-check of decision 9 (check).
   # 0 all hold; 5 one does not (R_REASON); 4 a read failed (R_WHAT, R_MSG).
   rule_eval() {
-    local mode=$1 st a ps k sc rv
-    gh_read "$t_user" "the login approval.sh runs as" api user --jq .login || return
-    me=$(LC_ALL=C awk '{ sub(/\r$/, "") } NF { print; exit }' "$t_user")
-    [ -n "$me" ] || { R_WHAT="the login approval.sh runs as"; R_MSG=$unread; return 4; }
-    read_issue || return
+    local mode=$1 st a ps k rv
+    read_me || return
+    [ -n "$have_issue" ] || read_issue || return
     # 2. status (set only)
     if [ "$mode" = set ]; then
       st=$(ivalue "$field")
@@ -280,14 +336,9 @@ EOF
       ! on_list "$lb_epic" "$labels"; } || { nope "it is not an open story"; return; }
     # 4 and 5. priority and areas: the lists of approval.byRule, not asked for with approval off
     [ -n "$off" ] || rule_lists || return
-    # 6. the spec comment: the last of the login that starts "Spec: " and holds "Waiting for approval."
-    gh_read "$t_cmt" "the comments of #$issue" api "repos/$owner/$repo/issues/$issue/comments" --paginate --jq "$cmt_f" || return
-    sc=$(ME=$me LC_ALL=C awk -F '\t' '{ sub(/\r$/, ""); sub(/[ \t]+$/, "") }
-      $1 == ENVIRON["ME"] && index($3, "Spec: ") == 1 && index($3, "Waiting for approval.") { t = $2; b = $3 }
-      END { if (t != "") print t "\t" b }' "$t_cmt")
-    [ -n "$sc" ] || { nope "no spec comment of $me is on it"; return; }
-    sct=${sc%%$'\t'*}
-    sb=${sc#*$'\t'}
+    # 6. the spec comment
+    read_comments || return
+    spec_comment || return
     local re='^Spec: ([A-Za-z0-9._/-]+\.md) \(PR #([1-9][0-9]{0,8})\)\. Waiting for approval\.$' okc=""
     if [[ "$sb" =~ $re ]]; then
       spath=${BASH_REMATCH[1]}
@@ -300,14 +351,14 @@ EOF
     # 7. body
     edited=$(row "$t_issue" edited)
     [ -z "$edited" ] || ! later "$edited" "$sct" || { nope "its body was edited at $edited, after the spec comment of $sct"; return; }
-    # 8. once (set; with approval off a pass of either kind counts), or the comment of the rule (check)
-    rule_at=$(ME=$me T=$sct OFF=$off LC_ALL=C awk -F '\t' '{ sub(/\r$/, "") }
-      $1 == ENVIRON["ME"] && (index($3, "Approved by rule: ") == 1 || (ENVIRON["OFF"] != "" && index($3, "Passed with approval off: ") == 1)) && ($2 "") > (ENVIRON["T"] "") { t = $2 }
-      END { print t }' "$t_cmt")
+    # 8. once (set; with approval off a pass of either kind counts), or the comment of the rule (check); the check with
+    # approval off has compared its comment before (find_pass)
     if [ "$mode" = set ]; then
+      if [ -n "$off" ]; then rule_at=$(comment_after "$off_start" "$by_rule_start"); else rule_at=$(comment_after "$by_rule_start"); fi
       [ -z "$rule_at" ] || { nope "it already passed ${by_words}at $rule_at"; return; }
-    else
-      [ -n "$rule_at" ] || { nope "no comment of $me that starts \"Approved by rule: \" is later than the spec comment of $sct"; return; }
+    elif [ -z "$off" ]; then
+      rule_at=$(comment_after "$by_rule_start")
+      [ -n "$rule_at" ] || { nope "no comment of $me that starts \"$by_rule_start\" is later than the spec comment of $sct"; return; }
     fi
     # 9. merged, with the wait for an auto-merge that is on and green
     read_pr || return
@@ -467,8 +518,54 @@ recheck() {
   esac
 }
 
+# --- iteration 142, decision 7: did the script set Approved with approval off? ---
+# find_pass [both]: the last comment "Passed with approval off: " (both: or "Approved by rule: ") of the script's login
+# after its spec comment, its time in pass_at. 5: there is none (R_REASON); 4: a read failed (R_WHAT, R_MSG).
+pass_at=""
+find_pass() {
+  read_me || return
+  read_comments || return
+  spec_comment || return
+  if [ -n "${1:-}" ]; then pass_at=$(comment_after "$off_start" "$by_rule_start"); else pass_at=$(comment_after "$off_start"); fi
+  [ -n "$pass_at" ] || nope "no comment of $me that starts \"$off_start\" or \"$by_rule_start\" is later than the spec comment of $sct"
+}
+# covered <time>: exit 0 when a change at <time> is not later than that comment; what is not a time is never covered
+covered() { [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] && ! later "$1" "$pass_at"; }
+# still_holds: check the conditions again; exit 0 with the found line when all hold, else return with why_not set
+still_holds() {
+  rule_eval check
+  case $? in
+    0) printf 'Approval of #%s: set to %s with approval off (approval.required, the comment of %s), and every condition still holds.\n' "$issue" "$A" "$pass_at"
+       exit 0 ;;
+    5) why_not=$R_REASON ;;
+    *) why_not="$R_WHAT could not be read: $R_MSG" ;;
+  esac
+}
+# passed_off: the script made the last change; found or refused, it always ends the run
+passed_off() {
+  local end="and approval is on now"
+  if [ -n "$off" ]; then still_holds; end="but $why_not"; fi
+  printf 'Stopped: #%s passed with approval off (the comment of %s), %s. Nothing was changed; the status stays %s. An admin of %s sets %s again.\n' \
+    "$issue" "$pass_at" "$end" "$A" "$or" "$A"
+  exit 1
+}
+pass_unread() {
+  printf 'Stopped: the approval of #%s could not be read: %s: %s. Nothing was changed; the status stays %s.\n' "$issue" "$R_WHAT" "$R_MSG" "$A"
+  exit 4
+}
+# board_pass: before a fallback line, with approval off: the time of the board's own status value instead of the change
+board_pass() {
+  [ -n "$off" ] || return 0
+  find_pass both || return 0
+  read_issue || return 0
+  have_issue=1
+  [ "$(ivalue "$field")" = "$A" ] && covered "$(iupdated "$field")" || return 0
+  still_holds
+}
+
 fall() {
   recheck
+  board_pass
   printf "The board's status change of #%s to %s cannot be used (%s); checking the label and the review instead.\n" "$issue" "$A" "$1"
   exit 3
 }
@@ -517,12 +614,32 @@ $last
 EOF
 [ "$status" = "$A" ] || fall "the last status change on project $owner/$project is to $status, not $A"
 
+if [ -n "$off$marked" ]; then
+  find_pass
+  case $? in
+    0) if covered "$at"; then passed_off; fi ;;
+    5) ;;
+    *) pass_unread ;;
+  esac
+fi
+
 refuse() {
   local who=${login:-an unknown actor}
   [ "$automated" != true ] || who="$who (board automation)"
   recheck
+  local tail=""
+  [ -z "$rule_why" ] || tail=" The rule approval.byRule does not hold: $rule_why."
+  if [ -n "$off" ]; then
+    find_pass both
+    case $? in
+      0) if covered "$at"; then passed_off; fi
+         tail=" It did not pass with approval off: the change is later than the comment of $pass_at." ;;
+      5) tail=" It did not pass with approval off: $R_REASON." ;;
+      *) pass_unread ;;
+    esac
+  fi
   printf 'Stopped: #%s was set to %s on the board by %s at %s, not an admin of %s. Nothing was changed; the status stays %s. An admin of %s sets %s again.%s\n' \
-    "$issue" "$A" "$who" "$at" "$or" "$A" "$or" "$A" "${rule_why:+ The rule approval.byRule does not hold: $rule_why.}"
+    "$issue" "$A" "$who" "$at" "$or" "$A" "$or" "$A" "$tail"
   exit 1
 }
 

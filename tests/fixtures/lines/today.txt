@@ -1295,3 +1295,11 @@ text Stopped: the <producer> returned failed: nothing committed and the dispute 
 arg producer=fixer
 arg disputes=test_x (tests/x.sh): the test cannot pass
 want Stopped: the fixer returned failed: nothing committed and the dispute is still open: test_x (tests/x.sh): the test cannot pass
+
+# iteration 142 (#522)
+key next.approval-label-not-removed
+from skills/next/SKILL.md
+text The label approval-off could not be removed from #<n>: <message>. A person approved this spec.
+arg n=12
+arg message=HTTP 403
+want The label approval-off could not be removed from #12: HTTP 403. A person approved this spec.

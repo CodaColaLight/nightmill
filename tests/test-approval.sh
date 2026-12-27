@@ -244,10 +244,50 @@ has "spec template" "$(join "$(cat templates/spec.md)")" 'Story trigger: none.'
 has "spec reviewer" "$(join "$(cat agents/spec-reviewer.md)")" 'Story trigger: none.'
 if [ -f "$AP" ]; then
   at=$(join "$(cat "$AP")")
-  has "approval.sh usage" "$at" 'usage: approval.sh --issue <n> [--by-rule]'
+  has "approval.sh usage" "$at" 'usage: approval.sh --issue <n> [--by-rule | --marked]'
   for t in 'api user' 'projectItems' '/comments' 'pullRequest(' 'application/vnd.github.raw+json' 'field-list' 'item-edit'; do
     has "approval.sh calls" "$at" "$t"
   done
 fi
+
+echo "== iteration 142: approval off (#522)"
+# Text pins of contracts only: config keys, commands, a label, files, lines a script parses. The behaviour is in smoke-approval.sh.
+RQ=properties.approval.properties.required
+if json_load schema/nightmill.schema.json; then
+  [ "$(json_get $RQ.type)" = boolean ] || bad "schema: approval.required is not a boolean"
+  [ "$(json_kind $RQ.default)" = boolean ] && [ "$(json_get $RQ.default)" = true ] || bad "schema: approval.required default is not true"
+  [ -n "$(json_get $RQ.description)" ] || bad "schema: approval.required has no description"
+  case "$(json_get properties.board.properties.statuses.properties.approved.description)" in
+    *approval.required*) ;; *) bad "schema: the description of board.statuses.approved does not name approval.required" ;; esac
+fi
+if json_load templates/nightmill.example.json; then
+  [ "$(json_kind approval.required)" = boolean ] && [ "$(json_get approval.required)" = true ] || bad "example: approval.required is not true"
+fi
+has "readme row" "$rall" '| `approval.required` |'
+has "readme label" "$rall" 'approval-off'
+has "readme decision" "$rall" 'docs/decisions/0012'
+D12=docs/decisions/0012-the-approval-of-specs-can-be-turned-off.md
+if [ -f "$D12" ]; then
+  d12=$(join "$(cat "$D12")")
+  for t in 'Status: accepted' 'Amends:' 'approval.required' '--by-rule' 'approval-off' 'Ready'; do has "decision 0012" "$d12" "$t"; done
+  [ "$(wc -l < "$D12" | tr -d ' ')" -le 45 ] || bad "decision 0012 is longer than 45 lines"
+else
+  bad "$D12 does not exist"
+fi
+for f in docs/decisions/0006-*.md docs/decisions/0007-*.md docs/decisions/0009-*.md; do
+  has "$f" "$(join "$(cat "$f")")" 'amended by 0012'
+done
+has "workflow key" "$wall" 'approval.required'
+has "workflow 0012" "$wall" 'docs/decisions/0012'
+has "workflow comment start" "$wall" 'Passed with approval off: '
+has "workflow label" "$wall" '`approval-off`'
+has "workflow row" "$srow" 'approval.required'
+has "spec step 6 key" "$sstep6" 'approval.required'
+has "spec resume key" "$(join "$(cat skills/spec/resume.md)")" 'approval.required'
+has "next flag" "$napproval" '--marked'
+has "next label" "$napproval" 'approval-off'
+has "next removes the label" "$nall" 'gh issue edit <n> --remove-label approval-off'
+has "next removal line" "$nall" 'line.sh next.approval-label-not-removed'
+has "init label row" "$iall" '| `approval-off` | `BFD4F2` |'
 
 if [ "$fail" = 0 ]; then echo OK; else exit 1; fi

@@ -68,7 +68,7 @@ Backlog > Ready > Spec > Spec review > Approved > In progress > Review > Done
 | Ready | Acceptance criteria reviewed; an agent may start the spec (or, for a bug, the fix) | **only the maintainer** |
 | Spec | An agent is writing the spec | the agent, the moment it picks the story up |
 | Spec review | The spec is written and merged; waiting for the maintainer | the agent, when the spec PR is open |
-| Approved | The maintainer approved the spec by setting Approved as an admin (**The approval** below); **any** worker may implement it | **only the maintainer**, or scripts/approval.sh --by-rule when approval.byRule is on and every condition holds (**Approved by rule** below) |
+| Approved | The maintainer approved the spec by setting Approved as an admin (**The approval** below); **any** worker may implement it | **only the maintainer**, or scripts/approval.sh --by-rule when approval.byRule is on and every condition holds (**Approved by rule** below), or for every story that meets the conditions when approval.required is false (**Approval off** below) |
 | In progress | Being implemented (stories) or fixed (bugs); a story in several pull requests stays here until its last one opens | the agent, when it starts, and again when board automation moved a story in several pull requests on while an earlier part is open or merged |
 | Review | The PR that closes the issue is open (for a story in several pull requests, its last one) | the agent, when that PR opens |
 | Done | Merged or closed | the PR's `Closes #N`, or the maintainer |
@@ -100,6 +100,14 @@ specReviewer role at 0 blocking findings and checks `SUCCESS`; and the merged sp
 `Story trigger: none.`. Then it reads the status back and comments `Approved by rule: ...`, naming each condition.
 `/next` re-checks the conditions for an Approved no admin set. Ready and every other status are never set by it. Why:
 `docs/decisions/0009-approved-can-be-set-by-a-rule.md`.
+
+**Approval off.** With `approval.required` `false` in the base branch's config (default `true`), the same call sets
+Approved for every story that meets the conditions above without the key, the priority and the areas; `approval.byRule`
+is not read. Every other story waits for the maintainer, and Ready stays the maintainer's. The script adds the label
+`approval-off`, the mark on the board, and comments `Passed with approval off: ...`; the label is never an approval.
+`/next` checks the conditions again, refuses such a story when approval is on again, and never takes the comment for a
+later change to Approved, which needs an admin. Whoever moves a passed story back removes the label; else `/next` does
+after its claim, when a person approved. Why: `docs/decisions/0012-the-approval-of-specs-can-be-turned-off.md`.
 
 The board must show the real state at every moment. Set a status the moment the state changes, then
 **read it back** (`gh project item-list`) before telling anyone a status (the skills do both with **The step call** in Parallel work). Never set Ready or Approved.
@@ -143,8 +151,10 @@ it writes the plugin folder as a variable, use the plugin folder of the path tha
 ## Hard rules
 
 Never set Ready or Approved. The one exception is scripts/approval.sh --by-rule, which /spec runs at its stop and which
-sets Approved only by the rule of approval.byRule (docs/decisions/0009); never set it another way, never post a comment
-that starts "Approved by rule: ". Never add the label `approved` and never submit an approving review. Never close an epic. Never delete files without asking. Never push to
+sets Approved only by the rule of approval.byRule (docs/decisions/0009) or, with approval.required false, by the
+conditions of docs/decisions/0012; never set it another way, never post a comment that starts "Approved by rule: " or
+"Passed with approval off: ", never add the label `approval-off`, and never change `approval.required` unless the
+maintainer asks. Never add the label `approved` and never submit an approving review. Never close an epic. Never delete files without asking. Never push to
 the base branch. Never merge a pull request any other way than with `git.mergeFlags` (`/next` step 5's `git merge` of the base into a
 branch already pushed merges no pull request). Part of this is enforced: `/init`'s
 deny rules refuse a merge with `--admin`, deleting an issue, a board or the repository, an API `DELETE`, a force push

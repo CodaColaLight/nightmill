@@ -185,8 +185,8 @@ written below.
   checked again. `<pr>` is the number in the spec comment the edit check found (`Spec: <path> (PR #<pr>)`), absent
   when it names none. Read in this order, each one command with no pipe:
   0. The board (`docs/decisions/0007-approved-is-read-from-the-board-status-change.md`):
-     `bash "${CLAUDE_PLUGIN_ROOT}/scripts/approval.sh" --issue <n>`; print its line. `<A>` is
-     `board.statuses.approved`. The tool shows an exit code only when a command fails, so this step never reads the
+     `bash "${CLAUDE_PLUGIN_ROOT}/scripts/approval.sh" --issue <n>`, with ` --marked` at the end when the issue's
+     labels, read above, contain `approval-off`; print its line. `<A>` is `board.statuses.approved`. The tool shows an exit code only when a command fails, so this step never reads the
      mere absence of an exit code:
      - *Found*: the command ended with exit 0 (no failure shown) **and** its output is exactly one line that starts
        with `Approval of #<n>: set to ` (the script's found line); nothing more is read: the approval is found and
@@ -210,6 +210,10 @@ written below.
      without the found line; a stop there prints the fallback line first and then its own line.
      With `approval.byRule` on (**Approved by rule** in the `workflow` skill), the script also finds a story that
      passed by rule, with its found line, and a refusal may end with ` The rule approval.byRule does not hold: <reason>.`
+     With `approval.required` `false` (**Approval off** in the `workflow` skill), it also finds a story that passed with
+     approval off, after it checked the conditions again: `Approval of #<n>: set to <A> with approval off (...)`. A refusal
+     (exit 1) then names the condition that fails, or that approval is on again, or ends with
+     ` It did not pass with approval off: <reason>.`
   1. The label: `gh api repos/<owner>/<repo>/issues/<n>/timeline --paginate --jq '.[] | select((.event == "labeled" or .event == "unlabeled") and .label.name == "approved") | [.event, .actor.login, .created_at] | @tsv'`;
      the last line counts.
   2. When that last line is `labeled`, the role of its actor:
@@ -244,6 +248,10 @@ written below.
   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/pick.sh" --claim --issue <n> --expected "<board.statuses.approved>"`. A resumed run claims with the status found as `<expected>` (In
   progress, Review, or Done for an open issue of a story in several pull requests, row N2a). `/next` keeps the
   assignment after the pull request opens and after it merges.
+- **The label `approval-off`**, right after the claim of a story found at Approved, only when its labels contain
+  `approval-off` and the approval found is not one with approval off (the found line of step 0 does not say
+  `with approval off`): a person approved it, so run `gh issue edit <n> --remove-label approval-off`. A failure prints
+  `line.sh next.approval-label-not-removed n=<n> message=<the first line of gh's message>` and the run goes on.
 
 ## 2. Implement the approved story
 
