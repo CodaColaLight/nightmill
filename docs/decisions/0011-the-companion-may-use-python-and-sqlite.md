@@ -28,6 +28,13 @@ machine: it listens on the loopback address alone.
 Node with its built-in SQLite module was the other choice. It needs a recent Node, and that module is newer and less
 settled.
 
+## The plugin never needs it
+
+No skill, hook or script needs the companion, its database or Python to run. A script may use the companion only as an
+extra: when the project has none, Python is missing or the call fails, the script does what it does without it, with
+the same exit code. The scripts stay bash, and the files they write (`ledger.tsv`, the slot markers) stay the record;
+the database is a copy or an addition.
+
 ## What of 0004 this changes
 
 0004 chose bash only and turned down a second runtime because every user would have to install it. This record adds a
