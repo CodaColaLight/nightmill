@@ -44,6 +44,14 @@
 #   5 not passed #<n> waits for the maintainer: <reason> (approval.byRule).
 #   4 stop       Stopped: approval.sh could not apply the rule to #<n>: <what>: <gh's first line>. <state>
 #   2 a usage error or a configuration that cannot be read (standard error only).
+# With approval off (iteration 142, #522; docs/specs/iteration-142-spec-approval-setting.md, docs/decisions/0012), that is
+# approval.required the boolean false in the base branch's configuration (absent, any other value and a fallback to the
+# working tree are on), --by-rule does not read approval.byRule and checks the same conditions without priority and areas.
+# When all hold it adds the label approval-off (issue edit <n> --add-label) before it sets Approved, and comments. When a
+# later step fails and the status is not left at Approved, it removes the label again. Its lines:
+#   0 passed     Passed with approval off: #<n> was set to <A> on the board by approval.sh; the label approval-off and the comment on #<n> say so.
+#   5 not passed #<n> waits for the maintainer: <reason> (approval.required is false).
+#   4 stop       as above; it ends with " The label approval-off is still on #<n>." when the label could not go or must stay.
 # In the plain mode with the key on (decision 9), before the refused line (1) or the fallback line (3), it re-checks the
 # conditions read-only (status and once left out; a comment "Approved by rule: " of its login after the spec comment
 # instead) and, when they hold, prints exit 0:
@@ -107,11 +115,15 @@ A=$(json_get board.statuses.approved Approved)
 [ -n "$A" ] || A=Approved
 or="$owner/$repo"
 
-# --- iteration 129, decision 1: approval.byRule is on only as the boolean true on the base branch ---
+# --- iteration 142, decision 1: approval is off only as the boolean false on the base branch ---
+off=""
+[ -n "$base_cfg_tmp" ] && [ "$(json_kind approval.required)" = boolean ] && [ "$(json_get approval.required)" = false ] && off=1
+
+# --- iteration 129, decision 1: approval.byRule is on only as the boolean true on the base branch; not read with approval off ---
 rule_on=""
-[ -n "$base_cfg_tmp" ] && [ "$(json_kind approval.byRule.enabled)" = boolean ] &&
+[ -z "$off" ] && [ -n "$base_cfg_tmp" ] && [ "$(json_kind approval.byRule.enabled)" = boolean ] &&
   [ "$(json_get approval.byRule.enabled)" = true ] && rule_on=1
-if [ -n "$by_rule" ] && [ -z "$rule_on" ]; then
+if [ -n "$by_rule" ] && [ -z "$rule_on$off" ]; then
   printf '#%s waits for the maintainer: approval.byRule is off (approval.byRule).\n' "$issue"
   exit 5
 fi
@@ -125,9 +137,10 @@ first_err() {
 }
 
 # ======================================================================================================================
-# The rule of approval.byRule (iteration 129, decisions 3 to 9). Read only when the key is on.
+# The rule of approval.byRule (iteration 129, decisions 3 to 9). Read only when the key is on,
+# or with approval off (iteration 142, decision 3).
 # ======================================================================================================================
-if [ -n "$rule_on" ]; then
+if [ -n "$rule_on$off" ]; then
   SR=$(json_text board.statuses.specReview "Spec review")
   base=$(json_text git.baseBranch main)
   spec_dir=$(json_text iterations.specDir docs/specs)
@@ -219,23 +232,9 @@ if [ -n "$rule_on" ]; then
     need_ok "$t_pr" "PR #$spr" || return
   }
 
-  # rule_eval <set|check>: the conditions of decision 3 (set) or of the re-check of decision 9 (check).
-  # 0 all hold; 5 one does not (R_REASON); 4 a read failed (R_WHAT, R_MSG).
-  rule_eval() {
-    local mode=$1 st l rest a ps k sc rv
-    gh_read "$t_user" "the login approval.sh runs as" api user --jq .login || return
-    me=$(LC_ALL=C awk '{ sub(/\r$/, "") } NF { print; exit }' "$t_user")
-    [ -n "$me" ] || { R_WHAT="the login approval.sh runs as"; R_MSG=$unread; return 4; }
-    read_issue || return
-    # 2. status (set only)
-    if [ "$mode" = set ]; then
-      st=$(ivalue "$field")
-      [ "$st" = "$SR" ] || { nope "its status is ${st:-not set}, not $SR"; return; }
-    fi
-    # 3. story
-    labels=$(rows "$t_issue" label)
-    { [ "$(row "$t_issue" state)" = OPEN ] && on_list "$lb_story" "$labels" && ! on_list "$lb_bug" "$labels" &&
-      ! on_list "$lb_epic" "$labels"; } || { nope "it is not an open story"; return; }
+  # rule_lists: the conditions 4 and 5 (priority, areas) on the labels rule_eval read
+  rule_lists() {
+    local l rest a
     # 4. priority: the board field and every priority label
     prio=$(ivalue "$f_prio")
     [ -n "$prio" ] || { nope "it has no priority on the board"; return; }
@@ -259,6 +258,28 @@ EOF
     [ -n "$areas" ] || { nope "it has no area label"; return; }
     a=$(ivalue "$f_area")
     [ -z "$a" ] || on_list "$a" "$allow_a" || { nope "its area $a is not on the list ($list_a)"; return; }
+    return 0
+  }
+
+  # rule_eval <set|check>: the conditions of decision 3 (set) or of the re-check of decision 9 (check).
+  # 0 all hold; 5 one does not (R_REASON); 4 a read failed (R_WHAT, R_MSG).
+  rule_eval() {
+    local mode=$1 st a ps k sc rv
+    gh_read "$t_user" "the login approval.sh runs as" api user --jq .login || return
+    me=$(LC_ALL=C awk '{ sub(/\r$/, "") } NF { print; exit }' "$t_user")
+    [ -n "$me" ] || { R_WHAT="the login approval.sh runs as"; R_MSG=$unread; return 4; }
+    read_issue || return
+    # 2. status (set only)
+    if [ "$mode" = set ]; then
+      st=$(ivalue "$field")
+      [ "$st" = "$SR" ] || { nope "its status is ${st:-not set}, not $SR"; return; }
+    fi
+    # 3. story
+    labels=$(rows "$t_issue" label)
+    { [ "$(row "$t_issue" state)" = OPEN ] && on_list "$lb_story" "$labels" && ! on_list "$lb_bug" "$labels" &&
+      ! on_list "$lb_epic" "$labels"; } || { nope "it is not an open story"; return; }
+    # 4 and 5. priority and areas: the lists of approval.byRule, not asked for with approval off
+    [ -n "$off" ] || rule_lists || return
     # 6. the spec comment: the last of the login that starts "Spec: " and holds "Waiting for approval."
     gh_read "$t_cmt" "the comments of #$issue" api "repos/$owner/$repo/issues/$issue/comments" --paginate --jq "$cmt_f" || return
     sc=$(ME=$me LC_ALL=C awk -F '\t' '{ sub(/\r$/, ""); sub(/[ \t]+$/, "") }
@@ -279,12 +300,12 @@ EOF
     # 7. body
     edited=$(row "$t_issue" edited)
     [ -z "$edited" ] || ! later "$edited" "$sct" || { nope "its body was edited at $edited, after the spec comment of $sct"; return; }
-    # 8. once (set), or the comment of the rule (check)
-    rule_at=$(ME=$me T=$sct LC_ALL=C awk -F '\t' '{ sub(/\r$/, "") }
-      $1 == ENVIRON["ME"] && index($3, "Approved by rule: ") == 1 && ($2 "") > (ENVIRON["T"] "") { t = $2 }
+    # 8. once (set; with approval off a pass of either kind counts), or the comment of the rule (check)
+    rule_at=$(ME=$me T=$sct OFF=$off LC_ALL=C awk -F '\t' '{ sub(/\r$/, "") }
+      $1 == ENVIRON["ME"] && (index($3, "Approved by rule: ") == 1 || (ENVIRON["OFF"] != "" && index($3, "Passed with approval off: ") == 1)) && ($2 "") > (ENVIRON["T"] "") { t = $2 }
       END { print t }' "$t_cmt")
     if [ "$mode" = set ]; then
-      [ -z "$rule_at" ] || { nope "it already passed by rule at $rule_at"; return; }
+      [ -z "$rule_at" ] || { nope "it already passed ${by_words}at $rule_at"; return; }
     else
       [ -n "$rule_at" ] || { nope "no comment of $me that starts \"Approved by rule: \" is later than the spec comment of $sct"; return; }
     fi
@@ -357,15 +378,25 @@ fi
 # ---------------------------------------------------- --by-rule ----------------------------------------------------
 if [ -n "$by_rule" ]; then
   nothing="Nothing was changed; the status stays $SR."
-  stop() { printf 'Stopped: approval.sh could not apply the rule to #%s: %s: %s. %s\n' "$issue" "$1" "$2" "$3"; exit 4; }
+  by_words="by rule "
+  why_key="approval.byRule"
+  [ -z "$off" ] || { by_words=""; why_key="approval.required is false"; }
+  still=""   # what every stop line ends with: that the label approval-off is still on the issue
+  stop() { printf 'Stopped: approval.sh could not apply the rule to #%s: %s: %s. %s%s\n' "$issue" "$1" "$2" "$3" "$still"; exit 4; }
+  # keep_label: the label stays on the issue; unlabel: remove it, for a story the status of which is not left at Approved
+  keep_label() { [ -z "$off" ] || still=" The label approval-off is still on #$issue."; }
+  unlabel() {
+    [ -n "$off" ] || return 0
+    gh_call issue edit "$issue" --repo "$or" --remove-label approval-off > /dev/null 2> "$errf" || keep_label
+  }
   rule_eval set
   rc=$?
   case $rc in
     0) ;;
-    5) printf '#%s waits for the maintainer: %s (approval.byRule).\n' "$issue" "$R_REASON"; exit 5 ;;
+    5) printf '#%s waits for the maintainer: %s (%s).\n' "$issue" "$R_REASON" "$why_key"; exit 5 ;;
     *) stop "$R_WHAT" "$R_MSG" "$nothing" ;;
   esac
-  # decision 4: the ids, the edit, the read-back, the comment
+  # decision 4: the ids, (approval off: the label), the edit, the read-back, the comment
   item_id=${item%%$'\t'*}
   proj_id=${item#*$'\t'}
   [ -n "$item" ] && [ -n "$item_id" ] && [ -n "$proj_id" ] || stop "the item of #$issue on project $owner/$project" "not found" "$nothing"
@@ -381,24 +412,40 @@ if [ -n "$by_rule" ]; then
   set_to() { gh_call project item-edit --id "$item_id" --project-id "$proj_id" --field-id "$fid" --single-select-option-id "$1" > /dev/null 2> "$errf"; }
   # back <what> <msg>: set the status back to Spec review and stop
   back() {
-    if set_to "$osr"; then stop "$1" "$2" "The status was set back to $SR."; fi
+    if set_to "$osr"; then unlabel; stop "$1" "$2" "The status was set back to $SR."; fi
+    keep_label
     stop "$1" "$2" "The status is $A without the comment; set it back to $SR on the board."
   }
-  set_to "$oa" || { m=$(first_err); stop "setting $A" "${m:-gh printed no message}" "$nothing"; }
+  if [ -n "$off" ] && ! gh_call issue edit "$issue" --repo "$or" --add-label approval-off > /dev/null 2> "$errf"; then
+    m=$(first_err)
+    stop "the label approval-off" "${m:-gh printed no message}" "$nothing"
+  fi
+  set_to "$oa" || { m=$(first_err); unlabel; stop "setting $A" "${m:-gh printed no message}" "$nothing"; }
   read_issue || back "$R_WHAT" "$R_MSG"
   st=$(ivalue "$field")
-  [ "$st" = "$A" ] || stop "the status read back" "it is ${st:-not set}, not $A" "$nothing"
+  [ "$st" = "$A" ] || { unlabel; stop "the status read back" "it is ${st:-not set}, not $A" "$nothing"; }
   now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-  body="Approved by rule: approval.sh set $A on #$issue at $now; no person approved this spec. The rule is approval.byRule of the configuration on $base.
+  if [ -n "$off" ]; then
+    body="Passed with approval off: approval.sh set $A on #$issue at $now; no person approved this spec. approval.required is false in the configuration on $base."
+  else
+    body="Approved by rule: approval.sh set $A on #$issue at $now; no person approved this spec. The rule is approval.byRule of the configuration on $base.
 - priority: $prio (the list: $list_p)
-- areas: $areas (the list: $list_a)
+- areas: $areas (the list: $list_a)"
+  fi
+  body="$body
 - spec comment: $sct; the body of #$issue was not edited after it
 - review: specReviewer role on $rmodel, 0 blocking, $radv advisory (the Review section of PR #$spr)
 - spec pull request: #$spr by $me, merged into $base at $merged_at, checks SUCCESS
 - story trigger: none (the spec $spath says \"Story trigger: none.\")"
+  [ -z "$off" ] || body="$body
+- to approve it by hand after moving it back, remove the label approval-off first"
   if ! gh_call api "repos/$owner/$repo/issues/$issue/comments" -f "body=$body" > /dev/null 2> "$errf"; then
     m=$(first_err)
     back "the comment on #$issue" "${m:-gh printed no message}"
+  fi
+  if [ -n "$off" ]; then
+    printf 'Passed with approval off: #%s was set to %s on the board by approval.sh; the label approval-off and the comment on #%s say so.\n' "$issue" "$A" "$issue"
+    exit 0
   fi
   printf 'Approved by rule: #%s was set to %s on the board by approval.sh; the comment on #%s names each condition.\n' "$issue" "$A" "$issue"
   exit 0
