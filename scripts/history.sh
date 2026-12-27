@@ -14,7 +14,8 @@
 # The call goes through scripts/lib/gh.sh: one that has not answered within github.ghTimeoutSeconds (default 60) is
 # stopped, and its line 'no answer from gh api graphql within <N> s (github.ghTimeoutSeconds)' is the board note
 # (iteration 90). A board that cannot be read gives ? and a note, never 0. The text (default), one JSON line (--json) or one static
-# page, <dir>/index.html, that needs no network (--html). It writes nothing else and sets nothing on GitHub. The
+# page, <dir>/index.html, that needs no network (--html); the page also holds a timeline per issue: its takes, steps,
+# launches, headless runs and freeings in order (iteration 143). It writes nothing else and sets nothing on GitHub. The
 # computation is in lib/history.awk. Exit 0 when it printed or wrote its output, 1 for a record that cannot be read
 # or a page that cannot be written, 2 for a usage error, outside a checkout or without the config.
 # NIGHTMILL_CLOCK_FILE (tests only, see lib/ledger.sh) fixes "now". docs/specs/iteration-54-history-metrics.md.

@@ -93,7 +93,7 @@ should wait has no such flag, correct the line before a run starts it.
 | `retrospective` agent | Reviews the code or the CI time for `/nightmill:retro` and reports findings in a fixed form; it can only read. |
 | `scripts/slot.sh` | Permanent worktree slots: `--take <branch> [--issue N --kind story\|bug]`, `--release N`, `--abandon N`, `--reap`, `--status`, `--capacity`, `--report <step> [--issue N] [--criterion <list>] [--round <r>]`, `--run-check --slot N [--affected] [--quiet]`, `--run-check --slot N --quiet --docs-since <ref>`. |
 | `scripts/stages.sh` | Read-only: the time a story spent in each stage, from the slots' record `ledger.tsv`, for one issue (`--issue N`) or the last N takes (`--last N`). |
-| `scripts/history.sh` | Read-only: how the work went in a window - time per board status, fix rounds and check fix rounds, cost and tokens per issue (or two periods compared, `--compare`), slot utilisation - from `ledger.tsv` and the board's status changes, as text, JSON (`--json`) or one static page (`--html <dir>`). |
+| `scripts/history.sh` | Read-only: how the work went in a window - time per board status, fix rounds and check fix rounds, cost and tokens per issue (or two periods compared, `--compare`), slot utilisation - from `ledger.tsv` and the board's status changes, as text, JSON (`--json`) or one static page with a timeline per issue (`--html <dir>`). |
 | `scripts/load.sh` | Read-only: measures CPU load and free memory over a short window, shows the agent limit and the slots in use, and suggests an agent limit with the reason. Changes nothing. |
 | `scripts/panel.sh` | Read-only: the slot lines the pane draws, from `slot --status --porcelain`. |
 | `scripts/dashboard.sh` | Read-only: a page in the browser with every slot and its agent (running, stalled), and what waits at Spec review and Approved, rewritten every `dashboardRefreshSeconds`. Changes nothing. |
@@ -919,6 +919,13 @@ not be read, never 0. The `note:` lines at the end say what was not counted or n
 object on one line (durations in seconds, money with two decimals, `null` for `-` and `?`). `--html <dir>` writes one
 file, `<dir>/index.html`, with the same tables and a bar per status and per slot: one `<style>` block, no script, no
 link, nothing loaded, so it opens without a network or a server; open it yourself, the script opens no browser.
+Below the tables the page, and only the page, has a **timeline**: one closed block per issue with an event in the window,
+its events in order of their time, each with the time since the one before (`after`). An event is a slot taken or freed,
+a reported step with its criterion and round, a launch of a role (at the time it returned) with its model, turns,
+time and tokens, or a headless run with its turns, time and cost (shared evenly over its issues). `-` is a value the
+record does not have: a launch never has a cost, because the harness gives none, and the steps of an older version have
+no criterion and no round. A step without an issue, a take and a freeing belong to the issues that the other lines of
+the take name; the events for which no issue is found are counted in a note.
 `--compare <from>..<to> <from>..<to>` compares the tokens per issue of two periods that do not overlap (each `<t>`
 as above, both ends included), so the effect of a change can be read: a period's issues are those of a headless run
 with session tokens in it, and each row (the session and its four parts, the step total, each role) is the period's
@@ -1442,6 +1449,7 @@ run, driver or not ([#165](https://github.com/CodaColaLight/nightmill/issues/165
   the stamp, the driver step's start (empty outside a driver step), the slot, the role, the model, the turns, the
   tokens, the duration, the issue and an empty cost. A value the harness does not give is left empty; a bad value is
   recorded empty with a note, never an exit of its own; with no `<worktrees.root>/.slots` folder nothing is recorded.
+  The timeline of `history.sh --html` shows every launch ([How the work went](#how-the-work-went)).
   Apart from that line the gate writes nothing.
 
 ### The summary

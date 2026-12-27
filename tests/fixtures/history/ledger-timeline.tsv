@@ -1,0 +1,29 @@
+take	2026-11-09T01:00:30Z	1	feat/a	take				2026-11-09T01:00:00Z	2026-11-09T01:00:30Z	
+step	2026-11-09T01:01:00Z	1	feat/a	slot-taken	next	session				41
+step	2026-11-09T01:02:00Z	1	feat/a	implement	next	implementer	1,2			41
+step	2026-11-09T01:19:00Z	1	feat/a	code-review	next	code-reviewer		0		41
+step	2026-11-09T01:19:00Z	1	feat/a	fix-round-1	next	fixer		1		41
+launch	2026-11-09T01:17:00Z	2026-11-09T00:59:10Z	1	implementer	claude-x	12	3456	15342	41	
+launch	2026-11-09T01:18:00Z	2026-11-09T00:59:10Z	1	codeReviewer	claude-y				41	
+step	2026-11-09T01:20:00Z	1	feat/a	a<b	next	fixer	x	200		abc
+step	2026-11-09T01:21:00Z	1	feat/a	check-fix-1	next	implementer		check-1		41
+run	2026-11-09T02:00:00Z	2026-11-09T01:30:00Z	2	/nightmill:next	60	ok	2026-11-09T01:30:00Z	1000	0.10	1
+run	2026-11-09T02:30:00Z	2026-11-09T00:59:00Z	1	/nightmill:next	41	ok	2026-11-09T00:59:00Z	4200000	2.50	30
+free	2026-11-09T02:40:00Z	1	feat/a	released			70			41
+take	2026-11-09T03:00:00Z	2	fix/b	take				2026-11-09T03:00:00Z	2026-11-09T03:00:00Z	
+step	2026-11-09T03:05:00Z	2	fix/b	slot-taken	fix	session				
+step	2026-11-09T03:10:00Z	2	fix/b	implement	fix	implementer				
+free	2026-11-09T03:20:00Z	2	fix/b	reaped						14
+take	2026-11-09T04:00:00Z	3	feat/c	take					2026-11-09T04:00:00Z	
+step	2026-11-09T04:01:00Z	3	feat/c	slot-taken	next	session				
+launch	2026-11-09T04:02:00Z	2026-11-09T03:59:00Z	3	specWriter					15	
+free	2026-11-09T04:30:00Z	3	feat/c	abandoned						
+take	2026-11-09T05:00:00Z	2	feat/d	take				2026-11-09T05:00:10Z	2026-11-09T05:00:00Z	
+step	2026-11-09T05:01:00Z	2	feat/d	slot-taken	next	session				
+free	2026-11-09T05:05:00Z	2	feat/d	released			x			17,18
+run	2026-11-09T06:00:00Z	2026-11-09T05:50:00Z	3	/nightmill:next	51,52	ok	2026-11-09T05:50:00Z	400	3.00	
+run	2026-11-09T06:30:00Z	2026-11-09T05:50:00Z	4	/nightmill:next	51	ok	2026-11-09T05:50:00Z	1500	1.5e0	x
+take	2026-11-09T07:00:00Z	4	feat/e	take				2026-11-09T07:00:00Z	2026-11-09T07:00:00Z	
+step	2026-11-09T07:01:00Z	4	feat/e	slot-taken	next	session				
+free	2026-11-09T07:02:00Z	4	feat/e	abandoned						
+run	2026-11-09T07:03:00Z	2026-11-09T07:00:00Z	5	/nightmill:next		ok	2026-11-09T07:00:00Z	1000	0.10	1
