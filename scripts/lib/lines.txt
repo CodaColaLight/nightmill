@@ -70,6 +70,7 @@ next.approval-found-record	Approval of #{n}: {record}, an admin of {owner}/{repo
 next.approval-not-admin	Stopped: the approval of #{n} was not made by an admin of {owner}/{repo}: {found}. Nothing was changed; the status stays Approved. The maintainer adds the label approved as an admin.
 next.approval-missing	Stopped: #{n} is at Approved, but no approval is recorded: no label approved added by an admin of {owner}/{repo} and no approving review by one on {where:pr=PR #{pr}|none=the spec pull request (the spec comment names none)}. Nothing was changed; the status stays Approved. The maintainer adds the label approved as an admin.
 next.approval-unreadable	Stopped: the approval of #{n} could not be read: {message}. Nothing was changed; the status stays Approved.
+next.approval-label-not-removed	The label approval-off could not be removed from #{n}: {message}. A person approved this spec.
 next.part-line	Part {k} of {m} of #{issue}: {what}.
 next.spec-pull-requests-unreadable	Stopped: the spec {path} has a "## Pull requests" section /next cannot read: {error}. The status of #{issue} is In progress; no slot was taken.
 next.check-red-before-commit	Stopped: the check before the commit of #{issue} is red: {last}. Nothing was pushed or opened; the status of #{issue} is In progress and the slot is taken.

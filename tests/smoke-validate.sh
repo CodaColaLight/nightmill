@@ -257,6 +257,13 @@ for v in '".git/nightmill/notes.md"' '""'; do
 done
 check "notes.file a number" "$(notes_cfg 3)" 1 "" "error: notes.file: expected string, got integer" "1 error, 0 warnings"
 
+echo "== approval.required (iteration 142, #522)"
+approval_cfg() { printf '{"github":{"owner":"o","repo":"r","projectNumber":1},"maintainer":{"name":"M"},"verification":{"check":"true"},"approval":{"required":%s}}' "$1"; }
+for v in false true; do
+  check "approval.required $v" "$(approval_cfg "$v")" 0 "--strict" "0 errors, 0 warnings"
+done
+check "approval.required a string" "$(approval_cfg '"no"')" 1 "" "error: approval.required: expected boolean, got string" "1 error, 0 warnings"
+
 echo "== enum and closed objects, with a schema of their own"
 mini="$tmp/mini.schema.json"
 printf '%s\n' '{"type":"object","additionalProperties":false,"required":["mode"],"properties":{"mode":{"type":"string","enum":["fast","slow"]}}}' > "$mini"

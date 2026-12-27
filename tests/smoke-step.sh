@@ -206,6 +206,13 @@ refuse_case "Approved, rule on" Approved Ready --issue 7 --status Approved
 refuse_case "Ready, rule on" Ready Ready --issue 7 --status Ready
 set_cfg ""
 
+echo "== iteration 142: with approval.required false, step.sh still refuses Approved and Ready before any call"
+set_cfg '"approval": { "required": false }'
+board "Spec review"
+refuse_case "Approved, approval off" Approved Ready --issue 7 --status Approved
+refuse_case "Ready, approval off" Ready Ready --issue 7 --status Ready
+set_cfg ""
+
 set_cfg '"board": { "statuses": { "ready": "Groomed" } }'
 refuse_case "a configured Ready name" Groomed Groomed --issue 7 --status Groomed
 refuse_case "Ready still, with a configured name" Ready Groomed --issue 7 --status Ready

@@ -49,7 +49,7 @@ does not enable auto-merge, prints the line and posts it once with `gh pr commen
 comment of the maintainer's login on the pull request starts with `Auto-merge is not enabled:`); the body is not
 rewritten.
 
-With `approval.byRule.enabled` `true` in the base configuration and the story at Spec review, the call of
+With `approval.byRule.enabled` `true` or `approval.required` `false` in the base configuration and the story at Spec review, the call of
 `scripts/approval.sh --by-rule` in step 6 is an unfinished step: R1 and R2 run step 6, and with it the call, and do not
 print `spec.every-step-done` before it ran.
 When R1 or R2 finds nothing to do, print `line.sh spec.every-step-done n=<n> pr=<pr> state=<open | merged>`

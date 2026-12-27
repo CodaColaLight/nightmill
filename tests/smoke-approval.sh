@@ -203,7 +203,7 @@ done
 for h in --help -h; do
   approval - "$h"
   want_code 0 "help $h"
-  want_line "help $h" "usage: approval.sh --issue <n> [--by-rule]"
+  want_line "help $h" "usage: approval.sh --issue <n> [--by-rule | --marked]"
   [ -z "$err" ] || fail "help $h: standard error is not empty: $err"
   [ ! -s "$GH_LOG" ] || fail "help $h: gh was called"
 done
@@ -233,6 +233,9 @@ n=5
 #     pull request answers MERGED from then on.
 # GH_FAIL=edit|noop|comment|issue|view|pr: edit fails the item-edit to Approved, noop logs it and changes nothing,
 # comment fails the comment post, issue/pr fail that query, view fails pr view.
+# iteration 142 (#522): issue edit --add-label / --remove-label are logged; FAIL_ADD, FAIL_REMOVE fail them, FAIL_BACK the
+# item-edit back to Spec review, FAIL_COMMENTS the read of the comments (each set to 1, together with GH_FAIL if wanted).
+# The row of the status value may carry a sixth field, the updatedAt of the value ($R_UPDATED).
 # ======================================================================================================================
 mkdir -p "$tmp/bin2"
 cat > "$tmp/bin2/gh" <<'GH'
@@ -240,6 +243,8 @@ cat > "$tmp/bin2/gh" <<'GH'
 . "$FAKE_GH_LIB"; fake_gh_log "$@"
 boom() { echo "fake gh: boom" >&2; exit 1; }
 case "$*" in
+  "issue edit "*--add-label*) [ -n "${FAIL_ADD:-}" ] && boom; exit 0 ;;
+  "issue edit "*--remove-label*) [ -n "${FAIL_REMOVE:-}" ] && boom; exit 0 ;;
   "api user"*) echo agent; exit 0 ;;
   *PROJECT_V2_ITEM_STATUS_CHANGED_EVENT*) cat "$EVENTS"; exit 0 ;;
   *projectItems*) [ "${GH_FAIL:-}" = issue ] && boom; cat "$ISSUE"; exit 0 ;;
@@ -259,6 +264,7 @@ case "$*" in
         for a in "$@"; do case "$a" in body=*) printf '%s\n' "${a#body=}" > "$POSTED" ;; esac; done
         exit 0 ;;
     esac
+    [ -n "${FAIL_COMMENTS:-}" ] && boom
     cat "$COMMENTS"; exit 0 ;;
   *"/contents/"*) if [ -f "$SPEC" ]; then cat "$SPEC"; exit 0; fi; echo "HTTP 404" >&2; exit 1 ;;
   "project field-list"*) cat "$FIELDS"; exit 0 ;;
@@ -267,7 +273,8 @@ case "$*" in
       *opt-approved*)
         [ "${GH_FAIL:-}" = edit ] && boom
         [ "${GH_FAIL:-}" = noop ] || sed 's/^\(value	acme	1	Status	\).*/\1Approved/' "$ISSUE" > "$ISSUE.n" && mv "$ISSUE.n" "$ISSUE" ;;
-      *opt-sr*) sed 's/^\(value	acme	1	Status	\).*/\1Spec review/' "$ISSUE" > "$ISSUE.n" && mv "$ISSUE.n" "$ISSUE" ;;
+      *opt-sr*) [ -n "${FAIL_BACK:-}" ] && boom
+        sed 's/^\(value	acme	1	Status	\).*/\1Spec review/' "$ISSUE" > "$ISSUE.n" && mv "$ISSUE.n" "$ISSUE" ;;
     esac
     exit 0 ;;
   "api repos/acme/widgets/collaborators/"*)
@@ -306,14 +313,15 @@ rr() {
   R_REVIEW=$'## Review\n- Reviewer: specReviewer role on opus\n- Findings still open: 0 blocking, 2 advisory'
   R_SPEC=$'# Iteration 5: x\n\nStatus: draft, awaiting approval (#5)\n\n## Story trigger and manual check\n\nStory trigger: none.\n\nMore.'
   R_STATES=""
-  unset GH_FAIL NIGHTMILL_APPROVAL_PAUSE
+  R_UPDATED=""; R_FIELD=Status
+  unset GH_FAIL NIGHTMILL_APPROVAL_PAUSE FAIL_ADD FAIL_REMOVE FAIL_BACK FAIL_COMMENTS
 }
 mk() {
   local l
   { echo ok; printf 'state\t%s\nedited\t%s\n' "$R_STATE" "$R_EDITED"
     for l in $R_LABELS; do printf 'label\t%s\n' "$l"; done
     printf 'item\tacme\t1\tPVTI_1\tPVT_1\n'
-    printf 'value\tacme\t1\tStatus\t%s\n' "$R_STATUS"
+    printf 'value\tacme\t1\t%s\t%s%s\n' "$R_FIELD" "$R_STATUS" "${R_UPDATED:+$TAB$R_UPDATED}"
     [ -z "$R_PRIO" ] || printf 'value\tacme\t1\tPriority\t%s\n' "$R_PRIO"
     [ -z "$R_AREA" ] || printf 'value\tacme\t1\tArea\t%s\n' "$R_AREA"
     printf 'item\tother\t9\tPVTI_9\tPVT_9\nvalue\tother\t9\tStatus\tDone\n'
@@ -562,6 +570,308 @@ for a in "--by-rule" "--by-rule --by-rule --issue 5"; do
 done
 rule --help
 want_code 0 "help"
-want_line "help" "usage: approval.sh --issue <n> [--by-rule]"
+want_line "help" "usage: approval.sh --issue <n> [--by-rule | --marked]"
+
+# ======================================================================================================================
+# iteration 142 (#522): approval off (approval.required false on the base branch;
+# docs/specs/iteration-142-spec-approval-setting.md, "Tests"). The fake gh and the knobs of iteration 129.
+# ======================================================================================================================
+echo "== approval off"
+# ap_cfg <the approval member: json, or none> [statusField]: the config on the base branch (committed, pushed, fetched)
+cfg_text() {
+  local ap=""
+  [ "$1" = none ] || ap=",\"approval\": $1"
+  printf '{\n  "github": { "owner": "acme", "repo": "widgets", "projectNumber": 1 },\n  "maintainer": { "name": "Alex" },\n  "verification": { "check": "true" },\n  "areas": ["docs", "scripts", "skills"],\n  "board": { "statusField": "%s", "priorities": ["High", "Medium", "Low"] },\n  "worktrees": { "root": "../wt", "slots": 2 }%s\n}\n' "${2:-Status}" "$ap"
+}
+ap_cfg() {
+  cfg_text "$@" > "$main/.claude/nightmill.json"
+  git -C "$main" add -A
+  git -C "$main" commit -q --allow-empty -m "config"
+  git -C "$main" push -q origin main 2> /dev/null
+  git -C "$main" fetch -q origin
+}
+OFF='{"required": false}'
+BYRULE_OFF="#5 waits for the maintainer: approval.byRule is off (approval.byRule)."
+ADD='issue edit 5 --repo acme/widgets --add-label approval-off'
+added() { grep -c -- '--add-label' "$GH_LOG" || true; }
+removed() { grep -c -- 'issue edit 5 .*--remove-label approval-off' "$GH_LOG" || true; }
+
+echo "== approval off: absent, true and a string are on"
+for v in none '{}' '{"required": true}' '{"required": "false"}'; do
+  ap_cfg "$v"; rr; mk; rule --issue 5 --by-rule
+  want_code 5 "value [$v]"
+  want_line "value [$v]" "$BYRULE_OFF"
+  [ ! -s "$GH_LOG" ] || fail "value [$v]: gh was called: $(cat "$GH_LOG")"
+done
+
+echo "== approval off: the key is read from the base branch only"
+ap_cfg none; rr; mk
+cfg_text "$OFF" > "$main/.claude/nightmill.json"
+rule --issue 5 --by-rule
+want_code 5 "base only, uncommitted false"
+want_line "base only, uncommitted false" "$BYRULE_OFF"
+[ ! -s "$GH_LOG" ] || fail "base only, uncommitted false: gh was called"
+git -C "$main" checkout -q -- .claude/nightmill.json
+git -C "$main" checkout -q -b local-off
+cfg_text "$OFF" > "$main/.claude/nightmill.json"
+git -C "$main" commit -q -am "local off"
+rule --issue 5 --by-rule
+want_code 5 "base only, a local commit"
+want_line "base only, a local commit" "$BYRULE_OFF"
+[ ! -s "$GH_LOG" ] || fail "base only, a local commit: gh was called"
+git -C "$main" checkout -q main
+git -C "$main" branch -q -D local-off
+
+PASSED_OFF="Passed with approval off: #5 was set to Approved on the board by approval.sh; the label approval-off and the comment on #5 say so."
+# a story that no list of approval.byRule would pass: Medium, no area
+medium() { rr; R_PRIO=Medium; R_AREA=""; R_LABELS="story prio:medium"; }
+ap_cfg "$OFF"
+cfg_text '{"required": true}' > "$main/.claude/nightmill.json"
+medium; mk; rule --issue 5 --by-rule
+want_code 0 "base only, false on main and true in the checkout"
+want_line "base only, false on main and true in the checkout" "$PASSED_OFF"
+git -C "$main" checkout -q -- .claude/nightmill.json
+
+echo "== approval off: passes whatever the priority and the areas, labels, sets Approved, comments"
+medium; mk; rule --issue 5 --by-rule
+want_code 0 "off passes"
+want_line "off passes" "$PASSED_OFF"
+grep -Fxq -- "$ADD" "$GH_LOG" || fail "off passes: the call [$ADD] is missing: $(cat "$GH_LOG")"
+[ "$(added)" = 1 ] && [ "$(edits)" = 1 ] && [ "$(removed)" = 0 ] || fail "off passes: one add, one item-edit, no removal expected: $(cat "$GH_LOG")"
+[ "$(grep -cE -- ' -f "?body=' "$GH_LOG")" = 1 ] || fail "off passes: one comment post expected: $(cat "$GH_LOG")"
+l_add=$(grep -n -- '--add-label' "$GH_LOG" | cut -d: -f1)
+l_edit=$(grep -n 'project item-edit.*opt-approved' "$GH_LOG" | cut -d: -f1)
+l_post=$(grep -nE -- ' -f "?body=' "$GH_LOG" | cut -d: -f1)
+[ -n "$l_edit" ] && [ "$l_add" -lt "$l_edit" ] && [ "$l_edit" -lt "$l_post" ] || fail "off passes: not the order label, status, comment: $(cat "$GH_LOG")"
+IFS= read -r -d '' want_body <<'EOF' || true
+Passed with approval off: approval.sh set Approved on #5 at <t>; no person approved this spec. approval.required is false in the configuration on main.
+- spec comment: 2026-12-10T10:00:00Z; the body of #5 was not edited after it
+- review: specReviewer role on opus, 0 blocking, 2 advisory (the Review section of PR #7)
+- spec pull request: #7 by agent, merged into main at 2026-12-10T10:30:00Z, checks SUCCESS
+- story trigger: none (the spec docs/specs/iteration-5-x.md says "Story trigger: none.")
+- to approve it by hand after moving it back, remove the label approval-off first
+EOF
+want_body=${want_body%$'\n'}
+got_body=$(sed -E '1s/ at [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z;/ at <t>;/' "$POSTED")
+[ "$got_body" = "$want_body" ] || fail "off passes: the comment differs:
+$got_body"
+
+echo "== approval off: approval.byRule is not read"
+ap_cfg "{\"required\": false, \"byRule\": $ON}"; rr; mk; rule --issue 5 --by-rule
+want_code 0 "off with byRule on"
+want_line "off with byRule on" "$PASSED_OFF"
+
+echo "== approval off: what still waits for the maintainer"
+ap_cfg "$OFF"
+# wait5 <label> <reason fragment>: mk, run --by-rule; not passed (5), nothing written, the reason named
+wait5() {
+  mk; rule --issue 5 --by-rule
+  want_code 5 "$1"
+  case "$out" in "#5 waits for the maintainer: "*" (approval.required is false).") ;; *) fail "$1: not the not-passed line: $out" ;; esac
+  case "$out" in *"$2"*) ;; *) fail "$1: the line lacks [$2]: $out" ;; esac
+  [ "$(edits)" = 0 ] && [ "$(added)" = 0 ] && [ "$(removed)" = 0 ] || fail "$1: a write was made: $(cat "$GH_LOG")"
+  [ ! -e "$POSTED" ] || fail "$1: a comment was posted"
+}
+rr; R_CMT="agent${TAB}2026-12-10T10:00:00Z${TAB}$R_SPECLINE The spec has a blocking finding open."
+wait5 "off, the blocking tail" 'is not exactly "Spec: <path> (PR #<pr>). Waiting for approval."'
+rr; R_REVIEW=$'## Review\n- Reviewer: specReviewer role on opus\n- Findings still open: 1 blocking, 0 advisory'
+wait5 "off, 1 blocking" "the last review of PR #7 left 1 blocking findings open"
+rr; R_SPEC=$'# x\n\nStatus: draft, awaiting approval (#5)\n\n## Story trigger and manual check\n\nStory trigger: a new, renamed or removed config key.\n'
+wait5 "off, a story trigger" 'does not say "Story trigger: none."'
+rr; R_SPEC=$'# x\n\nStatus: draft, awaiting approval (#5)\n\n## Story trigger and manual check\n\nNo trigger here.\n'
+wait5 "off, no trigger line" 'does not say "Story trigger: none."'
+rr; R_ROLLUP=FAILURE; wait5 "off, red checks" "the checks of PR #7 are FAILURE, not SUCCESS"
+rr; R_PRSTATE=OPEN; wait5 "off, not merged" "PR #7 is OPEN, not merged"
+rr; R_EDITED=2026-12-10T12:00:00Z; wait5 "off, edited body" "its body was edited at 2026-12-10T12:00:00Z, after the spec comment of 2026-12-10T10:00:00Z"
+for first in "Passed with approval off: " "Approved by rule: "; do
+  rr; R_CMT="$R_CMT"$'\n'"agent${TAB}2026-12-10T11:00:00Z${TAB}${first}approval.sh set Approved on #5 at x."
+  wait5 "off, an earlier pass ($first)" "it already passed at 2026-12-10T11:00:00Z"
+done
+rr; R_STATE=CLOSED; wait5 "off, closed" "it is not an open story"
+rr; R_LABELS="story bug"; wait5 "off, a bug" "it is not an open story"
+
+echo "== approval off: Ready and the statuses before Spec review never pass"
+for st in Ready Backlog Spec "In progress" Approved; do
+  rr; R_STATUS=$st; wait5 "off, status $st" "its status is $st, not Spec review"
+done
+
+echo "== approval off: a write that fails"
+STOP5="Stopped: approval.sh could not apply the rule to #5: "
+STILL=" The label approval-off is still on #5."
+stopped() { # stopped <label> <end of the line>
+  want_code 4 "$1"
+  case "$out" in "$STOP5"*"$2") ;; *) fail "$1: not [$STOP5...$2]: $out" ;; esac
+  [ ! -e "$POSTED" ] || fail "$1: a comment was posted"
+}
+rr; export FAIL_ADD=1; mk; rule --issue 5 --by-rule
+want_code 4 "the label fails"
+want_line "the label fails" "${STOP5}the label approval-off: fake gh: boom. Nothing was changed; the status stays Spec review."
+[ "$(edits)" = 0 ] && [ "$(removed)" = 0 ] && [ ! -e "$POSTED" ] || fail "the label fails: more was done: $(cat "$GH_LOG")"
+rr; export GH_FAIL=edit; mk; rule --issue 5 --by-rule
+stopped "off, edit fails" "Nothing was changed; the status stays Spec review."
+[ "$(removed)" = 1 ] || fail "off, edit fails: the label was not removed: $(cat "$GH_LOG")"
+rr; export GH_FAIL=edit FAIL_REMOVE=1; mk; rule --issue 5 --by-rule
+stopped "off, edit and removal fail" "Nothing was changed; the status stays Spec review.$STILL"
+rr; export GH_FAIL=comment; mk; rule --issue 5 --by-rule
+stopped "off, comment fails" "The status was set back to Spec review."
+[ "$(removed)" = 1 ] || fail "off, comment fails: the label was not removed: $(cat "$GH_LOG")"
+[ "$(grep -n 'project item-edit.*opt-sr' "$GH_LOG" | cut -d: -f1)" -lt "$(grep -n -- '--remove-label' "$GH_LOG" | cut -d: -f1)" ] ||
+  fail "off, comment fails: the label was removed before the status was set back"
+rr; export GH_FAIL=noop; mk; rule --issue 5 --by-rule
+stopped "off, read-back not Approved" ""
+[ "$(removed)" = 1 ] || fail "off, read-back not Approved: the label was not removed: $(cat "$GH_LOG")"
+rr; export GH_FAIL=comment FAIL_BACK=1; mk; rule --issue 5 --by-rule
+stopped "off, set back fails" "The status is Approved without the comment; set it back to Spec review on the board.$STILL"
+[ "$(removed)" = 0 ] || fail "off, set back fails: the label was removed from a story left at Approved: $(cat "$GH_LOG")"
+rr; export GH_FAIL=comment FAIL_REMOVE=1; mk; rule --issue 5 --by-rule
+stopped "off, removal fails" "The status was set back to Spec review.$STILL"
+
+echo "== approval off: the plain mode finds a story that passed"
+T10=2026-12-10T10:00:00Z
+T11=2026-12-10T11:00:00Z
+OFF_CMT="agent${TAB}$T11${TAB}Passed with approval off: approval.sh set Approved on #5 at $T11; no person approved this spec."
+# approved <login> <time> [flag]: at Approved, the last status change by <login> at <time>; the knobs stay
+approved() {
+  printf 'ok\nacme\t1\tApproved\tUser\t%s\t%s\tfalse\n' "$1" "$2" > "$EVENTS"
+  mk
+  # shellcheck disable=SC2086
+  rule --issue 5 ${3:-}
+}
+passed_story() { medium; R_STATUS=Approved; R_CMT="$R_CMT"$'\n'"$OFF_CMT"; }
+FOUND_OFF="Approval of #5: set to Approved with approval off (approval.required, the comment of $T11), and every condition still holds."
+ADMIN_FOUND() { printf 'Approval of #5: set to Approved on the board by alex at %s, an admin of acme/widgets.' "$1"; }
+ON_NOW="Stopped: #5 passed with approval off (the comment of $T11), and approval is on now. Nothing was changed; the status stays Approved. An admin of acme/widgets sets Approved again."
+ap_cfg "$OFF"
+for who in agent alex; do
+  for flag in "" --marked; do
+    for at in "$T11" 2026-12-10T10:59:59Z; do
+      passed_story; approved "$who" "$at" "$flag"
+      want_code 0 "found, $who $at $flag"
+      want_line "found, $who $at $flag" "$FOUND_OFF"
+      no_writes "found"
+      [ "$(added)" = 0 ] && [ "$(removed)" = 0 ] || fail "found, $who: a label edit"
+    done
+  done
+  passed_story; R_ROLLUP=FAILURE; approved "$who" "$T11" --marked
+  want_code 1 "passed, then red checks ($who)"
+  want_line "passed, then red checks ($who)" "Stopped: #5 passed with approval off (the comment of $T11), but the checks of PR #7 are FAILURE, not SUCCESS. Nothing was changed; the status stays Approved. An admin of acme/widgets sets Approved again."
+  no_writes "passed, then red checks"
+done
+
+echo "== approval off: a person who approves later is found as today"
+for flag in "" --marked; do
+  passed_story; approved alex 2026-12-10T11:00:01Z "$flag"
+  want_code 0 "a person approves later $flag"
+  want_line "a person approves later $flag" "$(ADMIN_FOUND 2026-12-10T11:00:01Z)"
+done
+
+echo "== approval off: moved back, then set by another: the comment never covers a later change"
+RULE_CMT_T="agent${TAB}$T11${TAB}Approved by rule: approval.sh set Approved on #5 at $T11; no person approved this spec."
+for cmt in "$OFF_CMT" "$RULE_CMT_T"; do
+  for flag in "" --marked; do
+    for who in bob agent; do
+      medium; R_STATUS=Approved; R_CMT="$R_CMT"$'\n'"$cmt"; approved "$who" 2026-12-10T11:00:01Z "$flag"
+      want_code 1 "later change by $who $flag"
+      want_line "later change by $who $flag" "$(REFUSED "$who" 2026-12-10T11:00:01Z) It did not pass with approval off: the change is later than the comment of $T11."
+      [ "$(calls 'pullRequest(')" = 0 ] || fail "later change: a pull request query was made: $(cat "$GH_LOG")"
+      no_writes "later change"
+    done
+  done
+done
+# a story that passed by rule before the switch is not stuck
+for at in "$T11" 2026-12-10T10:59:59Z; do
+  rr; R_STATUS=Approved; R_CMT="$R_CMT"$'\n'"$RULE_CMT_T"; approved agent "$at"
+  want_code 0 "passed by rule before the switch ($at)"
+  want_line "passed by rule before the switch ($at)" "$FOUND_OFF"
+  no_writes "passed by rule before the switch"
+done
+
+echo "== approval off: no comment"
+NONE_LATER="no comment of agent that starts \"Passed with approval off: \" or \"Approved by rule: \" is later than the spec comment of $T10"
+for flag in "" --marked; do
+  medium; R_STATUS=Approved; approved bob "$T11" "$flag"
+  want_code 1 "off, no comment $flag"
+  want_line "off, no comment $flag" "$(REFUSED bob "$T11") It did not pass with approval off: $NONE_LATER."
+done
+medium; R_STATUS=Approved; R_CMT="agent${TAB}$T10${TAB}Some other comment."; approved bob "$T11" --marked
+want_code 1 "off, no spec comment"
+want_line "off, no spec comment" "$(REFUSED bob "$T11") It did not pass with approval off: no spec comment of agent is on it."
+medium; R_STATUS=Approved; R_CMT="$R_CMT"$'\n'"someone${TAB}$T11${TAB}Passed with approval off: approval.sh set Approved on #5 at x."
+approved bob "$T11"
+want_code 1 "off, the comment of another login"
+want_line "off, the comment of another login" "$(REFUSED bob "$T11") It did not pass with approval off: $NONE_LATER."
+
+echo "== approval off: the comments cannot be read"
+passed_story; export FAIL_COMMENTS=1; approved agent "$T11" --marked
+want_code 4 "comments unreadable"
+case "$out" in "Stopped: the approval of #5 could not be read: "*": fake gh: boom. Nothing was changed; the status stays Approved.") ;; *) fail "comments unreadable: $out" ;; esac
+no_writes "comments unreadable"
+
+echo "== approval off: another status field, the board value's updatedAt decides"
+ap_cfg "$OFF" Stage
+FALLBACK="${FALL1}the status field is Stage, not Status$FALL2"
+stage() { passed_story; R_FIELD=Stage; R_UPDATED=$1; mk; rule --issue 5; }
+for at in "$T11" 2026-12-10T10:59:59Z; do
+  stage "$at"
+  want_code 0 "other field, updated $at"
+  want_line "other field, updated $at" "$FOUND_OFF"
+  grep -q 'projectItems.*updatedAt' "$GH_LOG" || fail "other field: the issue query does not read updatedAt"
+  no_writes "other field"
+done
+for at in 2026-12-10T11:00:01Z ""; do
+  stage "$at"
+  want_code 3 "other field, updated [$at]"
+  want_line "other field, updated [$at]" "$FALLBACK"
+  no_writes "other field"
+done
+medium; R_STATUS=Approved; R_FIELD=Stage; R_UPDATED=$T11; mk; rule --issue 5
+want_code 3 "other field, no comment"
+want_line "other field, no comment" "$FALLBACK"
+passed_story; R_FIELD=Stage; R_UPDATED=$T11; R_ROLLUP=FAILURE; mk; rule --issue 5
+want_code 3 "other field, a condition fails"
+want_line "other field, a condition fails" "$FALLBACK"
+
+echo "== approval on again: a story that passed with approval off waits"
+ap_cfg none
+for who in agent alex; do
+  passed_story; approved "$who" "$T11" --marked
+  want_code 1 "approval on again ($who)"
+  want_line "approval on again ($who)" "$ON_NOW"
+  no_writes "approval on again"
+done
+passed_story; approved alex 2026-12-10T11:00:01Z --marked
+want_code 0 "on, a person approves later"
+want_line "on, a person approves later" "$(ADMIN_FOUND 2026-12-10T11:00:01Z)"
+medium; R_STATUS=Approved; approved bob "$T11" --marked
+want_code 1 "on, --marked, no comment"
+want_line "on, --marked, no comment" "$(REFUSED bob "$T11")"
+# without --marked: today's lines and calls
+passed_story; approved agent "$T11"
+want_code 1 "on, without --marked"
+want_line "on, without --marked" "$(REFUSED agent "$T11")"
+[ "$(calls 'api user')" = 0 ] && [ "$(calls 'projectItems')" = 0 ] && [ "$(calls '/comments')" = 0 ] || fail "on, without --marked: calls beyond today's: $(cat "$GH_LOG")"
+
+echo "== approval on: required true passes by rule with the same output and calls, and no label"
+same() { sed -E 's/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z/<t>/g' "$GH_LOG"; }
+ap_cfg "{\"byRule\": $ON}"; rr; mk; rule --issue 5 --by-rule
+want_code 0 "by rule, required absent"
+same > "$c/calls-absent.txt"
+ap_cfg "{\"required\": true, \"byRule\": $ON}"; rr; mk; rule --issue 5 --by-rule
+want_code 0 "by rule, required true"
+want_line "by rule, required true" "$PASSED"
+same > "$c/calls-true.txt"
+cmp -s "$c/calls-absent.txt" "$c/calls-true.txt" || fail "by rule, required true: the calls differ: $(cat "$GH_LOG")"
+[ "$(added)" = 0 ] || fail "by rule, required true: a label was added"
+
+echo "== approval off: the flags"
+ap_cfg "$OFF"; rr; mk
+for a in "--issue 5 --by-rule --marked" "--issue 5 --marked --marked" "--marked"; do
+  # shellcheck disable=SC2086
+  rule $a
+  want_code 2 "usage [$a]"
+  [ -z "$out" ] || fail "usage [$a]: standard output is not empty: $out"
+  [ "$err" = "usage: approval.sh --issue <n> [--by-rule | --marked]" ] || fail "usage [$a]: standard error is [$err]"
+  [ ! -s "$GH_LOG" ] || fail "usage [$a]: gh was called"
+done
 
 echo OK

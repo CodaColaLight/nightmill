@@ -2,7 +2,7 @@
 
 Date: 2026-12-24
 
-Status: accepted by the maintainer's approval of the spec of iteration 129 (#653)
+Status: accepted by the maintainer's approval of the spec of iteration 129 (#653); amended by 0012 for a project with approval.required false
 
 Amends: who sets Approved in 0006 and 0007, for a project with approval.byRule on
 
