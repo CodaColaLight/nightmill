@@ -19,7 +19,7 @@ Backlog > Ready > Spec > Spec review > Approved > In progress > Review > Done
 | Ready | Acceptance criteria reviewed; an agent may start the spec (or, for a bug, the fix) | **only the maintainer** |
 | Spec | An agent is writing the spec | the agent |
 | Spec review | The spec is merged as a docs PR; waiting for the maintainer | the agent |
-| Approved | The maintainer approved the spec by setting Approved as an admin (see below); **any** worker may implement it | **only the maintainer**, or scripts/approval.sh --by-rule when approval.byRule is on and every condition holds (see below) |
+| Approved | The maintainer approved the spec by setting Approved as an admin (see below); **any** worker may implement it | **only the maintainer**, or scripts/approval.sh --by-rule when approval.byRule is on and every condition holds (see below), or for every story that meets the conditions when approval.required is false (see below) |
 | In progress | Being implemented or fixed | the agent |
 | Review | A PR is open | the agent |
 | Done | Merged or closed | the PR's `Closes #N` |
@@ -39,6 +39,17 @@ or `/nightmill:init` again) and adds it, as the admin login, to a story at Appro
 (`gh issue edit <n> --add-label approved`). Everything else is an agent's job, and a
 different agent can pick a story up at any stage because the board and the repository hold the state,
 not a conversation.
+
+A project can turn the approval of specs off: with `approval.required` `false` on the base branch (default `true`),
+`scripts/approval.sh --by-rule`, which `/spec` runs at its stop, sets Approved for every story that meets the conditions
+of [docs/decisions/0012](docs/decisions/0012-the-approval-of-specs-can-be-turned-off.md), whatever its priority and
+areas; every other story waits for the maintainer, and Ready stays the maintainer's. A story that passed this way
+carries the label `approval-off` on the board and a comment that starts `Passed with approval off: `. Whoever moves such
+a story back removes the label (`gh issue edit <n> --remove-label approval-off`); otherwise the board shows the wrong way
+through the gate after an approval by hand, until `/next` starts the story and removes it. A project set up before
+iteration 142 needs the label before it turns approval off: run `/nightmill:init` again, or
+`gh label create approval-off --color BFD4F2 --description "Passed the Approved gate with approval.required false; no person approved the spec"`.
+Without it the script changes nothing and every story stops at Spec review.
 
 ### Dependencies between issues
 
@@ -88,7 +99,7 @@ should wait has no such flag, correct the line before a run starts it.
 | `scripts/dashboard.sh` | Read-only: a page in the browser with every slot and its agent (running, stalled), and what waits at Spec review and Approved, rewritten every `dashboardRefreshSeconds`. Changes nothing. |
 | `scripts/room.sh` | Before `/next`, `/spec` and `/fix` start an agent: checks free memory and CPU load, and pauses while the machine has no room. Changes nothing. |
 | `scripts/strays.sh` | Read-only: lists the processes earlier runs left behind in the checkout or a slot, for the room check and `/status`. Stops nothing. |
-| `scripts/approval.sh` | Who last set the issue's board status to Approved and whether that login is an admin, for /next's approval check (read only); with --by-rule, applies approval.byRule: sets Approved and comments when every condition holds. |
+| `scripts/approval.sh` | Who last set the issue's board status to Approved and whether that login is an admin, for /next's approval check (read only); with --by-rule, applies approval.byRule: sets Approved and comments when every condition holds; with approval.required false, --by-rule does so for every story that meets the conditions of 0012, whatever its priority and areas, and adds the label approval-off first. |
 | `scripts/control.sh` | One controller pass: measures like the load command and changes the live agent limit (and slot count) only through `slot --capacity`, only in `apply` mode. Stops nothing. |
 | `scripts/drive.sh` | Runs `/nightmill:fix all` and `/nightmill:next <N>` headless in a loop until nothing is Ready or Approved, the time limit is reached, the kill switch is set or several runs in a row made no progress, then posts one summary. At its start it frees the slots of merged pull requests and labels stuck items `blocked`. Sets no status. |
 | `scripts/gate.sh` | Checks the pause flag and the limits before a step: exit 0 go, 1 paused, 2 cannot check, 3 a limit is breached, 4 the epic is paused. Changes nothing on GitHub; with `--role` and `--model` it appends the launch's line to the slots' record. |
@@ -379,7 +390,9 @@ maintainer asked to review it. A red check is fixed within `review.maxFixRounds`
 With `approval.byRule` on in the base branch's config, `/spec` runs `scripts/approval.sh --by-rule` at its stop, which
 sets Approved for a story whose priority and areas are on its lists only when every condition of
 [docs/decisions/0009](docs/decisions/0009-approved-can-be-set-by-a-rule.md) holds, and comments naming each one;
-every other story waits for the maintainer.
+every other story waits for the maintainer. With `approval.required` `false` there, the same call sets Approved for every
+story that meets the conditions of [docs/decisions/0012](docs/decisions/0012-the-approval-of-specs-can-be-turned-off.md),
+whatever its priority and areas, so no person reads that spec before its code is written and merged.
 
 ### Who can influence it
 
@@ -407,6 +420,14 @@ every other story waits for the maintainer.
   Ready, edit the spec pull request after it merged unseen (its author and last editor are checked), or pass a story
   whose body changed after the spec comment, whose last review left a blocking finding, whose checks were not green,
   or whose spec names a story trigger ([docs/decisions/0009](docs/decisions/0009-approved-can-be-set-by-a-rule.md)).
+- **Anyone who can edit an issue, with approval.required false**: for a story that passes, the maintainer's look at the
+  issue before Ready is the last one by a person before the code merges. The issue's author (on a public repository also
+  an outsider) and anyone with the Write role or more can change its text after Ready and before `/spec` reads it. The
+  spec is then written from text the maintainer did not see, and no person reads that spec; only the data rule and the
+  reviewers, both models, stand in between. After the spec comment an edit only makes the story wait. They cannot set
+  Ready, turn approval off, or pass a story with an open blocking finding, a red check or a named story trigger. Whoever
+  can merge into the base branch can turn approval off
+  ([docs/decisions/0012](docs/decisions/0012-the-approval-of-specs-can-be-turned-off.md)).
 - **The files in the repository**: specs, decisions, `CLAUDE.md` and `.claude/nightmill.json`, whose
   `worktrees.warmup` and `verification.check` commands run on the machine. A pull request's change to
   `.claude/nightmill.json` no longer governs a run before it merges: the skills and the slot script read the config from
@@ -481,6 +502,7 @@ The guard script's refusals are shown by its smoke test (`tests/smoke-guard.sh`)
 | The `worker` agent cannot start subagents or use web or MCP tools | enforced by the `tools:` line of `agents/worker.md`, pinned by `tests/lint.sh`; it keeps Bash and PowerShell, so it can still run any shell command | [#142](https://github.com/CodaColaLight/nightmill/issues/142) |
 | `/next` checks who set Approved | enforced by /next's text and scripts/approval.sh: it reads who last set the status to Approved (the board's status-change event) and refuses anyone but an admin of the repository, and falls back to the label approved or an approving review when that cannot be read; while the agent runs as the maintainer's login it cannot tell the two apart, and the guard's refusal of an agent's status edit to Approved is what stands in the way | [#177](https://github.com/CodaColaLight/nightmill/issues/177), [#490](https://github.com/CodaColaLight/nightmill/issues/490) |
 | Approved by rule | enforced by scripts/approval.sh --by-rule: it sets Approved only when every condition of 0009 holds, and /next re-checks them; the conditions' inputs are records others with Triage or Write can change (Who can influence it) | [#653](https://github.com/CodaColaLight/nightmill/issues/653) |
+| Passed with approval off | enforced by scripts/approval.sh --by-rule: with approval.required false on the base branch it sets Approved only when every condition of 0012 holds, and adds the label approval-off; /next checks the conditions again, refuses the story when approval is on again, and never takes the script's comment for a later change to Approved. Nothing checks whether the issue was edited between Ready and the spec (Who can influence it) | [#522](https://github.com/CodaColaLight/nightmill/issues/522) |
 | An agent claims an issue before it changes anything | not enforced yet: the skills' text assigns, reads back and refuses; no mechanism refuses a second run, and two runs under one login are told apart only by the status read back | [#176](https://github.com/CodaColaLight/nightmill/issues/176) |
 | The agent runs as its own identity, so a required review and code owners can gate its merges | enforced by the base branch's ruleset (a required review from code owners) where the agent runs as a separate login that is not an admin and the project sets the rule; /init reports the login | [#178](https://github.com/CodaColaLight/nightmill/issues/178), [#162](https://github.com/CodaColaLight/nightmill/issues/162) |
 | An unattended run is bounded by limits and a kill switch | enforced by scripts/gate.* (the pause flag and the limits, before every step of the skills that change anything and of the driver) and by Claude Code (--max-turns, --max-budget-usd on the driver's runs); a launch of a role is checked after it returns | [#165](https://github.com/CodaColaLight/nightmill/issues/165) |
