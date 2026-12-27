@@ -107,6 +107,15 @@ before "resume order 1" "$sresume" 'line.sh spec.every-step-done' 'and change no
 before "resume order 2" "$sresume" 'and change nothing else: no **The claim** runs' '--remove-assignee <login>'
 lacks "resume guard" "$sresume" '--add-assignee'
 
+echo "== a named issue that waits for another one is refused with the same line (#521, iteration 141, decision 7)"
+# the script's refusal is tests/smoke-pick.sh (held, named); here each skill names it among the lines it prints and stops on
+fstep1=$(join "$(region "$F" '1. **Pick the issue**' '2. **Decide whether')")
+for t in "spec|$spick" "next|$npick" "fix|$fstep1"; do
+  has "${t%%|*} waits" "${t#*|}" 'Named by number, it is refused with the same line on standard output'
+  before "${t%%|*} waits" "${t#*|}" '`Not started: #<n> waits for ...`' 'Named by number, it is refused'
+done
+has "picking exit 5" "$picking" '**5**: nothing to work on, a refusal of the named issue, or only issues that wait for others'
+
 echo "== comment"
 has "comment" "$rule" 'gh issue comment <n> --body "<the line>"'
 has "comment" "$rule" 'line.sh workflow.claim-comment session=<session> s=<s> branch=<branch>'

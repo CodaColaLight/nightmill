@@ -158,7 +158,8 @@ written below.
   `No <status> story can start: ...` are its lines: print them,
   change nothing and stop; `/next` never starts a spec itself. A story it leaves out because it waits for another
   issue is named on standard error, `Not started: #<n> waits for ...` (**Dependencies** in **Picking an issue**): print
-  that line too. Its picking line
+  that line too. Named by number, it is refused with the same line on standard output when it is at Approved (exit 5):
+  print it, change nothing and stop. Its picking line
   `Picking #N "<title>": <status>, <priority>, <reason>` comes before the first change.
   A named issue that is closed or at Done exits 8: the check for an issue **closed too early** ("A story in several
   pull requests" below) decides; a closed issue with a merged part pull request and no merged last part stops there,

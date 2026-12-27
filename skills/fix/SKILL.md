@@ -125,7 +125,8 @@ NIGHTMILL_NOTES_EOF
    `Tie` dialog of the workflow skill (**Picking an issue** rule 2), for the tied bugs, then run the gate's point 2
    for the chosen one. Its picking line comes before the first change. A bug it leaves out because it waits for another
    issue is named on standard error, `Not started: #<n> waits for ...` (**Dependencies** in **Picking an issue**): print
-   that line too. Nothing Ready (`No bug is Ready.`), only waiting bugs (`No <status> bug can start: ...`) and its
+   that line too. Named by number, it is refused with the same line on standard output (exit 5).
+   Nothing Ready (`No bug is Ready.`), only waiting bugs (`No <status> bug can start: ...`) and its
    refusals of a named issue (a status other than Ready, for example
    `#12 is at Backlog, not Ready; /fix only takes Ready bugs.`, or an issue without the `labels.bug` label, a story
    or an epic, pointing to `/spec` or `/next`) are its lines: print them and stop. Nothing is changed: the refusal

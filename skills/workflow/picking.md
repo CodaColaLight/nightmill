@@ -122,8 +122,8 @@ removes control characters from every value of the board.
   - **6**: a tie: ask the `Tie` dialog of rule 2, one option per picking line after the first, in their order;
     then, for the chosen issue, the `Budget` dialog when the skill's budget rule asks it, print the chosen line,
     then run the gate's point 2 for it (`gate.sh --issue <a>`).
-  - **5**: nothing to work on, or only issues that wait for others (**Dependencies**): print its lines and stop;
-    nothing was changed.
+  - **5**: nothing to work on, a refusal of the named issue, or only issues that wait for others (**Dependencies**; a
+    named one that waits is refused too): print its lines and stop; nothing was changed.
   - **1, 2 or 4**: print its lines; the last is the run's `Stopped:` line. **3**: print its first line; the last
     is `gate: limit: <reason>`: **A breach** in **Parallel work**.
   - A warning line on standard error is printed too. A call that cannot run, or another exit:
