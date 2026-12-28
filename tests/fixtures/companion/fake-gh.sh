@@ -5,7 +5,8 @@
 #   NM_PY      the Python that runs it
 #   GH_DATA    the board and the pull requests (tests/fixtures/companion/board.json)
 #   GH_LOG     one line per call
-#   GH_MODE    ok (default), fail, hang, slow (1.2 s per graphql call), ratelimit, secondary
+#   GH_MODE    ok (default), fail, hang, slow (1.2 s per graphql call), ratelimit, secondary, failnumber (every read of
+#              an issue by number fails; the board listing works)
 #   GH_RESET   the reset time of the GraphQL limit in ratelimit mode (seconds since 1970)
 #   GH_PAGE    the most items of one page (default 100)
 #   GH_ITEMS   when set, the board holds that many generated issues instead of the items of GH_DATA
@@ -220,6 +221,12 @@ def skipped(dirs):
             return True
     return False
 
+class NotFound:
+    def __init__(self, number):
+        self.number = number
+
+errors = []
+
 def run(obj, sel, out):
     for s in sel:
         if s[0] == "field":
@@ -234,6 +241,12 @@ def run(obj, sel, out):
             v = obj[name]
             if callable(v):
                 v = v({k: resolve(x) for k, x in args.items()})
+            if isinstance(v, NotFound):
+                # as GitHub: null for this one, an error that names it, and the others are answered
+                out[alias] = None
+                errors.append({"type": "NOT_FOUND", "path": ["repository", alias],
+                               "message": "Could not resolve to an Issue with the number of %d." % v.number})
+                continue
             out[alias] = shape(v, sub, out.get(alias))
         else:
             if s[0] == "spread":
@@ -340,11 +353,57 @@ def content(row):
     if kind == "DRAFT_ISSUE":
         return node("DraftIssue", "Node", title=row["title"], id="DI_" + row["id"], body="")
     typ, path = ("Issue", "issues") if kind == "ISSUE" else ("PullRequest", "pull")
+    if typ == "Issue":
+        card = {"status": row.get("status"), "archived": row.get("archived", False)}
+        return issue_node(row, card)
     closing = [p for p in data["prs"] if n in p.get("closes", [])]
     return node(typ, "Node", "Closable", number=n, title=row["title"], url="%s/%s/%d" % (BASE, path, n),
                 state="OPEN", repository=repository, labels=label_list(row.get("labels", [])),
                 closedByPullRequestsReferences=listed([pull(p) for p in closing]),
                 timelineItems=listed([]), isDraft=False, headRefName="feat/item")
+
+# an issue of a fixture: title and, when a case needs them, body, state (OPEN, CLOSED), stateReason, blockedBy (numbers,
+# or {"number", "repo"} for another repository), parent ({"number", "labels"}) and labels; card: its card on the project
+# ({"status", "archived"}), or None when it is not on it
+def issue_node(row, card):
+    n = row["number"]
+    def blocker(b):
+        b = b if isinstance(b, dict) else {"number": b}
+        repo = node("Repository", nameWithOwner=b["repo"]) if "repo" in b else repository
+        return node("Issue", number=b["number"], repository=repo)
+    parent = row.get("parent")
+    if parent:
+        parent = node("Issue", number=parent["number"], labels=label_list(parent.get("labels", [])))
+    cards = []
+    if card is not None:
+        status = card.get("status")
+        owner_node = node("Organization", login="acme")
+        cards.append(node("ProjectV2Item", "Node", isArchived=card.get("archived", False),
+                          project=node("ProjectV2", number=1, owner=owner_node),
+                          fieldValueByName=lambda a: node("ProjectV2ItemFieldSingleSelectValue", name=status)
+                          if status else None))
+    closing = [p for p in data["prs"] if n in p.get("closes", [])]
+    return node("Issue", "Node", "Closable", number=n, title=row["title"], url="%s/issues/%d" % (BASE, n),
+                state=row.get("state", "OPEN"), stateReason=row.get("stateReason"), body=row.get("body", ""),
+                repository=repository, labels=label_list(row.get("labels", [])), parent=parent or None,
+                blockedBy=listed([blocker(b) for b in row.get("blockedBy", [])]),
+                projectItems=listed(cards),
+                closedByPullRequestsReferences=listed([pull(p) for p in closing]),
+                timelineItems=listed([]), isDraft=False, headRefName="feat/item")
+
+def issue_by_number(args):
+    n = args.get("number")
+    if mode == "failnumber":
+        die("gh: could not read an issue by its number")
+    for row in data["items"]:
+        if row["type"] == "ISSUE" and row.get("number") == n:
+            return issue_node(row, {"status": row.get("status"), "archived": row.get("archived", False)})
+    for row in data.get("issues", []):
+        if row["number"] == n:
+            return issue_node(row, row.get("card"))
+    return NotFound(n)
+
+repository["issue"] = issue_by_number
 
 def item(row):
     values = field_values(row)
@@ -389,7 +448,12 @@ root = node("Query", repository=lambda a: repository, repositoryOwner=lambda a: 
 
 if operation is None:
     die("gh: A query attribute must be specified and must be a string.")
-sys.stdout.write(json.dumps({"data": run(root, operation, {})}))
+answer = {"data": run(root, operation, {})}
+if errors:
+    answer["errors"] = errors
+sys.stdout.write(json.dumps(answer))
+if errors:
+    die("gh: " + errors[0]["message"])
 PY
 # shellcheck disable=SC2086
 exec ${NM_PY:-python3} -c "$code" "$@"

@@ -1,0 +1,28 @@
+{
+ "fields": ["Title", "Status", "Priority", "Area", "Labels"],
+ "items": [
+  {"id": "PVTI_01", "type": "ISSUE", "number": 1, "title": "[Story] One", "status": "Approved", "labels": ["story"]},
+  {"id": "PVTI_02", "type": "ISSUE", "number": 2, "title": "[Story] Two, with a title that is far longer than a node of the graph holds", "status": "Approved", "labels": ["story"], "body": "Depends on: #1"},
+  {"id": "PVTI_03", "type": "ISSUE", "number": 3, "title": "[Story] Three", "status": "Approved", "labels": ["story"], "blockedBy": [20]},
+  {"id": "PVTI_04", "type": "ISSUE", "number": 4, "title": "[Bug] Four", "status": "Ready", "labels": ["bug"], "body": "Why.\n```\nDepends on: #1\n```\nDepends on: #21, #22\r\n", "blockedBy": [21, {"number": 30, "repo": "other/x"}]},
+  {"id": "PVTI_05", "type": "ISSUE", "number": 5, "title": "[Story] Five", "status": "Approved", "labels": ["story"], "body": "Depends on: #6"},
+  {"id": "PVTI_06", "type": "ISSUE", "number": 6, "title": "[Bug] Six", "status": "Ready", "labels": ["bug"], "blockedBy": [5]},
+  {"id": "PVTI_07", "type": "ISSUE", "number": 7, "title": "[Story] Seven", "status": "Done", "state": "CLOSED", "stateReason": "COMPLETED"},
+  {"id": "PVTI_08", "type": "ISSUE", "number": 8, "title": "[Story] Eight", "status": "Done", "body": "Depends on: #7", "state": "CLOSED", "stateReason": "COMPLETED"},
+  {"id": "PVTI_09", "type": "ISSUE", "number": 9, "title": "[Story] Nine", "status": "Spec review", "body": "Depends on: #8"},
+  {"id": "PVTI_10", "type": "ISSUE", "number": 10, "title": "[Epic] Ten", "status": "In progress", "labels": ["epic"]},
+  {"id": "PVTI_11", "type": "ISSUE", "number": 11, "title": "[Story] Eleven", "status": "Approved", "labels": ["story"], "parent": {"number": 10, "labels": ["epic", "paused"]}},
+  {"id": "PVTI_12", "type": "ISSUE", "number": 12, "title": "[Story] Twelve", "status": "Review", "state": "CLOSED", "stateReason": "NOT_PLANNED"},
+  {"id": "PVTI_13", "type": "ISSUE", "number": 13, "title": "[Story] Thirteen", "status": "Approved", "labels": ["story"], "body": "Depends on: #12"},
+  {"id": "PVTI_14", "type": "ISSUE", "number": 14, "title": "[Story] Fourteen", "status": "Backlog"},
+  {"id": "PVTI_15", "type": "ISSUE", "number": 15, "title": "[Story] Fifteen", "status": "Approved", "labels": ["story"], "body": "Depends on: #1"},
+  {"id": "PVTI_16", "type": "ISSUE", "number": 16, "title": "[Story] Sixteen", "status": "Backlog"},
+  {"id": "PVTI_17", "type": "ISSUE", "number": 17, "title": "[Story] Seventeen", "status": "Backlog"},
+  {"id": "PVTI_20", "type": "ISSUE", "number": 20, "title": "[Story] Twenty", "status": "Review", "archived": true, "state": "CLOSED", "stateReason": "COMPLETED"}
+ ],
+ "prs": [],
+ "issues": [
+  {"number": 21, "title": "[Story] Twenty-one", "body": "Depends on: #23"},
+  {"number": 23, "title": "[Story] Twenty-three", "state": "CLOSED", "stateReason": "COMPLETED"}
+ ]
+}

@@ -2,7 +2,8 @@
 # tests/smoke-companion.sh - the companion's sync (iteration 140, #520; docs/specs/iteration-140-local-state-database.md,
 # "Tests"): python3 companion sync against a throwaway repository with a slot folder, a fixed clock and a fake gh
 # (tests/fixtures/companion/); the database is read with Python's sqlite3. Needs bash, git, awk and Python 3.9 or later
-# with sqlite3, no network. tests/check.sh skips it without such a Python, unless CI is set.
+# with sqlite3, no network. tests/check.sh skips it without such a Python, unless CI is set. The cases of iteration
+# 145 (#525; docs/specs/iteration-145-web-status-page.md) start 'companion serve' and fetch its page on 127.0.0.1.
 set -uo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 fx="$here/tests/fixtures/companion"
@@ -698,5 +699,1116 @@ cp "$tmp/locked.out" "$tmp/out.raw"; tr -d '\r' < "$tmp/out.raw" > "$tmp/out"
 want_code 1 "held lock"
 line "sync: another sync is running" "held lock"
 [ ! -s "$tmp/locked.gh.log" ] || fail "held lock: gh was called"
+
+# ---------- iteration 145 (#525): the page (docs/specs/iteration-145-web-status-page.md, "Tests") ----------
+# What the page's markup has to be for these cases: a queue entry, a task and a slot without a task are each one <tr> or
+# <li>; a task's row has the nine columns as cells; a node of the graph is a <g> with its <title> and a <rect>, an arrow a
+# <line>, <path> or <polyline> from the edge of one node to the edge of another.
+
+export PYTHONIOENCODING=utf-8
+# a zone two hours ahead of UTC, so that a marker's local time that is read as UTC shows (not in Git Bash)
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *) export TZ=XXX-2 ;; esac
+unset GH_MODE GH_RESET GH_ITEMS GH_PAGE NIGHTMILL_RUN_STARTED
+dboard="$tmp/deps-board.json"
+cp "$fx/deps-board.json" "$dboard"
+export GH_DATA="$dboard"
+clock $T0
+cfg
+rm -rf "$main/.git/nightmill" "$slots"
+
+issue_rows() { q "SELECT number, state, card, coalesce(status, 'NULL'), replace(depends_on, ' ', ''), paused_epic FROM issues ORDER BY number"; }
+want_issues='1|open|board|Approved|[]|NULL
+2|open|board|Approved|[1]|NULL
+3|open|board|Approved|[20]|NULL
+4|open|board|Ready|[21,22]|NULL
+5|open|board|Approved|[6]|NULL
+6|open|board|Ready|[5]|NULL
+7|completed|board|Done|[]|NULL
+8|completed|board|Done|[7]|NULL
+9|open|board|Spec review|[8]|NULL
+10|open|board|In progress|[]|NULL
+11|open|board|Approved|[]|10
+12|closed|board|Review|[]|NULL
+13|open|board|Approved|[12]|NULL
+14|open|board|Backlog|[]|NULL
+15|open|board|Approved|[1]|NULL
+16|open|board|Backlog|[]|NULL
+17|open|board|Backlog|[]|NULL
+20|completed|archived|Review|[]|NULL
+21|open|none|NULL|[23]|NULL
+22|missing|none|NULL|[]|NULL
+23|completed|none|NULL|[]|NULL'
+
+echo "== page: the sync copies the dependencies into the table issues"
+sync_run
+want_code 0 "dependencies copied"
+[ "$(issue_rows)" = "$want_issues" ] || fail "dependencies copied: the table issues holds
+$(issue_rows)
+expected
+$want_issues"
+is "SELECT title FROM issues WHERE number IN (1, 21) ORDER BY number" "[Story] One
+[Story] Twenty-one" "dependencies copied: the titles"
+is "SELECT title FROM issues WHERE number = 22" "NULL" "dependencies copied: the title of a missing issue"
+is "PRAGMA user_version" "1" "dependencies copied: the version"
+q "CREATE TABLE nm_changes (t TEXT)" >/dev/null
+for op in INSERT UPDATE DELETE; do
+  q "CREATE TRIGGER nm_issues_$op AFTER $op ON issues BEGIN INSERT INTO nm_changes VALUES ('$op'); END" >/dev/null
+done
+sync_run
+want_code 0 "dependencies copied: a second sync"
+is "SELECT count(*) FROM nm_changes" "0" "dependencies copied: a second sync writes rows again"
+for op in INSERT UPDATE DELETE; do q "DROP TRIGGER nm_issues_$op" >/dev/null; done
+q "DROP TABLE nm_changes" >/dev/null
+
+echo "== page: dependencies that cannot be read keep the old rows of items and issues"
+sed -e 's/"\[Story\] One"/"[Story] One, renamed"/' "$fx/deps-board.json" > "$dboard"
+export GH_MODE=failnumber
+sync_run
+unset GH_MODE
+want_code 1 "failed second request"
+grep -q '^board: failed: .*by its number' "$tmp/out" || fail "failed second request: no 'board: failed:' line with gh's reason: $(cat "$tmp/out")"
+is "SELECT title FROM items WHERE number = 1" "[Story] One" "failed second request: the old items"
+[ "$(issue_rows)" = "$want_issues" ] || fail "failed second request: the table issues changed"
+cp "$fx/deps-board.json" "$dboard"
+
+echo "== page: a database from before the table issues gets it and keeps its queue"
+q "DROP TABLE issues" >/dev/null
+q "INSERT INTO queue (issue, position) VALUES (1, 1), (2, 2)" >/dev/null
+sync_run
+want_code 0 "old database"
+[ "$(issue_rows)" = "$want_issues" ] || fail "old database: the table issues"
+is "SELECT issue FROM queue ORDER BY position" "1
+2" "old database: the queue"
+is "PRAGMA user_version" "1" "old database: the version"
+
+# the dependencies as the scripts read them from the same fake gh: <n> TAB '#<n> waits for ...'
+: > "$GH_LOG"
+(
+  PATH="$tmp/bin:$PATH"
+  . "$here/scripts/lib/gh.sh"
+  . "$here/scripts/lib/deps.sh"
+  deps_set acme widgets 1 Status Done
+  deps_read "$tmp/deps.tsv" 1 2 3 4 5 6 9 11 13 15
+) || fail "same text as the scripts: deps_read failed"
+[ -s "$tmp/deps.tsv" ] || fail "same text as the scripts: deps_read names no waiting issue"
+
+# --- the server ---
+command -v cygpath >/dev/null 2>&1 && windows=1 || windows=""
+serve_pid=""; URL=""; PORT=""
+# serve_start <name> <folder> [PATH]: 'companion serve' in the background; $serve_pid, $URL, $PORT
+serve_start() {
+  local out="$tmp/$1.serve" i=0 first="" path=${3:-$tmp/bin:$PATH}
+  : > "$out"
+  [ -n "$windows" ] || set -m
+  (cd "$2" && PATH="$path" GH_LOG="$GH_LOG" exec "$PYEXE" "$tmp/plugin/companion" serve) > "$out" 2> "$out.err" &
+  serve_pid=$!
+  [ -n "$windows" ] || set +m
+  bg_pids="$bg_pids $serve_pid"
+  while [ "$i" -lt 100 ]; do
+    first=$(tr -d '\r' < "$out")
+    [ -z "$first" ] || break
+    kill -0 "$serve_pid" 2>/dev/null || break
+    i=$((i + 1)); sleep 0.2
+  done
+  [[ "$first" =~ ^companion:\ the\ page\ is\ at\ http://127\.0\.0\.1:([0-9]+)/\;\ stop\ with\ Ctrl-C$ ]] ||
+    fail "serve: the one line with the address is not printed: $first $(head -c 800 "$out.err")"
+  PORT=${BASH_REMATCH[1]}
+  URL="http://127.0.0.1:$PORT"
+}
+serve_stop() { kill "$1" 2>/dev/null; wait "$1" 2>/dev/null; }
+PYEXE=$(py -c 'import sys; print(sys.executable)' | tr -d '\r')
+
+IFS= read -r -d '' FETCH <<'PY' || true
+import sys, urllib.request, urllib.error
+url, method, host, body, head = sys.argv[1:6]
+request = urllib.request.Request(url, method=method, data=b"add=1" if method == "POST" else None)
+if host:
+    request.add_header("Host", host)
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+try:
+    answer = opener.open(request, timeout=20)
+except urllib.error.HTTPError as e:
+    answer = e
+except OSError as e:
+    print("no answer: %s" % e)
+    sys.exit(0)
+open(body, "wb").write(answer.read())
+open(head, "w").write("".join("%s: %s\n" % (k.lower(), v) for k, v in answer.headers.items()))
+print(answer.getcode())
+PY
+# get [path] [method] [Host header]: the status; the body in $tmp/page.html, the headers in $tmp/headers
+get() {
+  : > "$tmp/page.html"; : > "$tmp/headers"
+  py -c "$FETCH" "$URL${1:-/}" "${2:-GET}" "${3-}" "$tmp/page.html" "$tmp/headers" | tr -d '\r'
+}
+status_is() { local got; got=$(get "${3:-/}" "${4:-GET}" "${5-}"); [ "$got" = "$1" ] || fail "$2: status $got, $1 expected"; }
+load() { status_is 200 "$1: the page"; }
+
+# --- the rows of a case: Python that fills the emptied tables; T0 is the clock of the page ---
+IFS= read -r -d '' FILL <<'PY' || true
+import json, sqlite3, sys, time
+db = sqlite3.connect(sys.argv[1], timeout=20)
+T0 = int(sys.argv[2])
+db.execute("CREATE TABLE IF NOT EXISTS issues (number INTEGER PRIMARY KEY, title TEXT, state TEXT, card TEXT, "
+           "status TEXT, depends_on TEXT, paused_epic INTEGER)")
+for table in ("items", "record", "slots", "sync", "queue", "issues"):
+    db.execute("DELETE FROM %s" % table)
+
+def utc(s=0):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(T0 + s))
+
+def local(s):
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(T0 + s))
+
+def item(n, status="In progress", title=None, labels=("story",), pr=None, deps=(), paused=None, state=None):
+    title = "[Story] N%d" % n if title is None else title
+    db.execute("INSERT INTO items VALUES (?, 'Issue', ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?)",
+               ("I%d" % n, n, title, "https://github.com/acme/widgets/issues/%d" % n, status, json.dumps(list(labels)),
+                500 + n if pr else None, pr, "https://github.com/acme/widgets/pull/%d" % (500 + n) if pr else None))
+    db.execute("INSERT INTO issues VALUES (?, ?, ?, 'board', ?, ?, ?)",
+               (n, title, state or ("completed" if status == "Done" else "open"), status, json.dumps(list(deps)), paused))
+
+def slot(number, issue=None, branch=None, skill="next", role="tester", step="writes tests", reported=-60, state=None):
+    branch = "feat/%d" % (issue or number) if branch is None else branch
+    marker = {"slot": number, "branch": branch, "since": local(-4000)}
+    if issue:
+        marker.update(issue=issue, issueKind="story")
+    if state:
+        marker.update(state=state, pid=4242)
+        skill = role = step = reported = None
+    else:
+        marker.update(skill=skill, role=role, step=step)
+        if reported is not None:
+            marker["reported"] = local(reported)
+    db.execute("INSERT INTO slots VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+               (number, state, 4242 if state else None, branch, marker["since"], issue, "story" if issue else None,
+                skill, role, step, marker.get("reported"), json.dumps(marker)))
+
+lines = []
+
+def line(*fields):
+    fields = [str(f) for f in fields]
+    text = "\t".join(fields)
+    lines.append(text)
+    db.execute("INSERT INTO record VALUES (?, ?, ?, ?)", (len(lines), fields[0], fields[1], text))
+
+def take(at, s, branch):
+    line("take", utc(at), s, branch, "take", "", "", "", utc(at), utc(at), "")
+
+def step(at, s, branch, name, skill, round="", issue=""):
+    line("step", utc(at), s, branch, name, skill, "implementer", "", round, "", issue)
+
+def free(at, s, branch, issues=""):
+    line("free", utc(at), s, branch, "released", "", "", "", "", "", issues)
+
+def run(at, issues, cost, stepstart=None):
+    line("run", utc(at), utc(-90000), 1, "/nightmill:next", issues, "ok", utc(at - 60 if stepstart is None else stepstart),
+         60000, cost, 10)
+
+def launch(at, stepstart, s, issue):
+    line("launch", utc(at), utc(stepstart), s, "tester", "model-x", 1, "", "", issue, "")
+
+def sync(source, ok=0, failed=None, reason=None, retry=None):
+    db.execute("INSERT OR REPLACE INTO sync VALUES (?, ?, ?, ?, ?)",
+               (source, None if ok is None else utc(ok), None if failed is None else utc(failed), reason,
+                None if retry is None else utc(retry)))
+
+def queue(*numbers):
+    db.executemany("INSERT INTO queue VALUES (?, ?)", [(n, p) for p, n in enumerate(numbers, 1)])
+PY
+# fill (Python on standard input): the database holds the rows of the case, both syncs good at the clock's start
+fill() {
+  local body
+  body=$(cat)
+  py -c "$FILL"$'\nsync("board"); sync("local")\n'"$body"$'\ndb.commit()' "$db" "$T0" || fail "the case's rows could not be written"
+}
+
+# --- reading the page: Python that asserts over $tmp/page.html ---
+IFS= read -r -d '' PAGE <<'PY' || true
+import html.parser, re, sys, time
+
+class Node:
+    def __init__(self, tag, attrs, parent):
+        self.tag, self.attrs, self.parent, self.kids = tag, {k: v or "" for k, v in attrs}, parent, []
+
+    def walk(self):
+        yield self
+        for kid in self.kids:
+            if isinstance(kid, Node):
+                yield from kid.walk()
+
+VOID = {"br", "hr", "img", "input", "link", "meta", "col", "base", "embed", "source", "area", "wbr"}
+BLOCK = {"address", "body", "br", "caption", "dd", "div", "dl", "dt", "footer", "h1", "h2", "h3", "h4", "h5", "h6",
+         "header", "li", "main", "nav", "ol", "p", "pre", "section", "table", "tbody", "tfoot", "thead", "tr", "ul",
+         "svg", "g", "text", "title"}
+
+class Parser(html.parser.HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.root = self.at = Node("#root", [], None)
+
+    def handle_starttag(self, tag, attrs):
+        node = Node(tag, attrs, self.at)
+        self.at.kids.append(node)
+        if tag not in VOID:
+            self.at = node
+
+    def handle_startendtag(self, tag, attrs):
+        self.at.kids.append(Node(tag, attrs, self.at))
+
+    def handle_endtag(self, tag):
+        node = self.at
+        while node.parent and node.tag != tag:
+            node = node.parent
+        if node.parent:
+            self.at = node.parent
+
+    def handle_data(self, data):
+        self.at.kids.append(data)
+
+source = open(sys.argv[1], encoding="utf-8").read()
+T0 = int(sys.argv[2])
+parser = Parser()
+parser.feed(source)
+parser.close()
+root = parser.root
+
+def raw(node):
+    if isinstance(node, str):
+        return re.sub(r"[ \t\r\n]+", " ", node)
+    if node.tag in ("style", "script", "head"):
+        return ""
+    inner = "".join(raw(kid) for kid in node.kids)
+    if node.tag in ("td", "th"):
+        return " " + inner + " "
+    return "\n" + inner + "\n" if node.tag in BLOCK else inner
+
+def text(node):
+    """The visible lines of a node, blanks collapsed, the empty ones left out."""
+    return [line for line in (" ".join(part.split()) for part in raw(node).split("\n")) if line]
+
+def flat(node):
+    return " ".join(text(node))
+
+LINES = text(root)
+ALL = "\n".join(LINES)
+
+def rows(node=root):
+    """Every outermost <tr> or <li>."""
+    for kid in node.kids:
+        if isinstance(kid, Node):
+            if kid.tag in ("tr", "li"):
+                yield kid
+            elif kid.tag != "svg":
+                yield from rows(kid)
+
+def cells(row):
+    return [kid for kid in row.kids if isinstance(kid, Node) and kid.tag in ("td", "th")]
+
+def number(n):
+    return re.compile(r"#%d(?![0-9])" % n)
+
+def task_rows():
+    return [r for r in rows() if len(cells(r)) == 9 and r.tag == "tr" and all(c.tag == "td" or i == 0 for i, c in
+                                                                              enumerate(cells(r)))]
+
+def tasks():
+    """number -> the nine columns of the task's row, each its lines joined with a blank; marks: the lines."""
+    out = {}
+    for row in task_rows():
+        columns = cells(row)
+        found = re.search(r"#([0-9]+)", flat(columns[0]))
+        if found:
+            out[int(found.group(1))] = dict(zip(("name", "status", "step", "slot", "fix", "check", "cost", "minutes"),
+                                               (flat(c) for c in columns[:8])), marks=text(columns[8]))
+    return out
+
+def marks(n, word="used up:"):
+    if n not in tasks():
+        sys.exit("#%d has no row in the task table:\n%s" % (n, ALL[:3000]))
+    return [m for m in tasks()[n]["marks"] if m.startswith(word)]
+
+def need(condition, message):
+    if not condition:
+        sys.exit(str(message))
+
+def has_line(part):
+    need(any(part in line for line in LINES), "no line of the page holds '%s':\n%s" % (part, ALL[:3000]))
+
+def want(n, column, value):
+    have = tasks()
+    need(n in have, "#%d has no row in the task table:\n%s" % (n, ALL[:3000]))
+    need(have[n][column] == value, "#%d, %s: '%s', '%s' expected" % (n, column, have[n][column], value))
+
+def entry(pattern):
+    """The one row of the queue that the pattern finds."""
+    tasklist = task_rows()
+    found = [r for r in rows() if r not in tasklist and re.search(pattern, flat(r))]
+    need(len(found) == 1, "%d entries match %s, 1 expected:\n%s" % (len(found), pattern, ALL[:3000]))
+    return found[0]
+
+def position(row):
+    return list(root.walk()).index(row)
+PY
+# page <case> (Python on standard input): assertions over the loaded page
+page() {
+  local body
+  body=$(cat)
+  py -c "$PAGE"$'\n'"$body" "$tmp/page.html" "$T0" > "$tmp/py.out" 2>&1 || fail "$1: $(tail -c 3000 "$tmp/py.out")"
+}
+
+fill <<'PY'
+item(1, "Approved", title="[Story] One")
+PY
+
+# --- criterion 1: the command ---
+echo "== serve: refused without a database, with an unknown option or with another file; it creates nothing"
+# serve_refused <case> <line or empty> [args]
+serve_refused() {
+  local label=$1 wanted=$2 before
+  shift 2
+  before=$(find "$main" -not -path '*/.git/objects*' | sort)
+  # shellcheck disable=SC2086
+  bounded 15 $PY "$tmp/plugin/companion" serve "$@"
+  want_code 2 "$label"
+  [ "$(wc -l < "$tmp/out" | tr -d ' ')" = 1 ] || fail "$label: not one line: $(head -c 800 "$tmp/out")"
+  [ -z "$wanted" ] || line "$wanted" "$label"
+  [ "$(find "$main" -not -path '*/.git/objects*' | sort)" = "$before" ] || fail "$label: a file was created or removed"
+}
+mv "$db" "$tmp/db.keep"
+serve_refused "serve without a database" "serve: there is no database yet; run companion sync first"
+[ ! -e "$db" ] || fail "serve without a database: the database was created"
+printf 'this is not a database\n' > "$db"
+sum=$(cksum < "$db")
+serve_refused "serve on a file that is no database" ""
+[ "$(cksum < "$db")" = "$sum" ] || fail "serve on a file that is no database: the file was changed"
+grep -q '^serve: ' "$tmp/out" || fail "serve on a file that is no database: the line: $(cat "$tmp/out")"
+rm -f "$db"
+mv "$tmp/db.keep" "$db"
+serve_refused "serve with an unknown option" "" --port 8000
+sync_run -h; grep -q 'serve' "$tmp/out" || fail "serve: the usage does not name serve: $(cat "$tmp/out")"
+
+echo "== serve: the printed address answers, on 127.0.0.1 only, and only GET and HEAD of / from a local Host"
+serve_start page "$main"
+main_pid=$serve_pid main_url=$URL main_port=$PORT
+load serve
+status_is 200 "HEAD /" / HEAD
+status_is 200 "a query string is ignored" "/?add=1"
+status_is 200 "Host localhost" / GET "localhost:$PORT"
+status_is 403 "a foreign Host" / GET "pages.example.com:$PORT"
+status_is 403 "a Host with another port" / GET "127.0.0.1:1"
+status_is 404 "another path" /x
+sum=$(cksum < "$db")
+got=$(get / POST)
+case "$got" in 405|501) ;; *) fail "POST: status $got, 405 or 501 expected" ;; esac
+[ "$(cksum < "$db")" = "$sum" ] || fail "POST: the database changed"
+py - "$PORT" <<'PY' || fail "serve: the socket answers on another address than 127.0.0.1"
+import socket, sys
+port = int(sys.argv[1])
+others = ["::1", "127.0.0.2"]
+probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+try:
+    probe.connect(("192.0.2.1", 9))  # no packet is sent: it only tells this machine's own address
+    others.append(probe.getsockname()[0])
+except OSError:
+    pass
+for address in others:
+    if address.startswith("127.0.0.1"):
+        continue
+    try:
+        socket.create_connection((address, port), 2).close()
+    except OSError:
+        continue
+    sys.exit("answers on " + address)
+PY
+
+echo "== serve: from a linked worktree, on a port of its own, until Ctrl-C (exit 130)"
+serve_start linked "$tmp/linked"
+[ "$PORT" != "$main_port" ] || fail "serve: two servers share the port $PORT"
+load "linked worktree"
+if [ -z "$windows" ]; then
+  kill -INT "$serve_pid"
+  for _ in $(seq 1 50); do kill -0 "$serve_pid" 2>/dev/null || break; sleep 0.2; done
+  ! kill -0 "$serve_pid" 2>/dev/null || fail "serve: Ctrl-C does not end it"
+  wait "$serve_pid"; code=$?
+  [ "$code" = 130 ] || fail "serve: exit $code after Ctrl-C, 130 expected: $(cat "$tmp/linked.serve.err")"
+else
+  serve_stop "$serve_pid"
+fi
+URL=$main_url PORT=$main_port
+
+# --- criterion 2: the graph ---
+echo "== page graph: the open issues and what they depend on, with status, arrows and columns"
+sync_run; want_code 0 "graph: the sync"
+q "DELETE FROM queue" >/dev/null
+load graph
+cp "$tmp/page.html" "$tmp/graph.html"
+load "graph, again"
+cmp -s "$tmp/page.html" "$tmp/graph.html" || fail "graph: two loads of the same data give other bytes"
+page graph <<'PY'
+svgs = [n for n in root.walk() if n.tag == "svg"]
+need(len(svgs) == 1, "%d <svg> elements, 1 expected" % len(svgs))
+svg = svgs[0]
+
+def inside(node, tags):
+    while node:
+        if node.tag in tags:
+            return True
+        node = node.parent
+    return False
+
+def offset(node):
+    x = y = 0.0
+    while node:
+        found = re.search(r"translate\(\s*(-?[0-9.]+)(?:[ ,]+(-?[0-9.]+))?", node.attrs.get("transform", ""))
+        if found:
+            x, y = x + float(found.group(1)), y + float(found.group(2) or 0)
+        node = node.parent
+    return x, y
+
+def inner(node):
+    return "".join(inner(k) if isinstance(k, Node) else k for k in node.kids)
+
+nodes, groups = {}, []
+for g in svg.walk():
+    titles = [k for k in g.kids if isinstance(k, Node) and k.tag == "title"]
+    rects = [k for k in g.walk() if k.tag == "rect"]
+    if g.tag != "g" or not titles or not rects:
+        continue
+    label = " ".join(" ".join(inner(k).split()) for k in g.walk() if k.tag == "text")
+    found = re.search(r"#([0-9]+)", label)
+    need(found, "a node shows no #<n>: " + label)
+    n = int(found.group(1))
+    need(n not in nodes, "#%d is drawn twice" % n)
+    x, y = offset(rects[0])
+    x, y = x + float(rects[0].attrs.get("x", 0)), y + float(rects[0].attrs.get("y", 0))
+    nodes[n] = {"title": inner(titles[0]).strip(), "text": label, "x": x, "y": y,
+                "box": (x, y, x + float(rects[0].attrs["width"]), y + float(rects[0].attrs["height"]))}
+    groups.append(g)
+
+drawn = set(nodes) - {23}  # a dependency of a dependency that is off the board: the spec leaves it open
+need(drawn == {1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 20, 21, 22},
+     "the nodes are %s: every open issue on the board and what one depends on, not the done #7" % sorted(nodes))
+for n, status in {1: "Approved", 4: "Ready", 8: "Done", 9: "Spec review", 10: "In progress", 12: "Review",
+                  14: "Backlog", 20: "not on the board", 21: "not on the board", 22: "no such issue"}.items():
+    need(status in nodes[n]["text"], "the node of #%d does not show '%s': %s" % (n, status, nodes[n]["text"]))
+need(re.search(r"\bepic\b", nodes[10]["text"]), "the epic's node does not say 'epic': " + nodes[10]["text"])
+need(nodes[1]["title"] == "[Story] One", "the <title> of #1: " + nodes[1]["title"])
+long = "[Story] Two, with a title that is far longer than a node of the graph holds"
+need(nodes[2]["title"] == long, "the <title> of #2 is not its full title: " + nodes[2]["title"])
+need(long[:27] in nodes[2]["text"] and "\u2026" in nodes[2]["text"] and long[:40] not in nodes[2]["text"],
+     "the node of #2 does not cut its title to 28 characters: " + nodes[2]["text"])
+
+css = []
+for style in (n for n in root.walk() if n.tag == "style"):
+    for selectors, body in re.findall(r"([^{}]+)\{([^{}]*)\}", inner(style)):
+        for selector in selectors.split(","):
+            last = selector.split()[-1] if selector.split() else ""
+            css.append((last, dict((k.strip(), v.strip()) for k, v in
+                                   (d.split(":", 1) for d in body.split(";") if ":" in d))))
+
+def prop(node, name):
+    while node and node.tag != "#root":
+        inline = dict((k.strip(), v.strip()) for k, v in
+                      (d.split(":", 1) for d in node.attrs.get("style", "").split(";") if ":" in d))
+        if name in inline:
+            return inline[name]
+        classes = set(node.attrs.get("class", "").split())
+        value = None
+        for selector, declared in css:
+            tag, _, rest = selector.partition(".")
+            if (not tag or tag == node.tag) and (not rest or set(rest.split(".")) <= classes) and (tag or rest):
+                value = declared.get(name, value)
+        if value is not None:
+            return value
+        if name in node.attrs:
+            return node.attrs[name]
+        node = node.parent
+    return None
+
+def ends(node):
+    if node.tag == "line":
+        a = [float(node.attrs[k]) for k in ("x1", "y1", "x2", "y2")]
+    else:
+        a = [float(v) for v in re.findall(r"-?[0-9]+(?:\.[0-9]+)?", node.attrs.get("d") or node.attrs.get("points", ""))]
+    if len(a) < 4:
+        return None
+    x, y = offset(node)
+    return (a[0] + x, a[1] + y), (a[-2] + x, a[-1] + y)
+
+def nearest(point):
+    def distance(n):
+        x0, y0, x1, y1 = nodes[n]["box"]
+        return max(x0 - point[0], 0, point[0] - x1) + max(y0 - point[1], 0, point[1] - y1)
+    best = min(nodes, key=distance)
+    return best if distance(best) <= 30 else None
+
+arrows = {}
+for node in svg.walk():
+    if node.tag in ("line", "path", "polyline") and not inside(node, ("defs", "marker")) and not any(
+            node in list(g.walk()) for g in groups):
+        points = ends(node)
+        if points:
+            a, b = nearest(points[0]), nearest(points[1])
+            if a is not None and b is not None and a != b:
+                arrows[a, b] = node
+wanted = {(1, 2), (1, 15), (20, 3), (21, 4), (22, 4), (8, 9), (12, 13), (6, 5), (5, 6)}
+have = {(a, b) for a, b in arrows if 23 not in (a, b)}
+need(have == wanted, "the arrows are %s, %s expected (from the dependency to the one that waits)"
+     % (sorted(have), sorted(wanted)))
+
+def red(colour):
+    colour = (colour or "").strip().lower()
+    if colour in ("red", "crimson", "firebrick", "darkred"):
+        return True
+    if re.fullmatch(r"#[0-9a-f]{3}", colour):
+        colour = "#" + "".join(c * 2 for c in colour[1:])
+    if not re.fullmatch(r"#[0-9a-f]{6}", colour):
+        return False
+    r, g, b = (int(colour[i:i + 2], 16) for i in (1, 3, 5))
+    return r >= 0x90 and g <= 0x70 and b <= 0x70
+
+for (a, b), node in arrows.items():
+    if 23 in (a, b):
+        continue
+    dashed = prop(node, "stroke-dasharray") not in (None, "none", "0")
+    need(dashed == (a in (8, 20)), "the arrow %d -> %d: %s while #%d is %s" % (a, b, "dashed" if dashed else "solid", a,
+                                                                              "done" if a in (8, 20) else "open"))
+    need(red(prop(node, "stroke")) == (a in (5, 6) and b in (5, 6)),
+         "the arrow %d -> %d has the colour %s; only an arrow of the circle is red" % (a, b, prop(node, "stroke")))
+need(ALL.count("#5 > #6 > #5") >= 2, "no line under the graph gives the path of the circle")
+
+for a, b in ((1, 2), (1, 15), (20, 3), (21, 4), (22, 4), (8, 9), (12, 13), (6, 5)):
+    need(nodes[a]["x"] < nodes[b]["x"], "#%d does not stand in a column left of #%d" % (a, b))
+need(nodes[2]["x"] == nodes[15]["x"] and nodes[1]["x"] == nodes[20]["x"] == nodes[22]["x"], "the columns of the fork")
+need(nodes[2]["y"] < nodes[15]["y"], "a column is not ordered by number")
+alone = [10, 11, 14, 16, 17]
+low = max(nodes[n]["y"] for n in nodes if n not in alone)
+need(all(nodes[n]["y"] > low for n in alone), "the issues without an arrow do not stand below the others")
+need(len({nodes[n]["y"] for n in alone[:4]}) == 1 and nodes[17]["y"] > nodes[10]["y"],
+     "the issues without an arrow do not stand four in a row")
+need([nodes[n]["x"] for n in alone[:4]] == sorted({nodes[n]["x"] for n in alone[:4]}), "that row is not by number")
+PY
+
+echo "== page: its waits-for text is the one of the scripts"
+py - "$tmp/page.html" "$tmp/deps.tsv" "$T0" <<PY > "$tmp/py.out" 2>&1 || fail "same text as the scripts: $(tail -c 2000 "$tmp/py.out")"
+import sys
+script = dict(line.rstrip("\n").split("\t", 1) for line in open(sys.argv[2], encoding="utf-8"))
+sys.argv = [sys.argv[0], sys.argv[1], sys.argv[3]]
+$PAGE
+for n in (1, 2, 3, 4, 5, 6, 9, 11, 13, 15):
+    need(n in tasks(), "#%d has no row in the task table" % n)
+    theirs = script.get(str(n))
+    wanted = [theirs[len("#%d " % n):]] if theirs else []
+    need(marks(n, "waits for") == wanted, "#%d: the page says %s, deps_read %s" % (n, marks(n, "waits for"), wanted))
+for n in (7, 8, 10, 14, 16, 17):
+    need(n not in tasks(), "#%d is done, an epic or at Backlog and has a row in the task table" % n)
+PY
+
+# --- criterion 3: the queue ---
+echo "== page queue: in order, each entry with in work, the reason it would be skipped or can start"
+queue_rows() {
+  fill <<'PY'
+item(51, "Approved", title="[Story] Quartz")
+item(52, "In progress", title="[Story] Basalt")
+item(53, "Approved", title="[Epic] Granite", labels=("epic",))
+item(54, "Ready", title="[Story] Marble", deps=(57,))
+item(55, "Approved", title="[Bug] Slate", labels=("bug",))
+item(56, "Approved", title="[Story] Flint", deps=(57,))
+item(57, "Approved", title="[Story] Gneiss")
+item(58, "Approved", title="[Story] Pumice", deps=(59,))
+item(59, "Approved", title="[Story] Shale", deps=(58,))
+item(60, "Approved", title="[Story] Chalk", paused=53)
+item(61, "Approved", title="[Story] Obsidian")
+item(62, "Ready", title="[Bug] Jasper", labels=("bug",))
+slot(1, 52)
+run(-500, "61", "30")
+queue(62, 56, 51, 99, 53, 54, 55, 52, 58, 60, 61)
+PY
+}
+queue_rows
+load queue
+page queue <<'PY'
+NOT = "would be skipped: "
+ENTRIES = [
+    (r"Jasper", "#62", "Ready", "can start"),
+    (r"Flint", "#56", "Approved", NOT + "waits for #57 (Approved)"),
+    (r"Quartz", "#51", "Approved", "can start"),
+    (r"#99(?![0-9])", "#99", "", NOT + "is not on the board"),
+    (r"Granite", "#53", "Approved", NOT + "is an epic"),
+    (r"Marble", "#54", "Ready", NOT + "is at Ready, not Approved"),
+    (r"Slate", "#55", "Approved", NOT + "is at Approved, not Ready"),
+    (r"Basalt", "#52", "In progress", "in work in slot 1"),
+    (r"Pumice", "#58", "Approved", NOT + "waits for #59 (Approved); circle of dependencies: #58 > #59 > #58"),
+    (r"Chalk", "#60", "Approved", NOT + "not started: paused: epic #53 has the label paused"),
+    (r"Obsidian", "#61", "Approved", NOT + "blocked: limit: #61 has spent $30.00 in headless runs; "
+     "the limit is $25.00 (limits.costPerIssueUsd)"),
+]
+has_line("Queue")
+last = -1
+for title, n, status, reason in ENTRIES:
+    row = entry(title)
+    said = flat(row)
+    need(n in said and status in said and reason in said, "the entry %s: '%s' lacks '%s' or '%s'" % (n, said, status, reason))
+    if reason == "can start":
+        need("would be skipped" not in said and "in work" not in said, "the entry %s can start: %s" % (n, said))
+    need(position(row) > last, "the entry %s is not in the order of the queue" % n)
+    last = position(row)
+need("limits.paused" not in ALL, "the project is not paused and the page says so")
+PY
+cfg '"limits": { "paused": true }'
+load "queue, paused"
+page "queue, paused" <<'PY'
+has_line("The project is paused (limits.paused): the driver starts nothing.")
+PY
+cfg
+q "DELETE FROM queue" >/dev/null
+load "queue, empty"
+page "queue, empty" <<'PY'
+has_line("The queue is empty; the driver picks by priority.")
+PY
+q "DROP TABLE queue" >/dev/null
+load "queue, no table"
+page "queue, no table" <<'PY'
+has_line("The queue is empty; the driver picks by priority.")
+PY
+is "SELECT count(*) FROM sqlite_master WHERE name = 'queue'" "0" "queue, no table: a load of the page created it"
+
+echo "== page: before the dependencies are copied it never says that nothing is waited for"
+q "CREATE TABLE queue (issue INTEGER PRIMARY KEY, position INTEGER NOT NULL)" >/dev/null
+for case in "without the table issues" "with an empty table issues"; do
+  queue_rows
+  q "UPDATE items SET labels = '[\"story\", \"blocked\"]' WHERE number = 57" >/dev/null
+  q "UPDATE items SET status = 'Review' WHERE number = 59" >/dev/null
+  if [ "$case" = "without the table issues" ]; then q "DROP TABLE issues" >/dev/null; else q "DELETE FROM issues" >/dev/null; fi
+  load "$case"
+  page "$case" <<'PY'
+said = "The dependencies were not copied yet; run companion sync."
+need(LINES.count(said) == 3, "the line stands %d times, 3 expected (queue, tasks, graph):\n%s" % (LINES.count(said), ALL[:3000]))
+need(set(tasks()) == {51, 52, 54, 55, 56, 57, 58, 59, 60, 61, 62}, "the tasks are %s" % sorted(tasks()))
+unknown = "not known: the dependencies were not copied yet"
+for title, reason in ((r"Marble", "would be skipped: is at Ready, not Approved"), (r"Obsidian", "would be skipped: blocked: limit: #61"),
+                      (r"Basalt", "in work in slot 1"), (r"Flint", unknown), (r"Chalk", unknown), (r"Quartz", unknown)):
+    need(reason in flat(entry(title)), "the entry %s: '%s' lacks '%s'" % (title, flat(entry(title)), reason))
+need("can start" not in ALL, "the page says 'can start'")
+need("waits for" not in ALL, "the page says 'waits for'")
+need(marks(61) == ["used up: budget, $30.00 of $25.00 (limits.costPerIssueUsd)"], "#61: %s" % tasks()[61]["marks"])
+need("stopped: the label blocked is set" in tasks()[57]["marks"], "#57: %s" % tasks()[57]["marks"])
+PY
+done
+sync_run; want_code 0 "copied again: the sync"
+q "DELETE FROM queue" >/dev/null
+q "INSERT INTO queue (issue, position) VALUES (1, 1), (2, 2)" >/dev/null
+load "copied again"
+page "copied again" <<'PY'
+need("were not copied" not in ALL, "the line stays after a sync")
+need("can start" in flat(entry(r"\[Story\] One")), "#1: " + flat(entry(r"\[Story\] One")))
+need("waits for #1 (Approved)" in flat(entry(r"\[Story\] Two")), "#2: " + flat(entry(r"\[Story\] Two")))
+PY
+
+# --- criterion 4: the tasks ---
+echo "== page tasks: stage, slot and agent, fix and check rounds, cost and minutes"
+fill <<'PY'
+# 31: a spec stage, then two takes of the code stage; a review with 0 after a fix round starts the count again
+item(31, "In progress", title="[Story] Rounds"); item(32, "In progress", title="[Story] Old lines")
+take(-30000, 2, "spec/31")
+step(-29990, 2, "spec/31", "spec-review", "spec", 0, 31)
+step(-29980, 2, "spec/31", "fix-round-3", "spec", 3, 31)
+step(-29970, 2, "spec/31", "check-fix-2", "spec", "check-2", 31)
+free(-29000, 2, "spec/31", "31")
+take(-20000, 1, "feat/31-a")
+step(-19990, 1, "feat/31-a", "code-review", "next", 0, 31)
+step(-19980, 1, "feat/31-a", "check-fix-3", "next", "check-3", 31)
+free(-19000, 1, "feat/31-a", "31")
+take(-10000, 1, "feat/31")
+step(-9990, 1, "feat/31", "code-review", "next", 0, 31)
+step(-9980, 1, "feat/31", "fix-round-3", "next", 3, 31)
+step(-9970, 1, "feat/31", "check-fix-1", "next", "check-1", 31)
+free(-9000, 1, "feat/31", "31")
+take(-2520, 1, "feat/31")
+step(-2500, 1, "feat/31", "fix-round-3", "next", 3, 31)
+step(-2400, 1, "feat/31", "code-review", "next", 0, 31)
+step(-2300, 1, "feat/31", "fix-round-1", "next", 1, 31)
+step(-2200, 1, "feat/31", "dispute-2", "next", 2, 31)
+slot(1, 31, reported=-1800)
+run(-500, "31,32", "3.00", stepstart=-40000); run(-400, "31", "2.00", stepstart=-40000)
+# 32: lines from before field 9, in a take that was freed after ten minutes
+take(-7200, 2, "feat/32")
+step(-7190, 2, "feat/32", "code-review", "next")
+step(-7180, 2, "feat/32", "fix-round-1", "next")
+step(-7170, 2, "feat/32", "fix-round-2", "next")
+step(-7160, 2, "feat/32", "code-review", "next")
+free(-6600, 2, "feat/32", "32")
+# 33: an extra round the maintainer allowed
+item(33, "Review")
+take(-20000, 3, "feat/33")
+step(-19990, 3, "feat/33", "test-finding-4", "next", 4, 33)
+free(-19000, 3, "feat/33", "33")
+# 34: Approved after a spec stage with rounds
+item(34, "Approved")
+take(-30000, 4, "spec/34")
+step(-29990, 4, "spec/34", "fix-round-2", "spec", 2, 34)
+step(-29980, 4, "spec/34", "check-fix-1", "spec", "check-1", 34)
+free(-29000, 4, "spec/34", "34")
+item(36, "Ready")
+# the agents: at the threshold of 30 minutes, one minute past it, without a report, a take in progress
+item(37, "In progress"); slot(2, 37, reported=-1860, step="implements", role="implementer")
+item(38, "In progress"); slot(3, 38, reported=None)
+item(39, "Approved"); slot(4, 39, state="taking")
+# a slot without an issue: of no task, and of the task its open take names
+slot(5, branch="loose/branch", step="looks around", reported=-60)
+item(40, "In progress"); slot(6, branch="feat/forty")
+take(-600, 6, "feat/forty")
+step(-590, 6, "feat/forty", "implement", "next", "", 40)
+# at Backlog, but a slot works on it
+item(41, "Backlog"); slot(7, 41)
+# a later step of the driver than the claim, from a launch and from a run line
+item(42, "In progress"); slot(8, 42)
+take(-6000, 8, "feat/42")
+step(-5990, 8, "feat/42", "implement", "next", "", 42)
+launch(-1190, -1200, 8, 42)
+item(43, "In progress"); slot(9, 43)
+take(-6000, 9, "feat/43")
+step(-5990, 9, "feat/43", "implement", "next", "", 43)
+run(-100, "43", "1.00", stepstart=-900)
+item(44, "Done"); item(45, "Backlog"); item(46, "Approved", labels=("epic",))
+PY
+load tasks
+cp "$tmp/page.html" "$tmp/tasks.html"
+page tasks <<'PY'
+have = tasks()
+need(set(have) == {31, 32, 33, 34, 36, 37, 38, 39, 40, 41, 42, 43}, "the tasks are %s" % sorted(have))
+need("#31" in have[31]["name"] and "[Story] Rounds" in have[31]["name"], "#31: " + have[31]["name"])
+for n, column, value in (
+        (31, "status", "In progress"), (31, "step", "next/tester: writes tests"), (31, "fix", "2 of 3"),
+        (31, "check", "1 of 3"), (31, "cost", "$3.50 of $25.00"), (31, "minutes", "42 of 180"),
+        (32, "step", "-"), (32, "fix", "2 of 3"), (32, "check", "0 of 3"), (32, "cost", "$1.50 of $25.00"),
+        (32, "minutes", "10 of 180"),
+        (33, "fix", "4 of 3"),
+        (34, "fix", "-"), (34, "check", "-"), (34, "minutes", "-"),
+        (36, "step", "-"), (36, "fix", "-"), (36, "check", "-"), (36, "cost", "$0.00 of $25.00"), (36, "minutes", "-"),
+        (37, "step", "next/implementer: implements"), (39, "step", "taking"),
+        (42, "minutes", "20 of 180"), (43, "minutes", "15 of 180")):
+    want(n, column, value)
+for n, slot_number, agent in ((31, 1, "running"), (37, 2, "stalled"), (38, 3, "unknown"), (39, 4, "unknown"),
+                              (40, 6, "running"), (41, 7, "running")):
+    cell = have[n]["slot"]
+    need(re.search(r"\b%d\b" % slot_number, cell) and agent in cell, "#%d, slot and agent: '%s', slot %d %s expected"
+         % (n, cell, slot_number, agent))
+need(not re.search("running|stalled|unknown", have[36]["slot"]), "#36 has no slot: " + have[36]["slot"])
+loose = entry(r"loose/branch")
+need(all(word in flat(loose) for word in ("next/tester: looks around", "running")) and re.search(r"\b5\b", flat(loose)),
+     "the slot without an issue: " + flat(loose))
+need(position(loose) > position(task_rows()[-1]), "the slot without a task does not stand below the table")
+PY
+
+echo "== page tasks: the cost and the minutes are the ones of the gate"
+mkdir -p "$slots"
+fill <<'PY'
+item(1, "In progress", title="[Story] One")
+take(-6000, 1, "feat/1")
+step(-5000, 1, "feat/1", "code-review", "next", 0, 1)
+step(-3000, 1, "feat/1", "stopped", "next", "", 1)
+step(-2000, 1, "feat/1", "implement", "next", "", 1)
+run(-6500, "1,2", "5.00", stepstart=-7000)
+slot(1, 1)
+PY
+q "SELECT text FROM record ORDER BY line" > "$slots/ledger.tsv"
+# gate_run: scripts/gate.sh for #1 in slot 1, at the page's clock and on the same record
+gate_run() { (cd "$main" && PATH="$tmp/bin:$PATH" bash "$here/scripts/gate.sh" --issue 1 --slot 1) > "$tmp/out" 2> "$tmp/gate.err"; code=$?; }
+gate_run
+want_code 0 "same numbers as the gate"
+line 'gate: spent on #1: $2.50 of $25.00' "same numbers as the gate"
+load "same numbers"
+page "same numbers: the cost" <<'PY'
+want(1, "cost", "$2.50 of $25.00")
+PY
+cfg '"limits": { "minutesPerIssue": 10 }'
+gate_run
+want_code 3 "same numbers as the gate: the limit"
+minutes=$(sed -n 's/.*worked on for \([0-9]*\) minutes.*/\1/p' "$tmp/out")
+[ "$minutes" = 83 ] || fail "same numbers as the gate: the gate says $(cat "$tmp/out"), 83 minutes expected"
+load "same numbers, limit"
+page "same numbers: the minutes" <<'PY'
+want(1, "minutes", "83 of 10")
+need(marks(1) == ["used up: time, 83 of 10 minutes (limits.minutesPerIssue)"], "#1: %s" % tasks()[1]["marks"])
+PY
+cfg
+rm -rf "$slots"
+
+# --- criterion 5: the marks ---
+echo "== page marks: each limit one below and exactly at it, the label blocked and a merged pull request"
+used_rows() {
+  fill <<'PY'
+def rounds(n, fix, check, last="implement", pr=None, labels=("story",)):
+    item(n, "In progress", labels=labels, pr=pr)
+    take(-9000, n, "feat/%d" % n)
+    step(-8990, n, "feat/%d" % n, "code-review", "next", 0, n)
+    if fix:
+        step(-8980, n, "feat/%d" % n, "fix-round-%d" % fix, "next", fix, n)
+    if check:
+        step(-8970, n, "feat/%d" % n, "check-fix-%d" % check, "next", "check-%d" % check, n)
+    step(-8960, n, "feat/%d" % n, last, "next", "", n)
+    free(-8900, n, "feat/%d" % n, str(n))
+
+rounds(71, 2, 2)
+rounds(72, 3, 3)
+rounds(73, 0, 0); run(-100, "73", "24.99")
+rounds(74, 0, 0); run(-90, "74", "25.00")
+for n, claim in ((75, -179 * 60), (76, -180 * 60)):
+    item(n, "In progress"); slot(n, n); take(claim, n, "feat/%d" % n); step(claim + 10, n, "feat/%d" % n, "implement", "next", "", n)
+rounds(77, 0, 0, labels=("story", "blocked"))
+rounds(78, 3, 3, pr="merged")
+rounds(79, 0, 0)
+rounds(80, 0, 0, last="handed-over")
+item(81, "Approved", labels=("story", "blocked"))
+PY
+}
+used_rows
+load "used up"
+page "used up" <<'PY'
+FIX = "used up: fix rounds, 3 of 3 (review.maxFixRounds)"
+CHECK = "used up: check rounds, 3 of 3 (review.maxFixRounds)"
+for n, wanted in ((71, []), (72, [FIX, CHECK]), (73, []), (74, ["used up: budget, $25.00 of $25.00 (limits.costPerIssueUsd)"]),
+                  (75, []), (76, ["used up: time, 180 of 180 minutes (limits.minutesPerIssue)"]), (77, []), (78, []),
+                  (79, []), (80, []), (81, [])):
+    got = sorted(marks(n))
+    need(got == sorted(wanted), "#%d: %s, %s expected" % (n, got, wanted))
+for n in (77, 81):
+    need("stopped: the label blocked is set" in tasks()[n]["marks"], "#%d: %s" % (n, tasks()[n]["marks"]))
+need(not marks(72, "stopped:"), "#72 has no label blocked: %s" % tasks()[72]["marks"])
+want(72, "fix", "3 of 3"); want(78, "fix", "3 of 3"); want(75, "minutes", "179 of 180")
+PY
+cfg '"review": { "maxFixRounds": 0 }'
+load "no fix round allowed"
+page "no fix round allowed" <<'PY'
+want(79, "check", "0 of 0"); want(80, "check", "0 of 0")
+need(not any("check rounds" in m for m in marks(79)), "#79: check rounds marked before the hand-over: %s" % marks(79))
+need("used up: check rounds, 0 of 0 (review.maxFixRounds)" in marks(80), "#80, handed over: %s" % marks(80))
+need(not marks(81), "#81 has no round yet, and '-' is never used up: %s" % marks(81))
+PY
+# refused_limit <key> <configuration members> <column>: ? as the limit, no mark for it, one line that names the key
+refused_limit() {
+  cfg "$2"
+  load "refused $1: $2"
+  export KEY=$1 COLUMN=$3
+  page "refused $1: $2" <<'PY'
+import os
+key, column = os.environ["KEY"], os.environ["COLUMN"]
+word = {"review.maxFixRounds": "rounds", "limits.costPerIssueUsd": "budget", "limits.minutesPerIssue": "time"}[key]
+for n, row in tasks().items():
+    need(not any(word in m for m in marks(n)), "#%d is marked with a refused limit: %s" % (n, row["marks"]))
+n, names = {"fix": (72, ("fix", "check")), "cost": (74, ("cost",)), "minutes": (76, ("minutes",))}[column]
+for name in names:
+    need(tasks()[n][name].endswith("?"), "#%d, %s: '%s' does not show ? as the limit" % (n, name, tasks()[n][name]))
+need([l for l in LINES if key in l and not l.startswith("used up:")], "no line above the table names %s:\n%s" % (key, ALL[:3000]))
+PY
+}
+for bad in -1 1.5 '"3"' null; do
+  refused_limit review.maxFixRounds "\"review\": { \"maxFixRounds\": $bad }" fix
+done
+refused_limit limits.costPerIssueUsd '"limits": { "costPerIssueUsd": 0 }' cost
+refused_limit limits.minutesPerIssue '"limits": { "minutesPerIssue": "180" }' minutes
+cfg
+
+echo "== page marks: a task that was stopped at the time limit and freed keeps its minutes and its mark"
+# stopped_rows <status> <minutes at the stop> <Python for more rows>
+stopped_rows() {
+  fill <<PY
+item(35, "$1")
+take(-20000, 1, "spec/35")
+step(-19940, 1, "spec/35", "spec-review", "spec", 0, 35)
+step(-20000 + $2 * 60, 1, "spec/35", "stopped", "spec", "", 35)
+free(-20000 + 200 * 60, 1, "spec/35")
+$3
+PY
+}
+stopped_rows Spec 180 ""
+load "stopped at the limit"
+page "stopped at the limit" <<'PY'
+want(35, "minutes", "180 of 180")
+need(marks(35) == ["used up: time, 180 of 180 minutes (limits.minutesPerIssue)"], "#35: %s" % tasks()[35]["marks"])
+PY
+clock $((T0 + 500000))
+q "UPDATE sync SET ok_at = '$(stamp $((T0 + 500000)))'" >/dev/null
+load "stopped at the limit, later"
+page "stopped at the limit, later" <<'PY'
+want(35, "minutes", "180 of 180")
+need(marks(35) == ["used up: time, 180 of 180 minutes (limits.minutesPerIssue)"], "#35: %s" % tasks()[35]["marks"])
+PY
+clock $T0
+stopped_rows Spec 179 ""
+load "one minute below"
+page "one minute below" <<'PY'
+want(35, "minutes", "179 of 180")
+need(not marks(35), "#35: %s" % tasks()[35]["marks"])
+PY
+stopped_rows Spec 180 'run(-50, "35", "1.00", stepstart=-100)'
+load "a later driver step"
+page "a later driver step does not change a closed take" <<'PY'
+want(35, "minutes", "180 of 180")
+PY
+stopped_rows Spec 180 'take(-600, 2, "spec/35"); slot(2, 35, skill="spec"); step(-590, 2, "spec/35", "spec-review", "spec", 0, 35)'
+load "a new take"
+page "a new open take counts from its own claim" <<'PY'
+want(35, "minutes", "10 of 180")
+need(not marks(35), "#35: %s" % tasks()[35]["marks"])
+PY
+for status in Approved "In progress"; do
+  stopped_rows "$status" 180 ""
+  load "stopped, now $status"
+  page "stopped at Spec, now at $status without a take of next" <<'PY'
+want(35, "minutes", "-")
+need(not marks(35), "#35: %s" % tasks()[35]["marks"])
+PY
+done
+
+# --- criterion 6: the syncs ---
+echo "== page syncs: never, good, failed after and before the last good one, and a rate limit"
+sync_rows() { # sync_rows <Python>: one task with a slot, and the sync rows of the case
+  fill <<PY
+item(81, "In progress"); slot(1, 81, reported=-600)
+take(-2520, 1, "feat/81"); step(-2500, 1, "feat/81", "implement", "next", "", 81)
+$1
+PY
+}
+clock $((T0 + 90))
+sync_rows ""
+load "syncs, good"
+page "syncs, good" <<'PY'
+good = [l for l in LINES if re.search(r"last sync 2027-01-15 08:00:00 UTC \(.+ ago\)", l)]
+need(len(good) == 2 and sum(l.startswith("Board: last sync ") for l in good) == 1,
+     "one line for the board and one for the local files: %s" % (good or ALL[:2000]))
+need("The last sync failed" not in ALL, "no sync failed")
+PY
+sync_rows 'db.execute("DELETE FROM sync WHERE source = ?", ("board",))'
+load "syncs, never"
+page "syncs, never" <<'PY'
+has_line("Board: never synced")
+PY
+sync_rows 'sync("board", ok=0, failed=60, reason="gh: could not connect")'
+load "syncs, failed later"
+page "syncs, failed later" <<'PY'
+has_line("Board: last sync 2027-01-15 08:00:00 UTC")
+has_line("The last sync failed at 2027-01-15 08:01:00 UTC: gh: could not connect")
+need("GitHub is asked again" not in ALL, "there is no retry time")
+PY
+sync_rows 'sync("board", ok=None, failed=60, reason="gh: could not connect")'
+load "syncs, never good"
+page "syncs, failed and never good" <<'PY'
+has_line("Board: never synced")
+has_line("The last sync failed at 2027-01-15 08:01:00 UTC: gh: could not connect")
+PY
+sync_rows 'sync("board", ok=0, failed=-60, reason="gh: could not connect")'
+load "syncs, failed earlier"
+page "syncs, failed before the last good one" <<'PY'
+need("The last sync failed" not in ALL, "a failure before the last good sync is shown")
+PY
+sync_rows 'sync("board", ok=0, failed=60, reason="GitHub rate limit exceeded", retry=1600)'
+load "syncs, rate limit"
+page "syncs, rate limit" <<'PY'
+has_line("The last sync failed at 2027-01-15 08:01:00 UTC: GitHub rate limit exceeded; GitHub is asked again after 2027-01-15 08:26:40 UTC")
+PY
+clock $((T0 + 500000))
+load "syncs, rate limit over"
+page "syncs, the rate limit is over and only the clock moved" <<'PY'
+need("GitHub is asked again" not in ALL, "a retry time in the past is shown")
+want(81, "minutes", "42 of 180")
+need("running" in tasks()[81]["slot"], "only the clock moved and the agent is " + tasks()[81]["slot"])
+PY
+clock $T0
+
+# --- criterion 7: no GitHub call ---
+echo "== page: a load makes no GitHub call, changes no file, needs no gh and does not wait for a sync"
+sync_rows ""
+: > "$GH_LOG"
+sum=$(cksum < "$db")
+for i in 1 2 3 4 5 6 7 8 9 10; do load "load $i"; done
+[ ! -s "$GH_LOG" ] || fail "no call: gh was called: $(cat "$GH_LOG")"
+[ "$(cksum < "$db")" = "$sum" ] || fail "no call: the database changed"
+page "the page reloads itself" <<'PY'
+refresh = [n for n in root.walk() if n.tag == "meta" and n.attrs.get("http-equiv", "").lower() == "refresh"]
+need(len(refresh) == 1 and refresh[0].attrs.get("content") == "30", "no <meta http-equiv=\"refresh\" content=\"30\">")
+PY
+rm -f "$tmp/held3" "$tmp/release3"
+# shellcheck disable=SC2086
+$PY -c "$HOLD" "$db.sync-lock" "$tmp/held3" "$tmp/release3" &
+holder=$!
+bg_pids="$bg_pids $holder"
+for _ in $(seq 1 100); do [ -e "$tmp/held3" ] && break; sleep 0.1; done
+[ -e "$tmp/held3" ] || fail "no call: the test could not take the sync lock"
+load "beside a sync"
+: > "$tmp/release3"
+wait "$holder" 2>/dev/null
+if [ -z "$windows" ]; then
+  mkdir -p "$tmp/nogh"
+  ln -s "$(command -v git)" "$tmp/nogh/git"
+  serve_start nogh "$main" "$tmp/nogh"
+  load "no gh on the PATH"
+  serve_stop "$serve_pid"
+  URL=$main_url PORT=$main_port
+fi
+
+# --- criterion 8: text is text ---
+echo "== page text: what comes from issues, markers, the record and errors is escaped"
+fill <<'PY'
+EVIL = '<script>alert(1)</script> "><img onerror=x> </title> &amp; a\x01b\u202ec\''
+item(91, "In progress", title=EVIL, labels=("story", EVIL))
+item(92, "Approved", title="[Story] Plain", deps=(91,))
+slot(1, 91, branch="feat/<script>b", step='"><img onerror=s>', skill="next", role="tester")
+slot(2, branch='</title><script>loose</script>', step="</title>&amp;")
+take(-600, 1, "feat/<script>b"); step(-590, 1, "feat/<script>b", "</title><script>", "next", "", 91)
+sync("board", ok=0, failed=60, reason="<script>why</script> &amp; \x01\u202e")
+queue(91, 92)
+PY
+load text
+page text <<'PY'
+ALLOWED = {"#root", "html", "head", "meta", "title", "style", "body", "header", "main", "footer", "section", "div", "span",
+           "h1", "h2", "h3", "h4", "p", "br", "hr", "b", "strong", "em", "i", "code", "small", "pre", "abbr", "time", "ul",
+           "ol", "li", "dl", "dt", "dd", "table", "caption", "colgroup", "col", "thead", "tbody", "tfoot", "tr", "th", "td",
+           "svg", "g", "rect", "circle", "line", "path", "polyline", "polygon", "text", "tspan", "defs", "marker"}
+for node in root.walk():
+    need(node.tag in ALLOWED, "an element <%s> is on the page" % node.tag)
+    bad = [a for a in node.attrs if a.startswith("on") or a in ("href", "src", "xlink:href", "action")]
+    need(not bad, "<%s> has the attribute %s" % (node.tag, bad))
+need("<script" not in source.lower() and "<img" not in source.lower(), "markup of an issue is on the page unescaped")
+need("\x01" not in source and "\u202e" not in source, "a control character or U+202E is on the page")
+need("&lt;script&gt;alert(1)&lt;/script&gt;" in source and "&amp;amp;" in source, "the text is not there escaped")
+seen = "<script>alert(1)</script> \"><img onerror=x> </title> &amp; abc'"
+need(seen in tasks()[91]["name"], "the title in the table: " + tasks()[91]["name"])
+need('next/tester: "><img onerror=s>' == tasks()[91]["step"], "the step: " + tasks()[91]["step"])
+loose = flat(entry(r"loose"))
+need("</title><script>loose</script>" in loose and "</title>&amp;" in loose, "the slot without an issue: " + loose)
+has_line("The last sync failed at 2027-01-15 08:01:00 UTC: <script>why</script> &amp;")
+
+def inner(node):
+    return "".join(inner(k) if isinstance(k, Node) else k for k in node.kids)
+
+titles = [inner(n) for n in root.walk() if n.tag == "title" and n.parent.tag == "g"]
+need(seen in titles, "the graph has no <title> with the whole title as text: %s" % titles)
+PY
+got=$(tr -d '\r' < "$tmp/headers")
+for header in "cache-control: no-store" "x-content-type-options: nosniff" \
+  "content-security-policy: default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"; do
+  grep -qxF -- "$header" <<< "$got" || fail "text: the header '$header' is not sent: $got"
+done
+grep -qiE '^content-type: text/html; *charset=utf-8' <<< "$got" || fail "text: the content type: $got"
+
+echo "== page: a database or a configuration that cannot be read gives 503 and the reason"
+cfg '"companion": { "database": "nodir/<b>.db" }'
+status_is 503 "a refused configuration"
+page "503, configuration" <<'PY'
+need("companion.database" in ALL and not any(n.tag == "b" for n in root.walk()), "the reason: " + ALL[:500])
+PY
+cfg
+printf 'this is not a database\n' > "$db"
+status_is 503 "a file that is no database"
+page "503, database" <<'PY'
+need("database" in ALL, "the reason is not on the page: " + ALL[:500])
+PY
+rm -f "$db"
+status_is 503 "no database"
+[ ! -e "$db" ] || fail "503: a request created the database"
+serve_stop "$main_pid"
 
 echo "smoke-companion.sh: ok"

@@ -124,7 +124,7 @@ should wait has no such flag, correct the line before a run starts it.
 | `scripts/render-templates.sh` | Writes the project's issue forms from `areas` and `invariants`; with `--rules <file>` also the workflow rules for other coding agents. |
 | `scripts/template-board.sh` | Read-only check of whether `/init` can copy nightmill's template board for a config; prints one line. |
 | `templates/workflows/nightmill-drive.yml` | A workflow for the project to copy: runs the driver on a schedule and on demand on a self-hosted runner. |
-| `companion/` | Optional, in Python 3: `companion sync [--watch]` copies the board's items, the slots' record and the slot markers into one SQLite file, and `companion queue` keeps the order of the driver's queue in it ([The optional companion](#the-optional-companion)). No skill, hook or script needs it. |
+| `companion/` | Optional, in Python 3: `companion sync [--watch]` copies the board's items with their dependencies, the slots' record and the slot markers into one SQLite file, and `companion queue` keeps the order of the driver's queue in it, and `companion serve` shows it as a page on this machine ([The optional companion](#the-optional-companion)). No skill, hook or script needs it. |
 | `schema/nightmill.schema.json` | Every configuration key, described. |
 
 Every script in the table except the two hooks (`guard.sh` and `session-start.sh`) answers `-h` and `--help` with its usage on standard output (exit 0).
@@ -974,7 +974,8 @@ temporary folder (`nightmill-dashboard-<owner>-<repo>.html`), never in the proje
 and CI, the `stale:` flag) and the items at Spec review and Approved with their pull requests and CI. The script
 rewrites it every `worktrees.dashboardRefreshSeconds` seconds (default 300; each rewrite calls `gh` as `/status` does)
 and the page reloads itself as often. While GitHub is rate-limiting, the page shows the slots alone and says when the
-board is read again; no rewrite calls `gh` until the limit resets. No server runs and nothing listens.
+board is read again; no rewrite calls `gh` until the limit resets. No server runs and nothing listens. For the dependencies,
+the queue and what each task has used of its limits, see the page of `companion serve` ([The optional companion](#the-optional-companion)).
 
 The words are those of the section above: **running** while the last report is at most
 `worktrees.stalledAfterMinutes` minutes old, **stalled** after that, **unknown** without a report. The page shows each
@@ -1022,7 +1023,7 @@ slots as unknown with the reason.
 
 ### The optional companion
 
-The companion keeps a local copy of the board's items, the slots' record `ledger.tsv` and the slot markers in one SQLite
+The companion keeps a local copy of the board's items, what its issues depend on, the slots' record `ledger.tsv` and the slot markers in one SQLite
 file, `.git/nightmill/state.db` by default (`companion.database`), so that something that only reads the state can ask the copy instead of GitHub. It
 needs Python 3.9 or later with `sqlite3` (on Windows start it with `py -3`), and you start it by hand:
 
@@ -1051,6 +1052,42 @@ An issue that waits for another one can be queued. The other calls do not ask Gi
 
 A call that is refused or fails changes nothing, says why in one line and ends with exit 1; exit 2 is a usage error or a
 missing database. A sync never changes the queue.
+
+`serve` starts a read-only web page on this machine and prints its address, until Ctrl-C:
+
+```
+python3 "<plugin>/companion" serve   # companion: the page is at http://127.0.0.1:<port>/; stop with Ctrl-C
+```
+
+It needs the database of a first sync. It listens on `127.0.0.1` only, so another machine cannot open the page; anyone with
+an account on this one can. The system gives a free port, so the address can differ at each start.
+
+The page lists the queue in its order. Each entry says `can start`, `in work in slot <s>`, or `would be skipped:` with the
+reason the driver would give: it is not on the board, an epic or at another status, it waits for another issue, its epic has
+the label `paused`, or it has used up `limits.costPerIssueUsd`. With `limits.paused` a line says that the driver starts nothing.
+
+For each task, an open issue that is not at Backlog or Done or that a busy slot works on, the page shows its status, the step
+its slot reported, the slot and whether the agent is `running`, `stalled` or `unknown`, the fix rounds and check rounds of
+its stage of `review.maxFixRounds`, the cost of `limits.costPerIssueUsd` and the working minutes of `limits.minutesPerIssue`.
+Only headless runs of the driver report a cost. Busy slots without a task stand below the table. A limit whose value is
+refused shows as `?`.
+
+A task that has reached a limit is marked `used up:` with the rounds, the budget or the time, the numbers and the key of the
+limit. Used up does not mean stopped: a task with its rounds used up can still finish when its last review or check is clean,
+and one with its time used up when the limits are not checked again. A task that was stopped has the label `blocked`, which
+the page shows as `stopped: the label blocked is set`. Rounds are not marked once the pull request is merged.
+
+The page draws the open issues of the board and what they depend on as a graph, each with its status. An arrow goes from an
+issue to the one that waits for it: solid while the first is open, dashed when it is done, red when it is part of a circle,
+which is named under the graph.
+
+At the top the page shows when the board and when the slots and the record were last synced, and, when a later sync failed, the
+time and the reason, with the time after which GitHub is asked again at a rate limit. The minutes and the agent states are
+those of the last good sync, not of now.
+
+The page reloads itself every 30 seconds. Opening or reloading it reads only the database and the local configuration: it
+never calls GitHub, needs no `gh` and does not wait for a running sync. It starts no sync either; `sync --watch` in another
+terminal keeps it fresh.
 
 Everything else in the file is only a copy. The scripts go on writing `ledger.tsv` and the markers, which stay the record; the companion reads
 them and never changes them, and it writes nothing to the board. Of the skills, hooks and scripts only the

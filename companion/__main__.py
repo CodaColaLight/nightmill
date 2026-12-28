@@ -5,10 +5,13 @@
   python3 "<plugin>/companion" sync --watch   the same at once and then every companion.syncSeconds seconds, until Ctrl-C
   python3 "<plugin>/companion" queue add <n> | move <n> <p> | remove <n> | list [--porcelain]
                                          change or print the order in which the driver takes the issues (iteration 144)
+  python3 "<plugin>/companion" serve     serve a read-only page on 127.0.0.1 and print its address, until Ctrl-C
+                                         (iteration 145)
   python3 "<plugin>/companion" -h        print the usage
 
 Run it from any checkout or worktree of the project. The first sync creates the database. No skill, hook or script needs
-it. The rules are in docs/specs/iteration-140-local-state-database.md and docs/specs/iteration-144-driver-queue.md.
+it. The rules are in docs/specs/iteration-140-local-state-database.md, docs/specs/iteration-144-driver-queue.md and
+docs/specs/iteration-145-web-status-page.md.
 Exit: 0 every part succeeded, 1 a part failed or the queue was not changed, 2 it could not start, 130 after Ctrl-C.
 """
 # This file runs before the version check, so it keeps to syntax every Python 3 reads.
@@ -17,7 +20,7 @@ import re
 import sys
 
 USAGE = ("usage: companion sync [--watch] | queue add <n> | queue move <n> <p> | queue remove <n> | "
-         "queue list [--porcelain] | -h | --help")
+         "queue list [--porcelain] | serve | -h | --help")
 NUMBERS = {"add": 1, "move": 2, "remove": 1}  # how many numbers follow each word of queue
 
 
@@ -48,7 +51,7 @@ def main(args):
     if "-h" in args or "--help" in args:
         print(USAGE)
         return 0
-    if args not in (["sync"], ["sync", "--watch"]) and not is_queue_call(args):
+    if args not in (["sync"], ["sync", "--watch"], ["serve"]) and not is_queue_call(args):
         sys.stderr.write(USAGE + "\n")
         return 2
     if sys.version_info[:2] < (3, 9):
@@ -64,6 +67,9 @@ def main(args):
     try:
         if args[0] == "queue":
             return queue_command.main(args[1:])
+        if args[0] == "serve":
+            import serve
+            return serve.main()
         return sync.main(watching="--watch" in args)
     except KeyboardInterrupt:
         return 130

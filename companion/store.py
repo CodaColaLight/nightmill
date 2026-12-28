@@ -1,11 +1,13 @@
 """companion/store.py - the local database: its path, its tables, the locks and the writes (iteration 140, decisions 3, 6
-and 9) and the table of the driver's queue (iteration 144, decision 1)."""
+and 9), the table of the driver's queue (iteration 144, decision 1) and the one of the issues and what they depend on
+(iteration 145, decision 2)."""
 import json
 import os
 import re
 import sqlite3
 import time
 from contextlib import contextmanager
+from pathlib import Path
 
 try:
     import fcntl
@@ -24,8 +26,12 @@ TABLES = {
               "issue_kind TEXT", "skill TEXT", "role TEXT", "step TEXT", "reported TEXT", "marker TEXT"),
     "sync": ("source TEXT PRIMARY KEY", "ok_at TEXT", "failed_at TEXT", "reason TEXT", "retry_at TEXT"),
 }
-# not in TABLES: a database of version 1 from before iteration 144 has no queue, and a sync never writes it
-QUEUE = "CREATE TABLE IF NOT EXISTS queue (issue INTEGER PRIMARY KEY, position INTEGER NOT NULL)"
+# the tables that came later: a database of version 1 can be without them, and open_database adds them
+ADDED = {
+    "queue": ("issue INTEGER PRIMARY KEY", "position INTEGER NOT NULL"),  # a sync never writes it
+    "issues": ("number INTEGER PRIMARY KEY", "title TEXT", "state TEXT", "card TEXT", "status TEXT", "depends_on TEXT",
+               "paused_epic INTEGER"),
+}
 
 
 class CannotOpen(Exception):
@@ -110,22 +116,9 @@ def database_path(value, main, gitdir, ignored, create=True):
     return path
 
 
-def open_database(path):
-    """A connection to the database, created when the file is missing or empty. Another file is left alone.
-    An older database without the table queue gets it."""
+def table_names(db, path):
+    """The tables of an opened database; one that is not the companion's is closed and refused."""
     try:
-        new = not os.path.exists(path) or os.path.getsize(path) == 0
-        db = sqlite3.connect(path, isolation_level=None)
-    except (OSError, sqlite3.Error) as e:
-        raise CannotOpen("%s cannot be opened: %s" % (path, e))
-    try:
-        if new:
-            with transaction(db):
-                for table, columns in TABLES.items():
-                    db.execute("CREATE TABLE %s (%s)" % (table, ", ".join(columns)))
-                db.execute(QUEUE)
-                db.execute("PRAGMA user_version = %d" % VERSION)
-            return db
         version = db.execute("PRAGMA user_version").fetchone()[0]
         names = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     except sqlite3.Error as e:
@@ -134,12 +127,45 @@ def open_database(path):
     if version != VERSION or not names.issuperset(TABLES):
         db.close()
         raise CannotOpen("%s is not a companion database of version %d; it was left as it is" % (path, VERSION))
-    if "queue" not in names:
+    return names
+
+
+def open_read_only(path):
+    """A connection that cannot write and never creates the file (iteration 145, decision 3). A table a newer version
+    added can be missing."""
+    try:
+        db = sqlite3.connect(Path(path).as_uri() + "?mode=ro", uri=True, isolation_level=None)
+    except sqlite3.Error as e:
+        raise CannotOpen("%s cannot be opened: %s" % (path, e))
+    table_names(db, path)
+    return db
+
+
+def open_database(path):
+    """A connection to the database, created when the file is missing or empty. Another file is left alone.
+    An older database gets the tables of ADDED it does not have."""
+    try:
+        new = not os.path.exists(path) or os.path.getsize(path) == 0
+        db = sqlite3.connect(path, isolation_level=None)
+    except (OSError, sqlite3.Error) as e:
+        raise CannotOpen("%s cannot be opened: %s" % (path, e))
+    try:
+        if new:
+            with transaction(db):
+                for table, columns in list(TABLES.items()) + list(ADDED.items()):
+                    db.execute("CREATE TABLE %s (%s)" % (table, ", ".join(columns)))
+                db.execute("PRAGMA user_version = %d" % VERSION)
+            return db
+    except sqlite3.Error as e:
+        db.close()
+        raise CannotOpen("%s cannot be used as the companion's database: %s" % (path, e))
+    names = table_names(db, path)
+    for table in ADDED.keys() - names:
         try:
-            db.execute(QUEUE)
+            db.execute("CREATE TABLE IF NOT EXISTS %s (%s)" % (table, ", ".join(ADDED[table])))
         except sqlite3.Error as e:
             db.close()
-            raise CannotOpen("%s cannot get the table queue: %s" % (path, e))
+            raise CannotOpen("%s cannot get the table %s: %s" % (path, table, e))
     return db
 
 
@@ -158,7 +184,7 @@ def transaction(db):
 def replace_rows(db, table, rows):
     """Make the table hold exactly these rows (tuples in column order) and write only what differs. Call it in a
     transaction."""
-    names = [column.split()[0] for column in TABLES[table]]
+    names = [column.split()[0] for column in TABLES.get(table) or ADDED[table]]
     key = names[0]
     old = {row[0]: row for row in db.execute("SELECT %s FROM %s" % (", ".join(names), table))}
     new = {row[0]: row for row in rows}

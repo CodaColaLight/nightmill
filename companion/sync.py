@@ -1,5 +1,5 @@
 """companion/sync.py - the sync, once or on an interval: the configuration, the local part and the board part (iteration
-140, #520)."""
+140, #520), which also copies the dependencies (iteration 145, #525)."""
 import json
 import os
 import re
@@ -15,6 +15,8 @@ import store
 CONFIG = ".claude/nightmill.json"
 DATABASE = ".git/nightmill/state.db"  # the default of companion.database, in scripts/drive.sh too
 MAX_PAGES = 20
+MAX_OFF_BOARD = 500  # issues that are read by their number
+PER_REQUEST = 50
 REASON_LENGTH = 300
 LOCK_SECONDS = 30  # how long a sync waits for another one to end
 
@@ -241,13 +243,14 @@ query($owner: String!, $repo: String!, $number: Int!, $after: String, $first: Bo
         content {
           __typename
           ... on DraftIssue { title }
-          ... on Issue { number title url labels(first: 100) { nodes { name } } }
+          ... on Issue { number title url labels(first: 100) { nodes { name } } ...dependencies }
           ... on PullRequest { number title url labels(first: 100) { nodes { name } } }
         }
       }
     }
   } } }
   repository(owner: $owner, name: $repo) @include(if: $first) {
+    nameWithOwner
     pullRequests(first: 100, orderBy: {field: CREATED_AT, direction: DESC}) {
       nodes {
         number title url state isDraft headRefName updatedAt
@@ -258,6 +261,32 @@ query($owner: String!, $repo: String!, $number: Int!, $after: String, $first: Bo
 }
 fragment option on ProjectV2ItemFieldSingleSelectValue { name }
 """
+# what the table issues needs of an issue
+DEPENDENCIES = """
+fragment dependencies on Issue {
+  state stateReason body
+  repository { nameWithOwner }
+  blockedBy(first: 50) { nodes { number repository { nameWithOwner } } }
+  parent { number labels(first: 100) { nodes { name } } }
+}
+"""
+QUERY += DEPENDENCIES
+# the issues that are not on the board, by their numbers; %s is one field per issue
+ISSUES_QUERY = """
+query($owner: String!, $repo: String!, $status: String!) {
+  repository(owner: $owner, name: $repo) { nameWithOwner %s }
+}
+fragment issue on Issue {
+  title ...dependencies
+  projectItems(first: 50, includeArchived: true) {
+    nodes {
+      isArchived
+      project { number owner { ... on User { login } ... on Organization { login } } }
+      status: fieldValueByName(name: $status) { ... on ProjectV2ItemFieldSingleSelectValue { name } }
+    }
+  }
+}
+""" + DEPENDENCIES
 
 
 def end_process(process):
@@ -339,21 +368,41 @@ def rate_limit_failure(seconds):
     return PartFailed("GitHub rate limit exceeded (%s); it resets at %s" % (kind, retry_at), retry_at)
 
 
-def graphql(variables, deadline, seconds):
-    """The data of one GraphQL request."""
-    body = json.dumps({"query": QUERY, "variables": variables}).encode()
+def not_found(answer, fields):
+    """The fields of the repository, out of the given ones, that GitHub says do not exist; None when the answer has
+    another error."""
+    errors = answer.get("errors") if isinstance(answer, dict) else None
+    if errors is None:
+        return set()
+    if not isinstance(errors, list):
+        return None
+    gone = set()
+    for error in errors:
+        path = error.get("path") if isinstance(error, dict) and error.get("type") == "NOT_FOUND" else None
+        if not (isinstance(path, list) and len(path) == 2 and path[0] == "repository" and path[1] in fields):
+            return None
+        gone.add(path[1])
+    return gone
+
+
+def graphql(variables, deadline, seconds, query=QUERY, fields=()):
+    """The data of one GraphQL request, and which of the given fields of the repository do not exist. gh ends with 1 when
+    one does not, with the answer for the others: such an answer is a good one (iteration 141, decision 5)."""
+    body = json.dumps({"query": query, "variables": variables}).encode()
     code, out, error = gh_api("graphql", deadline, seconds, body)
-    if code != 0:
+    try:
+        answer = json.loads(out.decode("utf-8"))
+    except ValueError:
+        answer = None
+    gone = not_found(answer, fields)
+    if code != 0 and not gone:
         if rate_limited(error):
             raise rate_limit_failure(seconds)
         raise PartFailed(one_line(error) or "gh api graphql failed")
-    try:
-        data = json.loads(out.decode("utf-8"))["data"]
-    except (ValueError, KeyError, TypeError):
-        data = None
-    if not isinstance(data, dict):
+    data = get(answer, "data")
+    if not isinstance(data, dict) or gone is None:
         raise PartFailed("gh api graphql gave no data")
-    return data
+    return data, gone
 
 
 def pull_state(pull):
@@ -396,8 +445,86 @@ def item_row(node, config, pulls):
             json.dumps(labels, ensure_ascii=False)) + link
 
 
+def body_dependencies(body):
+    """The numbers of the lines 'Depends on: #<n>[, #<n>]...' of a body, outside its fenced code blocks: read_body of
+    scripts/lib/deps.awk, the same rule; a change to one is a change to the other."""
+    numbers, fence = set(), None
+    for line in body.split("\n"):
+        line = line.rstrip(" \t\r")
+        run = re.match(r" {0,3}(`{3,}|~{3,})(.*)", line, re.DOTALL)
+        if fence:
+            if run and not run.group(2) and run.group(1).startswith(fence):
+                fence = None
+        elif run and not (run.group(1)[0] == "`" and "`" in run.group(2)):
+            fence = run.group(1)
+        elif re.fullmatch(r"Depends on: #[1-9][0-9]{0,8}(, #[1-9][0-9]{0,8})*", line):
+            numbers.update(int(n) for n in re.findall(r"#([0-9]+)", line))
+    return numbers
+
+
+def issue_row(number, issue, card, status, repository):
+    """The row of one issue, in the column order of store.ADDED."""
+    state = "open"
+    if issue["state"] == "CLOSED":
+        state = "completed" if issue["stateReason"] == "COMPLETED" else "closed"
+    numbers = body_dependencies(issue["body"])
+    numbers.update(b["number"] for b in issue["blockedBy"]["nodes"]
+                   if b and b["repository"]["nameWithOwner"].lower() == repository)
+    parent = issue["parent"]
+    paused = parent and any(label["name"] == "paused" for label in parent["labels"]["nodes"] if label)
+    return (number, issue["title"], state, card, status, json.dumps(sorted(numbers)), parent["number"] if paused else None)
+
+
+def is_done(state, card, status, done):
+    """Whether an issue is done, from its columns and the name of the status Done (iteration 141, decision 2): record()
+    of scripts/lib/deps.awk, the same rule; a change to one is a change to the other."""
+    return (card != "none" and status == done) or (card != "board" and state == "completed")
+
+
+def card_of(issue, config):
+    """The columns card and status of an issue that was read by its number."""
+    for item in issue["projectItems"]["nodes"]:
+        project = item and item["project"]
+        if project and project["number"] == config["github"]["projectNumber"] and \
+                (project["owner"] or {}).get("login", "").lower() == config["github"]["owner"].lower():
+            return "archived" if item["isArchived"] else "board", (item["status"] or {}).get("name")
+    return "none", None
+
+
+def with_dependencies(rows, config, repository, deadline, seconds):
+    """The rows of the board's issues, and one for each issue they depend on that is not on the board, level by level. A
+    done issue is not followed."""
+    done = text_of(config, "board.statuses.done", "Done")
+    variables = {"owner": config["github"]["owner"], "repo": config["github"]["repo"],
+                 "status": text_of(config, "board.statusField", "Status")}
+    known = {row[0]: row for row in rows}
+    level, off_board = rows, 0
+    while True:
+        ask = sorted({n for row in level if not is_done(*row[2:5], done) for n in json.loads(row[5])} - known.keys())
+        if not ask:
+            return list(known.values())
+        off_board += len(ask)
+        if off_board > MAX_OFF_BOARD:
+            raise PartFailed("the board's issues depend on more than %d issues that are not on it" % MAX_OFF_BOARD)
+        level = []
+        for at in range(0, len(ask), PER_REQUEST):
+            fields = {"i%d" % n: n for n in ask[at:at + PER_REQUEST]}
+            query = ISSUES_QUERY % " ".join("%s: issue(number: %d) { ...issue }" % field for field in fields.items())
+            data, gone = graphql(variables, deadline, seconds, query, fields)
+            answer = data.get("repository") or {}
+            for field, n in fields.items():
+                if answer.get(field):
+                    level.append(issue_row(n, answer[field], *card_of(answer[field], config), repository))
+                elif field in gone:
+                    level.append((n, None, "missing", "none", None, "[]", None))
+                else:
+                    raise PartFailed("gh api graphql gave no answer for issue #%d" % n)
+        known.update((row[0], row) for row in level)
+
+
 def read_board(config):
-    """The rows of every item of the board that is not archived."""
+    """The rows of the tables items and issues: every item of the board that is not archived, and its issues with those
+    they depend on."""
     seconds = gh_seconds(config)
     deadline = time.monotonic() + seconds  # one limit for all calls of the sync
     status_field = text_of(config, "board.statusField", "Status")
@@ -407,9 +534,9 @@ def read_board(config):
         "priority": text_of(config, "board.priorityField", "Priority"),
         "area": text_of(config, "board.areaField", "Area"),
     }
-    nodes, pulls = [], []
+    nodes, pulls, repository = [], [], ""
     for page in range(1, MAX_PAGES + 1):
-        data = graphql(variables, deadline, seconds)
+        data, _ = graphql(variables, deadline, seconds)
         project = (data.get("repositoryOwner") or {}).get("projectV2")
         if not project:
             raise PartFailed("gh api graphql gave no board items")
@@ -419,12 +546,18 @@ def read_board(config):
             if not data["repository"]:
                 raise PartFailed("gh api graphql gave no pull requests")
             pulls = [pull for pull in data["repository"]["pullRequests"]["nodes"] if pull]
+            repository = data["repository"]["nameWithOwner"].lower()
         nodes += project["items"]["nodes"]
         info = project["items"]["pageInfo"]
         if not info["hasNextPage"]:
             # an item whose content the account may not see has none, and so nothing to copy
-            return [item_row(node, config, pulls) for node in nodes
-                    if node and node["content"] and not node["isArchived"]]
+            nodes = [node for node in nodes if node and node["content"] and not node["isArchived"]]
+            # a number means an issue of this repository only
+            issues = [issue_row(node["content"]["number"], node["content"], "board", (node["status"] or {}).get("name"),
+                                repository) for node in nodes if node["content"]["__typename"] == "Issue"
+                      and node["content"]["repository"]["nameWithOwner"].lower() == repository]
+            return ([item_row(node, config, pulls) for node in nodes],
+                    with_dependencies(issues, config, repository, deadline, seconds))
         variables.update(after=info["endCursor"], first=False)
     raise PartFailed("the board has more than %d items; a list that is cut is not stored" % (MAX_PAGES * 100))
 
@@ -433,9 +566,10 @@ def board_part(config, db):
     reason, retry_at = store.waiting(db, "board")
     if retry_at and now() < retry_at:  # both have the form of stamp(), so the order of the text is the order in time
         raise Waiting(reason)
-    rows = read_board(config)
+    rows, issues = read_board(config)
     with store.transaction(db):
         store.replace_rows(db, "items", rows)
+        store.replace_rows(db, "issues", issues)
         store.record_success(db, "board", now())
     return "%d items" % len(rows)
 

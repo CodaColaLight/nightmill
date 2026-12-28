@@ -79,7 +79,8 @@ scripts          slot, new-worktree, render-templates, status, models, validate-
                  strays, retro, approval, step, pick, watch-checks, resume, tester-files, verdict, pr-body, line,
                  prompt, notes;
                  each as .sh; lib/ holds what they share (awk and sh helpers)
-companion        the optional companion in Python 3: __main__.py (the command), sync.py, store.py (the SQLite file)
+companion        the optional companion in Python 3: __main__.py (the command), sync.py, store.py (the SQLite file),
+                 serve.py (the page's server), tasks.py (what the page shows), page.py (its HTML)
 hooks            hooks.json (SessionStart hint, PreToolUse guard), panel.tsx (the slots pane), panel.test.tsx
 schema           nightmill.schema.json, every config key described
 templates        nightmill.example.json, ISSUE_TEMPLATE/*.yml with {{placeholders}}, CLAUDE.snippet.md, prompts/*.md
