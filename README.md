@@ -1078,7 +1078,11 @@ the page shows as `stopped: the label blocked is set`. Rounds are not marked onc
 
 The page draws the open issues of the board and what they depend on as a graph, each with its status. An arrow goes from an
 issue to the one that waits for it: solid while the first is open, dashed when it is done, red when it is part of a circle,
-which is named under the graph. The page shows the state of the last sync; `sync --watch` in another terminal keeps it fresh.
+which is named under the graph.
+
+At the top the page shows when the board and when the slots and the record were last synced, and, when a later sync failed, the
+time and the reason, with the time after which GitHub is asked again at a rate limit. The minutes and the agent states are
+those of the last good sync, not of now. The page starts no sync; `sync --watch` in another terminal keeps it fresh.
 
 Everything else in the file is only a copy. The scripts go on writing `ledger.tsv` and the markers, which stay the record; the companion reads
 them and never changes them, and it writes nothing to the board. Of the skills, hooks and scripts only the

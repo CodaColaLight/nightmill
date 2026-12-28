@@ -182,13 +182,24 @@ class Issue:
             self.shown = (self.status or "no status") if self.card == "board" else "not on the board"
 
 
+class Sync:
+    """One row of the table sync, its times in seconds or None. failed is None when a good sync came after the failure."""
+
+    def __init__(self, ok, failed, reason, retry):
+        self.ok, self.failed, self.retry = (utc_seconds(at or "") for at in (ok, failed, retry))
+        self.reason = reason or "no reason was recorded"
+        if self.failed is not None and self.ok is not None and self.failed <= self.ok:
+            self.failed = None
+
+
 class State:
     """What one request of the page reads: items (number, title, status, labels, the state of the linked pull request) of
     the board's issues, issues, the rows of that table, record, the lines of the record, slots, the rows of Slot, queue,
-    the numbers in order, and local_ok, the time of the last good sync of the local files, for which minutes and agents are
-    computed (decision 6). copied is False when no sync has copied the dependencies yet (decision 3)."""
+    the numbers in order, and syncs, source -> its ok_at, failed_at, reason and retry_at. clock is the time of the last good
+    sync of the local files, for which minutes and agents are computed (decision 6). copied is False when no
+    sync has copied the dependencies yet (decision 3)."""
 
-    def __init__(self, config, items, issues, record, slots, queue, local_ok):
+    def __init__(self, config, items, issues, record, slots, queue, syncs):
         self.statuses = {key: sync.text_of(config, "board.statuses." + key, name) for key, name in STATUSES}
         epic = sync.text_of(config, "labels.epic", "epic")
         self.labels = {number: json.loads(labels) for number, _, _, labels, _ in items}
@@ -206,7 +217,8 @@ class State:
         self.refused = [key for key, limit in (("review.maxFixRounds", self.rounds_limit),
                                                ("limits.costPerIssueUsd", self.cost_limit),
                                                ("limits.minutesPerIssue", self.minutes_limit)) if limit is None]
-        self.clock = utc_seconds(local_ok or "")
+        self.syncs = {source: Sync(*syncs.get(source, (None,) * 4)) for source in ("board", "local")}
+        self.clock = self.syncs["local"].ok
         stalled_after = whole_limit(config, "worktrees.stalledAfterMinutes", 1, 999999, 30) or 30
         self.slots = [Slot(row, self.clock, stalled_after) for row in slots]
         self.takes, self.driver = read_takes(record), driver_starts(record)

@@ -2,7 +2,9 @@
 form, and with nothing loaded; and the graph, one SVG (decision 11)."""
 import html
 import re
+import time
 
+import sync
 import tasks
 
 REFRESH_SECONDS = 30
@@ -42,6 +44,36 @@ def shell(body):
     return ('<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
             '<meta http-equiv="refresh" content="%d">\n<title>nightmill companion</title>\n<style>%s</style>\n</head>\n'
             '<body>\n%s\n</body>\n</html>\n' % (REFRESH_SECONDS, STYLE, body))
+
+
+def utc(seconds):
+    return time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(seconds))
+
+
+def age(seconds):
+    """A number of seconds in its largest whole unit; 0 for a time in the future."""
+    for name, length in (("day", 86400), ("hour", 3600), ("minute", 60), ("second", 1)):
+        count = max(0, seconds) // length
+        if count or length == 1:
+            return "%d %s%s" % (count, name, "" if count == 1 else "s")
+
+
+def sync_lines(state):
+    """When the board and the local files were last copied, and a failure since then (decision 6)."""
+    now, parts = sync.now_seconds(), []
+    for name, source in (("Board", "board"), ("Slots and record", "local")):
+        last = state.syncs[source]
+        line = "%s: never synced" % name
+        if last.ok is not None:
+            line = "%s: last sync %s (%s ago)" % (name, utc(last.ok), age(now - last.ok))
+        if last.failed is not None:
+            again = ""
+            if last.retry is not None and last.retry > now:
+                again = "; GitHub is asked again after %s" % utc(last.retry)
+            line += '<br>\n<span class="error">The last sync failed at %s: %s%s</span>' % (
+                utc(last.failed), text(last.reason), again)
+        parts.append("<p>%s</p>" % line)
+    return "\n".join(parts)
 
 
 def queue_list(state):
@@ -87,6 +119,11 @@ def task_table(state):
                      used(task.cost, state.cost_limit, "$%.2f"), used(task.minutes, state.minutes_limit),
                      "".join("<div>%s</div>" % text(mark) for mark in task.marks)))
     parts.append(table(COLUMNS, rows))
+    if state.clock is None:
+        parts.append("<p>The slots and the record were never synced, so no minutes and no agent state are known.</p>")
+    else:
+        parts.append("<p>The minutes and the agent states are those of %s, the last good sync of the slots and the "
+                     "record.</p>" % utc(state.clock))
     others = [("slot %d" % slot.number, text(slot.branch or "-"), text(slot.step), slot.agent)
               for slot in state.other_slots(found)]
     if others:
@@ -166,7 +203,7 @@ def document(config, state):
     github = config["github"]
     said = [] if state.copied else [NOT_COPIED]
     parts = ["<h1>%s/%s</h1>" % (text(github["owner"]), text(github["repo"]))]
-    parts += ["<h2>Queue</h2>"] + said + [queue_list(state)]
+    parts += ["<h2>Last sync</h2>", sync_lines(state), "<h2>Queue</h2>"] + said + [queue_list(state)]
     parts += ["<h2>Tasks</h2>"] + said + [task_table(state)]
     parts += ["<h2>Dependencies</h2>"] + (said or [graph(state)]) + [WORDS]
     return shell("\n".join(parts))
