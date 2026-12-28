@@ -10,7 +10,8 @@ messages). A finding the maintainer decided goes to the <producer> in the value 
 `  Decided by the maintainer: <label>: <description>`. It is fix
 round `review.maxFixRounds + 1` (`<k>`) and follows "The code review" step 4 for round `<k>` unchanged: the test findings
 first to the `tester` (report `test-finding-<k>`; a test finding answered `stands:` not again), then a fresh <producer>
-(report `fix-round-<k>`) with the code findings, the tester's files guarded by rules 3 and 4 of "The tester's files",
+(report `fix-round-<k>`; only with a slot, `--tail tail-round` with the value `round` `<k>`) with the code
+findings, the tester's files guarded by rules 3 and 4 of "The tester's files",
 then one fresh review (report `code-review`; the pairing is not checked again). A dispute the <producer> raises here is
 not sent to the tester (no round is left): it stays open under `## Disputed tests`. The count of agents, the room on the
 machine and the gate apply at every launch and before the push.

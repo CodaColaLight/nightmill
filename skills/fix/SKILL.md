@@ -407,7 +407,9 @@ round the step `fix-round-<k>` is followed by the steps that prompt reports.
 A fix round after a dispute adds `--tail tail-dispute-answered` with the value `answers` (the tester's `Answers`
 lines), and the blocking findings of an earlier review that are still to fix are passed too (`--tail tail-findings`,
 "The code review"); the command writes the findings first. A fix round after an undone round adds
-`--tail tail-undone` with the value `undone-paths` (the paths undone, comma-separated).
+`--tail tail-undone` with the value `undone-paths` (the paths undone, comma-separated). With a slot, every fix round
+`<k>` of these, of "The code review" and of the extra review round also adds `--tail tail-round` with the value `round`
+(`<k>`), so the role reports its round; a check fix round never does.
 
 ## The verdict
 

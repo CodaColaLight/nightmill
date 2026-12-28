@@ -1,0 +1,5 @@
+template tail-round
+from skills/next/SKILL.md
+text Add `--round
+text to every report of this launch.
+value round 2

@@ -1,7 +1,8 @@
 # scripts/lib/history.awk - the computation of scripts/history.sh (iteration 54): reads the run ledger
 # <worktrees.root>/.slots/ledger.tsv and the board's status changes and prints how the work went in a window, as
 # text, as one JSON line or as one HTML page. POSIX awk, run with LC_ALL=C. The rules are decisions 3 to 11
-# of docs/specs/iteration-54-history-metrics.md. Everything comes in the environment:
+# of docs/specs/iteration-54-history-metrics.md, for the page's timeline decisions 8 and 9 of
+# docs/specs/iteration-143-task-event-timeline.md. Everything comes in the environment:
 #   H_LEDGER     the ledger to read, or empty when there is none (H_PATHNAME names it in the notes)
 #   H_NOW        the clock, seconds since 1970 (UTC)
 #   H_FROM H_TO  the window ends in seconds, or empty for the defaults (decision 2); H_RUN a driver run's stamp
@@ -99,6 +100,25 @@ function newtake(slot, at) {
   return nt
 }
 
+# the timeline of the page (iteration 143 decisions 8 and 9): every take, step, launch, run and free line is an event;
+# takeissues adds the issues a line names to those of its take
+function event(line, at, t) {
+  if (MODE != "html") return
+  nx++
+  xline[nx] = line; xat[nx] = at; xtake[nx] = t
+}
+function takeissues(t, list,   c, parts, i, num) {
+  if (MODE != "html") return
+  c = split(list, parts, ",")
+  for (i = 1; i <= c; i++) {
+    if (parts[i] !~ /^[0-9]+$/) continue
+    num = parts[i] + 0
+    if ((t, num) in xhas) continue
+    xhas[t, num] = 1
+    xissues[t] = xissues[t] (xissues[t] == "" ? "" : ",") num
+  }
+}
+
 function readledger(f,   line, r, n, kind, slot, at, t, rc, key, x) {
   while ((rc = (getline line < f)) > 0) {
     sub(/\r$/, "", line)
@@ -110,6 +130,7 @@ function readledger(f,   line, r, n, kind, slot, at, t, rc, key, x) {
       at = epoch(r[2])
       if (first == "" || at < first) first = at
       nr++
+      event(line, at, 0)
       rat[nr] = at; rrun[nr] = r[3]; rissues[nr] = r[6]; rcost[nr] = r[10]; rstep[nr] = r[4]; rstart[nr] = r[8]
       continue
     }
@@ -133,6 +154,8 @@ function readledger(f,   line, r, n, kind, slot, at, t, rc, key, x) {
         || r[8] !~ /^[0-9]*$/ || r[9] !~ /^[0-9]*$/ || r[10] !~ /^[0-9]*$/) { bad++; continue }
       at = epoch(r[2])
       if (first == "" || at < first) first = at
+      event(line, at, 0)
+      if (r[4] != "" && ((r[4] + 0) in cur) && cur[r[4] + 0] > 0) takeissues(cur[r[4] + 0], r[10])
       nl++
       lat[nl] = at; lstep[nl] = r[3]; lrole[nl] = clean(r[5]); ltok[nl] = r[8]; lissue[nl] = r[10]
       continue
@@ -144,12 +167,16 @@ function readledger(f,   line, r, n, kind, slot, at, t, rc, key, x) {
       if ((slot in cur) && cur[slot] > 0) tstate[cur[slot]] = "not freed"
       t = newtake(slot, at)
       tline[t] = 1
+      event(line, at, t)
       if (isstamp(r[9])) tstart[t] = epoch(r[9])
       continue
     }
     if (!(slot in cur) || cur[slot] == 0) newtake(slot, at)
     t = cur[slot]
     tlast[t] = at
+    event(line, at, t)
+    # a step line names one issue; a value not of that form counts as empty (iteration 143, criterion 5)
+    if (kind != "step" || r[11] ~ /^[1-9][0-9]*$/) takeissues(t, r[11])
     if (kind == "step") { tsteps[t] = tsteps[t] "\t" r[5]; continue }
     tstate[t] = "freed"; tfree[t] = at; tissues[t] = r[11]
     cur[slot] = 0
@@ -195,7 +222,7 @@ BEGIN {
     if (NAME[i] == "") NAME[i] = DEF[i]
     if (!(NAME[i] in keyof)) keyof[NAME[i]] = i
   }
-  nnotes = 0; nt = 0; nr = 0; nl = 0; bad = 0; first = ""
+  nnotes = 0; nt = 0; nr = 0; nl = 0; nx = 0; bad = 0; first = ""
 
   # the ledger
   haveledger = (ENVIRON["H_LEDGER"] != "")
@@ -499,6 +526,7 @@ function printhtml(   title, i, x, sl, T, p) {
     }
     print "</table>"
   }
+  timeline()
   if (nnotes > 0) {
     print "<ul>"
     for (i = 1; i <= nnotes; i++) print "<li>" hesc(notes[i]) "</li>"
@@ -506,6 +534,97 @@ function printhtml(   title, i, x, sl, T, p) {
   }
   print "</body>"
   print "</html>"
+}
+
+# the forms of the timeline's values; one that is not of its form is shown as "-", like an empty one
+function digits(s) { return (s ~ /^[0-9]+$/) ? s : "-" }
+function took(ms) { return (ms ~ /^[0-9]+$/) ? dur(int((ms + 500) / 1000)) : "-" }
+function shared(cost, part) {
+  return (cost ~ /^([0-9]+\.?[0-9]*|\.[0-9]+)([eE][-+]?[0-9]+)?$/) ? "$" money(cost * part) : "-"
+}
+function criteria(s,   c, parts, i) {
+  c = split(s, parts, ",")
+  if (c == 0 || length(s) > 40) return "-"
+  for (i = 1; i <= c; i++) if (parts[i] !~ /^[1-9][0-9]?[0-9]?[0-9]?$/) return "-"
+  return s
+}
+function text(s) { s = clean(s); return (s == "") ? "-" : s }
+# eventrow <line> <after> <part>: the table row of one event; <part> is the issue's share of a run's cost
+function eventrow(line, after, part,   r, c, i, out) {
+  split(line, r, "\t")
+  for (i = 3; i <= 12; i++) c[i] = "-"
+  c[1] = r[2]; c[2] = after
+  if (r[1] == "take") {
+    c[3] = "slot " r[3] " taken"
+    if (isstamp(r[9]) && isstamp(r[10])) c[10] = dur(epoch(r[10]) - epoch(r[9]))
+  } else if (r[1] == "step") {
+    c[3] = text(r[5]); c[4] = text(r[6]); c[5] = text(r[7]); c[6] = criteria(r[8])
+    if (r[9] ~ /^(check-)?[0-9][0-9]?$/) c[7] = r[9]
+  } else if (r[1] == "launch") {
+    c[3] = "launch ended"; c[5] = text(r[5]); c[8] = text(r[6])
+    c[9] = digits(r[7]); c[10] = took(r[9]); c[11] = digits(r[8]); c[12] = shared(r[11], 1)
+  } else if (r[1] == "run") {
+    c[3] = "headless run " digits(r[4]) ": " text(r[7])
+    c[9] = digits(r[11]); c[10] = took(r[9]); c[12] = shared(r[10], part)
+  } else {
+    c[3] = "slot " r[3] " " text(r[5]) (r[8] ~ /^[0-9]+$/ ? " (PR #" r[8] ")" : "")
+  }
+  out = "<tr>"
+  for (i = 1; i <= 12; i++) out = out "<td>" hesc(c[i]) "</td>"
+  return out "</tr>"
+}
+# timeline: one closed block per issue with an event in the window, by issue number, its events by stamp and then in
+# the order of the record; the events that name no issue are counted in a note
+function timeline(   e, i, j, n, r, ord, c, parts, num, list, none, ne, ev, share, ni2, il, prev, a, z) {
+  n = 0; none = 0; ni2 = 0
+  for (e = 1; e <= nx; e++) {
+    if (!inwin(xat[e])) continue
+    if (RUN != "" && xline[e] ~ /^run\t/) { split(xline[e], r, "\t"); if (r[3] != RUN) continue }
+    j = n++
+    while (j >= 1 && xat[ord[j]] > xat[e]) { ord[j + 1] = ord[j]; j-- }
+    ord[j + 1] = e
+  }
+  for (i = 1; i <= n; i++) {
+    e = ord[i]
+    split(xline[e], r, "\t")
+    if (r[1] == "launch") list = r[10]
+    else if (r[1] == "run") list = r[6]
+    else if (r[1] == "step" && r[11] ~ /^[1-9][0-9]*$/) list = r[11]
+    else list = xissues[xtake[e]]
+    c = split(list, parts, ","); a = 0
+    for (j = 1; j <= c; j++) {
+      if (parts[j] !~ /^[0-9]+$/) continue
+      num = parts[j] + 0; a = 1
+      if (!((num, e) in share)) {
+        if (!(num in ne)) {
+          z = ni2++
+          while (z >= 1 && il[z] > num) { il[z + 1] = il[z]; z-- }
+          il[z + 1] = num
+        }
+        ev[num, ++ne[num]] = e
+      }
+      share[num, e] += 1 / c
+    }
+    if (!a) none++
+  }
+  print "<h2>Timeline</h2>"
+  if (ni2 == 0) print "<p>no event in the window</p>"
+  for (i = 1; i <= ni2; i++) {
+    num = il[i]; a = ev[num, 1]; z = ev[num, ne[num]]
+    print "<details>"
+    print "<summary>#" num ": " ne[num] " events, " stampof(xat[a]) " to " stampof(xat[z]) " (" dur(xat[z] - xat[a]) ")</summary>"
+    print "<table>"
+    print "<tr><th>at</th><th>after</th><th>event</th><th>skill</th><th>who</th><th>criterion</th><th>round</th><th>model</th><th>turns</th><th>took</th><th>tokens</th><th>cost</th></tr>"
+    prev = ""
+    for (j = 1; j <= ne[num]; j++) {
+      e = ev[num, j]
+      print eventrow(xline[e], (prev == "" ? "-" : dur(xat[e] - prev)), share[num, e])
+      prev = xat[e]
+    }
+    print "</table>"
+    print "</details>"
+  }
+  if (none > 0) note(none " events name no issue and are not in the timeline")
 }
 
 # tokens per issue (iteration 107 decisions 6 and 7): the runs of the window joined to their tokens lines by

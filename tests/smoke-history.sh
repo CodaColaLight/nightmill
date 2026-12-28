@@ -162,7 +162,11 @@ want_code 0 html
 [ "$out" = "history: wrote $tmp/report/sub/index.html" ] || fail "html: stdout is [$out]"
 only_malformed_note html
 [ "$(ls -A "$tmp/report/sub")" = index.html ] || fail "html: the folder holds more than index.html: $(ls -A "$tmp/report/sub")"
-if ! cmp -s "$FIX/expected.html" "$tmp/report/sub/index.html"; then diff "$FIX/expected.html" "$tmp/report/sub/index.html" >&2 || true; fail "html: the page differs from expected.html"; fi
+# expected.html is the page without the timeline (iteration 143) and its note; the timeline has its own cases below
+awk '/<h2>Timeline<\/h2>/ { skip = 1 } skip && (/^<ul>/ || /^<\/body>/) { skip = 0 } !skip' "$tmp/report/sub/index.html" \
+  | grep -v 'name no issue and are not in the timeline' > "$tmp/notimeline.html"
+if ! cmp -s "$FIX/expected.html" "$tmp/notimeline.html"; then diff "$FIX/expected.html" "$tmp/notimeline.html" >&2 || true; fail "html: the page without the timeline differs from expected.html"; fi
+grep -qF '<h2>Timeline</h2>' "$tmp/report/sub/index.html" || fail "html: the page has no timeline"
 for w in '<script' '<link' '<a ' 'href' 'src=' 'url(' '@import' 'http' 'refresh' '<form' '<input'; do
   if grep -qiF -- "$w" "$tmp/report/sub/index.html"; then fail "html: the page contains '$w'"; fi
 done
@@ -197,6 +201,140 @@ if ! ( : > "$tmp/ro/probe" ) 2>/dev/null; then
   if [ -n "$(find "$tmp" -name '.index.html.*' 2>/dev/null)" ]; then fail "html in a read-only folder: a temporary file is left"; fi
 fi
 chmod u+w "$tmp/ro"
+
+# page_rows <page> before|timeline: the table rows (R|cell|cell...) and summaries (S|text) before the timeline, or of it
+page_rows() {
+  awk -v part="$2" '{ s = s $0 " " }
+    END {
+      i = index(s, "<h2>Timeline</h2>")
+      if (part == "before") { if (i) s = substr(s, 1, i - 1) }
+      else { if (!i) exit; s = substr(s, i); j = index(s, "<ul>"); if (j) s = substr(s, 1, j - 1) }
+      gsub(/<summary[^>]*>/, "\nS|", s); gsub(/<tr[^>]*>/, "\nR|", s); gsub(/<\/summary>|<\/tr>/, "\n", s)
+      n = split(s, L, "\n")
+      for (k = 1; k <= n; k++) {
+        l = L[k]
+        if (l !~ /^[SR][|]/) continue
+        t = substr(l, 1, 1); l = substr(l, 3)
+        if (t == "R") { gsub(/<\/t[dh]>[ ]*<t[dh][^>]*>/, "|", l); sub(/^[ ]*<t[dh][^>]*>/, "", l); sub(/<\/t[dh]>[ ]*$/, "", l) }
+        sub(/^[ ]+/, "", l); sub(/[ ]+$/, "", l)
+        print t "|" l
+      }
+    }' "$1"
+}
+
+echo "== page equals text"
+# the time per status, the rounds and the cost per issue on the page are those of the text form, for the same window
+page_equals_text() { # page_equals_text <label> <options>...
+  local label=$1 pg; shift
+  hist "$@"
+  want_code 0 "page equals text, $label"
+  cp "$tmp/out.txt" "$tmp/eq.txt"
+  rm -rf "$tmp/eq"
+  hist "$@" --html "$tmp/eq"
+  want_code 0 "page equals text, $label, --html"
+  pg="$tmp/eq/index.html"
+  page_rows "$pg" before > "$tmp/eq.rows"
+  awk 'NR >= 4 && NR <= 10 { n = substr($0, 1, 14); sub(/ +$/, "", n); split(substr($0, 15), f, " "); print n "|" f[1] "|" f[2] "|" f[3] "|" f[4] }' "$tmp/eq.txt" > "$tmp/eq.want"
+  awk '/^status / || /^R[|]status[|]/ { next } /^R[|]/' "$tmp/eq.rows" | head -n 7 | cut -d'|' -f2-6 > "$tmp/eq.got"
+  cmp -s "$tmp/eq.want" "$tmp/eq.got" || fail "page equals text, $label: the statuses: $(diff "$tmp/eq.want" "$tmp/eq.got")"
+  awk '/^cost:/ { exit } /^#/ { l = $1; for (i = 2; i <= 11; i++) l = l "|" $i; print l }' "$tmp/eq.txt" > "$tmp/eq.want"
+  grep '^R|#' "$tmp/eq.rows" | cut -d'|' -f2-12 > "$tmp/eq.got"
+  [ -s "$tmp/eq.want" ] || fail "page equals text, $label: the text has no issue row"
+  cmp -s "$tmp/eq.want" "$tmp/eq.got" || fail "page equals text, $label: the issues: $(diff "$tmp/eq.want" "$tmp/eq.got")"
+  grep -qF "<p>$(sed -n 1p "$tmp/eq.txt")</p>" "$pg" || fail "page equals text, $label: the window line"
+  grep -qF "<p>$(grep '^cost:' "$tmp/eq.txt")</p>" "$pg" || fail "page equals text, $label: the cost line"
+  awk '/^<p>cost:/ { c = NR } /<h2>Timeline<\/h2>/ { t = NR } END { exit !(c && t > c) }' "$pg" || fail "page equals text, $label: the tables do not come before the timeline"
+}
+page_equals_text "the default window"
+page_equals_text "a window" --from 2026-11-09T04:30:00Z --to 2026-11-09T05:15:00Z
+page_equals_text "a driver run" --run 2026-11-09T01:00:00Z
+
+echo "== the timeline shows a task's events in order"
+# tests/fixtures/history/ledger-timeline.tsv: #14 has old step lines (fields 8 to 11 empty) and its issue only from the
+# freeing; #15 only from a launch; #17 and #18 from one freeing; #41 has all five kinds, two events with one stamp and a
+# launch line written out of stamp order; #51 and #52 share a run; #60 is in a run of another driver; slot 4 names none
+cp "$FIX/ledger-timeline.tsv" "$L"
+# timeline <label> <options>...: the page in $tmp/tl/index.html, its rows in tl.rows
+timeline() {
+  local label=$1; shift
+  rm -rf "$tmp/tl"
+  hist "$@" --html "$tmp/tl"
+  want_code 0 "timeline, $label"
+  page_rows "$tmp/tl/index.html" timeline > "$tmp/tl.rows"
+}
+summaries() { grep '^S|' "$tmp/tl.rows" | cut -c3-; }
+# block <n>: the event rows of issue #n, without the header row
+block() { awk -v p="S|#$1:" '/^S[|]/ { on = (index($0, p) == 1); next } on && !/^R[|]at[|]/' "$tmp/tl.rows" | cut -c3-; }
+want_block() { # want_block <label> <n> <rows>
+  [ "$(block "$2")" = "$3" ] || { diff <(printf '%s\n' "$3") <(block "$2") >&2 || true; fail "timeline, $1: the rows of #$2 differ"; }
+}
+D=2026-11-09T
+timeline "all events"
+grep -qF '<h2>Timeline</h2>' "$tmp/tl/index.html" || fail "timeline: no heading"
+[ "$(summaries)" = "#14: 4 events, ${D}03:00:00Z to ${D}03:20:00Z (20m00s)
+#15: 4 events, ${D}04:00:00Z to ${D}04:30:00Z (30m00s)
+#17: 3 events, ${D}05:00:00Z to ${D}05:05:00Z (5m00s)
+#18: 3 events, ${D}05:00:00Z to ${D}05:05:00Z (5m00s)
+#41: 11 events, ${D}01:00:30Z to ${D}02:40:00Z (1h39m)
+#51: 2 events, ${D}06:00:00Z to ${D}06:30:00Z (30m00s)
+#52: 1 events, ${D}06:00:00Z to ${D}06:00:00Z (0s)
+#60: 1 events, ${D}02:00:00Z to ${D}02:00:00Z (0s)" ] || fail "timeline: the blocks, by issue number: $(summaries)"
+[ "$(awk '{ n += gsub(/<details>/, "") } END { print n + 0 }' "$tmp/tl/index.html")" = 8 ] || fail "timeline: not eight closed blocks"
+if grep -q '<details [^>]*open' "$tmp/tl/index.html"; then fail "timeline: a block is open"; fi
+[ "$(grep '^R|at|' "$tmp/tl.rows" | head -n 1)" = 'R|at|after|event|skill|who|criterion|round|model|turns|took|tokens|cost' ] || fail "timeline: the columns: $(grep '^R|at|' "$tmp/tl.rows" | head -n 1)"
+want_block "all five kinds, every cell" 41 "${D}01:00:30Z|-|slot 1 taken|-|-|-|-|-|-|30s|-|-
+${D}01:01:00Z|30s|slot-taken|next|session|-|-|-|-|-|-|-
+${D}01:02:00Z|1m00s|implement|next|implementer|1,2|-|-|-|-|-|-
+${D}01:17:00Z|15m00s|launch ended|-|implementer|-|-|claude-x|12|15s|3456|-
+${D}01:18:00Z|1m00s|launch ended|-|codeReviewer|-|-|claude-y|-|-|-|-
+${D}01:19:00Z|1m00s|code-review|next|code-reviewer|-|0|-|-|-|-|-
+${D}01:19:00Z|0s|fix-round-1|next|fixer|-|1|-|-|-|-|-
+${D}01:20:00Z|1m00s|a&lt;b|next|fixer|-|-|-|-|-|-|-
+${D}01:21:00Z|1m00s|check-fix-1|next|implementer|-|check-1|-|-|-|-|-
+${D}02:30:00Z|1h09m|headless run 1: ok|-|-|-|-|-|30|1h10m|-|\$2.50
+${D}02:40:00Z|10m00s|slot 1 released (PR #70)|-|-|-|-|-|-|-|-|-"
+want_block "old lines, the issue from the freeing" 14 "${D}03:00:00Z|-|slot 2 taken|-|-|-|-|-|-|0s|-|-
+${D}03:05:00Z|5m00s|slot-taken|fix|session|-|-|-|-|-|-|-
+${D}03:10:00Z|5m00s|implement|fix|implementer|-|-|-|-|-|-|-
+${D}03:20:00Z|10m00s|slot 2 reaped|-|-|-|-|-|-|-|-|-"
+want_block "the issue from a launch" 15 "${D}04:00:00Z|-|slot 3 taken|-|-|-|-|-|-|-|-|-
+${D}04:01:00Z|1m00s|slot-taken|next|session|-|-|-|-|-|-|-
+${D}04:02:00Z|1m00s|launch ended|-|specWriter|-|-|-|-|-|-|-
+${D}04:30:00Z|28m00s|slot 3 abandoned|-|-|-|-|-|-|-|-|-"
+two="${D}05:00:00Z|-|slot 2 taken|-|-|-|-|-|-|0s|-|-
+${D}05:01:00Z|1m00s|slot-taken|next|session|-|-|-|-|-|-|-
+${D}05:05:00Z|4m00s|slot 2 released|-|-|-|-|-|-|-|-|-"
+want_block "a take of two issues" 17 "$two"
+want_block "a take of two issues" 18 "$two"
+want_block "a run for two issues shares its cost" 52 "${D}06:00:00Z|-|headless run 3: ok|-|-|-|-|-|-|0s|-|\$1.50"
+want_block "two runs" 51 "${D}06:00:00Z|-|headless run 3: ok|-|-|-|-|-|-|0s|-|\$1.50
+${D}06:30:00Z|30m00s|headless run 4: ok|-|-|-|-|-|-|2s|-|\$1.50"
+grep -qF '4 events name no issue and are not in the timeline' "$tmp/tl/index.html" || fail "timeline: the events without an issue are not counted"
+awk '/<h2>Timeline<\/h2>/ { t = NR } /^<table>/ && !t { b = NR } /name no issue/ { n = NR } END { exit !(t && b < t && n > t) }' "$tmp/tl/index.html" || fail "timeline: it is not after the slot table and before the notes"
+for w in '<script' '<link' '<a ' 'href' 'src=' 'url(' '@import' 'http' 'refresh' '<form' '<input' 'a<b'; do
+  if grep -qiF -- "$w" "$tmp/tl/index.html"; then fail "timeline: the page contains '$w'"; fi
+done
+[ "$(grep -c '<style>' "$tmp/tl/index.html")" = 1 ] || fail "timeline: not one <style>"
+# the text and JSON forms have no event and no note about one
+hist
+hasnt "$out" "name no issue" "timeline, text form"
+hist --json
+hasnt "$out" "name no issue" "timeline, json"
+hasnt "$out" "launch ended" "timeline, json"
+
+echo "== the timeline of a window holds its events, with issues known from the whole record"
+timeline "a window" --from ${D}03:00:00Z --to ${D}03:15:00Z
+[ "$(summaries)" = "#14: 3 events, ${D}03:00:00Z to ${D}03:10:00Z (10m00s)" ] || fail "timeline, a window: $(summaries)"
+timeline "a window in a take" --from ${D}01:02:00Z --to ${D}01:17:00Z
+[ "$(block 41 | cut -d'|' -f1-3)" = "${D}01:02:00Z|-|implement
+${D}01:17:00Z|15m00s|launch ended" ] || fail "timeline, a window in a take: $(block 41)"
+timeline "a driver run" --run ${D}00:59:00Z
+[ "$(summaries)" = "#41: 10 events, ${D}01:00:30Z to ${D}02:30:00Z (1h29m)" ] || fail "timeline, --run: $(summaries)"
+hasnt "$(cat "$tmp/tl/index.html")" "name no issue" "timeline, --run"
+timeline "no event" --from 2026-11-01 --to 2026-11-01
+grep -qF '<p>no event in the window</p>' "$tmp/tl/index.html" || fail "timeline, an empty window: no line 'no event in the window'"
+if grep -q '<details' "$tmp/tl/index.html"; then fail "timeline, an empty window: a block"; fi
+cp "$FIX/ledger.tsv" "$L"
 
 echo "== names from the configuration lose their control characters"
 set_cfg '"Back\u0007log"'

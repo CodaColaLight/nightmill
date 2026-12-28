@@ -384,4 +384,49 @@ want_code 6 "refused behind the guard"
 log_empty "refused behind the guard"
 [ "$(cat "$tmp/state/status")" = Approved ] || fail "refused behind the guard: the board changed to '$(cat "$tmp/state/status")'"
 
+echo "== the criterion, the round and the issue reach the record, and never fail the step (iteration 143)"
+nu() { printf 'report: %s is not usable; recorded without it' "$1"; }
+tw() { printf 'report: %s is given twice; the first one counts' "$1"; }
+case "$usage_line" in *"--step <step> [--criterion <list>] [--round <r>]"*) ;; *) fail "the usage line does not name --criterion and --round after --step: $usage_line" ;; esac
+new_fields() { awk -F'\t' '$1 == "step" { l = $8 "|" $9 "|" $10 "|" $11 } END { print l }' "$L"; }
+rs=(--issue 7 --slot 1 --skill next --role implementer --step tests)
+ok="step: #7: gate go; reported tests to slot 1"
+# ev <label> <fields 8|9|10|11> <the line> <the further arguments>...
+ev() {
+  local label=$1 want=$2 line=$3 n0; shift 3
+  board Approved
+  n0=$(step_lines)
+  run "${rs[@]}" "$@"
+  want_code 0 "$label"; want_out "$label" "$line"; want_quiet "$label"
+  [ "$(step_lines)" = $((n0 + 1)) ] || fail "$label: not one step line more"
+  [ "$(new_fields)" = "$want" ] || fail "$label: fields 8 to 11 are [$(new_fields)], expected [$want]"
+}
+ev "the flags and the issue" "2,3|1||7" "$ok" --criterion 2,3 --round 1
+ev "no flag: the issue alone" "|||7" "$ok"
+ev "a check fix round" "|check-2||7" "$ok" --round check-2
+ev "a bad value" "|||7" "$ok; $(nu --criterion)" --criterion x
+ev "a value with a space is one word" "|||7" "$ok; $(nu --criterion)" --criterion "1 2"
+ev "--criterion without its value" "|1||7" "$ok; $(nu --criterion)" --criterion --round 1
+ev "--round as the last word" "|||7" "$ok; $(nu --round)" --round
+ev "--criterion twice" "1|||7" "$ok; $(tw --criterion)" --criterion 1 --criterion 2
+ev "two notes in order" "|||7" "$ok; $(nu --criterion); $(nu --round)" --round x --criterion x
+board Approved
+run "${rs[@]}" --round x --status Spec
+want_code 0 "a note after the status part"
+want_out "a note after the status part" "$ok; Spec set and read back; $(nu --round)"
+board Approved
+FAKE_FAIL=item-edit; export FAKE_FAIL
+run "${rs[@]}" --round x --status Spec
+want_code 5 "a bad flag and a failed status keep the exit code"
+want_out "a bad flag and a failed status" "Stopped: the status of #7 could not be set to Spec: gh project item-edit failed: fake gh: boom."
+board Approved
+run --issue 7 --slot 2 --skill next --role implementer --step tests --round x
+want_code 0 "failed report with a bad flag"
+want_out "failed report with a bad flag" "step: #7: gate go; the report tests to slot 2 failed: slot 2 is not in use"
+board Approved
+n0=$(step_lines)
+run --issue 7 --criterion x --round
+want_code 0 "without --step the flags are ignored"; want_out "without --step the flags are ignored" "step: #7: gate go"; want_quiet "without --step"
+[ "$(step_lines)" = "$n0" ] || fail "without --step: a step line was written"
+
 echo "STEP OK"

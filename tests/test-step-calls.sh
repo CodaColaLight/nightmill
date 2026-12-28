@@ -34,6 +34,12 @@ lacks_in_dirs() { # lacks_in_dirs <root> <string> <dir>...
   done
 }
 
+row() { # row <root> <file> <step> <string>: the table row of the step holds the string
+  local l
+  l=$(grep -F "| $3 |" "$1/$2" 2> /dev/null)
+  case "$l" in *"$4"*) ;; *) bad "$2: the table row of $3 lacks: $4" ;; esac
+}
+
 checks() {
   local r=$1 s
   errs=0
@@ -60,9 +66,45 @@ checks() {
     has "$r" "$f" '--step <step>'
     has "$r" "$f" 'slot.sh" --report <step>'
   done
+  # (3b) iteration 143: the criterion and the round in the calls, and the tail that carries the round to a fix round
+  has "$r" skills/shared/reporting.md '--round check-<k>'
+  # the session's flags, read in each role's own text of the shared file: the usage form of the step call names both
+  # flags, so it says nothing about which report gets which
+  local role f d="$tmp/render"
+  mkdir -p "$d"
+  for role in implementer fixer; do
+    f="reporting.md as $role"
+    bash "$here/tests/shared-step.sh" "$r/skills/shared/reporting.md" "$role" > "$d/$f" 2> /dev/null || bad "$f: not rendered"
+    has "$d" "$f" 'a `code-review`: `--round` with the number of fix rounds used before it, `0` when none'
+    has "$d" "$f" 'a `fix-round-<k>`, `dispute-<k>` or `test-finding-<k>`: `--round <k>`'
+    has "$d" "$f" '`--tail tail-round` with the value `round` (`<k>`), only when there is a slot; with `--slot none` it is never added'
+  done
+  f='reporting.md as implementer'
+  has "$d" "$f" 'the `implement` of a launch for one criterion or a group: `--criterion <list>`'
+  has "$d" "$f" 'both flags, `--criterion <list> --round <k>`, on each report just before it (`fix-round-<k>` and `implement`)'
+  has "$r" skills/next/SKILL.md 'report `implement` before it, with `--criterion <k>`, for a group its numbers joined with `,`'
+  has "$r" skills/next/SKILL.md 'in a relaunch also `--round <k>`'
+  # tail-round, at every place that adds it, only with a slot
+  for f in skills/next/SKILL.md skills/fix/SKILL.md; do
+    has "$r" "$f" 'With a slot, every fix round `<k>` of these, of "The code review" and of the extra review round also adds `--tail tail-round` with the value `round` (`<k>`)'
+  done
+  has "$r" skills/next/SKILL.md '`--tail tail-dispute-answered` and, with a slot, `--tail tail-round`'
+  has "$r" skills/next/SKILL.md '`--tail tail-undone` and, with a slot, `--tail tail-round`'
+  has "$r" skills/shared/testers-files.md 'only with a slot, `--tail tail-round`, its value `round` `<k>`'
+  has "$r" skills/shared/testers-files.md 'only with a slot, `--tail tail-round`, the value `round` `<k>`'
+  has "$r" skills/shared/code-review.md 'only with a slot, `--tail tail-round`, the value `round` `<k>`'
+  has "$r" skills/shared/extra-round.md 'only with a slot, `--tail tail-round` with the value `round` `<k>`'
+  has "$r" skills/spec/SKILL.md 'scripts/slot.sh" --report <step> --slot <n> --skill spec --role <role> --issue <n>'
+  has "$r" skills/spec/SKILL.md 'scripts/step.sh" --issue <n> --slot <n> --skill spec --role <role> --step <step> [--round <r>]'
+  row "$r" skills/spec/SKILL.md '`fix-round-<k>`' '--round <k>'
+  row "$r" skills/spec/SKILL.md '`check-fix-<k>`' '--round check-<k>'
+  row "$r" skills/spec/SKILL.md '`check-review-<k>`' '--round check-<k>'
+  row "$r" skills/spec/SKILL.md '`spec-review`' '--round'
+  has "$r" skills/spec/extra-round.md '--round <k>'
+  lacks_in_dirs "$r" '--criterion' skills/spec
   # (4) the workflow skill: the paragraph, its exit codes, the gate points, and "the seven points" in the three skills
   has "$r" skills/workflow/parallel.md '**The step call**'
-  has "$r" skills/workflow/parallel.md 'scripts/step.sh" --issue <n> [--slot <s> [--skill <skill> --role <role> --step <step>]] [--status "<status>" [--keep "<status>" | --again-after <seconds>]]'
+  has "$r" skills/workflow/parallel.md 'scripts/step.sh" --issue <n> [--slot <s> [--skill <skill> --role <role> --step <step> [--criterion <list>] [--round <r>]]] [--status "<status>" [--keep "<status>" | --again-after <seconds>]]'
   has "$r" skills/workflow/parallel.md '- **0**: go on.'
   has "$r" skills/workflow/parallel.md '- **3**: **A breach** below'
   has "$r" skills/workflow/parallel.md '- **1, 2, 4, 5 or 6**: its line starts with `Stopped: `'
@@ -100,6 +142,13 @@ echo "== break cases"
 broke item-edit-back "skills/fix/SKILL.md: still names: gh project item-edit" skills/fix/SKILL.md "append:Then run gh project item-edit --id <item id> to set the status."
 broke again-after-gone "skills/next/parts.md: missing: --status \"<board.statuses.inProgress>\" --again-after 60" skills/next/parts.md 's/ --again-after 60//g'
 broke step-call-gone "skills/shared/reporting.md: missing: scripts/step.sh\" --issue <n> --slot <n>" skills/shared/reporting.md 's#scripts/step\.sh#scripts/stepx.sh#g'
+broke report-without-issue 'skills/spec/SKILL.md: missing: scripts/slot.sh" --report <step> --slot <n> --skill spec --role <role> --issue <n>' skills/spec/SKILL.md 's/(--report <step> --slot <n> --skill spec --role <role>) --issue <n>/\1/g'
+broke step-call-without-round 'skills/spec/SKILL.md: missing: scripts/step.sh" --issue <n> --slot <n> --skill spec --role <role> --step <step> [--round <r>]' skills/spec/SKILL.md 's/ \[--round <r>\]//g'
+broke spec-with-criterion "skills/spec/SKILL.md: still names: --criterion" skills/spec/SKILL.md "append:Report with --criterion 1."
+broke implement-without-criterion 'skills/next/SKILL.md: missing: report `implement` before it, with `--criterion <k>`' skills/next/SKILL.md 's/`--criterion <k>`, for a group/for a group/'
+broke relaunch-without-round 'reporting.md as implementer: missing: both flags, `--criterion <list> --round <k>`' skills/shared/reporting.md 's/`--criterion <list> --round <k>`/`--criterion <list>`/'
+broke code-review-without-zero 'reporting.md as fixer: missing: a `code-review`' skills/shared/reporting.md 's/, `0` when none//'
+broke tail-round-without-slot 'skills/shared/code-review.md: missing: only with a slot, `--tail tail-round`' skills/shared/code-review.md 's/only with a slot, `--tail tail-round`/`--tail tail-round`/'
 
 if [ "$real" = 0 ]; then
   echo "test-step-calls: ok"

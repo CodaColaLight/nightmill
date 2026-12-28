@@ -50,9 +50,10 @@ progress, slot taken; commit, push and revert nothing).
    The round is then failed: it counts as one fix round (see "The code review", step 4). Its `Disputes:` line is not
    passed to the tester; a later round may report it again. With `Result: failed` or no result block, the stop line of
    "The <producer>", step 3, follows, with `; its change to the tester's tests was undone: <the paths>` added after
-   `<Left>`. Otherwise, while a fix round is left, report `fix-round-<k>` and launch the next round with the
+   `<Left>`. Otherwise, while a fix round is left, report `fix-round-<k>` (its flags as "Reporting
+   the steps" says) and launch the next round with the
    <producer>'s prompt call plus `--tail tail-undone`, its value `undone-paths` the paths of the `restored` lines,
-   comma-separated; when the undone round was a review fix round, the blocking findings it was to fix are passed again
+   comma-separated, and, only with a slot, `--tail tail-round`, its value `round` `<k>`; when the undone round was a review fix round, the blocking findings it was to fix are passed again
    in that call (`--tail tail-findings`), and when it followed a dispute exchange, the tester's answers are passed again
    as well (`--tail tail-dispute-answered`). When no fix
    round is left, print
@@ -83,8 +84,9 @@ progress, slot taken; commit, push and revert nothing).
    text and an undone round restores it. A `Result:` other than `complete`, a missing block or
    `Answers:` line, or a failed check stops with `line.sh shared.tester-failed-check left=<Left, or the check that failed>`
    with the branch and the slot (status In progress, slot taken; commit, push and revert nothing). Otherwise report
-   `fix-round-<k>`, record `<round base>` and launch the <producer> with its prompt call plus
-   `--tail tail-dispute-answered`, the value `answers` the tester's `Answers` lines; the exchange and that launch are one fix round. Before that launch, for a dispute exchange
+   `fix-round-<k>` (its flags as "Reporting the steps" says), record `<round base>` and launch the <producer> with its prompt call plus
+   `--tail tail-dispute-answered`, the value `answers` the tester's `Answers` lines, and, only with a slot, `--tail tail-round`, the value `round`
+   `<k>`; the exchange and that launch are one fix round. Before that launch, for a dispute exchange
    (not the tester's launch for test findings), add one `revised` line per test the tester revised, only for a path
    whose hash changed, from its `Answers` line, in one call (with no such test, no call):
 
