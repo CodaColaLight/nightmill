@@ -96,6 +96,7 @@ GH
 #   modelerrstderr (an is_error result without the selected-model text, which is on standard error instead, exit 1)
 #   commit:<branch> (one commit on that branch, the main checkout not switched)  branch:<branch> (a branch at main)
 #   merged:<branch> (someone else's commit on origin's base branch, and a local branch at it)  boardfail (the next board read fails)
+#   claim:N and gend:N (the grant-use or grant-end line of issue N in $LEDGER, iteration 148)
 #   modelerr (an is_error result that says the selected model cannot be used, exit 1)  rolestop (an is_error result with the Stopped: line of a role whose model cannot be used, exit 1)
 #   every call with --model <m> has the entry <m> (1:1:1:1) at the head of modelUsage; every call is written to $ARGV_LOG
 cat > "$tmp/bin/claude" <<'CL'
@@ -148,6 +149,10 @@ for a in $line; do
       sha=$(git -C "$MAIN" commit-tree "$par^{tree}" -p "$par" -m theirs)
       git -C "$MAIN" push -q origin "$sha:refs/heads/main"
       git -C "$MAIN" branch "${a#merged:}" "$sha" ;;
+    # iteration 148 (#528): what a session writes into the record: the claim of a granted run, and its end
+    claim:* | gend:*) gn=${a#*:}; gk=grant-use; [ "${a%%:*}" = claim ] || gk=grant-end
+      gt=$(awk -F'\t' -v n="$gn" '$1 == "grant" && $11 == n { t = $2 } END { print t }' "$LEDGER")
+      printf '%s\t2027-01-15T08:00:00Z\t\t%s\t\t\t\t\t\t\t%s\n' "$gk" "$gt" "$gn" >> "$LEDGER" ;;
     boardfail) touch "$BOARDFAIL" ;;
     modelerr) fakeerr="There's an issue with the selected model ($model_arg). It may not exist or you may not have access to it. Run /model to pick a different model."; code=1 ;;
     modelerrstderr) fakeerr="Execution error"; fakestderr="There's an issue with the selected model ($model_arg). It may not exist or you may not have access to it. Run /model to pick a different model."; code=1 ;;

@@ -110,7 +110,8 @@ step, that is exactly:
    end the issue's work as above.
 
 No status is set or added: the item stays at Spec, In progress or Review, the slot stays taken with its files, and
-nothing is reverted, pushed or deleted. A `blocked` label already on the issue does not stop a run and is not removed.
+nothing is reverted, pushed or deleted. A `blocked` label already on the issue does not stop a run and is not removed,
+except by the claim of a run the maintainer granted (**The stop record and the grant** below).
 The issue limit, `unattended.maxMinutes`, the kill switch and a pause breach no issue and label nothing.
 
 What each limit counts: `limits.minutesPerIssue` the working minutes from the later of the slot's take and the
@@ -123,6 +124,37 @@ starts (in a driver step, `NIGHTMILL_ISSUES_LEFT` lowers it to what the driver r
 `limits.minutesPerIssue` then counts the whole minutes since that start; its exit 3 has no issue to comment on or
 label, so `/retro` only stops with `line.sh workflow.limit-stop-filed reason=<reason>`
 `/nightmill:triage` stops with `line.sh workflow.limit-stop-commented reason=<reason>`
+
+**The stop record and the grant** (#528). A run of `/spec`, `/next` or `/fix` that stops after its claim records why, by
+hand and under the driver, right before its report `stopped`, `handed-over` or `done`, without slots before its final
+message; `/fix all` does it for each bug:
+
+```sh
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh" --issue <n> --stopped <word> [--slot <s>] <<'NIGHTMILL_STOP_EOF'
+<the reason, one line>
+NIGHTMILL_STOP_EOF
+```
+
+| `<word>` | When | The reason |
+|---|---|---|
+| `cost`, `minutes`, `turns` | **A breach** of `limits.costPerIssueUsd`, `limits.minutesPerIssue` or `limits.turnsPerRole.<role>`, also with findings open | the gate's reason |
+| `decision` | the run ends in the decision case of **When the rounds are used up** | the findings that need a decision and why |
+| `story` | `/fix` finds that the bug needs a story | the story trigger or the choice |
+| `other` | every other stop: a `Stopped:` line, the hand-over of a red check, a rebase conflict | that line |
+| `other` | the run ends with a blocking finding open on its pull request, its fix rounds used up or not | `blocking review findings are open on PR #<pr>` |
+
+It makes none of the gate's checks, and without the companion's database it writes nothing. A failure is a note and
+never stops the run. A run that ends before its claim records nothing.
+
+A **grant** is one more run for an issue that a limit stopped, given by the maintainer; no skill or script gives one. The
+claim call of the next run uses it up, however that run ends, and prints `Grant: #<n> runs on one more run, ...`: print
+that line, and repeat it in the final message. While the run lasts the gate counts its cost and minutes from the claim. In a
+run whose claim printed that line:
+- a gate exit of 1, 2 or 4 after the claim is recorded with the word of the stop the grant answered (the last `stop` line
+  of the issue in the slots' record, field 5) and the gate's line as the reason, so that the pause does not cost the
+  issue its next grant;
+- an end without a stop to record is told, in the same place, by
+  `bash "${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh" --issue <n> --finished`.
 
 **The step call** (#540). The bookkeeping of a step is one call,
 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/step.sh" --issue <n> [--slot <s> [--skill <skill> --role <role> --step <step> [--criterion <list>] [--round <r>]]] [--status "<status>" [--keep "<status>" | --again-after <seconds>]]`

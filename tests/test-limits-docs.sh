@@ -180,6 +180,21 @@ ini="$root/skills/init/SKILL.md"
 grep -qF '| `paused` | `FBCA04` |' "$ini" || fail "skills/init/SKILL.md: no label row for paused (FBCA04)"
 grep -qF '`gate`' "$ini" || fail "skills/init/SKILL.md: group D does not name gate"
 
+# --- Part S (iteration 148, #528) ---
+# the command a skill records a stop with, for each word gate.sh takes, and the one a finished granted run calls
+for w in cost minutes turns decision story other; do
+  held=0
+  for f in "$root"/skills/*/*.md; do
+    grep -qE -- 'gate\.sh"? --issue <n> --stopped' "$f" || continue
+    if grep -qE -- "--stopped $w([^a-z]|\$)|\`$w\`" "$f"; then held=1; fi
+  done
+  [ "$held" = 1 ] || fail "skills: no file holds 'gate.sh --issue <n> --stopped' with the word $w"
+done
+for sk in next spec fix; do
+  cat "$root/skills/$sk"/*.md | grep -E -- 'gate\.sh"? --issue <n> --finished' > /dev/null ||
+    fail "skills/$sk: does not hold 'gate.sh --issue <n> --finished'"
+done
+
 # --- Part D ---
 f=scripts/drive.sh
 p="$root/$f"

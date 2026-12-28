@@ -3,6 +3,8 @@
 # The rules and the texts are in docs/specs/iteration-53-run-limits.md (decision 3).
 #
 #   gate.sh [--issue <n> | --started <seconds>] [--slot <s>] [--role <role> [--turns <t>] [--model <model> [--tokens <n>] [--ms <d>]]]
+#   gate.sh --issue <n> --stopped <word> [--slot <s>]   # the reason on standard input
+#   gate.sh --issue <n> --finished
 #   gate.sh -h | --help        # print the usage line on standard output and exit 0, in any position
 #
 # Run it from inside any checkout of the project. It reads the base branch's .claude/nightmill.json
@@ -35,13 +37,21 @@
 # --started <seconds> (iteration 100, #387, decision 15 of docs/specs/iteration-100-retrospective.md): the start of a
 # run that works on no issue (/nightmill:retro), seconds since 1970; after the pause checks the gate exits 3 when the
 # whole minutes since it are at least limits.minutesPerIssue. It cannot go with --issue.
+# The stop record and the grant (iteration 148, #528, docs/specs/iteration-148-one-more-run-grant.md; lib/grant.sh):
+# --stopped <cost|minutes|turns|decision|story|other> makes none of the checks: when the file of companion.database
+# exists it appends one stop line with the reason from standard input to the record (the folder .slots is made when it is
+# missing), else it writes and prints nothing. --finished makes none of them either: when a grant of the issue is in use it
+# appends one grant-end line. Both exit 0, also when the record cannot be written, which is a note on standard error.
+# With --issue an open grant (one more run, granted by the maintainer) counts no cost and no minutes; one in use counts the
+# cost and the minutes from its grant-use line. The pause checks and the limits themselves stay. On a go the line
+# "gate: grant: #<n> has one more run, granted by <who> at <time>" comes before "gate: spent on".
 set -uo pipefail
-usage_text="usage: gate.sh [--issue <n> | --started <seconds>] [--slot <s>] [--role <role> [--turns <t>] [--model <model> [--tokens <n>] [--ms <d>]]]"
+usage_text="usage: gate.sh [--issue <n> | --started <seconds>] [--slot <s>] [--role <role> [--turns <t>] [--model <model> [--tokens <n>] [--ms <d>]]] | --issue <n> --stopped <cost|minutes|turns|decision|story|other> [--slot <s>] | --issue <n> --finished"
 for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
 
 usage() { echo "$usage_text" >&2; exit 2; }
 
-issue=""; slot=""; role=""; turns=""; started=""
+issue=""; slot=""; role=""; turns=""; started=""; stopped=""; finished=""
 # the recording flags (iteration 107 decision 5): read in any position, never a usage error; rec_notes are printed later
 rec_model=""; rec_tokens=""; rec_ms=""; seen_model=""; seen_tokens=""; seen_ms=""; rec_notes=()
 model_re='^[A-Za-z0-9][]A-Za-z0-9._:/@[-]{0,99}$'
@@ -75,6 +85,11 @@ while [ $# -gt 0 ]; do
         --started) [ -z "$started" ] || usage; started=$2 ;;
       esac
       shift ;;
+    --stopped)
+      { [ $# -ge 2 ] && [ -z "$stopped" ]; } || usage
+      case "$2" in cost|minutes|turns|decision|story|other) stopped=$2 ;; *) usage ;; esac
+      shift ;;
+    --finished) [ -z "$finished" ] || usage; finished=1 ;;
     --role)
       [ $# -ge 2 ] || usage
       [[ "$2" =~ ^[A-Za-z][A-Za-z0-9]{0,39}$ ]] || usage
@@ -88,6 +103,10 @@ done
 if [ -n "$role" ] && [ -z "$turns" ] && [ -z "$seen_model" ]; then usage; fi
 if [ -z "$role" ] && [ -n "$turns" ]; then usage; fi
 if [ -n "$issue" ] && [ -n "$started" ]; then usage; fi
+if [ -n "$stopped$finished" ]; then
+  { [ -n "$issue" ] && [ -z "$role$seen_model$seen_tokens$seen_ms" ]; } || usage
+  if [ -n "$finished" ] && [ -n "$stopped$slot" ]; then usage; fi
+fi
 
 here=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=scripts/lib/json.sh
@@ -96,6 +115,8 @@ here=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$here/lib/baseconfig.sh"
 # shellcheck source=scripts/lib/ledger.sh
 . "$here/lib/ledger.sh"
+# shellcheck source=scripts/lib/grant.sh
+. "$here/lib/grant.sh"
 # shellcheck source=scripts/lib/gh.sh
 . "$here/lib/gh.sh"
 
@@ -117,6 +138,25 @@ gh_timeout_set "$(json_get github.ghTimeoutSeconds)"
 roles="session specWriter specReviewer tester implementer codeReviewer fixer worker retrospective"
 root_rel=$(json_get worktrees.root); root_rel=${root_rel:-"../$(basename "$main")-wt"}
 if [ -d "$main/$root_rel" ]; then root=$(cd "$main/$root_rel" && pwd); else root="$main/$root_rel"; fi
+
+# --- 1a. the stop record and the end of a granted run (iteration 148 decision 2): no check is made ---
+record="$root/.slots/ledger.tsv"
+if [ -n "$stopped" ]; then
+  [ -f "$main/$(json_text companion.database .git/nightmill/state.db)" ] || exit 0
+  text=""; [ -t 0 ] || text=$(grant_text)
+  step=""; rs=${NIGHTMILL_RUN_STARTED:-}
+  if [[ "$rs" =~ ^[0-9]{1,12}$ ]]; then step=$(ledger_stamp $((10#$rs))); fi
+  mkdir -p "$root/.slots" 2>/dev/null || true
+  grant_append "$record" stop "$step" "$slot" "$stopped" "$text" "$issue" || echo "gate: the stop was not recorded ($GRANT_WHY)" >&2
+  exit 0
+fi
+if [ -n "$finished" ]; then
+  grant_read "$record" "$issue"
+  if [ "$GRANT_STATE" = in-use ]; then
+    grant_append "$record" grant-end "" "$GRANT_AT" "" "" "$issue" || echo "gate: the end of the granted run was not recorded ($GRANT_WHY)" >&2
+  fi
+  exit 0
+fi
 
 # --- 1b. the launch line (iteration 107 decision 5): written before the values are checked, so a pause, a breach or
 # a bad limits value still records the launch; never an exit, never a line on standard output ---
@@ -213,7 +253,6 @@ money() { LC_ALL=C awk -v x="$1" 'BEGIN { printf "%.2f", x }'; }
 if [ "$paused" = true ]; then echo "gate: paused: limits.paused is true on $base_cfg_from"; exit 1; fi
 
 owner=$(json_get github.owner); repo=$(json_get github.repo)
-record="$root/.slots/ledger.tsv"
 [ -f "$record" ] && [ -r "$record" ] || record=""
 
 if [ -n "$issue" ]; then
@@ -274,9 +313,10 @@ if [ -n "$issue" ]; then
   fi
   if [ "$c_paused" = 1 ] && [ -n "$epic" ]; then echo "gate: paused: epic #$epic has the label paused"; exit 4; fi
 
-  # --- 5. the cost per issue ---
+  # --- 5. the cost per issue; with a grant that is open or in use it is 0: a run line would have ended the use ---
+  grant_read "$record" "$issue"
   spent=0
-  if [ -n "$record" ]; then
+  if [ -n "$record" ] && [ "$GRANT_STATE" != open ] && [ "$GRANT_STATE" != in-use ]; then
     spent=$(LC_ALL=C awk -F '\t' -v n="$issue" '
       $1 == "run" && $6 != "" {
         c = split($6, l, ",")
@@ -289,7 +329,8 @@ if [ -n "$issue" ]; then
     exit 3
   fi
 
-  # --- 6. the minutes per issue ---
+  # --- 6. the minutes per issue: not checked while a grant is open, from the grant-use line at the earliest while one is
+  # in use ---
   start=""
   if [ -n "$slot" ] && [ -n "$record" ]; then
     claim=$(LC_ALL=C awk -F '\t' -v s="$slot" '$1 == "take" && $3 == s && $9 ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]/ { c = $9 } END { print c }' "$record")
@@ -300,7 +341,13 @@ if [ -n "$issue" ]; then
     rs=$((10#$rs))
     if [ -z "$start" ] || [ "$rs" -gt "$start" ]; then start=$rs; fi
   fi
-  if [ -z "$start" ]; then
+  if [ -n "$start" ] && [ "$GRANT_STATE" = in-use ]; then
+    used=$(ledger_epoch "$GRANT_USED_AT")
+    [ "$used" -le "$start" ] || start=$used
+  fi
+  if [ "$GRANT_STATE" = open ]; then
+    :
+  elif [ -z "$start" ]; then
     echo "gate: minutes per issue not measured (no slot and no driver run)" >&2
   else
     ledger_clock
@@ -369,6 +416,9 @@ k=$per_run
 left=${NIGHTMILL_ISSUES_LEFT:-}
 if [[ "$left" =~ ^[0-9]{1,9}$ ]] && [ "$((10#$left))" -lt "$per_run" ]; then k=$((10#$left)); fi
 echo "gate: issues per run: $k"
+if [ -n "$issue" ] && { [ "$GRANT_STATE" = open ] || [ "$GRANT_STATE" = in-use ]; }; then
+  echo "gate: grant: #$issue has one more run, granted by $GRANT_WHO at $GRANT_AT"
+fi
 [ -z "$issue" ] || echo "gate: spent on #$issue: \$$(money "$spent") of \$$(money "$cost")"
 echo "gate: go"
 exit 0
