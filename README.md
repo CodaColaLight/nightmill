@@ -101,10 +101,10 @@ should wait has no such flag, correct the line before a run starts it.
 | `scripts/strays.sh` | Read-only: lists the processes earlier runs left behind in the checkout or a slot, for the room check and `/status`. Stops nothing. |
 | `scripts/approval.sh` | Who last set the issue's board status to Approved and whether that login is an admin, for /next's approval check (read only); with --by-rule, applies approval.byRule: sets Approved and comments when every condition holds; with approval.required false, --by-rule does so for every story that meets the conditions of 0012, whatever its priority and areas, and adds the label approval-off first. |
 | `scripts/control.sh` | One controller pass: measures like the load command and changes the live agent limit (and slot count) only through `slot --capacity`, only in `apply` mode. Stops nothing. |
-| `scripts/drive.sh` | Runs `/nightmill:fix all` and `/nightmill:next <N>` headless in a loop until nothing is Ready or Approved, the time limit is reached, the kill switch is set or several runs in a row made no progress, then posts one summary. At its start it frees the slots of merged pull requests and labels stuck items `blocked`. Sets no status. |
+| `scripts/drive.sh` | Runs `/nightmill:fix all` and `/nightmill:next <N>` headless in a loop, the issues of the driver's queue first and in its order, until nothing is Ready or Approved, the time limit is reached, the kill switch is set or several runs in a row made no progress, then posts one summary. At its start it frees the slots of merged pull requests and labels stuck items `blocked`. Sets no status. |
 | `scripts/gate.sh` | Checks the pause flag and the limits before a step: exit 0 go, 1 paused, 2 cannot check, 3 a limit is breached, 4 the epic is paused. Changes nothing on GitHub; with `--role` and `--model` it appends the launch's line to the slots' record. |
 | `scripts/step.sh` | The bookkeeping of a step in one call: the gate, the slot's report, the board status change and its read-back, in that order, stopping at the first that fails; refuses Ready and Approved before any call. `--criterion <list>` and `--round <r>` go into the report and never make the call fail. |
-| `scripts/pick.sh` | The pick and the claim of an issue in one call each: lists the board once, applies the picking rules (an issue that waits for another one is left out and named) and the gate's point 2, and prints the picking line, a tie or why there is none; the claim assigns, reads back and takes the assignment back when another run claimed the issue. Text from the board is printed without control characters. |
+| `scripts/pick.sh` | The pick and the claim of an issue in one call each: lists the board once, applies the picking rules (an issue that waits for another one is left out and named) and the gate's point 2, and prints the picking line, a tie or why there is none, or with `--all` every Ready bug or Approved story that can start; the claim assigns, reads back and takes the assignment back when another run claimed the issue. Text from the board is printed without control characters. |
 | `scripts/watch-checks.sh` | Watches a pull request's checks in one call: the gate and the slot's report first, then `gh pr checks` until green, red, its own limit (call again with the start it printed) or the bound `review.watchChecksMinutes`; a red check comes with the failing job and the end of its log (at most 200 lines, 16000 bytes, control characters removed); a rate limit or a failed call is said as such. Keeps the slot's report time fresh while it waits. |
 | `scripts/resume.sh` | Read-only: where a run of /next or /spec resumes. From the story's pull requests, branch, slot, tree, commits, stash and spec file it prints the resume line, a refusal or a state the table does not know, the rows that decided, the facts of the next step and the evidence it read. Changes nothing. |
 | `scripts/tester-files.sh` | The tester's files of a run, one call each: --record keeps each file's content in git's object store and a record in the checkout's git folder, which a resumed run reads back (--list); --check names the files changed since and prints nothing when none did; --restore takes the round's commits back and writes the tester's text back into the changed files, leaving every other file as it is. |
@@ -124,7 +124,7 @@ should wait has no such flag, correct the line before a run starts it.
 | `scripts/render-templates.sh` | Writes the project's issue forms from `areas` and `invariants`; with `--rules <file>` also the workflow rules for other coding agents. |
 | `scripts/template-board.sh` | Read-only check of whether `/init` can copy nightmill's template board for a config; prints one line. |
 | `templates/workflows/nightmill-drive.yml` | A workflow for the project to copy: runs the driver on a schedule and on demand on a self-hosted runner. |
-| `companion/` | Optional, in Python 3: `companion sync [--watch]` copies the board's items, the slots' record and the slot markers into one SQLite file ([The optional companion](#the-optional-companion)). No skill, hook or script needs it. |
+| `companion/` | Optional, in Python 3: `companion sync [--watch]` copies the board's items, the slots' record and the slot markers into one SQLite file, and `companion queue` keeps the order of the driver's queue in it ([The optional companion](#the-optional-companion)). No skill, hook or script needs it. |
 | `schema/nightmill.schema.json` | Every configuration key, described. |
 
 Every script in the table except the two hooks (`guard.sh` and `session-start.sh`) answers `-h` and `--help` with its usage on standard output (exit 0).
@@ -1034,11 +1034,29 @@ python3 "<plugin>/companion" sync --watch   # one now and then one every compani
 Both keys are read from the base branch's configuration. When you put the database in the checkout, let git ignore its
 whole folder: the two lock files are written beside it.
 
-It is only a copy. The scripts go on writing `ledger.tsv` and the markers, which stay the record; the companion reads
-them and never changes them, and it writes nothing to the board. No skill, hook or script reads the database or needs
-it: without it nothing looks for Python and nothing changes, and with it only the driver starts a sync
-([The driver](#the-driver)). To remove the companion from a project, stop a running `--watch` and delete the database
-with its two lock files (by default `state.db.sync-lock` and `state.db.watch-lock`).
+The same file holds the driver's queue, the order in which the maintainer wants the issues worked. These calls keep it,
+from any checkout or worktree, once a first sync has made the database:
+
+```
+python3 "<plugin>/companion" queue add <n>            # put issue <n> at the end
+python3 "<plugin>/companion" queue move <n> <p>       # put it at position <p>; the others close up
+python3 "<plugin>/companion" queue remove <n>         # take it out
+python3 "<plugin>/companion" queue list               # the queue, with titles and statuses as of the last sync
+python3 "<plugin>/companion" queue list --porcelain   # one number per line, in order
+```
+
+Only a story at Approved or a bug at Ready can be queued. `queue add` first reads the board from GitHub, so a status set a
+moment ago counts, and it refuses every other issue with the reason; when the board cannot be read, it queues nothing.
+An issue that waits for another one can be queued. The other calls do not ask GitHub.
+
+A call that is refused or fails changes nothing, says why in one line and ends with exit 1; exit 2 is a usage error or a
+missing database. A sync never changes the queue.
+
+Everything else in the file is only a copy. The scripts go on writing `ledger.tsv` and the markers, which stay the record; the companion reads
+them and never changes them, and it writes nothing to the board. Of the skills, hooks and scripts only the
+driver uses the database: it works the queue and starts a sync after each step ([The driver](#the-driver)). None needs
+it: without it nothing looks for Python and nothing changes. To remove the companion from a project, stop a running `--watch` and delete the database
+with its two lock files (by default `state.db.sync-lock` and `state.db.watch-lock`). That deletes the queue too, which exists only there.
 
 ### Changing the numbers during a session
 
@@ -1345,6 +1363,22 @@ main checkout on its branch and the driver ends before the next step. What it do
    `unattended.maxRunsWithoutProgress` runs in a row made no commit and changed no board status, or no slot or no room is
    there.
 
+When the maintainer has queued issues ([The optional companion](#the-optional-companion)), the queue comes before points 2
+and 3. The driver reads it in every round, so a change made during a step counts at the next pick:
+
+- It takes the first queued issue that is still at its status (Approved for a story, Ready for a bug), waits for no other
+  issue and was not tried in this run: a story with `/nightmill:next <N>`, a bug with `/nightmill:fix <N>`, each with the
+  check of its epic and cost, the turns and the budget of one issue. When the step changed the issue's status, the driver
+  takes it out of the queue; every other entry stays.
+- It runs one queued issue at a time, so the other slots stay free meanwhile. Leave bugs out of the queue when their order
+  does not matter: `/nightmill:fix all` runs several at once.
+- When no queued issue can start, it goes on with everything else that is Ready or Approved, as in points 2 and 3. From the
+  first round that finds a queued issue until the run ends, a tie of priorities does not end the run: the driver takes the
+  lowest number and says so.
+- An entry it passes over stays in the queue, also one that someone moved to another status by hand; the summary says why
+  it was skipped, until the maintainer removes it.
+- When the queue cannot be read, it prints `drive: the queue was not read: <reason>; this pick goes by priority`.
+
 After each step, when the file of `companion.database` exists (the optional companion was started in this project), the
 driver also runs `companion sync` once. A sync that fails prints one line, `drive: the companion was not synced: <reason>`,
 and changes nothing else.
@@ -1461,7 +1495,8 @@ before and after, its outcome (merged, pull request open, blocked with the reaso
 one count line; one line per step with its exit code, duration, cost and turns, and the total cost; how many of the
 steps crashed and which (`Crashed runs:`, a step whose `claude` exited non-zero or gave no result; one that a turn or
 budget limit or a signal ended did not crash); the Ready stories the driver did not run; the bugs and stories that wait for other issues, when there are any
-(`Waiting for other issues:`); a driver run before this one that died without a summary (`Crashed driver runs:`, from the lock it
+(`Waiting for other issues:`); the queued issues the driver passed over that did not run later, each with the reason, when there are any
+(`Skipped in the queue:`), and in how many rounds the queue could not be read; a driver run before this one that died without a summary (`Crashed driver runs:`, from the lock it
 left); what the start reconciled (`Leftovers at the start:`, the slots freed, the items labelled `blocked` and what could
 not be checked), these two also in the summary of a run that could not start; whether any process was left behind; and each step's final message, folded. The comment names
 no local path. The cost is `total_cost_usd` as Claude Code reports it in each step's JSON result; with a subscription

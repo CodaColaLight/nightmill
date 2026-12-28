@@ -304,7 +304,7 @@ map README.md smoke-release.sh,smoke-check.sh,test-release-resume.sh,test-releas
 map agents/* test-script-modes.sh,test-guard-rules.sh,claude plugin validate,claude plugin test
 map agents/spec-reviewer.md test-spec-template.sh,test-approval.sh
 map agents/worker.md test-worker-merge.sh
-map companion/* smoke-companion.sh
+map companion/* smoke-companion.sh,smoke-drive-stuck.sh
 map evals/* test-evals.sh
 map hooks/* claude plugin validate,claude plugin test
 map hooks/hooks.json smoke-hook.sh,smoke-guard.sh,test-guard-rules.sh

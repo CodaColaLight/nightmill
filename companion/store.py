@@ -1,5 +1,5 @@
 """companion/store.py - the local database: its path, its tables, the locks and the writes (iteration 140, decisions 3, 6
-and 9)."""
+and 9) and the table of the driver's queue (iteration 144, decision 1)."""
 import json
 import os
 import re
@@ -24,6 +24,8 @@ TABLES = {
               "issue_kind TEXT", "skill TEXT", "role TEXT", "step TEXT", "reported TEXT", "marker TEXT"),
     "sync": ("source TEXT PRIMARY KEY", "ok_at TEXT", "failed_at TEXT", "reason TEXT", "retry_at TEXT"),
 }
+# not in TABLES: a database of version 1 from before iteration 144 has no queue, and a sync never writes it
+QUEUE = "CREATE TABLE IF NOT EXISTS queue (issue INTEGER PRIMARY KEY, position INTEGER NOT NULL)"
 
 
 class CannotOpen(Exception):
@@ -69,10 +71,10 @@ def inside(path, folder):
     return os.path.normcase(path).startswith(os.path.normcase(folder) + os.sep)
 
 
-def database_path(value, main, gitdir, ignored):
+def database_path(value, main, gitdir, ignored, create=True):
     """The path companion.database names, relative to the main checkout, by the rule of notes.file (scripts/notes.sh).
     ignored tells whether git ignores a path of the checkout. Only the folder nightmill of the common git folder is
-    created when it is missing."""
+    created when it is missing, and only with create."""
     def refuse(why):
         raise CannotOpen("companion.database %s: %s" % (why, value))
 
@@ -100,7 +102,7 @@ def database_path(value, main, gitdir, ignored):
             refuse("is in the git folder but not under .git/nightmill")
     elif inside(path, main) and not ignored(os.path.relpath(path, main)):
         refuse("is in the checkout and git does not ignore it")
-    if missing:
+    if missing and create:
         try:
             os.makedirs(folder, exist_ok=True)
         except OSError as e:
@@ -109,7 +111,8 @@ def database_path(value, main, gitdir, ignored):
 
 
 def open_database(path):
-    """A connection to the database, created when the file is missing or empty. Another file is left alone."""
+    """A connection to the database, created when the file is missing or empty. Another file is left alone.
+    An older database without the table queue gets it."""
     try:
         new = not os.path.exists(path) or os.path.getsize(path) == 0
         db = sqlite3.connect(path, isolation_level=None)
@@ -120,6 +123,7 @@ def open_database(path):
             with transaction(db):
                 for table, columns in TABLES.items():
                     db.execute("CREATE TABLE %s (%s)" % (table, ", ".join(columns)))
+                db.execute(QUEUE)
                 db.execute("PRAGMA user_version = %d" % VERSION)
             return db
         version = db.execute("PRAGMA user_version").fetchone()[0]
@@ -130,6 +134,12 @@ def open_database(path):
     if version != VERSION or not names.issuperset(TABLES):
         db.close()
         raise CannotOpen("%s is not a companion database of version %d; it was left as it is" % (path, VERSION))
+    if "queue" not in names:
+        try:
+            db.execute(QUEUE)
+        except sqlite3.Error as e:
+            db.close()
+            raise CannotOpen("%s cannot get the table queue: %s" % (path, e))
     return db
 
 

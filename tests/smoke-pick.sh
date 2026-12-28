@@ -404,6 +404,37 @@ want_out "--all" '#14 "[Bug] Fourteen": Ready, High
 want_quiet "--all"
 want_log "--all" "$LIST" "deps 13 14"
 
+echo "== --all for next (iteration 144, #524): every Approved story, by rank, then by number, and never a tie"
+board board-tie.json
+run --skill next --all
+want_code 0 "--all next"
+want_out "--all next" '#24 "[Story] Twenty-four": Approved, High
+#25 "[Story] Twenty-five": Approved, High
+#27 "[Story] Twenty-seven": Approved, Low'
+want_quiet "--all next"
+want_log "--all next" "$LIST" "deps 24 25 27"
+run --from "$fx/board-tie.json" --skill next --all --porcelain --no-gate
+want_code 0 "--all next porcelain"
+want_out "--all next porcelain" "story${TAB}24${TAB}Approved${TAB}High${TAB}[Story] Twenty-four
+story${TAB}25${TAB}Approved${TAB}High${TAB}[Story] Twenty-five
+story${TAB}27${TAB}Approved${TAB}Low${TAB}[Story] Twenty-seven"
+run --from "$fx/board-tie.json" --skill next --all --except 24,25,27 --porcelain --no-gate
+want_code 5 "--all next, all left out"; want_out "--all next, all left out" "none${TAB}3"
+DEPS_FIX="$c/deps-all.tsv"; export DEPS_FIX
+printf '24\tOPEN\t-\tApproved\tDepends on: #90\t-\n' > "$DEPS_FIX"
+run --from "$fx/board-tie.json" --skill next --all --porcelain --no-gate
+want_code 0 "--all next, one waits"
+want_out "--all next, one waits" "held${TAB}24${TAB}Approved${TAB}High${TAB}#24 waits for #90 (Ready)
+story${TAB}25${TAB}Approved${TAB}High${TAB}[Story] Twenty-five
+story${TAB}27${TAB}Approved${TAB}Low${TAB}[Story] Twenty-seven"
+knobs_off
+board board-empty.json
+run --skill next --all
+want_code 5 "--all next, nothing"
+run --from "$fx/board-empty.json" --skill next --all --porcelain --no-gate
+want_code 5 "--all next, nothing porcelain"; want_out "--all next, nothing porcelain" "none${TAB}0"
+board board.json
+
 echo "== the driver's form: --from, --except, --porcelain, no gh call but the dependencies"
 P="$fx/board.json"
 run --from "$P" --except 21 --porcelain --no-gate --skill next

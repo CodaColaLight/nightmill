@@ -1,0 +1,16 @@
+{
+ "fields": ["Title", "Status", "Priority", "Area", "Labels"],
+ "items": [
+  {"id": "PVTI_11", "type": "ISSUE", "number": 11, "title": "[Story] Eleven", "status": "Approved", "priority": "High", "labels": ["story"]},
+  {"id": "PVTI_12", "type": "ISSUE", "number": 12, "title": "[Story] Twelve\twith\u0001a tab\nand a line", "status": "Approved", "priority": "Medium", "labels": ["story"]},
+  {"id": "PVTI_13", "type": "ISSUE", "number": 13, "title": "[Story] Thirteen", "status": "Approved", "labels": ["story"]},
+  {"id": "PVTI_14", "type": "ISSUE", "number": 14, "title": "[Bug] Fourteen", "status": "Ready", "priority": "Low", "labels": ["bug"]},
+  {"id": "PVTI_15", "type": "ISSUE", "number": 15, "title": "[Story] Fifteen", "status": "Ready", "labels": ["story"]},
+  {"id": "PVTI_16", "type": "ISSUE", "number": 16, "title": "[Bug] Sixteen", "status": "Approved", "labels": ["bug"]},
+  {"id": "PVTI_17", "type": "ISSUE", "number": 17, "title": "[Story] Seventeen", "labels": ["story"]},
+  {"id": "PVTI_18", "type": "ISSUE", "number": 18, "title": "[Epic] Eighteen", "status": "Approved", "labels": ["epic"]},
+  {"id": "PVTI_19", "type": "ISSUE", "number": 19, "title": "[Story] Nineteen", "status": "In progress", "labels": ["story"]},
+  {"id": "PVTI_PR", "type": "PULL_REQUEST", "number": 101, "title": "A pull request on the board", "status": "Approved"}
+ ],
+ "prs": []
+}

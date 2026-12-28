@@ -442,8 +442,9 @@ def board_part(config, db):
 
 # --- the command ---
 
-def start():
-    """The configuration, the main checkout, the database's path and the seconds between two syncs."""
+def start(create=True):
+    """The configuration, the main checkout, the database's path and the seconds between two syncs. Without create
+    nothing is made on the disk."""
     gitdir = git(None, "rev-parse", "--path-format=absolute", "--git-common-dir")
     if gitdir is None:
         raise Stop("run it from inside a git checkout of the project")
@@ -456,8 +457,25 @@ def start():
     seconds = sync_seconds(config)  # before the path, which may create a folder
     value = get(config, "companion.database", "")
     path = store.database_path(DATABASE if value == "" else value, main_checkout, gitdir,
-                               lambda name: git(main_checkout, "check-ignore", "-q", "--", name) is not None)
+                               lambda name: git(main_checkout, "check-ignore", "-q", "--", name) is not None, create)
     return config, main_checkout, path, seconds
+
+
+def run_part(db, source, part):
+    """Run one part and record its failure. None and what it copied, or "waiting" or "failed" and the reason."""
+    try:
+        return None, part()
+    except Waiting as e:
+        return "waiting", str(e)
+    except Exception as e:  # an error nobody foresaw is recorded too, and does not end the other part or the watch
+        known = isinstance(e, (PartFailed, sqlite3.Error))
+        reason = one_line(str(e) if known else "unexpected %s: %s" % (type(e).__name__, e))
+        try:
+            with store.transaction(db):
+                store.record_failure(db, source, now(), reason, getattr(e, "retry_at", None))
+        except sqlite3.Error as error:
+            sys.stderr.write("sync: the failure was not recorded: %s\n" % one_line(str(error)))
+        return "failed", reason
 
 
 def sync_parts(config, main_checkout, db):
@@ -465,22 +483,23 @@ def sync_parts(config, main_checkout, db):
     code = 0
     parts = (("local", lambda: local_part(config, main_checkout, db)), ("board", lambda: board_part(config, db)))
     for source, part in parts:
-        try:
-            print("%s: %s" % (source, part()), flush=True)
-        except Waiting as e:
-            print("%s: waiting: %s" % (source, e), flush=True)
+        problem, text = run_part(db, source, part)
+        print("%s: %s%s" % (source, problem + ": " if problem else "", text), flush=True)
+        if problem:
             code = 1
-        except Exception as e:  # an error nobody foresaw is recorded too, and does not end the other part or the watch
-            known = isinstance(e, (PartFailed, sqlite3.Error))
-            reason = one_line(str(e) if known else "unexpected %s: %s" % (type(e).__name__, e))
-            print("%s: failed: %s" % (source, reason), flush=True)
-            code = 1
-            try:
-                with store.transaction(db):
-                    store.record_failure(db, source, now(), reason, getattr(e, "retry_at", None))
-            except sqlite3.Error as error:
-                sys.stderr.write("sync: the failure was not recorded: %s\n" % one_line(str(error)))
     return code
+
+
+def sync_board(config, path, db):
+    """The board part alone, under the sync lock and without output. None, or the reason why it was not read."""
+    try:
+        with store.lock(path + ".sync-lock", LOCK_SECONDS):
+            problem, text = run_part(db, "board", lambda: board_part(config, db))
+    except store.Locked:
+        return "another sync is running"
+    except store.CannotOpen as e:
+        return str(e)
+    return text if problem else None
 
 
 def stopped(why, code):

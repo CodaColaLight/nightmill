@@ -1,6 +1,6 @@
 # Iteration 144: the driver works the issues in the order the maintainer queued them
 
-Status: draft, awaiting approval (#524)
+Status: delivered in iteration 144 (PR #707)
 
 Story #524, epic #518. The companion's database gets a table `queue`, and `python3 "<plugin>/companion" queue` adds,
 moves, removes and lists its entries. Each round `scripts/drive.sh` takes the first queued issue that can start, and

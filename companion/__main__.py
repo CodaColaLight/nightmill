@@ -3,17 +3,22 @@
   python3 "<plugin>/companion" sync      copy the board's items, the slots' record and the slot markers into the
                                          project's local database, once
   python3 "<plugin>/companion" sync --watch   the same at once and then every companion.syncSeconds seconds, until Ctrl-C
+  python3 "<plugin>/companion" queue add <n> | move <n> <p> | remove <n> | list [--porcelain]
+                                         change or print the order in which the driver takes the issues (iteration 144)
   python3 "<plugin>/companion" -h        print the usage
 
 Run it from any checkout or worktree of the project. The first sync creates the database. No skill, hook or script needs
-it. The rules are in docs/specs/iteration-140-local-state-database.md. Exit: 0 every part succeeded, 1 a part failed,
-2 it could not start, 130 after Ctrl-C.
+it. The rules are in docs/specs/iteration-140-local-state-database.md and docs/specs/iteration-144-driver-queue.md.
+Exit: 0 every part succeeded, 1 a part failed or the queue was not changed, 2 it could not start, 130 after Ctrl-C.
 """
 # This file runs before the version check, so it keeps to syntax every Python 3 reads.
 import os
+import re
 import sys
 
-USAGE = "usage: companion sync [--watch] | -h | --help"
+USAGE = ("usage: companion sync [--watch] | queue add <n> | queue move <n> <p> | queue remove <n> | "
+         "queue list [--porcelain] | -h | --help")
+NUMBERS = {"add": 1, "move": 2, "remove": 1}  # how many numbers follow each word of queue
 
 
 def drop_own_cache():
@@ -30,11 +35,20 @@ def drop_own_cache():
         pass
 
 
+def is_queue_call(args):
+    if args[:1] != ["queue"] or len(args) < 2:
+        return False
+    word, rest = args[1], args[2:]
+    if word == "list":
+        return rest in ([], ["--porcelain"])
+    return len(rest) == NUMBERS.get(word) and all(re.match(r"[1-9][0-9]{0,8}\Z", n) for n in rest)
+
+
 def main(args):
     if "-h" in args or "--help" in args:
         print(USAGE)
         return 0
-    if args not in (["sync"], ["sync", "--watch"]):
+    if args not in (["sync"], ["sync", "--watch"]) and not is_queue_call(args):
         sys.stderr.write(USAGE + "\n")
         return 2
     if sys.version_info[:2] < (3, 9):
@@ -45,8 +59,11 @@ def main(args):
     except ImportError:
         sys.stderr.write("companion: this Python has no sqlite3 module\n")
         return 2
+    import queue_command
     import sync
     try:
+        if args[0] == "queue":
+            return queue_command.main(args[1:])
         return sync.main(watching="--watch" in args)
     except KeyboardInterrupt:
         return 130

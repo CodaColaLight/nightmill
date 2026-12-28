@@ -497,6 +497,200 @@ refused "3601 seconds" '{ "syncSeconds": 3601 }' $K
 refused "a fraction" '{ "syncSeconds": 60.5 }' $K
 refused "a string" '{ "syncSeconds": "300" }' $K
 
+# ---------- iteration 144 (#524): the driver's queue (docs/specs/iteration-144-driver-queue.md, decisions 1 to 3) ----------
+
+# the board of the queue cases: a copy of the fixture that a case can change
+qboard="$tmp/queue-board.json"
+cp "$fx/queue-board.json" "$qboard"
+export GH_DATA="$qboard"
+unset GH_MODE GH_RESET GH_ITEMS GH_PAGE
+clock $T0
+
+# queue_run [args]: 'companion queue'; $tmp/out (standard output), $tmp/err (standard error), $code
+queue_run() {
+  : > "$GH_LOG"
+  (cd "${RUN_IN:-$main}" && PATH="$tmp/bin:$PATH" py "$tmp/plugin/companion" queue "$@") > "$tmp/out.raw" 2> "$tmp/err.raw"
+  code=$?
+  tr -d '\r' < "$tmp/out.raw" > "$tmp/out"
+  tr -d '\r' < "$tmp/err.raw" > "$tmp/err"
+}
+says() { # says <line> <case>: exit 0 and exactly this line on standard output
+  [ "$code" = 0 ] || fail "$2: exit $code, 0 expected: $(head -c 800 "$tmp/err") $(head -c 400 "$tmp/out")"
+  [ "$(cat "$tmp/out")" = "$1" ] || fail "$2: standard output is '$(cat "$tmp/out")', '$1' expected"
+}
+rows_of_queue() { q "SELECT issue, position FROM queue ORDER BY position"; }
+order_is() { # order_is <numbers in order> <case>: list --porcelain and the table, positions 1 to k
+  local want="" rows="" n p=0
+  for n in $1; do p=$((p + 1)); want="$want${want:+$'\n'}$n"; rows="$rows${rows:+$'\n'}$n|$p"; done
+  queue_run list --porcelain
+  [ "$code" = 0 ] || fail "$2: list --porcelain exit $code: $(cat "$tmp/err")"
+  [ "$(cat "$tmp/out")" = "$want" ] || fail "$2: list --porcelain gives '$(cat "$tmp/out")', '$want' expected"
+  [ ! -s "$GH_LOG" ] || fail "$2: list --porcelain called gh: $(cat "$GH_LOG")"
+  [ "$(rows_of_queue)" = "$rows" ] || fail "$2: the table queue holds '$(rows_of_queue)', '$rows' expected"
+}
+quiet_gh() { [ ! -s "$GH_LOG" ] || fail "$1: gh was called: $(cat "$GH_LOG")"; }
+empty_queue() { q "DELETE FROM queue" >/dev/null; }
+fresh_db() { rm -rf "$main/.git/nightmill"; sync_run; want_code 0 "$1: the sync"; }
+
+cfg
+rm -rf "$main/.git/nightmill"
+
+echo "== queue, no database: each call ends with the line and creates nothing"
+for call in "add 11" "move 11 1" "remove 11" "list" "list --porcelain"; do
+  # shellcheck disable=SC2086
+  queue_run $call
+  [ "$code" = 2 ] || fail "queue, no database ($call): exit $code, 2 expected: $(cat "$tmp/err")"
+  [ "$(cat "$tmp/err")" = "queue: there is no database yet; run companion sync first" ] || fail "queue, no database ($call): standard error: $(cat "$tmp/err")"
+  [ ! -s "$tmp/out" ] || fail "queue, no database ($call): standard output: $(cat "$tmp/out")"
+  quiet_gh "queue, no database ($call)"
+  [ ! -e "$db" ] || fail "queue, no database ($call): the database was created"
+done
+
+echo "== queue: add, move, remove and list keep the order"
+fresh_db queue
+sync_run -h; grep -q 'queue' "$tmp/out" || fail "queue: the usage does not name queue: $(cat "$tmp/out")"
+queue_run add 11; says "queue: #11 added at position 1 of 1" "queue add"
+queue_run add 12; says "queue: #12 added at position 2 of 2" "queue add"
+queue_run add 14; says "queue: #14 added at position 3 of 3" "queue add a Ready bug"
+order_is "11 12 14" "queue add"
+queue_run move 14 1; says "queue: #14 moved to position 1 of 3" "queue move to the front"; quiet_gh "queue move"
+order_is "14 11 12" "queue move to the front"
+queue_run move 14 3; says "queue: #14 moved to position 3 of 3" "queue move to the end"
+order_is "11 12 14" "queue move to the end"
+queue_run list
+[ "$code" = 0 ] || fail "queue list: exit $code: $(cat "$tmp/err")"
+quiet_gh "queue list"
+[ "$(sed -n 1p "$tmp/out")" = "queue: 3 issues, titles and statuses as of $(stamp $T0)" ] || fail "queue list: first line: $(sed -n 1p "$tmp/out")"
+[ "$(sed -n 2p "$tmp/out")" = '1. #11 "[Story] Eleven": Approved, High' ] || fail "queue list: second line: $(sed -n 2p "$tmp/out")"
+case "$(sed -n 3p "$tmp/out")" in '2. #12 "[Story] Twelve'*'": Approved, Medium') ;; *) fail "queue list: third line: $(sed -n 3p "$tmp/out")" ;; esac
+[ "$(sed -n 4p "$tmp/out")" = '3. #14 "[Bug] Fourteen": Ready, Low' ] || fail "queue list: fourth line: $(sed -n 4p "$tmp/out")"
+[ "$(wc -l < "$tmp/out" | tr -d ' ')" = 4 ] || fail "queue list: a title is not printed as one line: $(cat "$tmp/out")"
+if LC_ALL=C tr -d '\n' < "$tmp/out" | LC_ALL=C grep -q '[[:cntrl:]]'; then fail "queue list: a control character of a title is printed"; fi
+queue_run remove 12; says "queue: #12 removed; 2 left" "queue remove"; quiet_gh "queue remove"
+order_is "11 14" "queue remove"
+queue_run add 13; says "queue: #13 added at position 3 of 3" "queue add without a priority"
+
+echo "== queue list: no priority, no status, and an entry that left the board"
+edit_board='import json, sys
+d = json.load(open(sys.argv[1]))
+d["items"] = [i for i in d["items"] if i.get("number") != 14]
+for i in d["items"]:
+    if i.get("number") == 11:
+        del i["status"]
+json.dump(d, open(sys.argv[1], "w"))'
+py -c "$edit_board" "$qboard"
+sync_run; want_code 0 "queue list, changed board: the sync"
+order_is "11 14 13" "queue: a sync keeps the queue"
+queue_run list
+[ "$(sed -n 2p "$tmp/out")" = '1. #11 "[Story] Eleven": no status, High' ] || fail "queue list, no status: $(cat "$tmp/out")"
+[ "$(sed -n 3p "$tmp/out")" = '2. #14: not on the board' ] || fail "queue list, left the board: $(cat "$tmp/out")"
+[ "$(sed -n 4p "$tmp/out")" = '3. #13 "[Story] Thirteen": Approved, no priority' ] || fail "queue list, no priority: $(cat "$tmp/out")"
+cp "$fx/queue-board.json" "$qboard"
+
+echo "== queue: move, remove and list do not wait for a running sync; a linked worktree sees the same queue"
+rm -f "$tmp/held2" "$tmp/release2"
+# shellcheck disable=SC2086
+$PY -c "$HOLD" "$db.sync-lock" "$tmp/held2" "$tmp/release2" &
+holder=$!
+bg_pids="$bg_pids $holder"
+for _ in $(seq 1 100); do [ -e "$tmp/held2" ] && break; sleep 0.1; done
+[ -e "$tmp/held2" ] || fail "queue beside a sync: the test could not take the lock"
+started_at=$SECONDS
+queue_run move 13 1; says "queue: #13 moved to position 1 of 3" "queue move beside a sync"
+queue_run remove 13; says "queue: #13 removed; 2 left" "queue remove beside a sync"
+queue_run list --porcelain; says $'11\n14' "queue list beside a sync"
+[ $((SECONDS - started_at)) -lt 20 ] || fail "queue beside a sync: the calls waited for the sync lock"
+: > "$tmp/release2"
+wait "$holder" 2>/dev/null
+RUN_IN="$tmp/linked" queue_run list --porcelain
+says $'11\n14' "queue from a linked worktree"
+queue_run remove 11; queue_run remove 14; says "queue: #14 removed; 0 left" "queue remove the last"
+queue_run list; says "queue: empty" "queue list, empty"
+queue_run list --porcelain
+[ "$code" = 0 ] && [ ! -s "$tmp/out" ] || fail "queue list --porcelain, empty: exit $code: $(cat "$tmp/out" "$tmp/err")"
+
+echo "== queue: usage errors"
+queue_run add 11; says "queue: #11 added at position 1 of 1" "queue usage: setup"
+for call in "" "add" "add 0" "add x" "add 011" "add 1234567890" "move 11" "move 11 0" "move 11 x" "remove" "remove 0" "frob 11" "list --bogus" "add 11 12"; do
+  # shellcheck disable=SC2086
+  queue_run $call
+  [ "$code" = 2 ] || fail "queue usage ($call): exit $code, 2 expected: $(cat "$tmp/out" "$tmp/err")"
+  [ -s "$tmp/err" ] || fail "queue usage ($call): nothing on standard error"
+  quiet_gh "queue usage ($call)"
+done
+order_is "11" "queue usage: the queue is unchanged"
+
+echo "== queue, old database: a file of version 1 without the table gets it"
+empty_queue
+q "DROP TABLE queue" >/dev/null
+queue_run list; says "queue: empty" "queue, old database"
+is "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'queue'" "queue" "queue, old database: the table"
+is "PRAGMA user_version" "1" "queue, old database: the version"
+queue_run add 12; says "queue: #12 added at position 1 of 1" "queue, old database: add"
+sync_run; want_code 0 "queue, old database: the sync"
+order_is "12" "queue, old database: a sync keeps the queue"
+
+# q_refused <line> <case> <args>...: exit 1, the line on standard error, the queue unchanged
+q_refused() {
+  local want=$1 label=$2 before
+  shift 2
+  before=$(rows_of_queue)
+  queue_run "$@"
+  [ "$code" = 1 ] || fail "$label: exit $code, 1 expected: $(cat "$tmp/out" "$tmp/err")"
+  [ "$(cat "$tmp/err")" = "$want" ] || fail "$label: standard error is '$(cat "$tmp/err")', '$want' expected"
+  [ ! -s "$tmp/out" ] || fail "$label: standard output: $(cat "$tmp/out")"
+  [ "$(rows_of_queue)" = "$before" ] || fail "$label: the queue changed"
+}
+
+echo "== queue refused: only an Approved story or a Ready bug, with renamed statuses and labels"
+cfg '"board": { "statuses": { "ready": "Todo", "approved": "Go" } }, "labels": { "bug": "defect", "epic": "big" }'
+sed -e 's/"Approved"/"Go"/g' -e 's/"Ready"/"Todo"/g' -e 's/\["bug"\]/["defect"]/g' -e 's/\["epic"\]/["big"]/g' "$fx/queue-board.json" > "$qboard"
+fresh_db "queue refused"
+queue_run add 11; says "queue: #11 added at position 1 of 1" "queue refused: a story at the renamed Approved"
+queue_run add 14; says "queue: #14 added at position 2 of 2" "queue refused: a bug at the renamed Ready"
+q_refused "queue: refused: #11 is already in the queue, at position 1" "already queued" add 11
+quiet_gh "already queued"
+q_refused "queue: refused: #99 is not an issue on the board" "not on the board" add 99
+q_refused "queue: refused: #101 is not an issue on the board" "a pull request's number" add 101
+q_refused "queue: refused: #18 is an epic; only a story at Go or a bug at Todo can be queued" "an epic" add 18
+q_refused "queue: refused: #16 is a bug at Go; a bug can be queued only at Todo" "an approved bug" add 16
+q_refused "queue: refused: #15 is a story at Todo; a story can be queued only at Go" "a Ready story" add 15
+q_refused "queue: refused: #17 is a story at no status; a story can be queued only at Go" "no status" add 17
+q_refused "queue: refused: #19 is a story at In progress; a story can be queued only at Go" "in progress" add 19
+q_refused "queue: refused: #13 is not in the queue" "move: not queued" move 13 1
+q_refused "queue: refused: #13 is not in the queue" "remove: not queued" remove 13
+q_refused "queue: refused: position 3 is not from 1 to 2" "move: position past the end" move 11 3
+
+echo "== queue add reads the board first: a status set a moment ago counts"
+is "SELECT status FROM items WHERE number = 15" "Todo" "queue add, fresh board: the copy before"
+sed -e '/"number": 15,/s/"Todo"/"Go"/' "$qboard" > "$qboard.new" && mv "$qboard.new" "$qboard"
+queue_run add 15; says "queue: #15 added at position 3 of 3" "queue add, fresh board"
+is "SELECT status FROM items WHERE number = 15" "Go" "queue add, fresh board: the copy after"
+
+echo "== queue add: nothing is queued when the board cannot be read"
+export GH_MODE=fail
+before=$(rows_of_queue)
+clock $((T0 + 100))
+queue_run add 13
+[ "$code" = 1 ] || fail "queue add, failing gh: exit $code, 1 expected: $(cat "$tmp/out" "$tmp/err")"
+case "$(cat "$tmp/err")" in "queue: failed: the board could not be read: "*"could not connect"*) ;; *) fail "queue add, failing gh: standard error: $(cat "$tmp/err")" ;; esac
+[ "$(wc -l < "$tmp/err" | tr -d ' ')" = 1 ] || fail "queue add, failing gh: not one line"
+[ "$(rows_of_queue)" = "$before" ] || fail "queue add, failing gh: the queue changed"
+is "SELECT failed_at FROM sync WHERE source = 'board'" "$(stamp $((T0 + 100)))" "queue add, failing gh: the sync row"
+R=$((T0 + 1600))
+export GH_MODE=ratelimit GH_RESET=$R
+q_refused "queue: failed: the board could not be read: GitHub rate limit exceeded (the GraphQL limit); it resets at $(stamp $R)" "queue add, rate limit" add 13
+is "SELECT retry_at FROM sync WHERE source = 'board'" "$(stamp $R)" "queue add, rate limit: the sync row"
+unset GH_MODE GH_RESET
+clock $((R - 1))
+queue_run add 13
+[ "$code" = 1 ] || fail "queue add before the reset: exit $code, 1 expected: $(cat "$tmp/out" "$tmp/err")"
+case "$(cat "$tmp/err")" in "queue: failed: the board could not be read: "*) ;; *) fail "queue add before the reset: standard error: $(cat "$tmp/err")" ;; esac
+quiet_gh "queue add before the reset"
+[ "$(rows_of_queue)" = "$before" ] || fail "queue add before the reset: the queue changed"
+export GH_DATA="$fx/board.json"
+clock $T0
+
 # --- the held sync lock ---
 wait "$locked_pid"; code=$?
 cp "$tmp/locked.out" "$tmp/out.raw"; tr -d '\r' < "$tmp/out.raw" > "$tmp/out"

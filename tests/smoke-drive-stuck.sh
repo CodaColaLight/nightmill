@@ -371,4 +371,252 @@ want_code 1 "dependencies not read"; [ "$(calls)" = 0 ] || fail "dependencies no
 has "$c/err.txt" "drive: cannot start: the dependencies could not be read: fake gh: boom" "dependencies not read"
 audit "dependencies not read"
 
+# ---------- iteration 144 (#524): the driver's queue (docs/specs/iteration-144-driver-queue.md, decisions 4 to 10) ----------
+
+PY=""
+for p in python3 python "py -3"; do
+  # shellcheck disable=SC2086
+  if $p -c 'import sys, sqlite3; sys.exit(0 if sys.version_info[:2] >= (3, 9) else 1)' >/dev/null 2>&1; then PY=$p; break; fi
+done
+if [ -z "$PY" ]; then
+  [ -z "${CI:-}" ] || fail "queue: no Python 3.9 or later with sqlite3"
+  echo "SKIPPED: the queue cases of smoke-drive-stuck.sh (no Python 3.9 or later with sqlite3)"
+  echo "smoke-drive-stuck.sh: ok"
+  exit 0
+fi
+export PY
+# in Git Bash a gh.cmd beside the fake starts it, because the companion's Windows Python cannot run a shell script
+if command -v cygpath >/dev/null 2>&1; then printf '@"%s" "%%~dp0gh" %%*\r\n' "$(cygpath -w "$BASH")" > "$tmp/bin/gh.cmd"; fi
+# the fake claude, after the command of $CLAUDE_HOOK when a case sets one: run once, during the first step
+mv "$tmp/bin/claude" "$tmp/bin/claude.plain"
+cat > "$tmp/bin/claude" <<'HOOK'
+#!/usr/bin/env bash
+if [ -n "${CLAUDE_HOOK:-}" ] && [ ! -e "$MAIN/.git/hook-ran" ]; then
+  : > "$MAIN/.git/hook-ran"
+  (cd "$MAIN" && eval "$CLAUDE_HOOK") > "$MAIN/.git/hook.out" 2>&1
+fi
+exec "$(dirname "$0")/claude.plain" "$@"
+HOOK
+chmod +x "$tmp/bin/claude"
+export COMPANION="$here/companion"
+
+QDB='import sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+for t in ("items (id TEXT PRIMARY KEY, type TEXT, number INTEGER, title TEXT, url TEXT, status TEXT, priority TEXT, area TEXT, labels TEXT, pr_number INTEGER, pr_state TEXT, pr_url TEXT)",
+          "record (line INTEGER PRIMARY KEY, kind TEXT, at TEXT, text TEXT)",
+          "slots (slot INTEGER PRIMARY KEY, state TEXT, pid INTEGER, branch TEXT, since TEXT, issue INTEGER, issue_kind TEXT, skill TEXT, role TEXT, step TEXT, reported TEXT, marker TEXT)",
+          "sync (source TEXT PRIMARY KEY, ok_at TEXT, failed_at TEXT, reason TEXT, retry_at TEXT)",
+          "queue (issue INTEGER PRIMARY KEY, position INTEGER NOT NULL)"):
+    c.execute("CREATE TABLE " + t)
+c.execute("PRAGMA user_version = 1")
+for p, n in enumerate(sys.argv[2:], 1):
+    c.execute("INSERT INTO queue VALUES (?, ?)", (int(n), p))
+c.commit()'
+# queue_db <issue>...: the companion database of the case, with these issues queued in this order
+queue_db() {
+  mkdir -p "$main/.git/nightmill"
+  # shellcheck disable=SC2086
+  $PY -c "$QDB" "$main/.git/nightmill/state.db" "$@" || fail "setup: the queue database"
+}
+queued() {
+  # shellcheck disable=SC2086
+  $PY -c 'import sqlite3, sys; print(" ".join(str(r[0]) for r in sqlite3.connect(sys.argv[1]).execute("SELECT issue FROM queue ORDER BY position")))' "$main/.git/nightmill/state.db" | tr -d '\r'
+}
+queued_is() { [ "$(queued)" = "$1" ] || fail "$2: the queue holds '$(queued)', '$1' expected"; }
+# queue_case: a new case with an empty board
+queue_case() { new_case "$CFG"; : > "$BOARD"; unset CLAUDE_HOOK; }
+# ran <what> <prompt>...: exactly these claude calls, in this order, each with the turns and budget of one issue
+ran() {
+  local what=$1 k=0 p
+  shift
+  for p in "$@"; do
+    k=$((k + 1))
+    [ "$(sed -n ${k}p "$CLAUDE_LOG")" = "-p /nightmill:$p $FLAGS" ] || fail "$what: call $k is '$(sed -n ${k}p "$CLAUDE_LOG")', /nightmill:$p expected; $(head -c 800 "$c/err.txt")"
+  done
+  [ "$(calls)" = "$#" ] || fail "$what: $(calls) claude calls, $# expected"
+}
+done_step() { printf 'status:%s:Done pr:1%s:MERGED:%s' "$1" "$1" "$1"; }
+tie_line() { printf 'drive: a tie of priorities (%s) among %s: %s is taken, the lowest number (this run has a queue)' "$1" "$2" "${2%%,*}"; }
+
+echo "== queue order: the queued stories run in queue order, against their priorities and before an unqueued bug"
+queue_case
+row 11 Ready bug "[Bug] Crash on start"
+row 21 Approved story "[Story] One" High; row 22 Approved story "[Story] Two" Medium; row 23 Approved story "[Story] Three" Low
+queue_db 23 22 21
+script "$(done_step 23)" "$(done_step 22)" "$(done_step 21)" "status:11:Review pr:101:OPEN:11"; drive
+want_code 0 "queue order"
+ran "queue order" "next 23" "next 22" "next 21" "fix all"
+queued_is "" "queue order"
+hasnt "$COMMENT" "Skipped in the queue:" "queue order"
+hasnt "$COMMENT" "The queue could not be read" "queue order"
+audit "queue order"
+
+echo "== queued bugs: one at a time with /nightmill:fix <n>, each with its run line and summary row"
+queue_case
+row 11 Ready bug "[Bug] Crash on start"; row 12 Ready bug "[Bug] Wrong total"; row 21 Approved story "[Story] Add export" High
+queue_db 11 21 12
+script "$(done_step 11) cost:0.50" "$(done_step 21)" "status:12:In_progress stopped:the_check_is_red"; drive
+want_code 0 "queued bugs"
+ran "queued bugs" "fix 11" "next 21" "fix 12"
+[ "$(awk -F'\t' '$1 == "run" { printf "%s=%s;", $5, $6 }' "$LEDGER")" = "/nightmill:fix 11=11;/nightmill:next 21=21;/nightmill:fix 12=12;" ] ||
+  fail "queued bugs: the run lines are: $(awk -F'\t' '$1 == "run" { printf "%s=%s;", $5, $6 }' "$LEDGER")"
+line "$COMMENT" "| #11 Crash on start | /fix | Ready | Done | merged | #111 |" "queued bugs"
+line "$COMMENT" "| #12 Wrong total | /fix | Ready | In progress | blocked: Stopped: the check is red | - |" "queued bugs"
+for n in 11 12; do has "$GH_LOG" "issue(number: $n)" "queued bugs: the gate of #$n"; done
+queued_is "" "queued bugs: a changed status takes the entry out"
+audit "queued bugs"
+
+echo "== queued bug: a turn limit is a breach of that bug, and the entry stays"
+queue_case; row 11 Ready bug "[Bug] Crash on start"; queue_db 11
+script "subtype:error_max_turns"; drive
+want_code 0 "queued bug, limit"
+ran "queued bug, limit" "fix 11"
+has "$GH_LOG" "issue edit 11 --add-label blocked" "queued bug, limit"
+has "$COMMENT.11" "Stopped by a limit: the headless run reached its turn limit of 200" "queued bug, limit"
+queued_is "11" "queued bug, limit"
+audit "queued bug, limit"
+
+echo "== queue changed during a step: the entry moved to the front is the next pick"
+queue_case
+row 21 Approved story "[Story] One" High; row 22 Approved story "[Story] Two" Medium; row 23 Approved story "[Story] Three" Low
+queue_db 21 22 23
+export CLAUDE_HOOK='$PY "$COMPANION" queue move 23 1'
+script "$(done_step 21)" "$(done_step 23)" "$(done_step 22)"; drive
+want_code 0 "queue changed"
+ran "queue changed" "next 21" "next 23" "next 22"
+queued_is "" "queue changed"
+unset CLAUDE_HOOK
+audit "queue changed"
+
+echo "== queue skipped: passed over entries stay queued and the summary says why"
+held_case; waits 31
+row 31 Approved story "[Story] Waits" High
+row 32 "In progress" story "[Story] Started" High
+row 34 Approved story "[Story] Paused" High
+row 35 Approved story "[Story] No change" High
+row 36 Approved story "[Story] Free" Low
+export EPIC_FOR=34
+queue_db 35 31 32 33 34 36
+script "cost:0.10" "$(done_step 36)"; drive
+want_code 0 "queue skipped"
+ran "queue skipped" "next 35" "next 36"
+skipped='Skipped in the queue: #35 was tried in this run; #31 waits for #90 (Review); #32 is at In progress, not Approved; #33 is not on the board; #34 not started: paused: epic #5 has the label paused.'
+line "$COMMENT" "$skipped" "queue skipped"
+queued_is "35 31 32 33 34" "queue skipped"
+not_run_at=$(grep -n -m1 '^Not run by the driver: ' "$COMMENT" | cut -d: -f1)
+waiting_at=$(grep -n -m1 '^Waiting for other issues: ' "$COMMENT" | cut -d: -f1)
+skipped_at=$(grep -n -m1 '^Skipped in the queue: ' "$COMMENT" | cut -d: -f1)
+[ "$not_run_at" -lt "$skipped_at" ] && [ "$waiting_at" -lt "$skipped_at" ] || fail "queue skipped: the line is not after 'Not run by the driver' and 'Waiting for other issues'"
+unset EPIC_FOR
+audit "queue skipped"
+
+echo "== queue skipped: an epic, and a bug that is not Ready"
+queue_case
+row 40 Approved epic "[Epic] Big plan"; row 41 Backlog bug "[Bug] Not yet"; row 42 Approved story "[Story] Free"
+queue_db 40 41 42
+script "$(done_step 42)"; drive
+want_code 0 "queue skipped, kinds"
+ran "queue skipped, kinds" "next 42"
+line "$COMMENT" "Skipped in the queue: #40 is an epic; #41 is at Backlog, not Ready." "queue skipped, kinds"
+queued_is "40 41" "queue skipped, kinds"
+audit "queue skipped, kinds"
+
+echo "== queue: a board that could not be read after the step leaves the entry"
+queue_case; row 21 Approved story "[Story] Add export" High; queue_db 21
+script "$(done_step 21) boardfail"; drive
+want_code 0 "queue, board not read"
+ran "queue, board not read" "next 21"
+queued_is "21" "queue, board not read"
+line "$COMMENT" "Skipped in the queue: #21 was tried in this run." "queue, board not read"
+audit "queue, board not read"
+
+echo "== queue: a waiting entry whose dependency becomes Done during the run is run and not named"
+held_case; row 21 Approved story "[Story] Add export" High; waits 21; row 22 Approved story "[Story] Add import" Low
+queue_db 21 22
+script "$(done_step 22) status:90:Done" "$(done_step 21)"; drive
+want_code 0 "queue, freed"
+ran "queue, freed" "next 22" "next 21"
+hasnt "$COMMENT" "Skipped in the queue:" "queue, freed"
+queued_is "" "queue, freed"
+audit "queue, freed"
+
+echo "== queue and a tie: the queued story, then the tied ones by number; also after the queue is empty"
+queue_case
+row 23 Approved story "[Story] Print" High; row 21 Approved story "[Story] Export" High; row 25 Approved story "[Story] Tags" Low
+queue_db 25
+script "$(done_step 25)" "$(done_step 21)" "$(done_step 23)"; drive
+want_code 0 "queue and a tie"
+ran "queue and a tie" "next 25" "next 21" "next 23"
+line "$c/out.txt" "$(tie_line High '#21, #23')" "queue and a tie"
+audit "queue and a tie"
+
+echo "== queue and a tie: the only entry waits, the run still takes the tied ones"
+held_case; row 23 Approved story "[Story] Print" High; row 21 Approved story "[Story] Export" High; row 25 Approved story "[Story] Tags" Low; waits 25
+queue_db 25
+script "$(done_step 21)" "$(done_step 23)"; drive
+want_code 0 "tie, entry waits"
+ran "tie, entry waits" "next 21" "next 23"
+line "$c/out.txt" "$(tie_line High '#21, #23')" "tie, entry waits"
+line "$COMMENT" "Skipped in the queue: #25 waits for #90 (Review)." "tie, entry waits"
+queued_is "25" "tie, entry waits"
+audit "tie, entry waits"
+
+echo "== queue empty: the picks are by priority and a tie ends the run"
+queue_case
+row 23 Approved story "[Story] Print" High; row 21 Approved story "[Story] Export" High
+queue_db
+drive
+want_code 0 "queue empty"; [ "$(calls)" = 0 ] || fail "queue empty: claude was called"
+has "$COMMENT" "a tie of priorities among the Approved stories #21, #23 (High); the maintainer sets one higher" "queue empty"
+hasnt "$COMMENT" "queue" "queue empty"
+hasnt "$c/err.txt" "the queue was not read" "queue empty"
+audit "queue empty"
+
+# not_read <what>: one line on standard error, however many rounds could not read the queue
+not_read() {
+  [ "$(grep -c '^drive: the queue was not read: ..*; this pick goes by priority$' "$c/err.txt")" = 1 ] ||
+    fail "$1: not one line 'drive: the queue was not read: <reason>; this pick goes by priority': $(head -c 800 "$c/err.txt")"
+}
+rounds_line() { line "$COMMENT" "The queue could not be read in $1 rounds; those picks went by priority." "$2"; }
+
+echo "== queue not read: a file that is no database"
+queue_case
+row 22 Approved story "[Story] Import" Low; row 21 Approved story "[Story] Export" High
+mkdir -p "$main/.git/nightmill"; echo "this is not a database" > "$main/.git/nightmill/state.db"
+script "$(done_step 21)" "$(done_step 22)"; drive
+want_code 0 "queue not a database"
+ran "queue not a database" "next 21" "next 22"
+not_read "queue not a database"
+rounds_line 3 "queue not a database"
+audit "queue not a database"
+
+echo "== queue not read: no usable Python, and a tie ends a run that never had a queue"
+queue_case
+row 23 Approved story "[Story] Print" High; row 21 Approved story "[Story] Export" High; row 25 Approved story "[Story] Tags" Critical
+queue_db 23
+mkdir -p "$c/nopy"
+for p in python3 python py; do printf '#!/usr/bin/env bash\nexit 1\n' > "$c/nopy/$p"; chmod +x "$c/nopy/$p"; done
+script "$(done_step 25)"
+old_path=$PATH; PATH="$c/nopy:$PATH"; drive; PATH=$old_path
+want_code 0 "queue, no Python"
+ran "queue, no Python" "next 25"
+not_read "queue, no Python"
+rounds_line 2 "queue, no Python"
+has "$COMMENT" "a tie of priorities among the Approved stories #21, #23 (High); the maintainer sets one higher" "queue, no Python"
+audit "queue, no Python"
+
+echo "== queue not read after it was read: a tie does not end that run, and the entry that stays is named on standard error"
+queue_case
+row 23 Approved story "[Story] Print" High; row 21 Approved story "[Story] Export" High; row 25 Approved story "[Story] Tags" Low
+queue_db 25
+export CLAUDE_HOOK='echo "this is not a database" > .git/nightmill/state.db'
+script "$(done_step 25)" "$(done_step 21)" "$(done_step 23)"; drive
+want_code 0 "queue lost"
+ran "queue lost" "next 25" "next 21" "next 23"
+line "$c/out.txt" "$(tie_line High '#21, #23')" "queue lost"
+not_read "queue lost"
+grep -q '^drive: #25 was not taken out of the queue: ..*' "$c/err.txt" || fail "queue lost: no line that #25 was not taken out of the queue: $(head -c 800 "$c/err.txt")"
+unset CLAUDE_HOOK
+audit "queue lost"
+
 echo "smoke-drive-stuck.sh: ok"
