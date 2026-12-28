@@ -124,7 +124,7 @@ should wait has no such flag, correct the line before a run starts it.
 | `scripts/render-templates.sh` | Writes the project's issue forms from `areas` and `invariants`; with `--rules <file>` also the workflow rules for other coding agents. |
 | `scripts/template-board.sh` | Read-only check of whether `/init` can copy nightmill's template board for a config; prints one line. |
 | `templates/workflows/nightmill-drive.yml` | A workflow for the project to copy: runs the driver on a schedule and on demand on a self-hosted runner. |
-| `companion/` | Optional, in Python 3: `companion sync [--watch]` copies the board's items with their dependencies, the slots' record and the slot markers into one SQLite file, and `companion queue` keeps the order of the driver's queue in it ([The optional companion](#the-optional-companion)). No skill, hook or script needs it. |
+| `companion/` | Optional, in Python 3: `companion sync [--watch]` copies the board's items with their dependencies, the slots' record and the slot markers into one SQLite file, and `companion queue` keeps the order of the driver's queue in it, and `companion serve` shows it as a page on this machine ([The optional companion](#the-optional-companion)). No skill, hook or script needs it. |
 | `schema/nightmill.schema.json` | Every configuration key, described. |
 
 Every script in the table except the two hooks (`guard.sh` and `session-start.sh`) answers `-h` and `--help` with its usage on standard output (exit 0).
@@ -974,7 +974,8 @@ temporary folder (`nightmill-dashboard-<owner>-<repo>.html`), never in the proje
 and CI, the `stale:` flag) and the items at Spec review and Approved with their pull requests and CI. The script
 rewrites it every `worktrees.dashboardRefreshSeconds` seconds (default 300; each rewrite calls `gh` as `/status` does)
 and the page reloads itself as often. While GitHub is rate-limiting, the page shows the slots alone and says when the
-board is read again; no rewrite calls `gh` until the limit resets. No server runs and nothing listens.
+board is read again; no rewrite calls `gh` until the limit resets. No server runs and nothing listens. For the dependencies,
+the queue and what each task has used of its limits, see the page of `companion serve` ([The optional companion](#the-optional-companion)).
 
 The words are those of the section above: **running** while the last report is at most
 `worktrees.stalledAfterMinutes` minutes old, **stalled** after that, **unknown** without a report. The page shows each
@@ -1082,7 +1083,11 @@ which is named under the graph.
 
 At the top the page shows when the board and when the slots and the record were last synced, and, when a later sync failed, the
 time and the reason, with the time after which GitHub is asked again at a rate limit. The minutes and the agent states are
-those of the last good sync, not of now. The page starts no sync; `sync --watch` in another terminal keeps it fresh.
+those of the last good sync, not of now.
+
+The page reloads itself every 30 seconds. Opening or reloading it reads only the database and the local configuration: it
+never calls GitHub, needs no `gh` and does not wait for a running sync. It starts no sync either; `sync --watch` in another
+terminal keeps it fresh.
 
 Everything else in the file is only a copy. The scripts go on writing `ledger.tsv` and the markers, which stay the record; the companion reads
 them and never changes them, and it writes nothing to the board. Of the skills, hooks and scripts only the
