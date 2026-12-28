@@ -1428,9 +1428,11 @@ and 3. The driver reads it in every round, so a change made during a step counts
 
 The spec queue comes right after that queue and before everything picked by priority. When no queued issue can start, the
 driver takes the first story of the spec queue that is at Ready, waits for no other issue and was not tried in this run, and
-runs `/nightmill:spec <N>`, one at a time. Once the story is at Spec review or a later status after its step, the driver takes
-it out of the spec queue. A story whose spec was written in this run is implemented by a later run, also when it is Approved
-meanwhile. A spec queue alone does not change what a tie of priorities does: it ends the run, after the specs that can start.
+runs `/nightmill:spec <N>`, one at a time. Once the story is at Spec review or a later status, the driver takes it out of the
+spec queue: after its step, and at the start of every round, which also covers a spec written by hand. An entry that cannot
+be taken out is one line on standard error per run and is never started. A story whose spec was written in this run is
+implemented by a later run, also when it is Approved meanwhile. A spec queue alone does not change what a tie of priorities
+does: it ends the run, after the specs that can start.
 When only the spec queue cannot be read, the driver prints
 `drive: the spec queue was not read: <reason>; no spec is started in this round`.
 

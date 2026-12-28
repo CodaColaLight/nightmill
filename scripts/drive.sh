@@ -1168,7 +1168,8 @@ first_time() {
 }
 # read_queue: the queued issues in $queue, one per line in order (decision 4). Empty without the companion's database, and
 # when the queue cannot be read, which is one line on standard error per run for each different reason. Right after a queue
-# that could be read, the spec queue in $spec_queue, by the same rules (iteration 146 decision 5)
+# that could be read, the spec queue in $spec_queue, by the same rules (iteration 146 decision 5), its finished entries
+# taken out (decision 7)
 read_queue() {
   local f="$run/queue-$round.txt"
   queue=""; spec_queue=""
@@ -1182,8 +1183,9 @@ read_queue() {
   [ -z "$queue" ] || has_queue=1
   f="$run/spec-queue-$round.txt"
   if list_queue spec-queue "$f"; then
-    spec_queue=$(cat "$f"); spec_last=$spec_queue
-    [ -z "$spec_queue" ] || has_specs=1
+    [ ! -s "$f" ] || has_specs=1
+    drop_finished_specs "$f"
+    spec_last=$spec_queue
   elif first_time "$run/spec-queue-seen.txt" "$queue_why"; then
     echo "drive: the spec queue was not read: $queue_why; no spec is started in this round" >&2
   fi
@@ -1193,10 +1195,22 @@ unqueue() {
   companion_queue queue remove "$1" "$run/unqueue-$1.txt" || echo "drive: #$1 was not taken out of the queue: $queue_why" >&2
 }
 # unqueue_spec <n>: take the story out of the spec queue (iteration 146 decision 7); a failure is a note only, once per run
-# for each story
+# for each story, and return 1
 unqueue_spec() {
   companion_queue spec-queue remove "$1" "$run/unqueue-spec-$1.txt" && return 0
   if first_time "$run/unqueue-spec-seen.txt" "$1"; then echo "drive: #$1 was not taken out of the spec queue: $queue_why" >&2; fi
+  return 1
+}
+# drop_finished_specs <file of list_queue>: the entries whose spec is written on this round's board leave the spec queue
+# (iteration 146 decision 7): after a step whose board could not be read, a driver that was killed, a spec written by hand.
+# The others, and one that could not be taken out, in $spec_queue, one per line in order
+drop_finished_specs() {
+  local n
+  while IFS= read -r n; do
+    if spec_finished "$(status_of "$run/board-$round.tsv" "$n")" && unqueue_spec "$n"; then continue; fi
+    printf '%s\n' "$n"
+  done < "$1" > "$1.left"
+  spec_queue=$(cat "$1.left")
 }
 # first_queued <queue> <records file>...: the record of the first issue of that queue that can start, "" when none can
 # (decision 6)
