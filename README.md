@@ -1061,6 +1061,10 @@ python3 "<plugin>/companion" serve   # companion: the page is at http://127.0.0.
 It needs the database of a first sync. It listens on `127.0.0.1` only, so another machine cannot open the page; anyone with
 an account on this one can. The system gives a free port, so the address can differ at each start.
 
+The page lists the queue in its order. Each entry says `can start`, `in work in slot <s>`, or `would be skipped:` with the
+reason the driver would give: it is not on the board, an epic or at another status, it waits for another issue, its epic has
+the label `paused`, or it has used up `limits.costPerIssueUsd`. With `limits.paused` a line says that the driver starts nothing.
+
 The page draws the open issues of the board and what they depend on as a graph, each with its status. An arrow goes from an
 issue to the one that waits for it: solid while the first is open, dashed when it is done, red when it is part of a circle,
 which is named under the graph. The page shows the state of the last sync; `sync --watch` in another terminal keeps it fresh.

@@ -41,10 +41,16 @@ def read_state(config, db):
     """What the page shows, read in one transaction."""
     db.execute("BEGIN")
     items = db.execute("SELECT number, title, status, labels FROM items WHERE type = 'Issue' ORDER BY number").fetchall()
-    issues = []
-    if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'issues'").fetchone():
+    record = [row[0] for row in db.execute("SELECT text FROM record ORDER BY line")]
+    slots = db.execute("SELECT slot, issue FROM slots ORDER BY slot").fetchall()
+    # a database an older version wrote last can be without these two
+    tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    issues, queue = [], []
+    if "issues" in tables:
         issues = db.execute("SELECT number, title, state, card, status, depends_on, paused_epic FROM issues").fetchall()
-    return tasks.State(config, items, issues)
+    if "queue" in tables:
+        queue = [row[0] for row in db.execute("SELECT issue FROM queue ORDER BY position")]
+    return tasks.State(config, items, issues, record, slots, queue)
 
 
 def answer():

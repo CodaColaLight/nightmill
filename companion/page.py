@@ -44,6 +44,23 @@ def shell(body):
             '<body>\n%s\n</body>\n</html>\n' % (REFRESH_SECONDS, STYLE, body))
 
 
+def queue_list(state):
+    """The queue in its order, each entry with what would happen to it (decision 7)."""
+    parts = []
+    if state.paused:
+        parts.append("<p>The project is paused (limits.paused): the driver starts nothing.</p>")
+    rows = []
+    for position, (number, title, status, says) in enumerate(state.queued(), 1):
+        name = "#%d %s" % (number, text(title or ""))
+        shown = "-" if title is None else text(status or "no status")
+        rows.append("<tr><td>%d</td><td>%s</td><td>%s</td><td>%s</td></tr>" % (position, name, shown, text(says)))
+    if not rows:
+        return "\n".join(parts + ["<p>The queue is empty; the driver picks by priority.</p>"])
+    head = "".join("<th>%s</th>" % name for name in ("Position", "Issue", "Status", "What the driver would do"))
+    parts.append("<table>\n<thead><tr>%s</tr></thead>\n<tbody>\n%s\n</tbody>\n</table>" % (head, "\n".join(rows)))
+    return "\n".join(parts)
+
+
 def task_table(state):
     """The tasks. The cells between the status and the marks are empty until the criteria that fill them are built."""
     rows = []
@@ -111,15 +128,19 @@ def graph(state):
 
 
 WORDS = """<h2>What the words mean</h2>
-<p>An arrow goes from an issue to the one that waits for it. It is solid while the first is open and dashed when it is done;
+<p>The queue is judged as of the last sync. Whether the driver already tried an entry in its current run is not known
+here.</p>
+<p>An arrow goes from an issue to the one that depends on it. It is solid while the first is open and dashed when it is done;
 an arrow of a circle is red, and the circle is named under the graph.</p>"""
 
 
 def document(config, state):
     github = config["github"]
     said = [] if state.copied else [NOT_COPIED]
-    parts = ["<h1>%s/%s</h1>" % (text(github["owner"]), text(github["repo"])), "<h2>Tasks</h2>"] + said
-    parts += [task_table(state), "<h2>Dependencies</h2>"] + (said or [graph(state)]) + [WORDS]
+    parts = ["<h1>%s/%s</h1>" % (text(github["owner"]), text(github["repo"]))]
+    parts += ["<h2>Queue</h2>"] + said + [queue_list(state)]
+    parts += ["<h2>Tasks</h2>"] + said + [task_table(state)]
+    parts += ["<h2>Dependencies</h2>"] + (said or [graph(state)]) + [WORDS]
     return shell("\n".join(parts))
 
 

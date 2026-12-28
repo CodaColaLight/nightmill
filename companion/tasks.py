@@ -2,6 +2,7 @@
 issues wait for others, which are tasks (iteration 145, #525, decisions 7 to 10) and where the graph's nodes stand
 (decision 11)."""
 import json
+import re
 
 import sync
 
@@ -9,6 +10,51 @@ import sync
 STATUSES = (("specReview", "Spec review"), ("approved", "Approved"), ("inProgress", "In progress"), ("review", "Review"),
             ("spec", "Spec"), ("ready", "Ready"), ("backlog", "Backlog"), ("done", "Done"))
 GRID = 4  # how many issues without an arrow stand in one row
+NOT_KNOWN = "not known: the dependencies were not copied yet"
+
+
+def costs(record):
+    """issue -> what its headless runs have spent, over the whole record: step 5 of scripts/gate.sh, the same rule; a
+    change to one is a change to the other."""
+    spent = {}
+    for line in record:
+        fields = line.split("\t")
+        if fields[0] != "run" or len(fields) < 10 or not fields[5]:
+            continue
+        issues = fields[5].split(",")
+        cost = re.match(r"[0-9]*\.?[0-9]+([eE][-+]?[0-9]+)?", fields[9])
+        for issue in {n for n in issues if re.fullmatch(r"[1-9][0-9]*", n)}:
+            spent[int(issue)] = spent.get(int(issue), 0) + float(cost.group() if cost else 0) / len(issues)
+    return {issue: round(cost, 6) for issue, cost in spent.items()}
+
+
+def open_takes(record):
+    """slot -> the issues of its open take, for a slot whose marker names none: readledger() of scripts/lib/history.awk
+    (iteration 143, decision 9), the same rule; a change to one is a change to the other."""
+    takes = {}
+    for line in record:
+        fields = line.rstrip("\r").split("\t")
+        kind = fields[0]
+        if len(fields) != 11 or kind not in ("take", "step", "free", "launch"):
+            continue
+        slot = fields[3 if kind == "launch" else 2]
+        if not re.fullmatch(r"[0-9]+", slot):
+            continue
+        slot = int(slot)
+        if kind == "take":
+            takes[slot] = set()
+        elif kind == "free":
+            takes.pop(slot, None)
+        elif kind == "step" or slot in takes:  # a step without a take line starts a take, a launch does not
+            issue = fields[9 if kind == "launch" else 10]
+            takes.setdefault(slot, set()).update([int(issue)] if re.fullmatch(r"[1-9][0-9]*", issue) else [])
+    return takes
+
+
+def cost_limit(config):
+    """limits.costPerIssueUsd by the rule of scripts/gate.sh; None when its value is refused."""
+    value = sync.get(config, "limits.costPerIssueUsd", 25)
+    return value if type(value) in (int, float) and 0.01 <= value <= 10000 else None
 
 
 class Issue:
@@ -26,16 +72,27 @@ class Issue:
 
 
 class State:
-    """What one request of the page reads: items (number, title, status, labels) of the board's issues, and issues, the
-    rows of that table. copied is False when no sync has copied the dependencies yet (decision 3)."""
+    """What one request of the page reads: items (number, title, status, labels) of the board's issues, issues, the rows
+    of that table, record, the lines of the record, slots (slot, issue) and queue, the numbers in order. copied is False
+    when no sync has copied the dependencies yet (decision 3)."""
 
-    def __init__(self, config, items, issues):
+    def __init__(self, config, items, issues, record, slots, queue):
         self.statuses = {key: sync.text_of(config, "board.statuses." + key, name) for key, name in STATUSES}
         epic = sync.text_of(config, "labels.epic", "epic")
-        self.epics = {number for number, _, _, labels in items if epic in json.loads(labels)}
+        self.labels = {number: json.loads(labels) for number, _, _, labels in items}
+        self.epics = {number for number, labels in self.labels.items() if epic in labels}
+        self.bug = sync.text_of(config, "labels.bug", "bug")
         self.items = items
         self.issues = {row[0]: Issue(row, self.statuses["done"], row[0] in self.epics) for row in issues}
         self.copied = bool(self.issues) or not items
+        self.paused = sync.get(config, "limits.paused") is True
+        self.cost_limit = cost_limit(config)
+        self.costs = costs(record)
+        self.queue = queue
+        self.working, takes = {}, open_takes(record)  # issue -> the first busy slot that works on it (decision 8)
+        for slot, issue in slots:
+            for number in [issue] if issue else takes.get(slot, ()):
+                self.working.setdefault(number, slot)
 
     def followed(self, number):
         """The dependencies of an open issue that are open too: the steps on which a circle can run."""
@@ -72,18 +129,74 @@ class State:
         circle = self.circle(number)
         return text + ("; circle of dependencies: " + path_text(circle) if circle else "")
 
+    def over_budget(self, number):
+        """What the issue has spent when that is the limit or more, else None."""
+        spent = self.costs.get(number, 0)
+        return spent if self.cost_limit is not None and spent >= self.cost_limit - 1e-7 else None
+
+    def why_skipped(self, number, item):
+        """Why the driver would pass over a queued issue now, or None: the first reason of decision 7, with the words of
+        iteration 144, decision 9. item: its title and status, None when it is not on the board."""
+        if item is None:
+            return "is not on the board"
+        if number in self.epics:
+            return "is an epic"
+        needed = self.statuses["ready" if self.bug in self.labels[number] else "approved"]
+        if item[1] != needed:
+            return "is at %s, not %s" % (item[1] or "no status", needed)
+        waits = self.waits_for(number)
+        if waits:
+            return waits
+        epic = self.issues[number].paused_epic if number in self.issues else None
+        if epic:
+            return "not started: paused: epic #%d has the label paused" % epic
+        spent = self.over_budget(number)
+        if spent is not None:
+            return ("blocked: limit: #%d has spent $%.2f in headless runs; the limit is $%.2f (limits.costPerIssueUsd)"
+                    % (number, spent, self.cost_limit))
+        return None
+
+    def queued(self):
+        """The queue in order: number, title, status and what would happen to the entry; no title and no status when the
+        issue is not on the board (decision 7)."""
+        # an item without a row in issues is an issue of another repository
+        items = {number: (title, status) for number, title, status, _ in self.items
+                 if not self.copied or number in self.issues}
+        found = []
+        for number in self.queue:
+            item = items.get(number)
+            why = self.why_skipped(number, item)
+            if number in self.working:
+                says = "in work in slot %d" % self.working[number]
+            elif why:
+                says = "would be skipped: " + why
+            else:
+                says = "can start" if self.copied else NOT_KNOWN
+            found.append((number,) + (item or (None, None)) + (says,))
+        return found
+
+    def marks(self, number, status):
+        """The marks of a task, each one line (decision 10)."""
+        found = []
+        spent = self.over_budget(number)
+        if spent is not None:
+            found.append("used up: budget, $%.2f of $%.2f (limits.costPerIssueUsd)" % (spent, self.cost_limit))
+        if "blocked" in self.labels[number]:
+            found.append("stopped: the label blocked is set")
+        waiting = [self.statuses[key] for key in ("ready", "specReview", "approved")]
+        waits = self.waits_for(number) if status in waiting else None
+        return found + ([waits] if waits else [])
+
     def tasks(self):
         """The tasks in the order of the table: number, title, status and marks (decisions 8 to 10)."""
         order = list(self.statuses.values())
         no_task = (self.statuses["backlog"], self.statuses["done"])
-        waiting = [self.statuses[key] for key in ("ready", "specReview", "approved")]
         found = []
         for number, title, status, _ in self.items:
             if number in self.epics or status in no_task or (self.copied and number not in self.issues):
                 continue
-            waits = self.waits_for(number) if status in waiting else None
             place = order.index(status) if status in order else len(order)
-            found.append((place, number, title, status, [waits] if waits else []))
+            found.append((place, number, title, status, self.marks(number, status)))
         return [task[1:] for task in sorted(found, key=lambda task: task[:2])]
 
 
