@@ -1014,8 +1014,8 @@ dir="" sync=""
 for a in "$@"; do
   case "$a" in *companion|*companion/) dir=1 ;; sync) sync=1 ;; esac
 done
-# the driver's read of the queue (iteration 144): an empty queue, and no look for Python
-case " $* " in *companion*" queue list "*) [ -z "$dir" ] || exit 0 ;; esac
+# the driver's read of the queue (iteration 144) and of the spec queue (iteration 146): both empty, and no look for Python
+case " $* " in *companion*" queue list "*|*companion*" spec-queue list "*) [ -z "$dir" ] || exit 0 ;; esac
 if [ -n "$dir" ] && [ -n "$sync" ]; then
   k=$(($(cat "$PY_LOG.n" 2>/dev/null || echo 0) + 1)); echo "$k" > "$PY_LOG.n"
   cp "$LEDGER" "$PY_LOG.ledger.$k" 2>/dev/null

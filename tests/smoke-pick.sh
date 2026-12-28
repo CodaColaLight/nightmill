@@ -190,7 +190,6 @@ usage_case "--skill other" --skill other
 usage_case "--issue 0" --skill spec --issue 0
 usage_case "--issue text" --skill spec --issue x
 usage_case "--issue too long" --skill spec --issue 1234567890
-usage_case "--all with spec" --skill spec --all
 usage_case "--all with --issue" --skill fix --all --issue 7
 usage_case "--from with --issue" --skill spec --from "$fx/board.json" --issue 7
 usage_case "--except with --issue" --skill spec --except 5 --issue 7
@@ -433,6 +432,34 @@ run --skill next --all
 want_code 5 "--all next, nothing"
 run --from "$fx/board-empty.json" --skill next --all --porcelain --no-gate
 want_code 5 "--all next, nothing porcelain"; want_out "--all next, nothing porcelain" "none${TAB}0"
+board board.json
+
+echo "== --all for spec (iteration 146, #526): every Ready story, by rank, then by number, and never a tie"
+board board-spec.json
+run --skill spec --all
+want_code 0 "--all spec"
+want_out "--all spec" '#12 "[Story] Twelve": Ready, High
+#15 "[Story] Fifteen": Ready, High
+#11 "[Story] Eleven": Ready, Low'
+want_quiet "--all spec"
+want_log "--all spec" "$LIST" "deps 11 12 15"
+run --from "$fx/board-spec.json" --skill spec --all --porcelain --no-gate
+want_code 0 "--all spec porcelain"
+want_out "--all spec porcelain" "story${TAB}12${TAB}Ready${TAB}High${TAB}[Story] Twelve
+story${TAB}15${TAB}Ready${TAB}High${TAB}[Story] Fifteen
+story${TAB}11${TAB}Ready${TAB}Low${TAB}[Story] Eleven"
+run --from "$fx/board-spec.json" --skill spec --all --except 11,12,15 --porcelain --no-gate
+want_code 5 "--all spec, all left out"; want_out "--all spec, all left out" "none${TAB}3"
+DEPS_FIX="$c/deps-spec.tsv"; export DEPS_FIX
+printf '12\tOPEN\t-\tReady\tDepends on: #90\t-\n' > "$DEPS_FIX"
+run --from "$fx/board-spec.json" --skill spec --all --porcelain --no-gate
+want_code 0 "--all spec, one waits"
+want_out "--all spec, one waits" "held${TAB}12${TAB}Ready${TAB}High${TAB}#12 waits for #90 (Ready)
+story${TAB}15${TAB}Ready${TAB}High${TAB}[Story] Fifteen
+story${TAB}11${TAB}Ready${TAB}Low${TAB}[Story] Eleven"
+knobs_off
+run --from "$fx/board-empty.json" --skill spec --all --porcelain --no-gate
+want_code 5 "--all spec, nothing porcelain"; want_out "--all spec, nothing porcelain" "none${TAB}0"
 board board.json
 
 echo "== the driver's form: --from, --except, --porcelain, no gh call but the dependencies"

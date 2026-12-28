@@ -101,7 +101,7 @@ should wait has no such flag, correct the line before a run starts it.
 | `scripts/strays.sh` | Read-only: lists the processes earlier runs left behind in the checkout or a slot, for the room check and `/status`. Stops nothing. |
 | `scripts/approval.sh` | Who last set the issue's board status to Approved and whether that login is an admin, for /next's approval check (read only); with --by-rule, applies approval.byRule: sets Approved and comments when every condition holds; with approval.required false, --by-rule does so for every story that meets the conditions of 0012, whatever its priority and areas, and adds the label approval-off first. |
 | `scripts/control.sh` | One controller pass: measures like the load command and changes the live agent limit (and slot count) only through `slot --capacity`, only in `apply` mode. Stops nothing. |
-| `scripts/drive.sh` | Runs `/nightmill:fix all` and `/nightmill:next <N>` headless in a loop, the issues of the driver's queue first and in its order, until nothing is Ready or Approved, the time limit is reached, the kill switch is set or several runs in a row made no progress, then posts one summary. At its start it frees the slots of merged pull requests and labels stuck items `blocked`. Sets no status. |
+| `scripts/drive.sh` | Runs `/nightmill:fix all` and `/nightmill:next <N>` headless in a loop, the issues of the driver's queue first and in its order, then `/nightmill:spec <N>` for the stories of the spec queue, until nothing is Ready or Approved, the time limit is reached, the kill switch is set or several runs in a row made no progress, then posts one summary. At its start it frees the slots of merged pull requests and labels stuck items `blocked`. Sets no status. |
 | `scripts/gate.sh` | Checks the pause flag and the limits before a step: exit 0 go, 1 paused, 2 cannot check, 3 a limit is breached, 4 the epic is paused. Changes nothing on GitHub; with `--role` and `--model` it appends the launch's line to the slots' record. |
 | `scripts/step.sh` | The bookkeeping of a step in one call: the gate, the slot's report, the board status change and its read-back, in that order, stopping at the first that fails; refuses Ready and Approved before any call. `--criterion <list>` and `--round <r>` go into the report and never make the call fail. |
 | `scripts/pick.sh` | The pick and the claim of an issue in one call each: lists the board once, applies the picking rules (an issue that waits for another one is left out and named) and the gate's point 2, and prints the picking line, a tie or why there is none, or with `--all` every Ready bug or Approved story that can start; the claim assigns, reads back and takes the assignment back when another run claimed the issue. Text from the board is printed without control characters. |
@@ -124,7 +124,7 @@ should wait has no such flag, correct the line before a run starts it.
 | `scripts/render-templates.sh` | Writes the project's issue forms from `areas` and `invariants`; with `--rules <file>` also the workflow rules for other coding agents. |
 | `scripts/template-board.sh` | Read-only check of whether `/init` can copy nightmill's template board for a config; prints one line. |
 | `templates/workflows/nightmill-drive.yml` | A workflow for the project to copy: runs the driver on a schedule and on demand on a self-hosted runner. |
-| `companion/` | Optional, in Python 3: `companion sync [--watch]` copies the board's items with their dependencies, the slots' record and the slot markers into one SQLite file, and `companion queue` keeps the order of the driver's queue in it, and `companion serve` shows it as a page on this machine ([The optional companion](#the-optional-companion)). No skill, hook or script needs it. |
+| `companion/` | Optional, in Python 3: `companion sync [--watch]` copies the board's items with their dependencies, the slots' record and the slot markers into one SQLite file, `companion queue` keeps the order of the driver's queue in it, `companion spec-queue` that of the stories whose spec the driver writes, and `companion serve` shows it as a page on this machine ([The optional companion](#the-optional-companion)). No skill, hook or script needs it. |
 | `schema/nightmill.schema.json` | Every configuration key, described. |
 
 Every script in the table except the two hooks (`guard.sh` and `session-start.sh`) answers `-h` and `--help` with its usage on standard output (exit 0).
@@ -1053,6 +1053,16 @@ An issue that waits for another one can be queued. The other calls do not ask Gi
 A call that is refused or fails changes nothing, says why in one line and ends with exit 1; exit 2 is a usage error or a
 missing database. A sync never changes the queue.
 
+A second queue in the same file, the spec queue, holds the stories whose spec the driver writes, in the order you want them.
+`spec-queue` takes the same calls as `queue`, with the same output and exit codes, and neither changes the other queue:
+
+```
+python3 "<plugin>/companion" spec-queue add <n>       # also move <n> <p>, remove <n>, list and list --porcelain
+```
+
+Only a story at Ready can be queued for its spec, also one that waits for another issue. `spec-queue add` reads the board
+first, as `queue add` does, and refuses an epic, a bug and a story at another status with the reason.
+
 `serve` starts a read-only web page on this machine and prints its address, until Ctrl-C:
 
 ```
@@ -1091,9 +1101,9 @@ terminal keeps it fresh.
 
 Everything else in the file is only a copy. The scripts go on writing `ledger.tsv` and the markers, which stay the record; the companion reads
 them and never changes them, and it writes nothing to the board. Of the skills, hooks and scripts only the
-driver uses the database: it works the queue and starts a sync after each step ([The driver](#the-driver)). None needs
+driver uses the database: it works the two queues and starts a sync after each step ([The driver](#the-driver)). None needs
 it: without it nothing looks for Python and nothing changes. To remove the companion from a project, stop a running `--watch` and delete the database
-with its two lock files (by default `state.db.sync-lock` and `state.db.watch-lock`). That deletes the queue too, which exists only there.
+with its two lock files (by default `state.db.sync-lock` and `state.db.watch-lock`). That deletes both queues too, which exist only there.
 
 ### Changing the numbers during a session
 
@@ -1416,6 +1426,16 @@ and 3. The driver reads it in every round, so a change made during a step counts
   it was skipped, until the maintainer removes it.
 - When the queue cannot be read, it prints `drive: the queue was not read: <reason>; this pick goes by priority`.
 
+The spec queue comes right after that queue and before everything picked by priority. When no queued issue can start, the
+driver takes the first story of the spec queue that is at Ready, waits for no other issue and was not tried in this run, and
+runs `/nightmill:spec <N>`, one at a time. Once the story is at Spec review or a later status, the driver takes it out of the
+spec queue: after its step, and at the start of every round, which also covers a spec written by hand. An entry that cannot
+be taken out is one line on standard error per run and is never started. A story whose spec was written in this run is
+implemented by a later run, also when it is Approved meanwhile. A spec queue alone does not change what a tie of priorities
+does: it ends the run, after the specs that can start.
+When only the spec queue cannot be read, the driver prints
+`drive: the spec queue was not read: <reason>; no spec is started in this round`.
+
 After each step, when the file of `companion.database` exists (the optional companion was started in this project), the
 driver also runs `companion sync` once. A sync that fails prints one line, `drive: the companion was not synced: <reason>`,
 and changes nothing else.
@@ -1433,7 +1453,7 @@ run left, also when nothing is Ready or Approved:
 It moves no status, frees no slot without a merged pull request and starts no run on a stuck item. What it cannot read it
 does not judge: a note on standard error and `Not checked:` in the summary say so, and the run goes on.
 
-Ready stories are not run: they wait for `/spec`, and the summary lists them. A run that cannot start (another driver,
+Ready stories outside the spec queue are not run: they wait for `/spec`, and the summary lists them. A run that cannot start (another driver,
 the kill switch, `gh` not signed in, no `claude`, a failed fetch, a dirty main checkout, no slot, no room) prints
 `drive: cannot start: <reason>`. Exit codes: 0 the run ended for a reason of the loop (also with nothing to do), 1 it
 could not start, a step's `claude` exited non-zero, Claude Code refused the session's model
@@ -1496,6 +1516,9 @@ run, driver or not ([#165](https://github.com/CodaColaLight/nightmill/issues/165
   the driver's `--max-turns` per issue), `limits.issuesPerRun` (default 10: the issues one `/fix all` run or one driver
   run starts) and `limits.costPerIssueUsd` (default 25: US dollars over all headless runs of an issue, from the ledger;
   the driver passes what is left as `--max-budget-usd`). The defaults are judgements, not measurements; tune them.
+  A `/nightmill:spec <N>` step of the driver has the same turns and the same budget as a `/nightmill:next <N>` step, and
+  its story counts as one of `limits.issuesPerRun`. What the spec cost counts for the issue, so less is left for its
+  implementation.
 - **A breach** (a limit reached, or a headless run ended by its `--max-turns` or `--max-budget-usd`): the issue gets one
   comment `Stopped by a limit: <reason>. ...`, the label `blocked`, and its work stops. No status is set: the item stays
   at Spec, In progress or Review with its slot and branch for the maintainer, who removes `blocked`, raises the limit
@@ -1528,12 +1551,15 @@ run, driver or not ([#165](https://github.com/CodaColaLight/nightmill/issues/165
 At the end of every run the driver prints one summary and, when `unattended.summaryIssue` is set, posts it as a
 comment on that issue (no default: without it the summary is printed only). Use one open issue kept for the purpose.
 The summary holds the start, the end and why the run ended; a table of every item a step ran for with its status
-before and after, its outcome (merged, pull request open, blocked with the reason, not started) and its pull request;
+before and after, its outcome (merged, pull request open, spec written, blocked with the reason, not started) and its pull request;
 one count line; one line per step with its exit code, duration, cost and turns, and the total cost; how many of the
 steps crashed and which (`Crashed runs:`, a step whose `claude` exited non-zero or gave no result; one that a turn or
 budget limit or a signal ended did not crash); the Ready stories the driver did not run; the bugs and stories that wait for other issues, when there are any
 (`Waiting for other issues:`); the queued issues the driver passed over that did not run later, each with the reason, when there are any
-(`Skipped in the queue:`), and in how many rounds the queue could not be read; a driver run before this one that died without a summary (`Crashed driver runs:`, from the lock it
+(`Skipped in the queue:`), and in how many rounds the queue could not be read; when the spec queue had an entry, the specs the run
+wrote with their pull requests (`Specs written:`), every story now at Spec review, also from earlier runs (`Waiting for approval:`),
+the stories passed over there (`Skipped in the spec queue:`) and, in the count line, how many specs were written; in how many
+rounds only the spec queue could not be read; a driver run before this one that died without a summary (`Crashed driver runs:`, from the lock it
 left); what the start reconciled (`Leftovers at the start:`, the slots freed, the items labelled `blocked` and what could
 not be checked), these two also in the summary of a run that could not start; whether any process was left behind; and each step's final message, folded. The comment names
 no local path. The cost is `total_cost_usd` as Claude Code reports it in each step's JSON result; with a subscription
