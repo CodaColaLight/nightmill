@@ -1,16 +1,40 @@
 """companion/page.py - the HTML of the page (iteration 145, #525, decision 5): one document without a script, a link or a
-form, and with nothing loaded."""
+form, and with nothing loaded; and the graph, one SVG (decision 11)."""
 import html
 import re
 
+import tasks
+
 REFRESH_SECONDS = 30
-STYLE = "body { font: 15px/1.5 system-ui, sans-serif; margin: 2rem; } .error { color: #b00020; }"
+STYLE = """
+body { font: 15px/1.5 system-ui, sans-serif; margin: 2rem; color: #222; background: #fff; }
+.error { color: #b00020; }
+table { border-collapse: collapse; }
+th, td { border: 1px solid #ccc; padding: .3rem .6rem; text-align: left; vertical-align: top; }
+.graph { overflow-x: auto; }
+.graph text { font-size: 12px; fill: #222; }
+.node { fill: #f4f6f8; stroke: #8a939c; }
+.arrow { fill: none; stroke: #555555; stroke-width: 1.5; }
+.done { stroke-dasharray: 5 4; }
+.circle { stroke: #b00020; }
+.head { fill: #555555; }
+.circle-head { fill: #b00020; }
+"""
+NOT_COPIED = "<p>The dependencies were not copied yet; run companion sync.</p>"
+COLUMNS = ("Issue", "Status", "Step", "Slot and agent", "Fix rounds", "Check rounds", "Cost", "Minutes", "Marks")
+TITLE_LENGTH = 28
+WIDTH, HEIGHT, GAP_X, GAP_Y, MARGIN = 230, 46, 70, 26, 10  # of the graph's nodes, in pixels
+
+
+def plain(value):
+    """A value without control characters and the marks that change the writing direction."""
+    return re.sub(r"[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]", "", str(value))
 
 
 def text(value):
-    """A value as text for HTML and SVG: without control characters and the marks that change the writing direction, and
-    escaped. Every value from the database, the configuration or an error goes through here."""
-    return html.escape(re.sub(r"[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]", "", str(value)), quote=True)
+    """A value as text for HTML and SVG: plain and escaped. Every value from the database, the configuration or an error
+    goes through here."""
+    return html.escape(plain(value), quote=True)
 
 
 def shell(body):
@@ -20,9 +44,83 @@ def shell(body):
             '<body>\n%s\n</body>\n</html>\n' % (REFRESH_SECONDS, STYLE, body))
 
 
-def document(config):
+def task_table(state):
+    """The tasks. The cells between the status and the marks are empty until the criteria that fill them are built."""
+    rows = []
+    for number, title, status, marks in state.tasks():
+        cells = ["#%d %s" % (number, text(title)), text(status or "no status")] + [""] * 6
+        cells.append("".join("<div>%s</div>" % text(mark) for mark in marks))
+        rows.append("<tr>%s</tr>" % "".join("<td>%s</td>" % cell for cell in cells))
+    head = "".join("<th>%s</th>" % name for name in COLUMNS)
+    return "<table>\n<thead><tr>%s</tr></thead>\n<tbody>\n%s\n</tbody>\n</table>" % (head, "\n".join(rows))
+
+
+def corner(place):
+    """The upper left corner of the node at a column and a row."""
+    column, row = place
+    return MARGIN + column * (WIDTH + GAP_X), MARGIN + row * (HEIGHT + GAP_Y)
+
+
+def node(issue, place):
+    x, y = corner(place)
+    title = plain(issue.title or issue.shown)
+    short = title if len(title) <= TITLE_LENGTH else title[:TITLE_LENGTH - 1] + "\u2026"
+    words = "#%d%s \u00b7 %s" % (issue.number, " \u00b7 epic" if issue.epic else "", issue.shown)
+    return ('<g><title>%s</title><rect class="node" x="%d" y="%d" width="%d" height="%d" rx="5"/>'
+            '<text x="%d" y="%d">%s</text><text x="%d" y="%d">%s</text></g>'
+            % (text(title), x, y, WIDTH, HEIGHT, x + 10, y + 19, text(words), x + 10, y + 36, text(short)))
+
+
+def arrow(start, end, done, circle):
+    """The arrow between the nodes at two places: from the right edge of the first to the left edge of the second, and the
+    other way round when it closes a circle and so goes back."""
+    (x1, y1), (x2, y2) = corner(start), corner(end)
+    bow = 0
+    if start == end:  # an issue that depends on itself: a loop below its node
+        points = (x1 + 60, y1 + HEIGHT, x1 + 60, y1 + HEIGHT + 24, x1 + 30, y1 + HEIGHT + 24, x1 + 30, y1 + HEIGHT)
+    else:
+        if start[0] < end[0]:
+            x1, y1, y2, bend = x1 + WIDTH, y1 + 18, y2 + 18, GAP_X // 2
+        else:
+            x2, y1, y2, bend = x2 + WIDTH, y1 + 34, y2 + 34, -GAP_X // 2
+        if start[1] == end[1] and abs(start[0] - end[0]) > 1:  # below the nodes between them, not behind them
+            bow = HEIGHT + GAP_Y
+        points = (x1, y1, x1 + bend, y1 + bow, x2 - bend, y2 + bow, x2, y2)
+    return ('<path class="arrow%s%s" marker-end="url(#%s)" d="M %d %d C %d %d, %d %d, %d %d"/>'
+            % ((" done" if done else "", " circle" if circle else "", "circle-head" if circle else "head") + points))
+
+
+def graph(state):
+    drawn = tasks.Graph(state)
+    if not drawn.numbers:
+        return "<p>No issue is open.</p>"
+    corners = [corner(place) for place in drawn.places.values()]
+    width = max(x for x, _ in corners) + WIDTH + MARGIN
+    height = max(y for _, y in corners) + HEIGHT + GAP_Y + MARGIN
+    parts = ['<div class="graph">', '<svg width="%d" height="%d">' % (width, height), "<defs>"]
+    parts += ['<marker id="%s" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="8" markerHeight="8" orient="auto" '
+              'markerUnits="userSpaceOnUse"><path class="%s" d="M 0 0 L 8 4 L 0 8 z"/></marker>' % (name, name)
+              for name in ("head", "circle-head")]
+    parts.append("</defs>")
+    parts += [arrow(drawn.places[a], drawn.places[b], drawn.issues[a].done, (a, b) in drawn.in_circle)
+              for a, b in drawn.arrows]
+    parts += [node(drawn.issues[n], drawn.places[n]) for n in drawn.numbers]
+    parts += ["</svg>", "</div>"]
+    parts += ['<p class="error">Circle of dependencies: %s</p>' % text(tasks.path_text(path)) for path in drawn.circles]
+    return "\n".join(parts)
+
+
+WORDS = """<h2>What the words mean</h2>
+<p>An arrow goes from an issue to the one that waits for it. It is solid while the first is open and dashed when it is done;
+an arrow of a circle is red, and the circle is named under the graph.</p>"""
+
+
+def document(config, state):
     github = config["github"]
-    return shell("<h1>%s/%s</h1>" % (text(github["owner"]), text(github["repo"])))
+    said = [] if state.copied else [NOT_COPIED]
+    parts = ["<h1>%s/%s</h1>" % (text(github["owner"]), text(github["repo"])), "<h2>Tasks</h2>"] + said
+    parts += [task_table(state), "<h2>Dependencies</h2>"] + (said or [graph(state)]) + [WORDS]
+    return shell("\n".join(parts))
 
 
 def failure(reason):

@@ -2,12 +2,15 @@
 no GitHub call, no file written."""
 import os
 import socketserver
+import sqlite3
 import sys
+from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import page
 import store
 import sync
+import tasks
 
 ADDRESS = "127.0.0.1"
 HEADERS = (
@@ -31,17 +34,28 @@ def open_state():
     return config, store.open_read_only(path)
 
 
-CANNOT_READ = (sync.Stop, store.CannotOpen, NoDatabase, OSError)
+CANNOT_READ = (sync.Stop, store.CannotOpen, NoDatabase, OSError, sqlite3.Error)
+
+
+def read_state(config, db):
+    """What the page shows, read in one transaction."""
+    db.execute("BEGIN")
+    items = db.execute("SELECT number, title, status, labels FROM items WHERE type = 'Issue' ORDER BY number").fetchall()
+    issues = []
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'issues'").fetchone():
+        issues = db.execute("SELECT number, title, state, card, status, depends_on, paused_epic FROM issues").fetchall()
+    return tasks.State(config, items, issues)
 
 
 def answer():
     """The status and the document of one request, from one read of the configuration and the database."""
     try:
         config, db = open_state()
+        with closing(db):
+            state = read_state(config, db)
     except CANNOT_READ as e:
         return 503, page.failure(str(e))
-    db.close()
-    return 200, page.document(config)
+    return 200, page.document(config, state)
 
 
 class Handler(BaseHTTPRequestHandler):
