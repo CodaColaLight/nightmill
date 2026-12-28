@@ -124,7 +124,7 @@ should wait has no such flag, correct the line before a run starts it.
 | `scripts/render-templates.sh` | Writes the project's issue forms from `areas` and `invariants`; with `--rules <file>` also the workflow rules for other coding agents. |
 | `scripts/template-board.sh` | Read-only check of whether `/init` can copy nightmill's template board for a config; prints one line. |
 | `templates/workflows/nightmill-drive.yml` | A workflow for the project to copy: runs the driver on a schedule and on demand on a self-hosted runner. |
-| `companion/` | Optional, in Python 3: `companion sync [--watch]` copies the board's items with their dependencies, the slots' record and the slot markers into one SQLite file, and `companion queue` keeps the order of the driver's queue in it, and `companion serve` shows it as a page on this machine ([The optional companion](#the-optional-companion)). No skill, hook or script needs it. |
+| `companion/` | Optional, in Python 3: `companion sync [--watch]` copies the board's items with their dependencies, the slots' record and the slot markers into one SQLite file, `companion queue` keeps the order of the driver's queue in it, `companion spec-queue` that of the stories whose spec the driver writes, and `companion serve` shows it as a page on this machine ([The optional companion](#the-optional-companion)). No skill, hook or script needs it. |
 | `schema/nightmill.schema.json` | Every configuration key, described. |
 
 Every script in the table except the two hooks (`guard.sh` and `session-start.sh`) answers `-h` and `--help` with its usage on standard output (exit 0).
@@ -1053,6 +1053,16 @@ An issue that waits for another one can be queued. The other calls do not ask Gi
 A call that is refused or fails changes nothing, says why in one line and ends with exit 1; exit 2 is a usage error or a
 missing database. A sync never changes the queue.
 
+A second queue in the same file, the spec queue, holds the stories whose spec the driver writes, in the order you want them.
+`spec-queue` takes the same calls as `queue`, with the same output and exit codes, and neither changes the other queue:
+
+```
+python3 "<plugin>/companion" spec-queue add <n>       # also move <n> <p>, remove <n>, list and list --porcelain
+```
+
+Only a story at Ready can be queued for its spec, also one that waits for another issue. `spec-queue add` reads the board
+first, as `queue add` does, and refuses an epic, a bug and a story at another status with the reason.
+
 `serve` starts a read-only web page on this machine and prints its address, until Ctrl-C:
 
 ```
@@ -1093,7 +1103,7 @@ Everything else in the file is only a copy. The scripts go on writing `ledger.ts
 them and never changes them, and it writes nothing to the board. Of the skills, hooks and scripts only the
 driver uses the database: it works the queue and starts a sync after each step ([The driver](#the-driver)). None needs
 it: without it nothing looks for Python and nothing changes. To remove the companion from a project, stop a running `--watch` and delete the database
-with its two lock files (by default `state.db.sync-lock` and `state.db.watch-lock`). That deletes the queue too, which exists only there.
+with its two lock files (by default `state.db.sync-lock` and `state.db.watch-lock`). That deletes both queues too, which exist only there.
 
 ### Changing the numbers during a session
 

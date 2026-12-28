@@ -1,6 +1,6 @@
 """companion/store.py - the local database: its path, its tables, the locks and the writes (iteration 140, decisions 3, 6
-and 9), the table of the driver's queue (iteration 144, decision 1) and the one of the issues and what they depend on
-(iteration 145, decision 2)."""
+and 9), the tables of the driver's queue (iteration 144, decision 1) and of the spec queue (iteration 146, decision 1),
+and the one of the issues and what they depend on (iteration 145, decision 2)."""
 import json
 import os
 import re
@@ -28,7 +28,9 @@ TABLES = {
 }
 # the tables that came later: a database of version 1 can be without them, and open_database adds them
 ADDED = {
-    "queue": ("issue INTEGER PRIMARY KEY", "position INTEGER NOT NULL"),  # a sync never writes it
+    # a sync never writes these two
+    "queue": ("issue INTEGER PRIMARY KEY", "position INTEGER NOT NULL"),
+    "spec_queue": ("issue INTEGER PRIMARY KEY", "position INTEGER NOT NULL"),
     "issues": ("number INTEGER PRIMARY KEY", "title TEXT", "state TEXT", "card TEXT", "status TEXT", "depends_on TEXT",
                "paused_epic INTEGER"),
 }

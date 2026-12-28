@@ -5,14 +5,16 @@
   python3 "<plugin>/companion" sync --watch   the same at once and then every companion.syncSeconds seconds, until Ctrl-C
   python3 "<plugin>/companion" queue add <n> | move <n> <p> | remove <n> | list [--porcelain]
                                          change or print the order in which the driver takes the issues (iteration 144)
+  python3 "<plugin>/companion" spec-queue add <n> | move <n> <p> | remove <n> | list [--porcelain]
+                                         the same for the Ready stories whose spec the driver writes (iteration 146)
   python3 "<plugin>/companion" serve     serve a read-only page on 127.0.0.1 and print its address, until Ctrl-C
                                          (iteration 145)
   python3 "<plugin>/companion" -h        print the usage
 
 Run it from any checkout or worktree of the project. The first sync creates the database. No skill, hook or script needs
-it. The rules are in docs/specs/iteration-140-local-state-database.md, docs/specs/iteration-144-driver-queue.md and
-docs/specs/iteration-145-web-status-page.md.
-Exit: 0 every part succeeded, 1 a part failed or the queue was not changed, 2 it could not start, 130 after Ctrl-C.
+it. The rules are in docs/specs/iteration-140-local-state-database.md, docs/specs/iteration-144-driver-queue.md,
+docs/specs/iteration-145-web-status-page.md and docs/specs/iteration-146-driver-spec-queue.md.
+Exit: 0 every part succeeded, 1 a part failed or a queue was not changed, 2 it could not start, 130 after Ctrl-C.
 """
 # This file runs before the version check, so it keeps to syntax every Python 3 reads.
 import os
@@ -20,8 +22,8 @@ import re
 import sys
 
 USAGE = ("usage: companion sync [--watch] | queue add <n> | queue move <n> <p> | queue remove <n> | "
-         "queue list [--porcelain] | serve | -h | --help")
-NUMBERS = {"add": 1, "move": 2, "remove": 1}  # how many numbers follow each word of queue
+         "queue list [--porcelain] | spec-queue <the same as queue> | serve | -h | --help")
+NUMBERS = {"add": 1, "move": 2, "remove": 1}  # how many numbers follow each word of queue and spec-queue
 
 
 def drop_own_cache():
@@ -39,7 +41,7 @@ def drop_own_cache():
 
 
 def is_queue_call(args):
-    if args[:1] != ["queue"] or len(args) < 2:
+    if len(args) < 2 or args[0] not in ("queue", "spec-queue"):
         return False
     word, rest = args[1], args[2:]
     if word == "list":
@@ -65,8 +67,8 @@ def main(args):
     import queue_command
     import sync
     try:
-        if args[0] == "queue":
-            return queue_command.main(args[1:])
+        if args[0] in ("queue", "spec-queue"):
+            return queue_command.main(args[0], args[1:])
         if args[0] == "serve":
             import serve
             return serve.main()

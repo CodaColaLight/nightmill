@@ -692,6 +692,159 @@ quiet_gh "queue add before the reset"
 export GH_DATA="$fx/board.json"
 clock $T0
 
+# ---------- iteration 146 (#526): the spec queue (docs/specs/iteration-146-driver-spec-queue.md, decisions 1 to 3) ----------
+
+# spec_run [args]: 'companion spec-queue'; $tmp/out (standard output), $tmp/err (standard error), $code
+spec_run() {
+  : > "$GH_LOG"
+  (cd "${RUN_IN:-$main}" && PATH="$tmp/bin:$PATH" py "$tmp/plugin/companion" spec-queue "$@") > "$tmp/out.raw" 2> "$tmp/err.raw"
+  code=$?
+  tr -d '\r' < "$tmp/out.raw" > "$tmp/out"
+  tr -d '\r' < "$tmp/err.raw" > "$tmp/err"
+}
+rows_of_specs() { q "SELECT issue, position FROM spec_queue ORDER BY position"; }
+specs_are() { # specs_are <numbers in order> <case>: list --porcelain and the table, positions 1 to k
+  local want="" rows="" n p=0
+  for n in $1; do p=$((p + 1)); want="$want${want:+$'\n'}$n"; rows="$rows${rows:+$'\n'}$n|$p"; done
+  spec_run list --porcelain
+  [ "$code" = 0 ] || fail "$2: spec-queue list --porcelain exit $code: $(cat "$tmp/err")"
+  [ "$(cat "$tmp/out")" = "$want" ] || fail "$2: spec-queue list --porcelain gives '$(cat "$tmp/out")', '$want' expected"
+  quiet_gh "$2: spec-queue list --porcelain"
+  [ "$(rows_of_specs)" = "$rows" ] || fail "$2: the table spec_queue holds '$(rows_of_specs)', '$rows' expected"
+}
+# ready_stories: the board of these cases, with the stories 11, 12 and 15 at Ready; 13 stays Approved, 14 a Ready bug
+ready_stories() {
+  cp "$fx/queue-board.json" "$qboard"
+  sed -e '/"number": 1[12],/s/"Approved"/"Ready"/' "$qboard" > "$qboard.new" && mv "$qboard.new" "$qboard"
+}
+
+cfg
+export GH_DATA="$qboard"
+ready_stories
+rm -rf "$main/.git/nightmill"
+
+echo "== spec queue, no database: each call ends with the line and creates nothing"
+for call in "add 11" "move 11 1" "remove 11" "list" "list --porcelain"; do
+  # shellcheck disable=SC2086
+  spec_run $call
+  [ "$code" = 2 ] || fail "spec queue, no database ($call): exit $code, 2 expected: $(cat "$tmp/err")"
+  [ "$(cat "$tmp/err")" = "spec-queue: there is no database yet; run companion sync first" ] || fail "spec queue, no database ($call): standard error: $(cat "$tmp/err")"
+  [ ! -s "$tmp/out" ] || fail "spec queue, no database ($call): standard output: $(cat "$tmp/out")"
+  quiet_gh "spec queue, no database ($call)"
+  [ ! -e "$db" ] || fail "spec queue, no database ($call): the database was created"
+done
+
+echo "== spec queue: add, move, remove and list keep the order, beside the other queue"
+fresh_db "spec queue"
+sync_run -h; grep -q 'spec-queue' "$tmp/out" || fail "spec queue: the usage does not name spec-queue: $(cat "$tmp/out")"
+queue_run add 13; says "queue: #13 added at position 1 of 1" "spec queue: the other queue"
+queue_run add 14; says "queue: #14 added at position 2 of 2" "spec queue: the other queue"
+spec_run add 11; says "spec-queue: #11 added at position 1 of 1" "spec queue add"
+spec_run add 12; says "spec-queue: #12 added at position 2 of 2" "spec queue add"
+spec_run add 15; says "spec-queue: #15 added at position 3 of 3" "spec queue add without a priority"
+specs_are "11 12 15" "spec queue add"
+spec_run move 15 1; says "spec-queue: #15 moved to position 1 of 3" "spec queue move to the front"; quiet_gh "spec queue move"
+specs_are "15 11 12" "spec queue move to the front"
+spec_run move 15 3; says "spec-queue: #15 moved to position 3 of 3" "spec queue move to the end"
+specs_are "11 12 15" "spec queue move to the end"
+spec_run list
+[ "$code" = 0 ] || fail "spec queue list: exit $code: $(cat "$tmp/err")"
+quiet_gh "spec queue list"
+[ "$(sed -n 1p "$tmp/out")" = "spec-queue: 3 issues, titles and statuses as of $(stamp $T0)" ] || fail "spec queue list: first line: $(sed -n 1p "$tmp/out")"
+[ "$(sed -n 2p "$tmp/out")" = '1. #11 "[Story] Eleven": Ready, High' ] || fail "spec queue list: second line: $(sed -n 2p "$tmp/out")"
+[ "$(sed -n 4p "$tmp/out")" = '3. #15 "[Story] Fifteen": Ready, no priority' ] || fail "spec queue list: fourth line: $(sed -n 4p "$tmp/out")"
+[ "$(wc -l < "$tmp/out" | tr -d ' ')" = 4 ] || fail "spec queue list: not four lines: $(cat "$tmp/out")"
+spec_run remove 12; says "spec-queue: #12 removed; 2 left" "spec queue remove"; quiet_gh "spec queue remove"
+specs_are "11 15" "spec queue remove"
+order_is "13 14" "spec queue: the calls of spec-queue leave the queue"
+queue_run move 14 1; says "queue: #14 moved to position 1 of 2" "spec queue: move in the other queue"
+queue_run remove 14; says "queue: #14 removed; 1 left" "spec queue: remove from the other queue"
+specs_are "11 15" "spec queue: the calls of queue leave the spec queue"
+sync_run; want_code 0 "spec queue: the sync"
+specs_are "11 15" "spec queue: a sync keeps the spec queue"
+order_is "13" "spec queue: a sync keeps the queue"
+spec_run remove 11; spec_run remove 15; says "spec-queue: #15 removed; 0 left" "spec queue remove the last"
+spec_run list; says "spec-queue: empty" "spec queue list, empty"
+
+echo "== spec queue: usage errors"
+spec_run add 11; says "spec-queue: #11 added at position 1 of 1" "spec queue usage: setup"
+for call in "" "add" "add 0" "add x" "add 011" "move 11" "move 11 0" "remove" "frob 11" "list --bogus" "add 11 12"; do
+  # shellcheck disable=SC2086
+  spec_run $call
+  [ "$code" = 2 ] || fail "spec queue usage ($call): exit $code, 2 expected: $(cat "$tmp/out" "$tmp/err")"
+  [ -s "$tmp/err" ] || fail "spec queue usage ($call): nothing on standard error"
+  quiet_gh "spec queue usage ($call)"
+done
+specs_are "11" "spec queue usage: the spec queue is unchanged"
+
+echo "== spec queue, old database: a file of version 1 without the table gets it and keeps its queue"
+q "DROP TABLE IF EXISTS spec_queue" >/dev/null
+spec_run list; says "spec-queue: empty" "spec queue, old database"
+is "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'spec_queue'" "spec_queue" "spec queue, old database: the table"
+is "PRAGMA user_version" "1" "spec queue, old database: the version"
+order_is "13" "spec queue, old database: the queue"
+
+# s_refused <line> <case> <args>...: exit 1, the line on standard error, the spec queue unchanged
+s_refused() {
+  local want=$1 label=$2 before
+  shift 2
+  before=$(rows_of_specs)
+  spec_run "$@"
+  [ "$code" = 1 ] || fail "$label: exit $code, 1 expected: $(cat "$tmp/out" "$tmp/err")"
+  [ "$(cat "$tmp/err")" = "$want" ] || fail "$label: standard error is '$(cat "$tmp/err")', '$want' expected"
+  [ ! -s "$tmp/out" ] || fail "$label: standard output: $(cat "$tmp/out")"
+  [ "$(rows_of_specs)" = "$before" ] || fail "$label: the spec queue changed"
+}
+
+echo "== spec queue refused: only a story at Ready, with renamed statuses and labels"
+cfg '"board": { "statuses": { "ready": "Todo", "approved": "Go" } }, "labels": { "bug": "defect", "epic": "big" }'
+sed -e 's/"Approved"/"Go"/g' -e 's/"Ready"/"Todo"/g' -e 's/\["bug"\]/["defect"]/g' -e 's/\["epic"\]/["big"]/g' "$fx/queue-board.json" |
+  sed -e '/"number": 12,/s/"Go"/"Backlog"/' > "$qboard"
+fresh_db "spec queue refused"
+spec_run add 15; says "spec-queue: #15 added at position 1 of 1" "spec queue refused: a story at the renamed Ready"
+s_refused "spec-queue: refused: #15 is already in the spec queue, at position 1" "spec queue: already queued" add 15
+quiet_gh "spec queue: already queued"
+s_refused "spec-queue: refused: #99 is not an issue on the board" "spec queue: not on the board" add 99
+s_refused "spec-queue: refused: #101 is not an issue on the board" "spec queue: a pull request's number" add 101
+s_refused "spec-queue: refused: #18 is an epic; only a story at Todo can be queued for its spec" "spec queue: an epic" add 18
+s_refused "spec-queue: refused: #14 is a bug; only a story at Todo can be queued for its spec" "spec queue: a Ready bug" add 14
+s_refused "spec-queue: refused: #16 is a bug; only a story at Todo can be queued for its spec" "spec queue: an approved bug" add 16
+s_refused "spec-queue: refused: #11 is a story at Go; a story can be queued for its spec only at Todo" "spec queue: an Approved story" add 11
+s_refused "spec-queue: refused: #19 is a story at In progress; a story can be queued for its spec only at Todo" "spec queue: in progress" add 19
+s_refused "spec-queue: refused: #17 is a story at no status; a story can be queued for its spec only at Todo" "spec queue: no status" add 17
+s_refused "spec-queue: refused: #13 is not in the spec queue" "spec queue move: not queued" move 13 1
+s_refused "spec-queue: refused: #13 is not in the spec queue" "spec queue remove: not queued" remove 13
+s_refused "spec-queue: refused: position 2 is not from 1 to 1" "spec queue move: position past the end" move 15 2
+
+echo "== spec queue add reads the board first: a status set a moment ago counts"
+is "SELECT status FROM items WHERE number = 12" "Backlog" "spec queue add, fresh board: the copy before"
+sed -e '/"number": 12,/s/"Backlog"/"Todo"/' "$qboard" > "$qboard.new" && mv "$qboard.new" "$qboard"
+spec_run add 12; says "spec-queue: #12 added at position 2 of 2" "spec queue add, fresh board"
+
+echo "== spec queue add: nothing is queued when the board cannot be read"
+export GH_MODE=fail
+before=$(rows_of_specs)
+spec_run add 13
+[ "$code" = 1 ] || fail "spec queue add, failing gh: exit $code, 1 expected: $(cat "$tmp/out" "$tmp/err")"
+case "$(cat "$tmp/err")" in "spec-queue: failed: the board could not be read: "*"could not connect"*) ;; *) fail "spec queue add, failing gh: standard error: $(cat "$tmp/err")" ;; esac
+[ "$(rows_of_specs)" = "$before" ] || fail "spec queue add, failing gh: the spec queue changed"
+unset GH_MODE
+
+echo "== spec queue: a story that waits for another issue can be queued"
+cfg
+# the story #2 of this board waits for #1; here it is at Ready
+py -c 'import json, sys
+d = json.load(open(sys.argv[1]))
+for i in d["items"]:
+    if i.get("number") == 2:
+        i["status"] = "Ready"
+json.dump(d, open(sys.argv[2], "w"))' "$fx/deps-board.json" "$qboard"
+fresh_db "spec queue, a waiting story"
+spec_run add 2; says "spec-queue: #2 added at position 1 of 1" "spec queue: a waiting story"
+
+export GH_DATA="$fx/board.json"
+clock $T0
+
 # --- the held sync lock ---
 wait "$locked_pid"; code=$?
 cp "$tmp/locked.out" "$tmp/out.raw"; tr -d '\r' < "$tmp/out.raw" > "$tmp/out"
