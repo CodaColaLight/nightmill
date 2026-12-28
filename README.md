@@ -1514,6 +1514,9 @@ run, driver or not ([#165](https://github.com/CodaColaLight/nightmill/issues/165
   the driver's `--max-turns` per issue), `limits.issuesPerRun` (default 10: the issues one `/fix all` run or one driver
   run starts) and `limits.costPerIssueUsd` (default 25: US dollars over all headless runs of an issue, from the ledger;
   the driver passes what is left as `--max-budget-usd`). The defaults are judgements, not measurements; tune them.
+  A `/nightmill:spec <N>` step of the driver has the same turns and the same budget as a `/nightmill:next <N>` step, and
+  its story counts as one of `limits.issuesPerRun`. What the spec cost counts for the issue, so less is left for its
+  implementation.
 - **A breach** (a limit reached, or a headless run ended by its `--max-turns` or `--max-budget-usd`): the issue gets one
   comment `Stopped by a limit: <reason>. ...`, the label `blocked`, and its work stops. No status is set: the item stays
   at Spec, In progress or Review with its slot and branch for the maintainer, who removes `blocked`, raises the limit
@@ -1551,7 +1554,8 @@ one count line; one line per step with its exit code, duration, cost and turns, 
 steps crashed and which (`Crashed runs:`, a step whose `claude` exited non-zero or gave no result; one that a turn or
 budget limit or a signal ended did not crash); the Ready stories the driver did not run; the bugs and stories that wait for other issues, when there are any
 (`Waiting for other issues:`); the queued issues the driver passed over that did not run later, each with the reason, when there are any
-(`Skipped in the queue:`), and in how many rounds the queue could not be read; a driver run before this one that died without a summary (`Crashed driver runs:`, from the lock it
+(`Skipped in the queue:`), and in how many rounds the queue could not be read; when the spec queue had an entry, the specs the run
+wrote with their pull requests (`Specs written:`) and the stories passed over there (`Skipped in the spec queue:`); a driver run before this one that died without a summary (`Crashed driver runs:`, from the lock it
 left); what the start reconciled (`Leftovers at the start:`, the slots freed, the items labelled `blocked` and what could
 not be checked), these two also in the summary of a run that could not start; whether any process was left behind; and each step's final message, folded. The comment names
 no local path. The cost is `total_cost_usd` as Claude Code reports it in each step's JSON result; with a subscription

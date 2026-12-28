@@ -209,6 +209,8 @@ queue_why=""       # why the last call of companion queue or spec-queue failed
 queue_last=""      # the queue at the last read that worked: what the summary names is still in it
 queue_failed=0     # the rounds in which the queue could not be read
 spec_queue=""      # the stories queued for their spec at the last read, one per line in order (iteration 146)
+spec_last=""       # the spec queue at the last read that worked, as queue_last
+has_specs=""       # 1 from the first read that found an entry in the spec queue until the end of the run
 has_queue=""       # 1 from the first read that found an entry until the end of the run
 steps=0
 gh_ok=""           # "", yes or no: gh auth status was run
@@ -220,6 +222,8 @@ cleaning=0
 : > "$run/tried.tsv"
 : > "$run/refused.tsv"   # number TAB the outcome's text of an item the gate refused (its epic is paused, a limit)
 : > "$run/skipped.tsv"   # number TAB the steps run so far TAB why the driver passed over this queued issue
+: > "$run/skipped-specs.tsv"   # the same for the spec queue (iteration 146 decision 8)
+: > "$run/newest.tsv"    # the last board that was read, in a round, after a step or for the summary
 : > "$run/outcome.tsv"   # number TAB blocked|not started TAB the outcome's text (a breach or a pause of the item)
 idle=0             # the runs in a row that made no commit and changed no board status (iteration 136)
 started=0          # the items of this run whose board status after their step differs from before it
@@ -329,7 +333,7 @@ title_of() { # title_of <title>: without a leading [Bug] or [Story], at most 80 
 money() { LC_ALL=C awk -v x="$1" 'BEGIN { printf "%.2f", x }'; }
 
 build_summary() { # build_summary <start|end> <reason>
-  local kind=$1 reason=$2 end_s head over prs_ok=0 prc rows="" p=0 m=0 o=0 b=0 s=0 k sum="0" nocost=0 text n step kk before title after pr state outcome why line rest avail block cut more c rf len used
+  local kind=$1 reason=$2 end_s head over prs_ok=0 prc rows="" p=0 m=0 o=0 b=0 s=0 k sum="0" nocost=0 text n step kk before title after pr state outcome why line rest avail block cut more c rf len used fields
   ledger_clock; end_s=$ledger_s
   head="**nightmill driver run** $(ledger_stamp "$start_s") to $(ledger_stamp "$end_s") UTC ($(ledger_duration $((end_s - start_s))))."
   if [ "$kind" = start ]; then head="$head Did not start: $reason."; else head="$head Ended: $reason."; fi
@@ -337,9 +341,14 @@ build_summary() { # build_summary <start|end> <reason>
   if [ "$kind" != start ]; then
     : > "$run/after.tsv"; : > "$run/prs.tsv"
     if [ "$steps" -gt 0 ]; then
-      if read_board "$run/board-after" >/dev/null 2>&1; then cp "$run/board-after.tsv" "$run/after.tsv"; fi
+      if read_board "$run/board-after" >/dev/null 2>&1; then
+        cp "$run/board-after.tsv" "$run/after.tsv"; cp "$run/board-after.tsv" "$run/newest.tsv"
+      fi
       prc=0
-      gh_call pr list --repo "$owner/$repo" --state all --limit 100 --json number,state,closingIssuesReferences > "$run/prs.json" 2> "$run/prs.err" || prc=$?
+      # a spec pull request closes no issue: its branch and its title name the story (iteration 146 decision 8)
+      fields=number,state,closingIssuesReferences
+      if [ -n "$(spec_steps)" ]; then fields="$fields,title,headRefName"; fi
+      gh_call pr list --repo "$owner/$repo" --state all --limit 100 --json "$fields" > "$run/prs.json" 2> "$run/prs.err" || prc=$?
       if [ "$prc" = 124 ]; then echo "drive: $(tail -n 1 "$run/prs.err" | tr -d '\r')" >&2; fi
       if [ "$prc" = 0 ] \
         && JSON_MODE=flat JSON_FILE="$run/prs.json" LC_ALL=C awk -f "$JSON_LIB_DIR/json.awk" > "$run/prs.flat" 2>/dev/null; then
@@ -387,7 +396,7 @@ build_summary() { # build_summary <start|end> <reason>
       if [ -n "$over" ]; then
         outcome="${over%%$'\037'*}: ${over#*$'\037'}"
         if [ "${over%%$'\037'*}" = blocked ]; then b=$((b + 1)); else s=$((s + 1)); fi
-      elif [ "$step" = /spec ] && spec_finished "$after"; then outcome="spec written"
+      elif [ "$step" = /spec ] && spec_finished "$(status_of "$run/newest.tsv" "$n")"; then outcome="spec written"
       elif [ "$state" = MERGED ]; then outcome="merged"; m=$((m + 1))
       elif [ "$state" = OPEN ]; then outcome="pull request open"; o=$((o + 1))
       elif [ "$after" = "$before" ]; then outcome="not started: $why"; s=$((s + 1))
@@ -406,15 +415,18 @@ build_summary() { # build_summary <start|end> <reason>
     if [ "$steps" -gt 0 ] && [ -n "$sess_line" ]; then text="$text$sess_line"$'\n'; fi
     if [ "$steps" -gt 0 ]; then text="$text$(crashed_line)"$'\n'; fi
     text="$text"$'\n'"$(history_item)"$'\n'
+    if [ -n "$has_specs" ]; then text="$text"$'\n'"Specs written: $(specs_written)."$'\n'; fi
     rest=$(LC_ALL=C awk -F '\t' -v r="$st_ready" -v bug=",$lb_bug," -v epic=",$lb_epic," \
       '$2 == "Issue" && $3 == r && index($5, bug) == 0 && index($5, epic) == 0 { printf "%s#%s", (c++ ? ", " : ""), $1 }' "$run/last.tsv" 2>/dev/null)
     if [ -n "$rest" ]; then text="$text"$'\n'"Not run by the driver: Ready stories wait for /spec: $rest."$'\n'
     else text="$text"$'\n'"Not run by the driver: none."$'\n'; fi
     rest=$(cat "$run/held-fix.txt" "$run/held-next.txt" 2>/dev/null | LC_ALL=C awk '{ printf "%s%s", (NR > 1 ? "; " : ""), $0 }')
     if [ -n "$rest" ]; then text="${text}Waiting for other issues: $rest."$'\n'; fi
-    rest=$(skipped_items)
+    rest=$(skipped_items "$queue_last" "$run/skipped.tsv")
     if [ -n "$rest" ]; then text="${text}Skipped in the queue: $rest."$'\n'; fi
     if [ "$queue_failed" -gt 0 ]; then text="${text}The queue could not be read in $queue_failed rounds; those picks went by priority."$'\n'; fi
+    rest=$(skipped_items "$spec_last" "$run/skipped-specs.tsv")
+    if [ -n "$rest" ]; then text="${text}Skipped in the spec queue: $rest."$'\n'; fi
     text="$text$(retro_line)"$'\n'
     if [ "$board_full" = 1 ]; then text="${text}The board listing returned 200 items, its limit; items past it may be missing."$'\n'; fi
   fi
@@ -442,6 +454,37 @@ build_summary() { # build_summary <start|end> <reason>
       more=1
     fi
   done
+}
+
+# spec_steps: the stories with a /spec step in this run, one per line in the order of the steps (iteration 146 decision 8)
+spec_steps() { LC_ALL=C awk 'BEGIN { FS = "\037" } $2 == "/spec" && $3 > 0 { print $1 }' "$run/tried.tsv"; }
+# spec_pr_of <n>: "<number> <state>" of the newest pull request in prs.flat with the spec of story n: its branch starts with
+# git.specPrefix and its title has (#n); "" without one
+spec_pr_of() {
+  SPEC_PREFIX=$spec_prefix LC_ALL=C awk -F '\t' -v n="$1" '
+    match($1, /^\[[0-9]+\]/) {
+      i = substr($1, 2, RLENGTH - 2); rest = substr($1, RLENGTH + 1)
+      if (rest == ".number") num[i] = $3
+      else if (rest == ".state") st[i] = $3
+      else if (rest == ".title") title[i] = $3
+      else if (rest == ".headRefName") head[i] = $3
+    }
+    END {
+      for (i in num) if (index(head[i], ENVIRON["SPEC_PREFIX"]) == 1 && index(title[i], "(#" n ")") > 0 && num[i] + 0 > best) { best = num[i] + 0; state = st[i] }
+      if (best) print best " " tolower(state)
+    }' "$run/prs.flat" 2>/dev/null
+}
+# specs_written: "#<n> (PR #<pr>, <state>), ..." of every story with a /spec step in this run whose spec is written on the
+# last board that was read, or none
+specs_written() {
+  local n pr list=""
+  for n in $(spec_steps); do
+    spec_finished "$(status_of "$run/newest.tsv" "$n")" || continue
+    pr=$(spec_pr_of "$n")
+    if [ -n "$pr" ]; then pr="PR #${pr% *}, ${pr#* }"; else pr="pull request not found"; fi
+    list="$list${list:+, }#$n ($pr)"
+  done
+  printf '%s' "${list:-none}"
 }
 
 # history_item: the history of this run (iteration 54 decision 9), computed by history.sh of this folder into the run
@@ -1024,6 +1067,7 @@ run_step() {
   # the items whose board status the step changed (field 6 for /fix all, and the count of started items)
   if read_board "$run/board-post-$k" >/dev/null 2>&1; then
     board_read=1
+    cp "$run/board-post-$k.tsv" "$run/newest.tsv"
     while IFS=$'\037' read -r n _ kk before _; do
       [ "$kk" = "$k" ] || continue
       now=$(status_of "$run/board-post-$k.tsv" "$n")
@@ -1128,7 +1172,7 @@ first_time() {
 read_queue() {
   local f="$run/queue-$round.txt"
   queue=""; spec_queue=""
-  if [ ! -f "$companion_db" ]; then queue_last=""; return 0; fi
+  if [ ! -f "$companion_db" ]; then queue_last=""; spec_last=""; return 0; fi
   if ! list_queue queue "$f"; then
     queue_failed=$((queue_failed + 1))
     if first_time "$run/queue-seen.txt" "$queue_why"; then echo "drive: the queue was not read: $queue_why; this pick goes by priority" >&2; fi
@@ -1138,7 +1182,8 @@ read_queue() {
   [ -z "$queue" ] || has_queue=1
   f="$run/spec-queue-$round.txt"
   if list_queue spec-queue "$f"; then
-    spec_queue=$(cat "$f")
+    spec_queue=$(cat "$f"); spec_last=$spec_queue
+    [ -z "$spec_queue" ] || has_specs=1
   elif first_time "$run/spec-queue-seen.txt" "$queue_why"; then
     echo "drive: the spec queue was not read: $queue_why; no spec is started in this round" >&2
   fi
@@ -1162,20 +1207,22 @@ first_queued() {
     $1 == "bug" || $1 == "story" { rec[$2] = $0 }
     END { k = split(ENVIRON["QUEUE"], q, "\n"); for (i = 1; i <= k; i++) if (q[i] in rec) { print rec[q[i]]; exit } }' "$@"
 }
-# note_skipped <board tsv> <taken issue, "" when none> <records file>...: the queued issues before the taken one, or all of
-# them, were passed over; each with the first reason that fits (decision 9) into skipped.tsv
+# note_skipped <queue> <the status a story needs> <file> <board tsv> <taken issue, "" when none> <records file>...: the
+# issues of that queue before the taken one, or all of them, were passed over; each with the first reason that fits
+# (decision 9; for the spec queue iteration 146 decision 8) into <file>. A bug in the queue needs Ready
 note_skipped() {
-  local board=$1 taken=$2
-  shift 2
-  [ -n "$queue" ] || return 0
-  QUEUE=$queue TAKEN=$taken STEPS=$steps READY=$st_ready APPROVED=$st_approved BUG=",$lb_bug," EPIC=",$lb_epic," LC_ALL=C awk -F '\t' '
+  local q=$1 needs=$2 to=$3 board=$4 taken=$5
+  shift 5
+  [ -n "$q" ] || return 0
+  QUEUE=$q TAKEN=$taken STEPS=$steps READY=$st_ready NEEDS=$needs SPECS=$([ "$to" != "$run/skipped-specs.tsv" ] || echo 1) BUG=",$lb_bug," EPIC=",$lb_epic," LC_ALL=C awk -F '\t' '
     kind == "refused" { why[$1] = $2; next }
     kind == "tried" { split($0, a, "\037"); if (!(a[1] in why)) why[a[1]] = "was tried in this run"; next }
     kind == "board" {
       if ($2 != "Issue") next
       seen[$1] = 1
       if (index($5, ENVIRON["EPIC"]) > 0) { state[$1] = "is an epic"; next }
-      state[$1] = "is at " ($3 == "" ? "no status" : $3) ", not " (index($5, ENVIRON["BUG"]) > 0 ? ENVIRON["READY"] : ENVIRON["APPROVED"])
+      if (ENVIRON["SPECS"] != "" && index($5, ENVIRON["BUG"]) > 0) { state[$1] = "is a bug"; next }
+      state[$1] = "is at " ($3 == "" ? "no status" : $3) ", not " (index($5, ENVIRON["BUG"]) > 0 ? ENVIRON["READY"] : ENVIRON["NEEDS"])
       next
     }
     $1 == "held" { t = $5; sub(/^#[0-9]+ /, "", t); wait[$2] = t }
@@ -1186,18 +1233,18 @@ note_skipped() {
         r = (n in why) ? why[n] : (n in wait) ? wait[n] : (n in seen) ? state[n] : "is not on the board"
         print n "\t" ENVIRON["STEPS"] "\t" r
       }
-    }' kind=refused "$run/refused.tsv" kind=tried "$run/tried.tsv" kind=board "$board" kind=records "$@" >> "$run/skipped.tsv"
+    }' kind=refused "$run/refused.tsv" kind=tried "$run/tried.tsv" kind=board "$board" kind=records "$@" >> "$to"
 }
-# skipped_items: "#<n> <reason>; ..." of every issue passed over that did not run later and was still queued at the last
-# read, in queue order, each with its last reason (decision 9)
+# skipped_items <queue at the last read> <file of note_skipped>: "#<n> <reason>; ..." of every issue passed over that did not
+# run later and was still queued at the last read, in queue order, each with its last reason (decision 9)
 skipped_items() {
-  QUEUE=$queue_last LC_ALL=C awk -F '\t' '
+  QUEUE=$1 LC_ALL=C awk -F '\t' '
     kind == "tried" { split($0, a, "\037"); if (a[3] + 0 > ran[a[1]] + 0) ran[a[1]] = a[3]; next }
     { at[$1] = $2; why[$1] = $3 }
     END {
       k = split(ENVIRON["QUEUE"], q, "\n")
       for (i = 1; i <= k; i++) if (q[i] in why && ran[q[i]] + 0 <= at[q[i]] + 0) printf "%s#%s %s", (c++ ? "; " : ""), q[i], why[q[i]]
-    }' kind=tried "$run/tried.tsv" kind=skipped "$run/skipped.tsv"
+    }' kind=tried "$run/tried.tsv" kind=skipped "$2"
 }
 # note_tie <records file of --all>: one line when several stories share the priority of the first, which is taken (decision 6)
 note_tie() {
@@ -1223,6 +1270,8 @@ pick_spec() {
   bash "$here/pick.sh" --skill spec --all --from "$run/board-$round.json" ${ex[@]+"${ex[@]}"} --porcelain --no-gate > "$ps" 2> "$ps.err" || rc=$?
   case "$rc" in 0|5) ;; *) pick_stop "$ps" "$rc" ;; esac
   rec=$(first_queued "$spec_queue" "$ps")
+  local n=${rec#*$'\t'}
+  note_skipped "$spec_queue" "$st_ready" "$run/skipped-specs.tsv" "$run/board-$round.tsv" "${n%%$'\t'*}" "$ps"
 }
 # start_issue <next|fix|spec> <record of pick.sh> <1 when it comes from the queue, else "">: the step of one issue
 start_issue() {
@@ -1243,7 +1292,8 @@ start_issue() {
       fi
       refusal="not started: $gate_reason"; [ "$gate_rc" = 4 ] || refusal="blocked: $gate_reason"
       printf '%s\t%s\n' "$pick" "$refusal" >> "$run/refused.tsv"
-      [ -z "$queued" ] || printf '%s\t%s\t%s\n' "$pick" "$steps" "$refusal" >> "$run/skipped.tsv"
+      if [ "$skill" = spec ]; then printf '%s\t%s\t%s\n' "$pick" "$steps" "$refusal" >> "$run/skipped-specs.tsv"
+      elif [ -n "$queued" ]; then printf '%s\t%s\t%s\n' "$pick" "$steps" "$refusal" >> "$run/skipped.tsv"; fi
       return 0 ;;
     *) gate_stop ;;
   esac
@@ -1260,7 +1310,7 @@ while :; do
   round=$((round + 1))
   before_step
   if ! read_board "$run/board-$round"; then stop_at "the board could not be read: $board_why" 1; fi
-  cp "$run/board-$round.tsv" "$run/last.tsv"
+  cp "$run/board-$round.tsv" "$run/last.tsv"; cp "$run/board-$round.tsv" "$run/newest.tsv"
   read_queue
   if [ "$round" = 1 ]; then reconcile "$run/board-1.tsv"; fi
   # the pick (iteration 114, #541): scripts/pick.sh on the board just read (--from), the tried issues left
@@ -1281,7 +1331,7 @@ while :; do
     pick_next --all
     rec=$(first_queued "$queue" "$pf" "$pn")
     n=${rec#*$'\t'}
-    note_skipped "$run/board-$round.tsv" "${n%%$'\t'*}" "$pf" "$pn"
+    note_skipped "$queue" "$st_approved" "$run/skipped.tsv" "$run/board-$round.tsv" "${n%%$'\t'*}" "$pf" "$pn"
     if [ -n "$rec" ]; then
       case "$rec" in bug*) start_issue fix "$rec" 1 ;; *) start_issue next "$rec" 1 ;; esac
       continue
