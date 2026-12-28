@@ -48,17 +48,23 @@ def on_board(db, issue):
     return row[0], json.loads(row[1])
 
 
-def refuse_not_startable(db, config, issue):
-    """Only a story at Approved or a bug at Ready can be queued; which label makes what is the rule of scripts/pick.sh."""
-    status, labels = on_board(db, issue)
+def why_not_startable(config, issue, status, labels):
+    """Why an issue on the board cannot be queued, or None, for the command and the page: only a story at Approved or a bug
+    at Ready can be; which label makes what is the rule of scripts/pick.sh."""
     ready = sync.text_of(config, "board.statuses.ready", "Ready")
     approved = sync.text_of(config, "board.statuses.approved", "Approved")
     if sync.text_of(config, "labels.epic", "epic") in labels:
-        raise Refused("#%d is an epic; only a story at %s or a bug at %s can be queued" % (issue, approved, ready))
+        return "#%d is an epic; only a story at %s or a bug at %s can be queued" % (issue, approved, ready)
     kind, needed = ("bug", ready) if sync.text_of(config, "labels.bug", "bug") in labels else ("story", approved)
     if status != needed:
-        raise Refused("#%d is a %s at %s; a %s can be queued only at %s" % (issue, kind, status or "no status", kind,
-                                                                            needed))
+        return "#%d is a %s at %s; a %s can be queued only at %s" % (issue, kind, status or "no status", kind, needed)
+    return None
+
+
+def refuse_not_startable(db, config, issue):
+    why = why_not_startable(config, issue, *on_board(db, issue))
+    if why:
+        raise Refused(why)
 
 
 def refuse_not_specable(db, config, issue):
@@ -109,6 +115,18 @@ def move(db, queue, issue, position):
     return "%s: #%d moved to position %d of %d" % (queue.command, issue, position, len(issues))
 
 
+def move_beside(db, queue, issue, side, neighbour):
+    """Move an entry directly before or after another one, for the page: a page older than the queue names the neighbour it
+    showed, not a position (iteration 147, decision 2)."""
+    with store.transaction(db):
+        others = without(queue, entries(db, queue), issue)
+        without(queue, others, neighbour)
+        place = others.index(neighbour) + (side == "after")
+        issues = others[:place] + [issue] + others[place:]
+        write(db, queue, issues)
+    return "%s: #%d moved to position %d of %d" % (queue.command, issue, place + 1, len(issues))
+
+
 def remove(db, queue, issue):
     with store.transaction(db):
         others = without(queue, entries(db, queue), issue)
@@ -138,39 +156,47 @@ def show(db, queue):
 
 
 def run(db, queue, config, path, args):
-    """The lines a call prints; __main__.py has checked the form of its arguments."""
+    """The lines a call prints; __main__.py, or serve.py for the page, has checked the form of its arguments. Only the page
+    calls 'move <n> before|after <m>'."""
     word, numbers = args[0], args[1:]
     if word == "list":
         return [str(n) for n in entries(db, queue)] if numbers else show(db, queue)
     if word == "add":
         return [add(db, queue, config, path, int(numbers[0]))]
+    if word == "move" and len(numbers) == 3:
+        return [move_beside(db, queue, int(numbers[0]), numbers[1], int(numbers[2]))]
     return [{"move": move, "remove": remove}[word](db, queue, *map(int, numbers))]
 
 
-def stopped(queue, why, code):
-    sys.stderr.write("%s: %s\n" % (queue.command, sync.one_line(str(why))))
-    return code
-
-
-def main(command, args):
+def call(command, args):
+    """The exit code of a call and its lines, without printing them; with a code other than 0 the one line is the error."""
     queue = QUEUES[command]
-    sys.stdout.reconfigure(errors="replace")
-    sys.stderr.reconfigure(errors="replace")
+
+    def stopped(why, code):
+        return code, ["%s: %s" % (queue.command, sync.one_line(str(why)))]
+
     try:
         config, _, path, _ = sync.start(create=False)
         # an empty file is one that a first sync is still filling
         if not os.path.exists(path) or os.path.getsize(path) == 0:
-            return stopped(queue, "there is no database yet; run companion sync first", 2)
+            return stopped("there is no database yet; run companion sync first", 2)
         db = store.open_database(path)
     except (sync.Stop, store.CannotOpen, OSError) as e:
-        return stopped(queue, e, 2)
+        return stopped(e, 2)
     try:
-        for line in run(db, queue, config, path, args):
-            print(line)
+        return 0, run(db, queue, config, path, args)
     except Refused as e:
-        return stopped(queue, "refused: %s" % e, 1)
+        return stopped("refused: %s" % e, 1)
     except (Failed, sqlite3.Error) as e:
-        return stopped(queue, "failed: %s" % e, 1)
+        return stopped("failed: %s" % e, 1)
     finally:
         db.close()
-    return 0
+
+
+def main(command, args):
+    sys.stdout.reconfigure(errors="replace")
+    sys.stderr.reconfigure(errors="replace")
+    code, lines = call(command, args)
+    for line in lines:
+        print(line, file=sys.stderr if code else sys.stdout)
+    return code

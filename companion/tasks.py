@@ -7,6 +7,7 @@ import re
 import time
 from collections import namedtuple
 
+import queue_command
 import sync
 
 # the order of the table of /nightmill:status (scripts/status.sh)
@@ -200,6 +201,7 @@ class State:
     sync has copied the dependencies yet (decision 3)."""
 
     def __init__(self, config, items, issues, record, slots, queue, syncs):
+        self.config = config
         self.statuses = {key: sync.text_of(config, "board.statuses." + key, name) for key, name in STATUSES}
         epic = sync.text_of(config, "labels.epic", "epic")
         self.labels = {number: json.loads(labels) for number, _, _, labels, _ in items}
@@ -312,6 +314,37 @@ class State:
             found.append((number,) + (item or (None, None)) + (says,))
         return found
 
+    def stands_before(self, number):
+        """The issues that a queued one depends on and that stand later in the queue, not done, in ascending order; none for
+        an entry in work or before the dependencies are copied (iteration 147, decision 4)."""
+        if number in self.working or number not in self.issues:
+            return []
+        later = self.queue[self.queue.index(number) + 1:]
+        return sorted(n for n in set(self.issues[number].depends_on)
+                      if n in later and not (n in self.issues and self.issues[n].done))
+
+    def status_place(self, status):
+        """The place of a status in the order of the tables; an unknown one and no status come last."""
+        order = list(self.statuses.values())
+        return order.index(status) if status in order else len(order)
+
+    def is_open(self, number, status):
+        """Whether an issue on the board is open; before the dependencies are copied, whether it is not at Done."""
+        if not self.copied:
+            return status != self.statuses["done"]
+        return number in self.issues and self.issues[number].state == "open"
+
+    def not_queued(self):
+        """The open issues on the board that are not in the queue: number, title, status and why it cannot be queued, None
+        when it can; those come first (iteration 147, decision 3). None instead of a list when no issue is open."""
+        open_ones = [item for item in self.items if self.is_open(item[0], item[2])]
+        if not open_ones:
+            return None
+        found = [(number, title, status,
+                  queue_command.why_not_startable(self.config, number, status, self.labels[number]))
+                 for number, title, status, _, _ in open_ones if number not in self.queue]
+        return sorted(found, key=lambda row: (row[3] is not None, self.status_place(row[2]), row[0]))
+
     def rounds(self, number, skills):
         """The fix rounds and the check rounds of the stage with these skills (decision 9), and whether its last step is the
         hand-over; no fix rounds is None."""
@@ -375,7 +408,6 @@ class State:
 
     def tasks(self):
         """The tasks in the order of the table (decisions 8 to 10)."""
-        order = list(self.statuses.values())
         skills_at = {self.statuses[key]: skills for key, skills in STAGES.items()}
         found = []
         for number, title, status, _, pull in self.items:
@@ -389,8 +421,7 @@ class State:
             marks += self.marks(number, status, minutes)
             found.append(Task(number, title, status, self.working.get(number), fix, check, self.costs.get(number, 0),
                               minutes, marks))
-        return sorted(found, key=lambda task: (order.index(task.status) if task.status in order else len(order),
-                                               task.number))
+        return sorted(found, key=lambda task: (self.status_place(task.status), task.number))
 
     def other_slots(self, tasks):
         """The busy slots that no row of these tasks shows (decision 8)."""
