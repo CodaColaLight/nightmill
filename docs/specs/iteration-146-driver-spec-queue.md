@@ -1,6 +1,6 @@
 # Iteration 146: the driver writes the specs of the Ready stories the maintainer queued
 
-Status: draft, awaiting approval (#526)
+Status: delivered in iteration 146 (PR #711)
 
 Story #526, epic #518. The companion's database gets a second queue, the spec queue, and
 `python3 "<plugin>/companion" spec-queue` adds, moves, removes and lists its entries. In each round `scripts/drive.sh` runs
