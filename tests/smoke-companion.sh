@@ -4,6 +4,7 @@
 # (tests/fixtures/companion/); the database is read with Python's sqlite3. Needs bash, git, awk and Python 3.9 or later
 # with sqlite3, no network. tests/check.sh skips it without such a Python, unless CI is set. The cases of iteration
 # 145 (#525; docs/specs/iteration-145-web-status-page.md) start 'companion serve' and fetch its page on 127.0.0.1.
+# The cases of iteration 147 (#527; docs/specs/iteration-147-web-queue-ordering.md) send that page's forms.
 set -uo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 fx="$here/tests/fixtures/companion"
@@ -1241,7 +1242,7 @@ mv "$tmp/db.keep" "$db"
 serve_refused "serve with an unknown option" "" --port 8000
 sync_run -h; grep -q 'serve' "$tmp/out" || fail "serve: the usage does not name serve: $(cat "$tmp/out")"
 
-echo "== serve: the printed address answers, on 127.0.0.1 only, and only GET and HEAD of / from a local Host"
+echo "== serve: the printed address answers, on 127.0.0.1 only, only GET and HEAD of / and POST of /queue, from a local Host"
 serve_start page "$main"
 main_pid=$serve_pid main_url=$URL main_port=$PORT
 load serve
@@ -1251,9 +1252,44 @@ status_is 200 "Host localhost" / GET "localhost:$PORT"
 status_is 403 "a foreign Host" / GET "pages.example.com:$PORT"
 status_is 403 "a Host with another port" / GET "127.0.0.1:1"
 status_is 404 "another path" /x
+# send <method> <path> <body> [Origin] [Host] [Content-Type] [Content-Length]: the status; the headers in $tmp/headers. The
+# Origin is the server's own unless given; '-' as Origin, Content-Type or Content-Length leaves that header out, and two
+# origins separated by a blank are two headers. A redirect is not followed.
+IFS= read -r -d '' SEND <<'PY' || true
+import http.client, sys
+port, method, path, body, origin, host, ctype, length = sys.argv[1:9]
+head, path = sys.argv[9], "/" + path
+body = body.encode()
+own = "127.0.0.1:%s" % port
+c = http.client.HTTPConnection("127.0.0.1", int(port), timeout=60)
+try:
+    c.putrequest(method, path, skip_host=True, skip_accept_encoding=True)
+    c.putheader("Host", host or own)
+    if origin != "-":
+        for value in (origin or "http://" + (host or own)).split(" "):
+            c.putheader("Origin", value)
+    if ctype != "-":
+        c.putheader("Content-Type", ctype or "application/x-www-form-urlencoded")
+    if length != "-":
+        c.putheader("Content-Length", length or str(len(body)))
+    # with a length that was made up, no body follows: the header alone has to be answered
+    c.endheaders(body if not length else None)
+    answer = c.getresponse()
+    open(head, "w").write("".join("%s: %s\n" % (k.lower(), v) for k, v in answer.getheaders()))
+    print(answer.status)
+except (OSError, http.client.HTTPException) as e:
+    print("no answer: %s" % e)
+PY
+send() {
+  : > "$tmp/headers"
+  # the path goes without its slash, which Git Bash would turn into a Windows path
+  py -c "$SEND" "$PORT" "$1" "${2#/}" "$3" "${4-}" "${5-}" "${6-}" "${7-}" "$tmp/headers" | tr -d '\r'
+}
 sum=$(cksum < "$db")
-got=$(get / POST)
-case "$got" in 405|501) ;; *) fail "POST: status $got, 405 or 501 expected" ;; esac
+got=$(send POST / "change=remove+1")
+[ "$got" = 405 ] || fail "POST of /: status $got, 405 expected"
+status_is 404 "GET of /queue" /queue
+status_is 404 "HEAD of /queue" /queue HEAD
 [ "$(cksum < "$db")" = "$sum" ] || fail "POST: the database changed"
 py - "$PORT" <<'PY' || fail "serve: the socket answers on another address than 127.0.0.1"
 import socket, sys
@@ -1908,6 +1944,7 @@ fill <<'PY'
 EVIL = '<script>alert(1)</script> "><img onerror=x> </title> &amp; a\x01b\u202ec\''
 item(91, "In progress", title=EVIL, labels=("story", EVIL))
 item(92, "Approved", title="[Story] Plain", deps=(91,))
+item(93, "Approved", title=EVIL)
 slot(1, 91, branch="feat/<script>b", step='"><img onerror=s>', skill="next", role="tester")
 slot(2, branch='</title><script>loose</script>', step="</title>&amp;")
 take(-600, 1, "feat/<script>b"); step(-590, 1, "feat/<script>b", "</title><script>", "next", "", 91)
@@ -1919,16 +1956,26 @@ page text <<'PY'
 ALLOWED = {"#root", "html", "head", "meta", "title", "style", "body", "header", "main", "footer", "section", "div", "span",
            "h1", "h2", "h3", "h4", "p", "br", "hr", "b", "strong", "em", "i", "code", "small", "pre", "abbr", "time", "ul",
            "ol", "li", "dl", "dt", "dd", "table", "caption", "colgroup", "col", "thead", "tbody", "tfoot", "tr", "th", "td",
-           "svg", "g", "rect", "circle", "line", "path", "polyline", "polygon", "text", "tspan", "defs", "marker"}
+           "svg", "g", "rect", "circle", "line", "path", "polyline", "polygon", "text", "tspan", "defs", "marker",
+           "form", "button"}
+forms = [n for n in root.walk() if n.tag == "form"]
+need(forms, "the page has no form")
+for form in forms:
+    need(form.attrs.get("action") == "/queue" and form.attrs.get("method", "").lower() == "post",
+         "a form that is not a POST of /queue: %s" % form.attrs)
 for node in root.walk():
     need(node.tag in ALLOWED, "an element <%s> is on the page" % node.tag)
-    bad = [a for a in node.attrs if a.startswith("on") or a in ("href", "src", "xlink:href", "action")]
+    bad = [a for a in node.attrs if a.startswith("on") or a in ("href", "src", "xlink:href", "formaction")
+           or a == "action" and node.tag != "form"]
     need(not bad, "<%s> has the attribute %s" % (node.tag, bad))
 need("<script" not in source.lower() and "<img" not in source.lower(), "markup of an issue is on the page unescaped")
 need("\x01" not in source and "\u202e" not in source, "a control character or U+202E is on the page")
 need("&lt;script&gt;alert(1)&lt;/script&gt;" in source and "&amp;amp;" in source, "the text is not there escaped")
 seen = "<script>alert(1)</script> \"><img onerror=x> </title> &amp; abc'"
 need(seen in tasks()[91]["name"], "the title in the table: " + tasks()[91]["name"])
+free = [flat(r) for t in root.walk() if t.tag == "table" for r in t.walk()
+        if r.tag == "tr" and len(cells(r)) == 3 and flat(cells(r)[0]).startswith("#93 ")]
+need(len(free) == 1 and seen in free[0], "the title in 'Not in the queue': %s" % free)
 need('next/tester: "><img onerror=s>' == tasks()[91]["step"], "the step: " + tasks()[91]["step"])
 loose = flat(entry(r"loose"))
 need("</title><script>loose</script>" in loose and "</title>&amp;" in loose, "the slot without an issue: " + loose)
@@ -1942,7 +1989,7 @@ need(seen in titles, "the graph has no <title> with the whole title as text: %s"
 PY
 got=$(tr -d '\r' < "$tmp/headers")
 for header in "cache-control: no-store" "x-content-type-options: nosniff" \
-  "content-security-policy: default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"; do
+  "content-security-policy: default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"; do
   grep -qxF -- "$header" <<< "$got" || fail "text: the header '$header' is not sent: $got"
 done
 grep -qiE '^content-type: text/html; *charset=utf-8' <<< "$got" || fail "text: the content type: $got"
@@ -1963,5 +2010,479 @@ rm -f "$db"
 status_is 503 "no database"
 [ ! -e "$db" ] || fail "503: a request created the database"
 serve_stop "$main_pid"
+
+# ---------- iteration 147 (#527): the queue is changed on the page (docs/specs/iteration-147-web-queue-ordering.md) ----------
+# What the page's markup has to be for these cases: the queue is a <table> with the columns Position, Issue, Status, What
+# the driver would do and Change; "Not in the queue" one with Issue, Status and Change; a button is a <button> with the name
+# change inside a <form method="post" action="/queue">; a result is one line '<time> <line of the command>'.
+
+IFS= read -r -d '' QPAGE <<'PY' || true
+QUEUE = ["Position", "Issue", "Status", "What the driver would do", "Change"]
+FREE = ["Issue", "Status", "Change"]
+STAMP = r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC"
+
+def table_rows(head):
+    """The rows below the header of the one table with these columns; [] when the page has no such table."""
+    found = []
+    for t in (n for n in root.walk() if n.tag == "table"):
+        trs = [n for n in t.walk() if n.tag == "tr"]
+        if trs and [flat(c) for c in cells(trs[0])] == head:
+            found.append(trs[1:])
+    need(len(found) < 2, "two tables with the columns %s" % head)
+    return found[0] if found else []
+
+def numbered(head):
+    """The rows of that table as (number, cells), in its order."""
+    column = head.index("Issue")
+    return [(int(re.match(r"#([0-9]+)", flat(cells(r)[column])).group(1)), cells(r)) for r in table_rows(head)]
+
+def buttons(node):
+    return [b for b in node.walk() if b.tag == "button"]
+
+def labelled(node):
+    """label -> value of the buttons in a node, each checked: its name, its form and what names the issue."""
+    found = {}
+    for b in buttons(node):
+        value = b.attrs.get("value", "")
+        need(b.attrs.get("name") == "change", "a button without the name change: %s" % b.attrs)
+        form = b.parent
+        while form and form.tag != "form":
+            form = form.parent
+        need(form and form.attrs.get("action") == "/queue" and form.attrs.get("method", "").lower() == "post",
+             "the button %s is not in a form that posts to /queue" % value)
+        n = value.split()[1] if len(value.split()) > 1 else "?"
+        need(re.search(r"#%s(?![0-9])" % n, b.attrs.get("aria-label", "")),
+             "the aria-label of the button %s does not name the issue: %s" % (value, b.attrs))
+        found[flat(b)] = value
+    return found
+
+def results():
+    """The results on the page, newest first, without their times."""
+    out = []
+    for line in LINES:
+        match = re.match(STAMP + r" ((?:spec-)?queue: .*)$", line)
+        if match:
+            out.append(match.group(1))
+    return out
+
+def is_error(part):
+    """Whether the innermost element that holds this text is marked as an error."""
+    def holds(n):
+        return part in flat(n)
+    inner = [n for n in root.walk() if holds(n) and not any(isinstance(k, Node) and holds(k) for k in n.kids)]
+    need(inner, "the page does not hold '%s':\n%s" % (part, ALL[:3000]))
+    node = inner[0]
+    while node:
+        if "error" in node.attrs.get("class", "").split():
+            return True
+        node = node.parent
+    return False
+PY
+# qpage <case> (Python on standard input): assertions over the loaded page, with the helpers of the queue
+qpage() {
+  local body
+  body=$(cat)
+  page "$1" <<< "$QPAGE"$'\n'"$body"
+}
+# button <number> <label>: the value of that button in the issue's row, from the page as it is loaded now
+button() {
+  load "button $2 of #$1"
+  py -c "$PAGE"$'\n'"$QPAGE"$'\n'"
+for head in (QUEUE, FREE):
+    for n, row in numbered(head):
+        if n == $1 and '$2' in labelled(row[-1]):
+            print(labelled(row[-1])['$2'])
+            sys.exit(0)
+sys.exit('#$1 has no button $2:\n' + ALL[:3000])
+" "$tmp/page.html" "$T0" > "$tmp/button" 2>&1 || fail "button $2 of #$1: $(tail -c 2000 "$tmp/button")"
+  tr -d '\r' < "$tmp/button"
+}
+# change <value> <case>: the page's form with that value: 303 to /
+change() {
+  local got
+  got=$(send POST /queue "change=${1// /+}")
+  [ "$got" = 303 ] || fail "$2: status $got for '$1', 303 expected"
+  grep -qxF 'location: /' "$tmp/headers" || fail "$2: the answer to '$1' does not lead to /: $(cat "$tmp/headers")"
+}
+# press <number> <label> <case>: click that button of the loaded page
+press() {
+  local value
+  value=$(button "$1" "$2") || exit 1
+  change "$value" "$3"
+}
+# newest <line> <case>: the loaded page's newest result is exactly this line
+newest() {
+  load "$2"
+  WANT=$1 qpage "$2" <<'PY'
+import os
+need(results()[:1] == [os.environ["WANT"]], "the newest result is %s, '%s' expected" % (results()[:1], os.environ["WANT"]))
+PY
+}
+IFS= read -r -d '' TABLES_OF <<'PY' || true
+import sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+for (t,) in c.execute("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").fetchall():
+    print(t, "(table)")
+    for row in c.execute("SELECT * FROM %s ORDER BY 1" % t):
+        print(t, repr(row))
+PY
+all_tables() { py -c "$TABLES_OF" "$db" | tr -d '\r'; }
+
+# the board of these cases: the one of the queue cases, with a story at Backlog, one that was closed and renamed statuses
+# and labels
+names147='"board": { "statuses": { "ready": "Todo", "approved": "Go" } }, "labels": { "bug": "defect", "epic": "big" }'
+board147() {
+  py -c 'import json, sys
+d = json.load(open(sys.argv[1]))
+d["items"] += [{"id": "PVTI_20", "type": "ISSUE", "number": 20, "title": "[Story] Twenty", "status": "Backlog"},
+               {"id": "PVTI_22", "type": "ISSUE", "number": 22, "title": "[Story] Closed", "status": "Approved",
+                "state": "CLOSED", "stateReason": "NOT_PLANNED"}]
+text = json.dumps(d, indent=1)
+for old, new in (("Approved", "Go"), ("Ready", "Todo")):
+    text = text.replace("\"%s\"" % old, "\"%s\"" % new)
+text = text.replace("\"bug\"", "\"defect\"").replace("\"epic\"", "\"big\"")
+open(sys.argv[2], "w").write(text)' "$fx/queue-board.json" "$qboard"
+}
+server147=""
+# new_server <case>: a server of its own, so that no result of an earlier case is on the page
+new_server() {
+  [ -z "$server147" ] || serve_stop "$server147"
+  serve_start "$1" "$main"
+  server147=$serve_pid
+}
+# setup147 <case> <numbers to queue>: the renamed board, a new database, these issues queued, a new server
+setup147() {
+  local name=$1 n
+  shift
+  cfg "$names147"
+  board147
+  export GH_DATA="$qboard"
+  clock $T0
+  fresh_db "$name"
+  for n in "$@"; do queue_run add "$n"; [ "$code" = 0 ] || fail "$name: queue add $n: $(cat "$tmp/err")"; done
+  new_server "$name"
+}
+
+echo "== page, not in the queue: every open issue, those that may be queued with Add, every other one with the reason"
+setup147 free147 12 13
+# the reason of the page is the line of 'queue add'
+: > "$tmp/reasons"
+for n in 16 18 19 15 20 17; do
+  queue_run add "$n"
+  [ "$code" = 1 ] || fail "not in the queue: queue add $n: exit $code: $(cat "$tmp/out" "$tmp/err")"
+  printf '%s|%s\n' "$n" "$(sed 's/^queue: refused: //' "$tmp/err")" >> "$tmp/reasons"
+done
+load "not in the queue"
+REASONS="$tmp/reasons" qpage "not in the queue" <<'PY'
+import os
+reasons = dict((int(n), why) for n, why in (l.rstrip("\n").split("|", 1) for l in open(os.environ["REASONS"])))
+rows = numbered(FREE)
+need([n for n, _ in rows] == [11, 14, 16, 18, 19, 15, 20, 17],
+     "the rows of 'Not in the queue' are %s:\n%s" % ([n for n, _ in rows], ALL[:3000]))
+status = {11: "Go", 14: "Todo", 16: "Go", 18: "Go", 19: "In progress", 15: "Todo", 20: "Backlog", 17: "no status"}
+for n, row in rows:
+    need(flat(row[1]) == status[n], "#%d, status: '%s'" % (n, flat(row[1])))
+    if n in (11, 14):
+        need(labelled(row[2]) == {"Add": "add %d" % n} and len(buttons(row[2])) == 1, "#%d: %s" % (n, labelled(row[2])))
+    else:
+        need(not buttons(row[2]), "#%d may not be queued and has a button" % n)
+        need(flat(row[2]) == reasons[n], "#%d: '%s', '%s' expected" % (n, flat(row[2]), reasons[n]))
+need(flat(rows[0][1][0]) == "#11 [Story] Eleven", "#11: " + flat(rows[0][1][0]))
+need(reasons[15] == "#15 is a story at Todo; a story can be queued only at Go", reasons[15])
+at = [i for i, l in enumerate(LINES) if l.startswith("Position Issue Status") or l in ("Not in the queue", "Tasks")]
+need([LINES[i].split()[0] for i in at] == ["Position", "Not", "Tasks"], "'Not in the queue' does not stand after the queue")
+has_line("This is as of the last sync of the board. Add reads the board from GitHub again.")
+PY
+q "DELETE FROM queue" >/dev/null
+q "INSERT INTO queue SELECT number, number FROM items WHERE type = 'Issue' AND number != 22" >/dev/null
+load "not in the queue, all queued"
+qpage "not in the queue, all queued" <<'PY'
+need(not table_rows(FREE), "a table although every open issue is queued")
+has_line("Every open issue on the board is in the queue.")
+PY
+q "UPDATE issues SET state = 'completed'" >/dev/null
+q "DELETE FROM queue" >/dev/null
+load "not in the queue, no open issue"
+qpage "not in the queue, no open issue" <<'PY'
+need(not table_rows(FREE), "a table although no issue is open")
+after = LINES[LINES.index("Not in the queue") + 1:]
+need(after and after[0] == "No issue is open.", "the part says %s" % after[:2])
+PY
+q "DELETE FROM issues" >/dev/null
+q "UPDATE items SET status = 'Done' WHERE number = 19" >/dev/null
+load "not in the queue, dependencies not copied"
+qpage "not in the queue, dependencies not copied" <<'PY'
+got = sorted(n for n, _ in numbered(FREE))
+need(got == [11, 12, 13, 14, 15, 16, 17, 18, 20, 22], "every issue that is not at Done counts as open: %s" % got)
+PY
+
+echo "== page, add: the issue is queued last by the rules of queue add, and the page shows the line and its time"
+setup147 add147 12
+load "page add"
+qpage "page add, before" <<'PY'
+need("Changes made on this page" not in ALL, "a result before any change")
+PY
+: > "$GH_LOG"
+press 11 Add "page add"
+order_is "12 11" "page add"
+load "page add"
+qpage "page add" <<'PY'
+line = "2027-01-15 08:00:00 UTC queue: #11 added at position 2 of 2"
+need(line in LINES, "no result '%s':\n%s" % (line, ALL[:3000]))
+need(LINES.index("Changes made on this page") < LINES.index(line), "the result does not stand under its heading")
+head = [i for i, l in enumerate(LINES) if l.startswith("Position Issue Status")]
+need(head and LINES.index(line) < head[0], "the results do not stand above the queue")
+need(not is_error("queue: #11 added"), "a success is marked as an error")
+need([n for n, _ in numbered(QUEUE)] == [12, 11], "the queue: %s" % [n for n, _ in numbered(QUEUE)])
+need(11 not in [n for n, _ in numbered(FREE)], "#11 is queued and still listed as not in the queue")
+PY
+# a status that changed since the last sync: Go in the copy, Todo on the board
+value=$(button 15 Add 2>/dev/null) && fail "page add: a story at Todo has the button Add"
+py -c 'import json, sys
+d = json.load(open(sys.argv[1]))
+for i in d["items"]:
+    if i.get("number") == 13:
+        i["status"] = "Todo"
+json.dump(d, open(sys.argv[1], "w"))' "$qboard"
+clock $((T0 + 60))
+press 13 Add "page add, stale"
+order_is "12 11" "page add, stale: the queue is unchanged"
+load "page add, stale"
+qpage "page add, stale" <<'PY'
+line = "queue: refused: #13 is a story at Todo; a story can be queued only at Go"
+need(LINES.count("2027-01-15 08:01:00 UTC " + line) == 1, "no result '%s':\n%s" % (line, ALL[:3000]))
+need(results() == [line, "queue: #11 added at position 2 of 2"], "newest first: %s" % results())
+need(is_error(line), "a refused change is not marked as an error")
+row = dict(numbered(FREE))[13]
+need(not buttons(row[2]) and flat(row[2]) == line[len("queue: refused: "):], "the row of #13 now: " + flat(row[2]))
+PY
+# the change that the page could not have made: a configuration that is refused is a result too
+cfg '"companion": { "database": "nodir/<b>.db" }'
+change "remove 12" "page, refused configuration"
+cfg "$names147"
+load "page, refused configuration"
+qpage "page, refused configuration" <<'PY'
+need(results() and results()[0].startswith("queue: ") and "companion.database" in results()[0] and "<b>.db" in results()[0],
+     "no result for the refused configuration: %s" % results())
+need(not any(n.tag == "b" for n in root.walk()), "the reason is not escaped")
+need(is_error("companion.database"), "the failure is not marked as an error")
+PY
+order_is "12 11" "page, refused configuration"
+
+echo "== page, add: a board that cannot be read queues nothing"
+export GH_MODE=fail
+new_server failing147
+unset GH_MODE
+change "add 14" "page add, failing gh"
+order_is "12 11" "page add, failing gh: the queue is unchanged"
+load "page add, failing gh"
+qpage "page add, failing gh" <<'PY'
+need(results() and results()[0].startswith("queue: failed: the board could not be read: ") and "could not connect" in results()[0],
+     "no failed result: %s" % results())
+need(is_error("queue: failed:"), "a failed change is not marked as an error")
+PY
+
+echo "== page, move and remove: the page's buttons move an entry beside its neighbour or remove it"
+setup147 move147 11 12 13 14
+load "page move"
+qpage "page move: the buttons" <<'PY'
+rows = numbered(QUEUE)
+need([n for n, _ in rows] == [11, 12, 13, 14], "the queue: %s" % [n for n, _ in rows])
+want = {11: {"Down": "move 11 after 12", "Remove": "remove 11"},
+        12: {"Up": "move 12 before 11", "Down": "move 12 after 13", "Remove": "remove 12"},
+        13: {"Up": "move 13 before 12", "Down": "move 13 after 14", "Remove": "remove 13"},
+        14: {"Up": "move 14 before 13", "Remove": "remove 14"}}
+for n, row in rows:
+    need(labelled(row[4]) == want[n] and len(buttons(row[4])) == len(want[n]), "#%d: %s" % (n, labelled(row[4])))
+PY
+: > "$GH_LOG"
+up13=$(button 13 Up) || exit 1
+change "$up13" "page Up"
+order_is "11 13 12 14" "page Up"
+newest "queue: #13 moved to position 2 of 4" "page Up"
+change "$up13" "page Up, twice"
+order_is "11 13 12 14" "page Up, twice: the same move sent twice moves once"
+press 11 Down "page Down"
+order_is "13 11 12 14" "page Down"
+newest "queue: #11 moved to position 2 of 4" "page Down"
+press 12 Remove "page Remove"
+order_is "13 11 14" "page Remove"
+newest "queue: #12 removed; 3 left" "page Remove"
+# a page that is older than the queue: the move keeps to the neighbour, not to a position
+up14=$(button 14 Up) || exit 1
+queue_run remove 13; says "queue: #13 removed; 2 left" "page, old page: setup"
+change "$up14" "page, an entry removed since the load"
+order_is "14 11" "page, an entry removed since the load"
+setup147 stale147 11 12 13 14
+up13=$(button 13 Up) || exit 1
+queue_run remove 11; says "queue: #11 removed; 3 left" "page, old page: setup"
+change "$up13" "page, an entry removed since the load"
+order_is "13 12 14" "page, an entry removed since the load: beside the neighbour"
+change "move 14 before 11" "page, the neighbour is gone"
+order_is "13 12 14" "page, the neighbour is gone"
+newest "queue: refused: #11 is not in the queue" "page, the neighbour is gone"
+qpage "page, a refused move" <<'PY'
+need(is_error("queue: refused: #11 is not in the queue"), "a refused move is not marked as an error")
+PY
+change "move 11 after 99" "page, both are gone"
+newest "queue: refused: #11 is not in the queue" "page, both are gone: the entry is named first"
+
+echo "== page, results: the last five, newest first"
+setup147 five147 11 12 13
+for value in "move 13 before 12" "move 13 before 11" "remove 11" "remove 12" "remove 13" "remove 14"; do
+  change "$value" "page results"
+done
+load "page results"
+qpage "page results" <<'PY'
+want = ["queue: refused: #14 is not in the queue", "queue: #13 removed; 0 left", "queue: #12 removed; 1 left",
+        "queue: #11 removed; 2 left", "queue: #13 moved to position 1 of 3"]
+need(results() == want, "the results are %s, %s expected" % (results(), want))
+PY
+
+echo "== page changes the queue only: no other table, no other request and nothing but the four values"
+setup147 only147 11 12 13
+before=$(all_tables)
+: > "$GH_LOG"
+change "move 13 before 12" "queue only: move"
+change "remove 12" "queue only: remove"
+[ ! -s "$GH_LOG" ] || fail "queue only: move and remove called gh: $(cat "$GH_LOG")"
+order_is "11 13" "queue only"
+: > "$GH_LOG"
+change "move 13 before 11" "queue only: move again"
+change "remove 11" "queue only: remove again"
+[ ! -s "$GH_LOG" ] || fail "queue only: move and remove called gh: $(cat "$GH_LOG")"
+after=$(all_tables)
+[ "$(grep -v '^queue ' <<< "$after")" = "$(grep -v '^queue ' <<< "$before")" ] ||
+  fail "queue only: move and remove changed another table: $(diff <(echo "$before") <(echo "$after"))"
+before=$after
+: > "$GH_LOG"
+change "add 11" "queue only: add"
+grep -q '^api graphql ' "$GH_LOG" || fail "queue only: add did not read the board"
+if grep -v -e '^api graphql ' -e '^api rate_limit ' "$GH_LOG" >/dev/null; then
+  fail "queue only: add made a call that no sync makes: $(cat "$GH_LOG")"
+fi
+after=$(all_tables)
+[ "$(grep -vE '^(items|issues|sync|queue) ' <<< "$after")" = "$(grep -vE '^(items|issues|sync|queue) ' <<< "$before")" ] ||
+  fail "queue only: add changed a table that a sync of the board does not write"
+order_is "13 11" "queue only: add"
+
+# no_change <status> <case> <send arguments>...: that status, nothing written and nothing read from GitHub
+no_change() {
+  local want=$1 label=$2 got before
+  shift 2
+  before=$(all_tables)
+  : > "$GH_LOG"
+  got=$(send "$@")
+  [ "$got" = "$want" ] || fail "$label: status $got, $want expected"
+  [ "$(all_tables)" = "$before" ] || fail "$label: the database changed"
+  [ ! -s "$GH_LOG" ] || fail "$label: gh was called: $(cat "$GH_LOG")"
+}
+for body in "change=status+12" "change=add+12%3B+remove+11" "change=add+012" "change=add+0" "change=add+1234567890" \
+  "change=move+11+before+11" "change=move+11+1" "change=" "" "change=remove+11%0A" "change=remove+11&change=remove+13" \
+  "change=remove+11&status=Done" "status=remove+11" '{"change": "remove 11"}'; do
+  no_change 400 "queue only: the body '$body'" POST /queue "$body"
+done
+no_change 400 "queue only: JSON" POST /queue '{"change": "remove 11"}' "" "" "application/json"
+no_change 400 "queue only: a form sent as text" POST /queue "change=remove+11" "" "" "text/plain"
+no_change 413 "queue only: a body over 1000 bytes" POST /queue "" "" "" "" 1001
+no_change 413 "queue only: a length that is no number" POST /queue "" "" "" "" "many"
+no_change 411 "queue only: no length" POST /queue "" "" "" "" "-"
+no_change 404 "queue only: another path" POST /status "change=remove+11"
+no_change 405 "queue only: a POST of /" POST / "change=remove+11"
+got=$(send POST "/queue?x=1" "change=remove+13")
+[ "$got" = 303 ] || fail "queue only: a query string: status $got, 303 expected"
+order_is "11" "queue only: a query string is ignored"
+py - "$tmp/plugin/companion" <<'PY' || fail "queue only: companion/ can write to GitHub"
+import ast, os, re, sys
+bad = []
+for name in sorted(os.listdir(sys.argv[1])):
+    if not name.endswith(".py"):
+        continue
+    source = open(os.path.join(sys.argv[1], name), encoding="utf-8").read()
+    if re.search(r"\bmutation\b", source):
+        bad.append("%s holds the word mutation" % name)
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Call) and getattr(node.func, "id", getattr(node.func, "attr", "")) == "gh_api":
+            if not (node.args and isinstance(node.args[0], ast.Constant) and node.args[0].value in ("graphql", "rate_limit")):
+                bad.append("%s calls gh_api with something else than graphql or rate_limit" % name)
+sys.exit("; ".join(bad) or 0)
+PY
+
+echo "== page, who may change: only the page's own address on this machine"
+setup147 who147 11 12 13
+for origin in "-" "null" "http://pages.example.com" "https://127.0.0.1:$PORT" "http://127.0.0.1:1" "http://localhost:$PORT" \
+  "http://127.0.0.1:$PORT http://127.0.0.1:$PORT"; do
+  sum=$(cksum < "$db")
+  no_change 403 "who may change: the Origin '$origin'" POST /queue "change=remove+11" "$origin" "127.0.0.1:$PORT"
+  [ "$(cksum < "$db")" = "$sum" ] || fail "who may change ($origin): the database file changed"
+done
+no_change 403 "who may change: a foreign Host with its own Origin" POST /queue "change=remove+11" "" "pages.example.com:$PORT"
+no_change 403 "who may change: the Origin is checked before the path" POST /status "change=remove+11" "null"
+got=$(send POST /queue "change=remove+11" "http://localhost:$PORT" "localhost:$PORT")
+[ "$got" = 303 ] || fail "who may change: localhost in Origin and Host: status $got, 303 expected"
+order_is "12 13" "who may change: localhost"
+
+echo "== page, warning: an entry that stands before one it depends on, and only such an entry"
+cfg
+export GH_DATA="$qboard"
+rm -rf "$main/.git/nightmill"
+sync_run; want_code 0 "warning: the sync"
+new_server warning147
+warning_rows() {
+  fill <<'PY'
+item(51, "Approved", deps=(53, 52)); item(52, "Approved"); item(53, "Approved")
+item(54, "Approved", deps=(55,)); item(55, "Approved")
+item(56, "Approved", deps=(57,)); item(57, "Approved")
+item(58, "Approved", deps=(59,)); item(59, "Done")
+item(60, "Approved", deps=(61,)); item(61, "Approved")
+item(62, "In progress", deps=(63,)); item(63, "Approved"); slot(1, 62)
+item(65, "Approved", deps=(66,)); item(66, "Approved", deps=(67,)); item(67, "Approved")
+queue(51, 54, 57, 56, 58, 60, 62, 65, 52, 53, 55, 59, 63, 67)
+PY
+}
+warning_rows
+load warning
+qpage warning <<'PY'
+said = dict((n, text(row[3])) for n, row in numbered(QUEUE))
+warned = dict((n, [l for l in lines if l.startswith("Warning:")]) for n, lines in said.items())
+want = {51: ["Warning: it stands before #52, #53, which it depends on."],
+        54: ["Warning: it stands before #55, which it depends on."]}
+need(len(said) == 14, "the queue table with its column Change has %d rows, 14 expected:\n%s" % (len(said), ALL[:3000]))
+for n in said:
+    need(warned[n] == want.get(n, []), "#%d: %s, %s expected" % (n, warned[n], want.get(n, [])))
+need(said[54] == ["would be skipped: waits for #55 (Approved)", want[54][0]], "#54: %s" % said[54])
+need(said[51][0].startswith("would be skipped: waits for #") and said[51][1:] == want[51], "#51: %s" % said[51])
+need(is_error("Warning: it stands before #55"), "the warning is not marked as an error")
+for n, row in numbered(QUEUE):
+    need("Remove" in labelled(row[4]), "#%d, in work or skipped, has no button Remove" % n)
+need({"Up", "Down"} <= set(labelled(dict(numbered(QUEUE))[62][4])), "the entry in work has not all buttons")
+PY
+q "DELETE FROM issues" >/dev/null
+load "warning, dependencies not copied"
+qpage "warning, dependencies not copied" <<'PY'
+need(table_rows(QUEUE), "no queue table with its column Change")
+need("Warning:" not in ALL, "a warning before the dependencies are copied")
+PY
+fill <<'PY'
+item(54, "Approved", deps=(55,)); item(55, "Approved")
+queue(55, 54)
+PY
+load "warning, the order turned round"
+qpage "warning, the order turned round" <<'PY'
+need([n for n, _ in numbered(QUEUE)] == [55, 54] and "Warning:" not in ALL, "a warning although the order is right")
+PY
+press 54 Up "warning: putting an entry before its dependency is not refused"
+order_is "54 55" "warning: the move"
+load "warning, after the move"
+qpage "warning, after the move" <<'PY'
+has_line("Warning: it stands before #55, which it depends on.")
+PY
+press 54 Down "warning, back"
+load "warning, back"
+qpage "warning, back" <<'PY'
+need("Warning:" not in ALL, "the warning stays although the order is right again")
+PY
+serve_stop "$server147"
+export GH_DATA="$fx/board.json"
 
 echo "smoke-companion.sh: ok"

@@ -1,13 +1,17 @@
-"""companion/serve.py - the page's server on the local machine (iteration 145, #525, decisions 1, 3 and 4). It only reads:
-no GitHub call, no file written."""
+"""companion/serve.py - the page's server on the local machine (iteration 145, #525, decisions 1, 3 and 4). A load only
+reads: no GitHub call, no file written. A button of the page changes the driver's queue through queue_command.py, and nothing
+else can be changed (iteration 147, #527, decisions 5 to 7)."""
 import os
+import re
 import socketserver
 import sqlite3
 import sys
+import threading
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import page
+import queue_command
 import store
 import sync
 import tasks
@@ -16,9 +20,14 @@ ADDRESS = "127.0.0.1"
 HEADERS = (
     ("Cache-Control", "no-store"),
     ("X-Content-Type-Options", "nosniff"),
-    ("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; "
+    ("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; "
                                 "frame-ancestors 'none'"),
 )
+BODY_LIMIT = 1000  # bytes of a form
+RESULTS = 5  # how many results of changes are kept
+# the whole body of a form the page sends; nothing else reaches the queue. An issue cannot move beside itself.
+CHANGE = re.compile(rb"change=((?:add|remove)\+%(n)s|move\+(%(n)s)\+(?:before|after)\+(?!\2\Z)%(n)s)"
+                    % {b"n": rb"[1-9][0-9]{0,8}"})
 
 
 class NoDatabase(Exception):
@@ -55,7 +64,7 @@ def read_state(config, db):
     return tasks.State(config, items, issues, record, slots, queue, syncs)
 
 
-def answer():
+def answer(results):
     """The status and the document of one request, from one read of the configuration and the database."""
     try:
         config, db = open_state()
@@ -63,21 +72,25 @@ def answer():
             state = read_state(config, db)
     except CANNOT_READ as e:
         return 503, page.failure(str(e))
-    return 200, page.document(config, state)
+    return 200, page.document(config, state, results)
 
 
 class Handler(BaseHTTPRequestHandler):
     timeout = 30  # a browser opens connections it does not use
 
+    def own_host(self):
+        """The Host of the request when it is this server's own, else None: a web site could point its own name at this
+        machine and read the page."""
+        host = self.headers.get("Host", "").strip().lower()
+        return host if host in ["%s:%d" % (name, self.server.server_port) for name in (ADDRESS, "localhost")] else None
+
     def do_GET(self):
-        # a web site could point its own name at this machine and read the page
-        hosts = ["%s:%d" % (name, self.server.server_port) for name in (ADDRESS, "localhost")]
-        if self.headers.get("Host", "").strip().lower() not in hosts:
+        if self.own_host() is None:
             self.send_error(403)
         elif self.path.split("?", 1)[0] != "/":
             self.send_error(404)
         else:
-            status, text = answer()
+            status, text = answer(self.server.results())
             body = text.encode("utf-8", "replace")
             self.send_response(status)
             self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -86,7 +99,33 @@ class Handler(BaseHTTPRequestHandler):
             if self.command != "HEAD":
                 self.wfile.write(body)
 
-    do_HEAD = do_GET  # another method is 501, from the base class
+    do_HEAD = do_GET  # a method without a function here is 501, from the base class
+
+    def do_POST(self):
+        lengths = self.headers.get_all("Content-Length", [])
+        length = int(lengths[0]) if len(lengths) == 1 and re.fullmatch(r"[0-9]{1,4}", lengths[0].strip()) else None
+        fits = length is not None and length <= BODY_LIMIT
+        # read before any answer, so that the browser gets an error instead of a closed connection
+        body = self.rfile.read(length) if fits else b""
+        host, path = self.own_host(), self.path.split("?", 1)[0]
+        change = CHANGE.fullmatch(body)
+        # a web site open in the browser can send a form here, but only with its own address as the Origin
+        if host is None or self.headers.get_all("Origin", []) != ["http://" + host]:
+            self.send_error(403)
+        elif path != "/queue":
+            self.send_error(405 if path == "/" else 404)
+        elif not fits:
+            self.send_error(413 if lengths else 411)
+        elif (self.headers.get_content_type() != "application/x-www-form-urlencoded" or len(body) != length
+              or not change):  # a body that was cut short could name another issue
+            self.send_error(400)
+        else:
+            code, lines = queue_command.call("queue", change.group(1).decode("ascii").split("+"))
+            self.server.keep(lines[0], code != 0)
+            self.send_response(303)  # to the page, so that a reload does not send the change again
+            self.send_header("Location", "/")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
 
     def end_headers(self):
         for name, value in HEADERS:  # here, so that the errors of the base class have them too
@@ -98,6 +137,20 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class Server(ThreadingHTTPServer):
+    def __init__(self, *args):
+        self.kept, self.kept_lock = [], threading.Lock()  # each request has its own thread
+        super().__init__(*args)
+
+    def keep(self, line, failed):
+        """Keep the result of a change for the page, as long as the server runs."""
+        with self.kept_lock:
+            self.kept = [(sync.now_seconds(), line, failed)] + self.kept[:RESULTS - 1]
+
+    def results(self):
+        """The last results, newest first."""
+        with self.kept_lock:
+            return self.kept
+
     def server_bind(self):
         # not the one of HTTPServer, which asks the name service for this machine's name
         socketserver.TCPServer.server_bind(self)
