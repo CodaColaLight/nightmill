@@ -11,7 +11,8 @@
 # is a note, and the pick goes by priority (docs/specs/iteration-144-driver-queue.md, decisions 4 to 8 and 10).
 # When no queued issue can start, it runs /nightmill:spec <N> for the first story of the spec queue (companion spec-queue, read
 # right after the queue) that is Ready and waits for no other issue, before the work picked by priority; without an entry
-# there it starts no spec (docs/specs/iteration-146-driver-spec-queue.md, decisions 5 to 7).
+# there it starts no spec. The summary then names the specs written and the stories that wait for approval
+# (docs/specs/iteration-146-driver-spec-queue.md, decisions 5 to 8).
 # In its first round, before the pick, it reconciles what an earlier run left (the same spec, decisions 5 to 8): it frees the
 # slots of merged pull requests and labels each stuck item (at In progress, assigned to its login only, no pull request, no
 # slot at work on it, its epic not paused) blocked with one comment; it moves no status and frees no other slot. The summary
@@ -210,6 +211,7 @@ queue_last=""      # the queue at the last read that worked: what the summary na
 queue_failed=0     # the rounds in which the queue could not be read
 spec_queue=""      # the stories queued for their spec at the last read, one per line in order (iteration 146)
 spec_last=""       # the spec queue at the last read that worked, as queue_last
+spec_failed=0      # the rounds in which only the spec queue could not be read
 has_specs=""       # 1 from the first read that found an entry in the spec queue until the end of the run
 has_queue=""       # 1 from the first read that found an entry until the end of the run
 steps=0
@@ -333,7 +335,7 @@ title_of() { # title_of <title>: without a leading [Bug] or [Story], at most 80 
 money() { LC_ALL=C awk -v x="$1" 'BEGIN { printf "%.2f", x }'; }
 
 build_summary() { # build_summary <start|end> <reason>
-  local kind=$1 reason=$2 end_s head over prs_ok=0 prc rows="" p=0 m=0 o=0 b=0 s=0 k sum="0" nocost=0 text n step kk before title after pr state outcome why line rest avail block cut more c rf len used fields
+  local kind=$1 reason=$2 end_s head over prs_ok=0 prc rows="" p=0 m=0 o=0 b=0 s=0 w=0 k sum="0" nocost=0 text n step kk before title after pr state outcome why line rest avail block cut more c rf len used fields ready_from
   ledger_clock; end_s=$ledger_s
   head="**nightmill driver run** $(ledger_stamp "$start_s") to $(ledger_stamp "$end_s") UTC ($(ledger_duration $((end_s - start_s))))."
   if [ "$kind" = start ]; then head="$head Did not start: $reason."; else head="$head Ended: $reason."; fi
@@ -382,6 +384,7 @@ build_summary() { # build_summary <start|end> <reason>
         line=$(LC_ALL=C awk -F '\t' -v n="$n" '$1 == n { print $2 "\037" $3; exit }' "$run/prs.tsv")
         if [ -n "$line" ]; then pr=${line%%$'\037'*}; state=${line#*$'\037'}; fi
       fi
+      if [ "$step" = /spec ]; then pr=$(spec_pr_of "$n"); pr=${pr% *}; fi
       why="-"
       if [ -f "$run/step-$kk.result" ]; then
         if [ "$step" != "/fix all" ]; then
@@ -396,15 +399,15 @@ build_summary() { # build_summary <start|end> <reason>
       if [ -n "$over" ]; then
         outcome="${over%%$'\037'*}: ${over#*$'\037'}"
         if [ "${over%%$'\037'*}" = blocked ]; then b=$((b + 1)); else s=$((s + 1)); fi
-      elif [ "$step" = /spec ] && spec_finished "$(status_of "$run/newest.tsv" "$n")"; then outcome="spec written"
+      elif [ "$step" = /spec ] && spec_finished "$(status_of "$run/newest.tsv" "$n")"; then outcome="spec written"; w=$((w + 1))
       elif [ "$state" = MERGED ]; then outcome="merged"; m=$((m + 1))
       elif [ "$state" = OPEN ]; then outcome="pull request open"; o=$((o + 1))
       elif [ "$after" = "$before" ]; then outcome="not started: $why"; s=$((s + 1))
       else outcome="blocked: $why"; b=$((b + 1)); fi
-      if [ -n "$pr" ] && { [ "$state" = MERGED ] || [ "$state" = OPEN ]; }; then pr="#$pr"; else pr="-"; fi
+      if [ -n "$pr" ] && { [ "$step" = /spec ] || [ "$state" = MERGED ] || [ "$state" = OPEN ]; }; then pr="#$pr"; else pr="-"; fi
       rows="$rows| #$n $(title_of "$title") | $step | $before | $after | $outcome | $pr |"$'\n'
     done < "$run/tried.tsv"
-    text="$text$rows"$'\n'"Picked $p, merged $m, pull request open $o, blocked $b, not started $s."$'\n\n'
+    text="$text$rows"$'\n'"Picked $p, merged $m, pull request open $o, blocked $b, not started $s${has_specs:+, spec written $w}."$'\n\n'
     for ((k = 1; k <= steps; k++)); do
       if [ "${step_cost[$k]}" = "?" ]; then nocost=$((nocost + 1)); c="?"; else
         c="\$$(money "${step_cost[$k]}")"; sum=$(LC_ALL=C awk -v a="$sum" -v b="${step_cost[$k]}" 'BEGIN { print a + b }'); fi
@@ -415,9 +418,14 @@ build_summary() { # build_summary <start|end> <reason>
     if [ "$steps" -gt 0 ] && [ -n "$sess_line" ]; then text="$text$sess_line"$'\n'; fi
     if [ "$steps" -gt 0 ]; then text="$text$(crashed_line)"$'\n'; fi
     text="$text"$'\n'"$(history_item)"$'\n'
-    if [ -n "$has_specs" ]; then text="$text"$'\n'"Specs written: $(specs_written)."$'\n'; fi
+    # with a spec queue the Ready stories are those of the last board: a spec just written is not waiting for /spec
+    ready_from="$run/last.tsv"
+    if [ -n "$has_specs" ]; then
+      ready_from="$run/newest.tsv"
+      text="$text"$'\n'"Specs written: $(specs_written)."$'\n'"Waiting for approval: $(specs_waiting)."$'\n'
+    fi
     rest=$(LC_ALL=C awk -F '\t' -v r="$st_ready" -v bug=",$lb_bug," -v epic=",$lb_epic," \
-      '$2 == "Issue" && $3 == r && index($5, bug) == 0 && index($5, epic) == 0 { printf "%s#%s", (c++ ? ", " : ""), $1 }' "$run/last.tsv" 2>/dev/null)
+      '$2 == "Issue" && $3 == r && index($5, bug) == 0 && index($5, epic) == 0 { printf "%s#%s", (c++ ? ", " : ""), $1 }' "$ready_from" 2>/dev/null)
     if [ -n "$rest" ]; then text="$text"$'\n'"Not run by the driver: Ready stories wait for /spec: $rest."$'\n'
     else text="$text"$'\n'"Not run by the driver: none."$'\n'; fi
     rest=$(cat "$run/held-fix.txt" "$run/held-next.txt" 2>/dev/null | LC_ALL=C awk '{ printf "%s%s", (NR > 1 ? "; " : ""), $0 }')
@@ -427,6 +435,7 @@ build_summary() { # build_summary <start|end> <reason>
     if [ "$queue_failed" -gt 0 ]; then text="${text}The queue could not be read in $queue_failed rounds; those picks went by priority."$'\n'; fi
     rest=$(skipped_items "$spec_last" "$run/skipped-specs.tsv")
     if [ -n "$rest" ]; then text="${text}Skipped in the spec queue: $rest."$'\n'; fi
+    if [ "$spec_failed" -gt 0 ]; then text="${text}The spec queue could not be read in $spec_failed rounds; no spec was started in them."$'\n'; fi
     text="$text$(retro_line)"$'\n'
     if [ "$board_full" = 1 ]; then text="${text}The board listing returned 200 items, its limit; items past it may be missing."$'\n'; fi
   fi
@@ -484,6 +493,14 @@ specs_written() {
     if [ -n "$pr" ]; then pr="PR #${pr% *}, ${pr#* }"; else pr="pull request not found"; fi
     list="$list${list:+, }#$n ($pr)"
   done
+  printf '%s' "${list:-none}"
+}
+# specs_waiting: "#<n>, ..." of every story at Spec review on the last board that was read, in ascending order, or none
+specs_waiting() {
+  local list
+  list=$(LC_ALL=C awk -F '\t' -v r="$st_specreview" -v bug=",$lb_bug," -v epic=",$lb_epic," \
+    '$2 == "Issue" && $3 == r && index($5, bug) == 0 && index($5, epic) == 0 { print $1 }' "$run/newest.tsv" |
+    sort -n | LC_ALL=C awk '{ printf "%s#%s", (NR > 1 ? ", " : ""), $1 }')
   printf '%s' "${list:-none}"
 }
 
@@ -806,6 +823,11 @@ token_lines() {
 
 # status_of <board tsv> <number>: the item's status on that board read ("" when it is not there)
 status_of() { LC_ALL=C awk -F '\t' -v n="$2" '$1 == n { print $3; exit }' "$1" 2>/dev/null; }
+# story_status_of <board tsv> <number>: the same for a story only: "" for a bug or an epic too
+story_status_of() {
+  LC_ALL=C awk -F '\t' -v n="$2" -v bug=",$lb_bug," -v epic=",$lb_epic," \
+    '$1 == n { if ($2 == "Issue" && index($5, bug) == 0 && index($5, epic) == 0) print $3; exit }' "$1" 2>/dev/null
+}
 
 # spec_finished <status>: 0 when a story at this status has its spec: Spec review or a later status (iteration 146 decision 7)
 spec_finished() {
@@ -1186,8 +1208,11 @@ read_queue() {
     [ ! -s "$f" ] || has_specs=1
     drop_finished_specs "$f"
     spec_last=$spec_queue
-  elif first_time "$run/spec-queue-seen.txt" "$queue_why"; then
-    echo "drive: the spec queue was not read: $queue_why; no spec is started in this round" >&2
+  else
+    spec_failed=$((spec_failed + 1))
+    if first_time "$run/spec-queue-seen.txt" "$queue_why"; then
+      echo "drive: the spec queue was not read: $queue_why; no spec is started in this round" >&2
+    fi
   fi
 }
 # unqueue <n>: take the issue out of the queue after its step (decision 10); a failure is a note only
@@ -1203,11 +1228,11 @@ unqueue_spec() {
 }
 # drop_finished_specs <file of list_queue>: the entries whose spec is written on this round's board leave the spec queue
 # (iteration 146 decision 7): after a step whose board could not be read, a driver that was killed, a spec written by hand.
-# The others, and one that could not be taken out, in $spec_queue, one per line in order
+# The others, a bug or an epic at any status too, and one that could not be taken out, in $spec_queue, one per line in order
 drop_finished_specs() {
   local n
   while IFS= read -r n; do
-    if spec_finished "$(status_of "$run/board-$round.tsv" "$n")" && unqueue_spec "$n"; then continue; fi
+    if spec_finished "$(story_status_of "$run/board-$round.tsv" "$n")" && unqueue_spec "$n"; then continue; fi
     printf '%s\n' "$n"
   done < "$1" > "$1.left"
   spec_queue=$(cat "$1.left")

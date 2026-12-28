@@ -619,4 +619,288 @@ grep -q '^drive: #25 was not taken out of the queue: ..*' "$c/err.txt" || fail "
 unset CLAUDE_HOOK
 audit "queue lost"
 
+# ---------- iteration 146 (#526): the spec queue (docs/specs/iteration-146-driver-spec-queue.md, decisions 4 to 9) ----------
+
+# spec_db <issue>...: the spec queue of the case's database (queue_db first), with these issues queued in this order
+SDB='import sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+c.execute("CREATE TABLE spec_queue (issue INTEGER PRIMARY KEY, position INTEGER NOT NULL)")
+for p, n in enumerate(sys.argv[2:], 1):
+    c.execute("INSERT INTO spec_queue VALUES (?, ?)", (int(n), p))
+c.commit()'
+# sql <statement>: run it on the case's database, the rows on one line
+sql() {
+  # shellcheck disable=SC2086
+  $PY -c 'import sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+print(" ".join(str(r[0]) for r in c.execute(sys.argv[2])))
+c.commit()' "$main/.git/nightmill/state.db" "$1" | tr -d '\r'
+}
+spec_db() {
+  # shellcheck disable=SC2086
+  $PY -c "$SDB" "$main/.git/nightmill/state.db" "$@" || fail "setup: the spec queue"
+}
+specs_queued() { sql "SELECT issue FROM spec_queue ORDER BY position"; }
+specs_left() { [ "$(specs_queued)" = "$1" ] || fail "$2: the spec queue holds '$(specs_queued)', '$1' expected"; }
+# spec_case [config]: a new case with an empty board, an empty queue and these issues in the spec queue
+spec_case() { new_case "${1-$CFG}"; : > "$BOARD"; unset CLAUDE_HOOK; }
+specs() { queue_db; spec_db "$@"; }
+ready() { row "$1" Ready story "[Story] $2" "${3-}"; }
+written() { printf 'status:%s:Spec_review' "$1"; }
+# spent <issue> <dollars>: one run line of an earlier driver run in the ledger
+spent() {
+  mkdir -p "$(dirname "$LEDGER")"
+  printf 'run\t2027-01-14T08:00:00Z\t2027-01-14T07:00:00Z\t1\t/nightmill:spec %s\t%s\tok\t2027-01-14T07:30:00Z\t1000\t%s\t3\n' "$1" "$1" "$2" >> "$LEDGER"
+}
+spec_pr() { pr_row "$1" "$2" 0 "" "spec/iteration-$1" "docs: iteration $1 spec (#$3)"; }
+
+echo "== spec queue order: after the queue, in queue order against the priorities, before the bugs picked by priority"
+spec_case
+row 11 Ready bug "[Bug] Crash on start"; row 21 Approved story "[Story] Add export" High
+ready 31 "Low one" Low; ready 32 "High one" High; ready 33 "Not queued" Critical
+queue_db 21; spec_db 31 32
+script "$(done_step 21)" "$(written 31)" "$(written 32)" "status:11:Review pr:101:OPEN:11"; drive
+want_code 0 "spec queue order"
+ran "spec queue order" "next 21" "spec 31" "spec 32" "fix all"
+specs_left "" "spec queue order"
+line "$COMMENT" "Not run by the driver: Ready stories wait for /spec: #33." "spec queue order"
+audit "spec queue order"
+
+echo "== spec queue, waits: the waiting entry is passed over and runs once its dependency is Done"
+held_case; ready 31 "Waits"; waits 31; ready 32 "Free"
+specs 31 32
+script "$(written 32) status:90:Done" "$(written 31)"; drive
+want_code 0 "spec queue, waits"
+ran "spec queue, waits" "spec 32" "spec 31"
+specs_left "" "spec queue, waits"
+hasnt "$COMMENT" "Skipped in the spec queue:" "spec queue, waits"
+audit "spec queue, waits"
+
+echo "== spec queue and a tie: the spec runs, then the tie ends the run"
+spec_case
+row 23 Approved story "[Story] Print" High; row 21 Approved story "[Story] Export" High; ready 31 "Spec me"
+specs 31
+script "$(written 31)"; drive
+want_code 0 "spec queue and a tie"
+ran "spec queue and a tie" "spec 31"
+has "$COMMENT" "a tie of priorities among the Approved stories #21, #23 (High); the maintainer sets one higher" "spec queue and a tie"
+audit "spec queue and a tie"
+
+echo "== spec queue, once per run: a story approved by its spec step is not implemented in that run"
+spec_case; ready 31 "Spec me" High; specs 31
+script "status:31:Approved"; drive
+want_code 0 "once per run"
+ran "once per run" "spec 31"
+line "$COMMENT" "| #31 Spec me | /spec | Ready | Approved | spec written | - |" "once per run"
+specs_left "" "once per run"
+audit "once per run"
+
+echo "== spec step, flags: the turns and the budget of one issue, and its run line"
+spec_case; ready 31 "Spec me"; specs 31
+script "$(written 31) cost:0.50"; drive
+want_code 0 "spec step, flags"
+ran "spec step, flags" "spec 31"
+[ "$(awk -F'\t' '$1 == "run" { printf "%s=%s;", $5, $6 }' "$LEDGER")" = "/nightmill:spec 31=31;" ] ||
+  fail "spec step, flags: the run lines are: $(awk -F'\t' '$1 == "run" { printf "%s=%s;", $5, $6 }' "$LEDGER")"
+has "$GH_LOG" "issue(number: 31)" "spec step, flags: the gate of #31"
+audit "spec step, flags"
+
+echo "== spec step, flags: what the story has spent is taken off its budget, and the turns are the configured ones"
+spec_case "$CFG, \"limits\": { \"turnsPerRole\": { \"session\": 150 } }"; ready 31 "Spec me"; specs 31; spent 31 4.00
+script "$(written 31)"; drive
+want_code 0 "spec step, spent"
+[ "$(cat "$CLAUDE_LOG" 2>/dev/null)" = "-p /nightmill:spec 31 --permission-mode manual --output-format json --max-turns 150 --max-budget-usd 21.00" ] ||
+  fail "spec step, spent: the call is '$(cat "$CLAUDE_LOG" 2>/dev/null)'"
+audit "spec step, spent"
+
+echo "== spec step, gate: a paused epic starts no step and keeps the entry"
+spec_case; ready 31 "Paused"; specs 31; export EPIC_FOR=31
+drive
+want_code 0 "spec step, paused epic"; [ "$(calls)" = 0 ] || fail "spec step, paused epic: claude was called"
+line "$c/out.txt" "drive: #31 not started: paused: epic #5 has the label paused" "spec step, paused epic"
+grep -q '^| #31 Paused | /spec | Ready | [^|]* | not started: paused: epic #5 has the label paused | - |$' "$COMMENT" ||
+  fail "spec step, paused epic: no row of #31: $(grep '^| #31' "$COMMENT")"
+line "$COMMENT" "Skipped in the spec queue: #31 not started: paused: epic #5 has the label paused." "spec step, paused epic"
+specs_left "31" "spec step, paused epic"
+unset EPIC_FOR
+audit "spec step, paused epic"
+
+echo "== spec step, gate: a spent budget starts no step, labels the story and keeps the entry"
+spec_case; ready 31 "Expensive"; specs 31; spent 31 30.00
+drive
+want_code 0 "spec step, spent budget"; [ "$(calls)" = 0 ] || fail "spec step, spent budget: claude was called"
+[ "$(count "^issue edit 31 --add-label blocked\$")" = 1 ] || fail "spec step, spent budget: #31 was not labelled blocked once"
+specs_left "31" "spec step, spent budget"
+audit "spec step, spent budget"
+
+# one_spec <what> <action of the first step> <reason> [config]: two queued stories, the run ends before the second spec
+one_spec() {
+  spec_case "${4-$CFG}"; ready 31 "One"; ready 32 "Two"; specs 31 32
+  script "$(written 31) $2"; drive
+  want_code 0 "$1"
+  ran "$1" "spec 31"
+  line "$c/out.txt" "drive: ended: $3" "$1"
+  specs_left "32" "$1"
+  audit "$1"
+}
+echo "== spec step, the kill switch, the time limit, the pause and the issue limit end the run before the next spec"
+one_spec "spec step, kill switch" stop "the kill switch is set (.git/nightmill-stop)"
+one_spec "spec step, time limit" clock:+3600 "the time limit of 60 minutes (unattended.maxMinutes) is reached"
+spec_case; ready 31 "One"; ready 32 "Two"; specs 31 32
+script "$(written 31) pause"; drive
+ran "spec step, pause" "spec 31"
+specs_left "32" "spec step, pause"
+has "$COMMENT" "paused" "spec step, pause"
+audit "spec step, pause"
+one_spec "spec step, issue limit" "cost:0.10" "the issue limit of 1 per run (limits.issuesPerRun) is reached" "$CFG, \"limits\": { \"issuesPerRun\": 1 }"
+
+echo "== spec step, no free slot: nothing is started"
+stuck_case "$CFG" 1; ready 31 "One"; specs 31; take 1 ""; fresh_report 1
+drive
+want_code 1 "spec step, no free slot"; [ "$(calls)" = 0 ] || fail "spec step, no free slot: claude was called"
+has "$c/err.txt" "drive: cannot start: no free slot" "spec step, no free slot"
+specs_left "31" "spec step, no free slot"
+audit "spec step, no free slot"
+
+echo "== spec step, limit: a turn limit is a breach of that story, and the next entry still runs"
+spec_case; ready 31 "Too long"; ready 32 "Fine"; ready 33 "Long but done"; specs 31 32 33
+script "status:31:Spec subtype:error_max_turns" "$(written 32)" "$(written 33) subtype:error_max_turns"; drive
+want_code 0 "spec step, limit"
+ran "spec step, limit" "spec 31" "spec 32" "spec 33"
+[ "$(count "^issue edit 31 --add-label blocked\$")" = 1 ] || fail "spec step, limit: #31 was not labelled blocked once"
+has "$COMMENT.31" "Stopped by a limit: the headless run reached its turn limit of 200" "spec step, limit"
+has "$COMMENT.31" "the board status (Spec)" "spec step, limit"
+specs_left "31" "spec step, limit"
+line "$COMMENT" "| #33 Long but done | /spec | Ready | Spec review | blocked: the headless run reached its turn limit of 200 (limits.turnsPerRole.session × 1) | - |" "spec step, limit"
+line "$COMMENT" "Specs written: #32 (pull request not found), #33 (pull request not found)." "spec step, limit: a breached story with its spec is written"
+audit "spec step, limit"
+
+echo "== spec queue, left: an entry goes at Spec review or Approved, one at Spec or Ready stays"
+spec_case; ready 31 "Review"; ready 32 "By rule"; ready 33 "Stopped"; ready 34 "Nothing"; specs 31 32 33 34
+script "$(written 31)" "status:32:Approved" "status:33:Spec" "cost:0.10"; drive
+want_code 0 "spec queue, left"
+ran "spec queue, left" "spec 31" "spec 32" "spec 33" "spec 34"
+specs_left "33 34" "spec queue, left"
+audit "spec queue, left"
+
+echo "== spec queue, left: the entry goes right after its step, also when the run then ends"
+spec_case; ready 31 "Review"; specs 31
+script "$(written 31) stop"; drive
+want_code 0 "spec queue, left after the step"
+ran "spec queue, left after the step" "spec 31"
+specs_left "" "spec queue, left after the step"
+audit "spec queue, left after the step"
+
+echo "== spec queue, left: after a board read that failed the entry goes in the next round"
+spec_case; ready 31 "Review"; specs 31
+script "$(written 31) boardfail"; drive
+want_code 0 "spec queue, board not read"
+ran "spec queue, board not read" "spec 31"
+specs_left "" "spec queue, board not read"
+audit "spec queue, board not read"
+
+echo "== spec queue, left: an entry already past its spec goes without a step"
+spec_case
+row 31 "Spec review" story "[Story] A"; row 32 Done story "[Story] B"; row 33 Review story "[Story] C"
+row 34 Approved story "[Story] D" High; row 35 Spec story "[Story] E"; row 36 "In progress" blocked "[Story] F"
+specs 31 32 33 34 35 36
+script "$(done_step 34)"; drive
+want_code 0 "spec queue, finished at the start"
+ran "spec queue, finished at the start" "next 34"
+specs_left "35" "spec queue, finished at the start"
+audit "spec queue, finished at the start"
+
+echo "== spec queue, left: a removal that fails is one line per issue and changes nothing else"
+spec_case; row 31 "Spec review" story "[Story] A"; ready 32 "B"; ready 33 "C"; specs 31 32 33
+sql "CREATE TRIGGER nm_keep BEFORE DELETE ON spec_queue BEGIN SELECT RAISE(ABORT, 'held by the test'); END" >/dev/null
+script "$(written 32)" "$(written 33)"; drive
+want_code 0 "spec queue, removal fails"
+ran "spec queue, removal fails" "spec 32" "spec 33"
+specs_left "31 32 33" "spec queue, removal fails"
+for n in 31 32 33; do
+  [ "$(grep -c "^drive: #$n was not taken out of the spec queue: ..*" "$c/err.txt")" = 1 ] ||
+    fail "spec queue, removal fails: not one line for #$n: $(head -c 800 "$c/err.txt")"
+done
+audit "spec queue, removal fails"
+
+# before_not_run <line prefix> <what>: the line stands before 'Not run by the driver'
+before_not_run() {
+  local a b
+  a=$(grep -n -m1 "^$1" "$COMMENT" | cut -d: -f1); b=$(grep -n -m1 '^Not run by the driver: ' "$COMMENT" | cut -d: -f1)
+  { [ -n "$a" ] && [ "$a" -lt "$b" ]; } || fail "$2: '$1' is not before 'Not run by the driver'"
+}
+
+echo "== specs in the summary: the rows, the count line, the specs written and the stories that wait for approval"
+spec_case
+ready 31 "Merged"; ready 32 "Open"; ready 33 "No request"; ready 34 "Stopped"; ready 35 "Closed"
+ready 36 "Not queued"; row 29 "Spec review" story "[Story] Earlier"
+spec_pr 131 MERGED 31; spec_pr 130 CLOSED 32; spec_pr 132 OPEN 32; spec_pr 135 CLOSED 35
+pr_row 140 MERGED 0 "" feat/other "Part of it (#33)"
+specs 32 31 33 34 35
+script "$(written 32)" "$(written 31)" "$(written 33)" "status:34:Spec stopped:the_check_is_red" "$(written 35)"; drive
+want_code 0 "specs in the summary"
+ran "specs in the summary" "spec 32" "spec 31" "spec 33" "spec 34" "spec 35"
+line "$COMMENT" "| #31 Merged | /spec | Ready | Spec review | spec written | #131 |" "specs in the summary"
+line "$COMMENT" "| #32 Open | /spec | Ready | Spec review | spec written | #132 |" "specs in the summary"
+line "$COMMENT" "| #33 No request | /spec | Ready | Spec review | spec written | - |" "specs in the summary"
+line "$COMMENT" "| #34 Stopped | /spec | Ready | Spec | blocked: Stopped: the check is red | - |" "specs in the summary"
+line "$COMMENT" "Picked 5, merged 0, pull request open 0, blocked 1, not started 0, spec written 4." "specs in the summary"
+line "$COMMENT" "Specs written: #32 (PR #132, open), #31 (PR #131, merged), #33 (pull request not found), #35 (PR #135, closed)." "specs in the summary"
+line "$COMMENT" "Waiting for approval: #29, #31, #32, #33, #35." "specs in the summary"
+line "$COMMENT" "Not run by the driver: Ready stories wait for /spec: #36." "specs in the summary"
+before_not_run "Specs written: " "specs in the summary"
+before_not_run "Waiting for approval: " "specs in the summary"
+case "$(grep '^pr list .*title' "$GH_LOG")" in
+  *headRefName*) ;;
+  *) fail "specs in the summary: gh pr list does not ask for title and headRefName" ;;
+esac
+audit "specs in the summary"
+
+echo "== specs in the summary: a run whose specs all failed"
+spec_case; ready 34 "Stopped"; specs 34
+script "status:34:Spec stopped:the_check_is_red"; drive
+want_code 0 "no spec written"
+ran "no spec written" "spec 34"
+line "$COMMENT" "Picked 1, merged 0, pull request open 0, blocked 1, not started 0, spec written 0." "no spec written"
+line "$COMMENT" "Specs written: none." "no spec written"
+line "$COMMENT" "Waiting for approval: none." "no spec written"
+audit "no spec written"
+
+echo "== spec queue skipped: passed over entries stay queued and the summary says why"
+held_case; waits 32
+ready 31 "Tried"; ready 32 "Waits"; ready 34 "Paused"; ready 35 "Expensive"
+row 40 Approved epic "[Epic] Big plan"; row 41 Backlog bug "[Bug] Not yet"; row 42 Backlog story "[Story] Later"; ready 43 "Free"
+specs 31 32 33 34 35 40 41 42 43
+export EPIC_FOR=34; spent 35 30.00
+script "cost:0.10" "$(written 43)"; drive
+want_code 0 "spec queue skipped"
+ran "spec queue skipped" "spec 31" "spec 43"
+line "$COMMENT" 'Skipped in the spec queue: #31 was tried in this run; #32 waits for #90 (Review); #33 is not on the board; #34 not started: paused: epic #5 has the label paused; #35 blocked: limit: #35 has spent $30.00 in headless runs; the limit is $25.00 (limits.costPerIssueUsd); #40 is an epic; #41 is a bug; #42 is at Backlog, not Ready.' "spec queue skipped"
+specs_left "31 32 33 34 35 40 41 42" "spec queue skipped"
+unset EPIC_FOR
+audit "spec queue skipped"
+
+echo "== spec queue empty: it is read, no spec is started and the summary is as before"
+spec_case; ready 31 "Not queued"; queue_db
+drive
+want_code 0 "spec queue empty"; [ "$(calls)" = 0 ] || fail "spec queue empty: claude was called"
+[ "$(sql "SELECT name FROM sqlite_master WHERE name = 'spec_queue'")" = spec_queue ] || fail "spec queue empty: the spec queue was not read"
+[ "$(count "blockedBy")" = 0 ] || fail "spec queue empty: the Ready stories were picked: their dependencies were read"
+for t in "Specs written" "Waiting for approval" "spec queue" "spec written"; do hasnt "$COMMENT" "$t" "spec queue empty"; done
+hasnt "$c/err.txt" "spec queue" "spec queue empty"
+audit "spec queue empty"
+
+echo "== spec queue not read: the queue still works, no spec starts, one line"
+spec_case; row 21 Approved story "[Story] Add export" High; ready 31 "Spec me"; queue_db 21
+sql "CREATE TABLE spec_queue (other TEXT)" >/dev/null
+script "$(done_step 21)"; drive
+want_code 0 "spec queue not read"
+ran "spec queue not read" "next 21"
+queued_is "" "spec queue not read"
+[ "$(grep -c '^drive: the spec queue was not read: ..*; no spec is started in this round$' "$c/err.txt")" = 1 ] ||
+  fail "spec queue not read: not one line: $(head -c 800 "$c/err.txt")"
+line "$COMMENT" "The spec queue could not be read in 2 rounds; no spec was started in them." "spec queue not read"
+hasnt "$COMMENT" "Specs written" "spec queue not read"
+audit "spec queue not read"
+
 echo "smoke-drive-stuck.sh: ok"

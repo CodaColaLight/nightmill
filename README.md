@@ -1551,13 +1551,15 @@ run, driver or not ([#165](https://github.com/CodaColaLight/nightmill/issues/165
 At the end of every run the driver prints one summary and, when `unattended.summaryIssue` is set, posts it as a
 comment on that issue (no default: without it the summary is printed only). Use one open issue kept for the purpose.
 The summary holds the start, the end and why the run ended; a table of every item a step ran for with its status
-before and after, its outcome (merged, pull request open, blocked with the reason, not started) and its pull request;
+before and after, its outcome (merged, pull request open, spec written, blocked with the reason, not started) and its pull request;
 one count line; one line per step with its exit code, duration, cost and turns, and the total cost; how many of the
 steps crashed and which (`Crashed runs:`, a step whose `claude` exited non-zero or gave no result; one that a turn or
 budget limit or a signal ended did not crash); the Ready stories the driver did not run; the bugs and stories that wait for other issues, when there are any
 (`Waiting for other issues:`); the queued issues the driver passed over that did not run later, each with the reason, when there are any
 (`Skipped in the queue:`), and in how many rounds the queue could not be read; when the spec queue had an entry, the specs the run
-wrote with their pull requests (`Specs written:`) and the stories passed over there (`Skipped in the spec queue:`); a driver run before this one that died without a summary (`Crashed driver runs:`, from the lock it
+wrote with their pull requests (`Specs written:`), every story now at Spec review, also from earlier runs (`Waiting for approval:`),
+the stories passed over there (`Skipped in the spec queue:`) and, in the count line, how many specs were written; in how many
+rounds only the spec queue could not be read; a driver run before this one that died without a summary (`Crashed driver runs:`, from the lock it
 left); what the start reconciled (`Leftovers at the start:`, the slots freed, the items labelled `blocked` and what could
 not be checked), these two also in the summary of a run that could not start; whether any process was left behind; and each step's final message, folded. The comment names
 no local path. The cost is `total_cost_usd` as Claude Code reports it in each step's JSON result; with a subscription
