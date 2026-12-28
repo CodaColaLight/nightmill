@@ -3,7 +3,7 @@
 # the texts are in docs/specs/iteration-114-one-command-pick.md (decisions 1 to 8 and 12).
 #
 #   pick.sh --skill <spec|next|fix> [--issue <n>] [--no-gate]
-#   pick.sh --skill <spec|next|fix> [--all] [--from <file>] [--except <n>[,<n>...]] [--porcelain] [--no-gate]
+#   pick.sh --skill <spec|next|fix> [--all (not spec)] [--from <file>] [--except <n>[,<n>...]] [--porcelain] [--no-gate]
 #   pick.sh --claim --issue <n> --expected <status>
 #   pick.sh -h | --help        # print the usage line on standard output and exit 0, in any position
 #
@@ -24,15 +24,16 @@
 # #<a> (<status>).', with --porcelain as a record "held" (the fifth field is that text); with none left, exit 5. A named
 # issue at the status the skill starts from is refused with the same line on standard output, exit 5, before the picking
 # line and the gate; at a later status it is not looked at. Dependencies that cannot be read are exit 2.
-# --all (fix) prints every Ready bug, by rank, then by number. --porcelain prints records of five tab-separated fields
-# (pick, tie, bug or held; the number, the status, the priority, the title) or "none<TAB><k>".
+# --all (fix, next) prints every Ready bug or Approved story, by rank, then by number, and never a tie (next: iteration
+# 144, #524). --porcelain prints records of five tab-separated fields (pick, tie, bug, story or held; the number, the
+# status, the priority, the title) or "none<TAB><k>".
 # The claim: gh api user, the assignees, the assignment when the login is not listed, the assignees and the status read
 # back, and the assignment taken back when another login is now assigned (exit 0, 5 refused, 7 failed or claimed
 # meanwhile). Every value from the board or gh is printed without control characters (C0, DEL, C1; the escapes \n, \t
 # and \r of a flat record removed).
 # Every line goes to standard output, but the usage error, the warning at 200 items and the issues that wait (standard
 # error).
-# Exit codes: 0 an issue (or the bugs of --all), 1 and 4 the gate's pause, 2 the gate could not check, the
+# Exit codes: 0 an issue (or the issues of --all), 1 and 4 the gate's pause, 2 the gate could not check, the
 # configuration, the board, the state or the dependencies could not be read, a usage error, 3 the gate's limit, 5
 # nothing to pick or a refusal, 6 a tie, 7 the claim failed, 8 a named issue of next that is closed or at Done.
 # Portability: bash 3.2 and Git Bash; no associative arrays, no mapfile, no ${x,,}; awk without GNU extensions.
@@ -92,7 +93,7 @@ if [ -n "$has_claim" ]; then
 else
   [ -n "$skill" ] || usage
   [ -z "$has_expected" ] || usage
-  if [ -n "$has_all" ]; then [ "$skill" = fix ] || usage; fi
+  if [ -n "$has_all" ]; then [ "$skill" != spec ] || usage; fi
   if [ -n "$issue" ]; then [ -z "$has_all$has_from$has_except$has_porc" ] || usage; fi
 fi
 
@@ -523,7 +524,7 @@ choose() {
       order(nc, cand, 1)
       for (i = 1; i <= nc; i++) {
         x = cand[i]
-        if (porc) print "bug\t" kn[x] "\t" shown(ks[x]) "\t" prio_of(kp[x]) "\t" kt[x]
+        if (porc) print ENVIRON["ONE"] "\t" kn[x] "\t" shown(ks[x]) "\t" prio_of(kp[x]) "\t" kt[x]
         else print "#" kn[x] " \"" kt[x] "\": " shown(ks[x]) ", " prio_of(kp[x])
       }
       exit 0
