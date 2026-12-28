@@ -40,7 +40,8 @@ CANNOT_READ = (sync.Stop, store.CannotOpen, NoDatabase, OSError, sqlite3.Error)
 def read_state(config, db):
     """What the page shows, read in one transaction."""
     db.execute("BEGIN")
-    items = db.execute("SELECT number, title, status, labels FROM items WHERE type = 'Issue' ORDER BY number").fetchall()
+    items = db.execute("SELECT number, title, status, labels, pr_state FROM items WHERE type = 'Issue' "
+                       "ORDER BY number").fetchall()
     record = [row[0] for row in db.execute("SELECT text FROM record ORDER BY line")]
     slots = db.execute("SELECT slot, state, branch, issue, skill, role, step, reported FROM slots ORDER BY slot").fetchall()
     local_ok = db.execute("SELECT ok_at FROM sync WHERE source = 'local'").fetchone() or (None,)

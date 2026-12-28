@@ -155,6 +155,9 @@ here.</p>
 <p>The fix and check rounds are those of the stage the task is at, and the minutes are the working time in its current or last
 take of a slot. Only headless runs of the driver report a cost. An agent is stalled when its last report is older than
 worktrees.stalledAfterMinutes, and unknown without a report.</p>
+<p>A limit is used up when the number used has reached it. That alone does not stop a task: with its rounds used up it can
+still finish when its last review or check is clean, and with its time used up when the limits are not checked again. The
+label blocked tells that it was stopped.</p>
 <p>An arrow goes from an issue to the one that depends on it. It is solid while the first is open and dashed when it is done;
 an arrow of a circle is red, and the circle is named under the graph.</p>"""
 

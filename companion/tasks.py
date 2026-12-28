@@ -183,15 +183,15 @@ class Issue:
 
 
 class State:
-    """What one request of the page reads: items (number, title, status, labels) of the board's issues, issues, the rows
-    of that table, record, the lines of the record, slots, the rows of Slot, queue, the numbers in order, and local_ok, the
-    time of the last good sync of the local files, for which minutes and agents are computed (decision 6). copied is
-    False when no sync has copied the dependencies yet (decision 3)."""
+    """What one request of the page reads: items (number, title, status, labels, the state of the linked pull request) of
+    the board's issues, issues, the rows of that table, record, the lines of the record, slots, the rows of Slot, queue,
+    the numbers in order, and local_ok, the time of the last good sync of the local files, for which minutes and agents are
+    computed (decision 6). copied is False when no sync has copied the dependencies yet (decision 3)."""
 
     def __init__(self, config, items, issues, record, slots, queue, local_ok):
         self.statuses = {key: sync.text_of(config, "board.statuses." + key, name) for key, name in STATUSES}
         epic = sync.text_of(config, "labels.epic", "epic")
-        self.labels = {number: json.loads(labels) for number, _, _, labels in items}
+        self.labels = {number: json.loads(labels) for number, _, _, labels, _ in items}
         self.epics = {number for number, labels in self.labels.items() if epic in labels}
         self.bug = sync.text_of(config, "labels.bug", "bug")
         self.items = items
@@ -285,7 +285,7 @@ class State:
         """The queue in order: number, title, status and what would happen to the entry; no title and no status when the
         issue is not on the board (decision 7)."""
         # an item without a row in issues is an issue of another repository
-        items = {number: (title, status) for number, title, status, _ in self.items
+        items = {number: (title, status) for number, title, status, _, _ in self.items
                  if not self.copied or number in self.issues}
         found = []
         for number in self.queue:
@@ -301,7 +301,8 @@ class State:
         return found
 
     def rounds(self, number, skills):
-        """The fix rounds and the check rounds of the stage with these skills (decision 9); no fix rounds is None."""
+        """The fix rounds and the check rounds of the stage with these skills (decision 9), and whether its last step is the
+        hand-over; no fix rounds is None."""
         fix, lines = None, []
         for take in self.takes:
             steps = take.steps_of(number, skills)
@@ -314,9 +315,10 @@ class State:
                 elif step.name in ("spec-review", "code-review"):
                     used = 0 if step.round == "0" else used or 0
             fix = fix if used is None else used  # the last take with such a line counts
-        branch = max(lines).branch if lines else None
-        checks = [re.fullmatch(r"check-fix-([1-9][0-9]*)", step.name) for step in lines if step.branch == branch]
-        return fix, max((int(check.group(1)) for check in checks if check), default=0)
+        last = max(lines) if lines else None
+        checks = [re.fullmatch(r"check-fix-([1-9][0-9]*)", step.name) for step in lines if step.branch == last.branch]
+        return (fix, max((int(check.group(1)) for check in checks if check), default=0),
+                last is not None and last.name == "handed-over")
 
     def minutes(self, number, skills):
         """The working minutes in the open take of the issue, else in its last closed one with a line of the stage; None
@@ -327,8 +329,20 @@ class State:
                 [take for take in self.takes if take.end is not None and take.steps_of(number, skills)]
         return takes[-1].minutes(self.clock, self.driver.get(number, [])) if takes else None
 
+    def round_marks(self, fix, check, handed_over):
+        """The marks of the rounds, for a stage whose pull request is not merged (decision 10)."""
+        limit, found = self.rounds_limit, []
+        if limit is None:
+            return found
+        if fix is not None and fix >= limit:
+            found.append("used up: fix rounds, %d of %d (review.maxFixRounds)" % (fix, limit))
+        # with no round allowed, 0 of 0 holds from the start: only the hand-over tells that one was needed
+        if check is not None and check >= limit and (limit > 0 or handed_over):
+            found.append("used up: check rounds, %d of %d (review.maxFixRounds)" % (check, limit))
+        return found
+
     def marks(self, number, status, minutes):
-        """The marks of a task, each one line (decision 10)."""
+        """The marks of a task other than those of its rounds, each one line (decision 10)."""
         found = []
         spent = self.over_budget(number)
         if spent is not None:
@@ -352,14 +366,17 @@ class State:
         order = list(self.statuses.values())
         skills_at = {self.statuses[key]: skills for key, skills in STAGES.items()}
         found = []
-        for number, title, status, _ in self.items:
+        for number, title, status, _, pull in self.items:
             if not self.is_task(number, status):
                 continue
             skills = skills_at.get(status, ())
-            fix, check = self.rounds(number, skills) if skills else (None, None)
+            fix, check, handed_over = self.rounds(number, skills) if skills else (None, None, False)
             minutes = self.minutes(number, skills)
+            # the linked pull request is that of the stage: linked_pull() of sync.py takes the spec's at the spec statuses
+            marks = [] if pull == "merged" else self.round_marks(fix, check, handed_over)
+            marks += self.marks(number, status, minutes)
             found.append(Task(number, title, status, self.working.get(number), fix, check, self.costs.get(number, 0),
-                              minutes, self.marks(number, status, minutes)))
+                              minutes, marks))
         return sorted(found, key=lambda task: (order.index(task.status) if task.status in order else len(order),
                                                task.number))
 

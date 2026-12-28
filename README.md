@@ -1071,6 +1071,11 @@ its stage of `review.maxFixRounds`, the cost of `limits.costPerIssueUsd` and the
 Only headless runs of the driver report a cost. Busy slots without a task stand below the table. A limit whose value is
 refused shows as `?`.
 
+A task that has reached a limit is marked `used up:` with the rounds, the budget or the time, the numbers and the key of the
+limit. Used up does not mean stopped: a task with its rounds used up can still finish when its last review or check is clean,
+and one with its time used up when the limits are not checked again. A task that was stopped has the label `blocked`, which
+the page shows as `stopped: the label blocked is set`. Rounds are not marked once the pull request is merged.
+
 The page draws the open issues of the board and what they depend on as a graph, each with its status. An arrow goes from an
 issue to the one that waits for it: solid while the first is open, dashed when it is done, red when it is part of a circle,
 which is named under the graph. The page shows the state of the last sync; `sync --watch` in another terminal keeps it fresh.
