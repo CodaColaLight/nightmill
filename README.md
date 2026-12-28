@@ -1045,6 +1045,10 @@ python3 "<plugin>/companion" queue list               # the queue, with titles a
 python3 "<plugin>/companion" queue list --porcelain   # one number per line, in order
 ```
 
+Only a story at Approved or a bug at Ready can be queued. `queue add` first reads the board from GitHub, so a status set a
+moment ago counts, and it refuses every other issue with the reason; when the board cannot be read, it queues nothing.
+An issue that waits for another one can be queued. The other calls do not ask GitHub.
+
 A call that is refused or fails changes nothing, says why in one line and ends with exit 1; exit 2 is a usage error or a
 missing database. A sync never changes the queue.
 

@@ -1,5 +1,6 @@
 """companion/queue_command.py - the driver's queue: add, move, remove and list its entries (iteration 144, #524, decisions
-1 and 2). Not named queue.py, which would hide Python's own module."""
+1 to 3). Not named queue.py, which would hide Python's own module."""
+import json
 import os
 import sqlite3
 import sys
@@ -10,6 +11,10 @@ import sync
 
 class Refused(Exception):
     """The call is refused and the queue stays as it was: one line, exit 1."""
+
+
+class Failed(Exception):
+    """The board could not be read, so nothing is queued: one line, exit 1."""
 
 
 def entries(db):
@@ -23,11 +28,36 @@ def write(db, issues):
     db.executemany("INSERT INTO queue (issue, position) VALUES (?, ?)", [(n, p) for p, n in enumerate(issues, 1)])
 
 
-def add(db, issue):
+def refuse_queued(issues, issue):
+    if issue in issues:
+        raise Refused("#%d is already in the queue, at position %d" % (issue, issues.index(issue) + 1))
+
+
+def refuse_not_startable(db, config, issue):
+    """Only a story at Approved or a bug at Ready can be queued; which label makes what is the rule of scripts/pick.sh."""
+    row = db.execute("SELECT status, labels FROM items WHERE type = 'Issue' AND number = ?", (issue,)).fetchone()
+    if row is None:
+        raise Refused("#%d is not an issue on the board" % issue)
+    status, labels = row[0], json.loads(row[1])
+    ready = sync.text_of(config, "board.statuses.ready", "Ready")
+    approved = sync.text_of(config, "board.statuses.approved", "Approved")
+    if sync.text_of(config, "labels.epic", "epic") in labels:
+        raise Refused("#%d is an epic; only a story at %s or a bug at %s can be queued" % (issue, approved, ready))
+    kind, needed = ("bug", ready) if sync.text_of(config, "labels.bug", "bug") in labels else ("story", approved)
+    if status != needed:
+        raise Refused("#%d is a %s at %s; a %s can be queued only at %s" % (issue, kind, status or "no status", kind,
+                                                                            needed))
+
+
+def add(db, config, path, issue):
+    refuse_queued(entries(db), issue)  # before the board is read, which costs a GitHub call
+    problem = sync.sync_board(config, path, db)
+    if problem:
+        raise Failed("the board could not be read: %s" % problem)
     with store.transaction(db):
         issues = entries(db)
-        if issue in issues:
-            raise Refused("#%d is already in the queue, at position %d" % (issue, issues.index(issue) + 1))
+        refuse_queued(issues, issue)
+        refuse_not_startable(db, config, issue)
         issues.append(issue)
         write(db, issues)
     return "queue: #%d added at position %d of %d" % (issue, len(issues), len(issues))
@@ -76,12 +106,14 @@ def show(db):
     return lines
 
 
-def run(db, args):
+def run(db, config, path, args):
     """The lines a call prints; __main__.py has checked the form of its arguments."""
     word, numbers = args[0], args[1:]
     if word == "list":
         return [str(n) for n in entries(db)] if numbers else show(db)
-    return [{"add": add, "move": move, "remove": remove}[word](db, *map(int, numbers))]
+    if word == "add":
+        return [add(db, config, path, int(numbers[0]))]
+    return [{"move": move, "remove": remove}[word](db, *map(int, numbers))]
 
 
 def stopped(why, code):
@@ -93,7 +125,7 @@ def main(args):
     sys.stdout.reconfigure(errors="replace")
     sys.stderr.reconfigure(errors="replace")
     try:
-        path = sync.start(create=False)[2]
+        config, _, path, _ = sync.start(create=False)
         # an empty file is one that a first sync is still filling
         if not os.path.exists(path) or os.path.getsize(path) == 0:
             return stopped("there is no database yet; run companion sync first", 2)
@@ -101,11 +133,11 @@ def main(args):
     except (sync.Stop, store.CannotOpen, OSError) as e:
         return stopped(e, 2)
     try:
-        for line in run(db, args):
+        for line in run(db, config, path, args):
             print(line)
     except Refused as e:
         return stopped("refused: %s" % e, 1)
-    except sqlite3.Error as e:
+    except (Failed, sqlite3.Error) as e:
         return stopped("failed: %s" % e, 1)
     finally:
         db.close()
