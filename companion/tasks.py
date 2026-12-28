@@ -1,8 +1,11 @@
 """companion/tasks.py - what the page shows, from the rows of the database and the configuration, without HTML: which
 issues wait for others, which are tasks (iteration 145, #525, decisions 7 to 10) and where the graph's nodes stand
 (decision 11)."""
+import calendar
 import json
 import re
+import time
+from collections import namedtuple
 
 import sync
 
@@ -10,6 +13,8 @@ import sync
 STATUSES = (("specReview", "Spec review"), ("approved", "Approved"), ("inProgress", "In progress"), ("review", "Review"),
             ("spec", "Spec"), ("ready", "Ready"), ("backlog", "Backlog"), ("done", "Done"))
 GRID = 4  # how many issues without an arrow stand in one row
+STAGES = {"spec": ("spec",), "specReview": ("spec",),  # status -> the skills whose steps are its stage (decision 9)
+          "inProgress": ("next", "fix"), "review": ("next", "fix")}
 NOT_KNOWN = "not known: the dependencies were not copied yet"
 
 
@@ -28,33 +33,139 @@ def costs(record):
     return {issue: round(cost, 6) for issue, cost in spent.items()}
 
 
-def open_takes(record):
-    """slot -> the issues of its open take, for a slot whose marker names none: readledger() of scripts/lib/history.awk
-    (iteration 143, decision 9), the same rule; a change to one is a change to the other."""
-    takes = {}
-    for line in record:
+def utc_seconds(text):
+    """The seconds since 1970 of YYYY-MM-DDTHH:MM:SSZ, or None."""
+    try:
+        return calendar.timegm(time.strptime(text, "%Y-%m-%dT%H:%M:%SZ"))
+    except ValueError:
+        return None
+
+
+def local_seconds(text):
+    """The seconds since 1970 of a marker's time, which is in this machine's zone, or None."""
+    try:
+        return int(time.mktime(time.strptime(text or "", "%Y-%m-%dT%H:%M:%S")))
+    except (ValueError, OverflowError):
+        return None
+
+
+def issue_number(text):
+    return int(text) if re.fullmatch(r"[1-9][0-9]*", text) else None
+
+
+# a step line of the record; line is its place there, issue None when it names none
+Step = namedtuple("Step", "line at branch name skill round issue")
+
+
+class Take:
+    """One take of a slot. claim: its start; issues: those its lines name; driver: the starts of the driver's steps that
+    its launch lines name; last: the time of its last take or step line; end: None while it is open."""
+
+    def __init__(self, slot, claim):
+        self.slot, self.claim, self.last, self.end = slot, claim, claim, None
+        self.issues, self.steps, self.driver = set(), [], []
+
+    def steps_of(self, issue, skills):
+        """The lines of these skills that belong to the issue: a line that names none belongs to all of the take."""
+        return [step for step in self.steps if step.skill in skills and
+                (step.issue == issue or step.issue is None and issue in self.issues)]
+
+    def minutes(self, clock, driver):
+        """The working minutes up to its end, or to the clock while it is open: step 6 of scripts/gate.sh (iteration 84,
+        decision 2), the same rule; a change to one is a change to the other. driver: the starts of the driver's steps
+        for the issue; one after the end does not count."""
+        end = clock if self.end is None else self.end
+        start = max([self.claim] + [at for at in self.driver + driver if at <= end])
+        idle = 0
+        for step, after in zip(self.steps, self.steps[1:] + [None]):
+            if step.name in ("stopped", "handed-over", "done"):
+                until = end if after is None else min(after.at, end)
+                idle += max(0, until - max(step.at, start))
+        return max(0, (end - start - idle) // 60)
+
+
+def read_takes(record):
+    """The takes of the record in its order: readledger() of scripts/lib/history.awk (iteration 143, decision 9), the same
+    rule; a change to one is a change to the other."""
+    takes, open_takes = [], {}
+    for number, line in enumerate(record):
         fields = line.rstrip("\r").split("\t")
         kind = fields[0]
         if len(fields) != 11 or kind not in ("take", "step", "free", "launch"):
             continue
-        slot = fields[3 if kind == "launch" else 2]
-        if not re.fullmatch(r"[0-9]+", slot):
+        at, slot = utc_seconds(fields[1]), fields[3 if kind == "launch" else 2]
+        if at is None or not re.fullmatch(r"[0-9]+", slot):
             continue
         slot = int(slot)
-        if kind == "take":
-            takes[slot] = set()
+        take = open_takes.get(slot)
+        if kind == "launch":
+            if take:
+                take.issues.update({issue_number(fields[9])} - {None})
+                take.driver += [start for start in [utc_seconds(fields[2])] if start is not None]
         elif kind == "free":
-            takes.pop(slot, None)
-        elif kind == "step" or slot in takes:  # a step without a take line starts a take, a launch does not
-            issue = fields[9 if kind == "launch" else 10]
-            takes.setdefault(slot, set()).update([int(issue)] if re.fullmatch(r"[1-9][0-9]*", issue) else [])
+            if take:
+                take.issues.update({issue_number(issue) for issue in fields[10].split(",")} - {None})
+                take.end = at
+                del open_takes[slot]
+        else:
+            if kind == "take" or not take:  # a step without a take line starts a take
+                if take:  # taken again without a free line
+                    take.end = take.last
+                claim = utc_seconds(fields[8]) if kind == "take" else None
+                take = open_takes[slot] = Take(slot, at if claim is None else claim)
+                takes.append(take)
+            take.last = at
+            if kind == "step":
+                issue = issue_number(fields[10])
+                take.issues.update({issue} - {None})
+                take.steps.append(Step(number, at, fields[3], fields[4], fields[5], fields[8], issue))
     return takes
+
+
+def driver_starts(record):
+    """issue -> the starts of the driver's steps that worked on it, from the run lines."""
+    starts = {}
+    for line in record:
+        fields = line.rstrip("\r").split("\t")
+        at = utc_seconds(fields[7]) if fields[0] == "run" and len(fields) == 11 else None
+        if at is not None:
+            for issue in {issue_number(issue) for issue in fields[5].split(",")} - {None}:
+                starts.setdefault(issue, []).append(at)
+    return starts
 
 
 def cost_limit(config):
     """limits.costPerIssueUsd by the rule of scripts/gate.sh; None when its value is refused."""
     value = sync.get(config, "limits.costPerIssueUsd", 25)
     return value if type(value) in (int, float) and 0.01 <= value <= 10000 else None
+
+
+def whole_limit(config, path, low, high, default):
+    """A limit that is a whole number in a range; None when its value is refused."""
+    value = sync.get(config, path, default)
+    return value if type(value) is int and low <= value and (high is None or value <= high) else None
+
+
+class Slot:
+    """A busy slot: what it does and its agent, by the rule of slot.sh --status --porcelain; a change to one is a change to
+    the other. clock: the time the agent is judged for, None before the first good sync."""
+
+    def __init__(self, row, clock, stalled_after):
+        self.number, state, self.branch, self.issue, skill, role, step, reported = row
+        if state == "taking":
+            skill = role = reported = None
+            step = "taking"
+        who = "/".join(part for part in (skill, role) if part)
+        self.step = ": ".join(part for part in (who, step) if part) or "-"
+        at = local_seconds(reported)
+        if at is None or clock is None:
+            self.agent = "unknown"
+        else:
+            self.agent = "running" if clock - at <= stalled_after * 60 else "stalled"
+
+
+# a row of the task table; slot is a Slot or None, fix, check and minutes are numbers or None for '-'
+Task = namedtuple("Task", "number title status slot fix check cost minutes marks")
 
 
 class Issue:
@@ -73,10 +184,11 @@ class Issue:
 
 class State:
     """What one request of the page reads: items (number, title, status, labels) of the board's issues, issues, the rows
-    of that table, record, the lines of the record, slots (slot, issue) and queue, the numbers in order. copied is False
-    when no sync has copied the dependencies yet (decision 3)."""
+    of that table, record, the lines of the record, slots, the rows of Slot, queue, the numbers in order, and local_ok, the
+    time of the last good sync of the local files, for which minutes and agents are computed (decision 6). copied is
+    False when no sync has copied the dependencies yet (decision 3)."""
 
-    def __init__(self, config, items, issues, record, slots, queue):
+    def __init__(self, config, items, issues, record, slots, queue, local_ok):
         self.statuses = {key: sync.text_of(config, "board.statuses." + key, name) for key, name in STATUSES}
         epic = sync.text_of(config, "labels.epic", "epic")
         self.labels = {number: json.loads(labels) for number, _, _, labels in items}
@@ -89,9 +201,22 @@ class State:
         self.cost_limit = cost_limit(config)
         self.costs = costs(record)
         self.queue = queue
-        self.working, takes = {}, open_takes(record)  # issue -> the first busy slot that works on it (decision 8)
-        for slot, issue in slots:
-            for number in [issue] if issue else takes.get(slot, ()):
+        self.minutes_limit = whole_limit(config, "limits.minutesPerIssue", 1, 10080, 180)
+        self.rounds_limit = whole_limit(config, "review.maxFixRounds", 0, None, 3)
+        self.refused = [key for key, limit in (("review.maxFixRounds", self.rounds_limit),
+                                               ("limits.costPerIssueUsd", self.cost_limit),
+                                               ("limits.minutesPerIssue", self.minutes_limit)) if limit is None]
+        self.clock = utc_seconds(local_ok or "")
+        stalled_after = whole_limit(config, "worktrees.stalledAfterMinutes", 1, 999999, 30) or 30
+        self.slots = [Slot(row, self.clock, stalled_after) for row in slots]
+        self.takes, self.driver = read_takes(record), driver_starts(record)
+        open_takes = {take.slot: take for take in self.takes if take.end is None}
+        self.working = {}  # issue -> the first busy slot that works on it (decision 8)
+        for slot in self.slots:
+            take = open_takes.get(slot.number)
+            if take and slot.issue and not take.issues:  # taken, and no line names the issue yet
+                take.issues.add(slot.issue)
+            for number in [slot.issue] if slot.issue else sorted(take.issues) if take else ():
                 self.working.setdefault(number, slot)
 
     def followed(self, number):
@@ -167,7 +292,7 @@ class State:
             item = items.get(number)
             why = self.why_skipped(number, item)
             if number in self.working:
-                says = "in work in slot %d" % self.working[number]
+                says = "in work in slot %d" % self.working[number].number
             elif why:
                 says = "would be skipped: " + why
             else:
@@ -175,29 +300,73 @@ class State:
             found.append((number,) + (item or (None, None)) + (says,))
         return found
 
-    def marks(self, number, status):
+    def rounds(self, number, skills):
+        """The fix rounds and the check rounds of the stage with these skills (decision 9); no fix rounds is None."""
+        fix, lines = None, []
+        for take in self.takes:
+            steps = take.steps_of(number, skills)
+            lines += steps
+            used = None
+            for step in steps:
+                found = re.fullmatch(r"(?:fix-round|dispute|test-finding)-([1-9][0-9]*)", step.name)
+                if found:
+                    used = max(used or 0, int(found.group(1)))
+                elif step.name in ("spec-review", "code-review"):
+                    used = 0 if step.round == "0" else used or 0
+            fix = fix if used is None else used  # the last take with such a line counts
+        branch = max(lines).branch if lines else None
+        checks = [re.fullmatch(r"check-fix-([1-9][0-9]*)", step.name) for step in lines if step.branch == branch]
+        return fix, max((int(check.group(1)) for check in checks if check), default=0)
+
+    def minutes(self, number, skills):
+        """The working minutes in the open take of the issue, else in its last closed one with a line of the stage; None
+        without one (decision 9)."""
+        if self.clock is None:
+            return None
+        takes = [take for take in self.takes if take.end is None and number in take.issues] or \
+                [take for take in self.takes if take.end is not None and take.steps_of(number, skills)]
+        return takes[-1].minutes(self.clock, self.driver.get(number, [])) if takes else None
+
+    def marks(self, number, status, minutes):
         """The marks of a task, each one line (decision 10)."""
         found = []
         spent = self.over_budget(number)
         if spent is not None:
             found.append("used up: budget, $%.2f of $%.2f (limits.costPerIssueUsd)" % (spent, self.cost_limit))
+        if minutes is not None and self.minutes_limit is not None and minutes >= self.minutes_limit:
+            found.append("used up: time, %d of %d minutes (limits.minutesPerIssue)" % (minutes, self.minutes_limit))
         if "blocked" in self.labels[number]:
             found.append("stopped: the label blocked is set")
         waiting = [self.statuses[key] for key in ("ready", "specReview", "approved")]
         waits = self.waits_for(number) if status in waiting else None
         return found + ([waits] if waits else [])
 
+    def is_task(self, number, status):
+        """An open issue that is no epic and not at Backlog or Done, or that a busy slot works on (decision 8)."""
+        if number in self.epics or self.copied and (number not in self.issues or self.issues[number].state != "open"):
+            return False
+        return number in self.working or status not in (self.statuses["backlog"], self.statuses["done"])
+
     def tasks(self):
-        """The tasks in the order of the table: number, title, status and marks (decisions 8 to 10)."""
+        """The tasks in the order of the table (decisions 8 to 10)."""
         order = list(self.statuses.values())
-        no_task = (self.statuses["backlog"], self.statuses["done"])
+        skills_at = {self.statuses[key]: skills for key, skills in STAGES.items()}
         found = []
         for number, title, status, _ in self.items:
-            if number in self.epics or status in no_task or (self.copied and number not in self.issues):
+            if not self.is_task(number, status):
                 continue
-            place = order.index(status) if status in order else len(order)
-            found.append((place, number, title, status, self.marks(number, status)))
-        return [task[1:] for task in sorted(found, key=lambda task: task[:2])]
+            skills = skills_at.get(status, ())
+            fix, check = self.rounds(number, skills) if skills else (None, None)
+            minutes = self.minutes(number, skills)
+            found.append(Task(number, title, status, self.working.get(number), fix, check, self.costs.get(number, 0),
+                              minutes, self.marks(number, status, minutes)))
+        return sorted(found, key=lambda task: (order.index(task.status) if task.status in order else len(order),
+                                               task.number))
+
+    def other_slots(self, tasks):
+        """The busy slots that no row of these tasks shows (decision 8)."""
+        shown = {task.slot.number for task in tasks if task.slot}
+        return [slot for slot in self.slots if slot.number not in shown]
 
 
 def path_text(path):

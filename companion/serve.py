@@ -42,7 +42,8 @@ def read_state(config, db):
     db.execute("BEGIN")
     items = db.execute("SELECT number, title, status, labels FROM items WHERE type = 'Issue' ORDER BY number").fetchall()
     record = [row[0] for row in db.execute("SELECT text FROM record ORDER BY line")]
-    slots = db.execute("SELECT slot, issue FROM slots ORDER BY slot").fetchall()
+    slots = db.execute("SELECT slot, state, branch, issue, skill, role, step, reported FROM slots ORDER BY slot").fetchall()
+    local_ok = db.execute("SELECT ok_at FROM sync WHERE source = 'local'").fetchone() or (None,)
     # a database an older version wrote last can be without these two
     tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     issues, queue = [], []
@@ -50,7 +51,7 @@ def read_state(config, db):
         issues = db.execute("SELECT number, title, state, card, status, depends_on, paused_epic FROM issues").fetchall()
     if "queue" in tables:
         queue = [row[0] for row in db.execute("SELECT issue FROM queue ORDER BY position")]
-    return tasks.State(config, items, issues, record, slots, queue)
+    return tasks.State(config, items, issues, record, slots, queue, local_ok[0])
 
 
 def answer():

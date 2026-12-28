@@ -53,23 +53,45 @@ def queue_list(state):
     for position, (number, title, status, says) in enumerate(state.queued(), 1):
         name = "#%d %s" % (number, text(title or ""))
         shown = "-" if title is None else text(status or "no status")
-        rows.append("<tr><td>%d</td><td>%s</td><td>%s</td><td>%s</td></tr>" % (position, name, shown, text(says)))
+        rows.append((position, name, shown, text(says)))
     if not rows:
         return "\n".join(parts + ["<p>The queue is empty; the driver picks by priority.</p>"])
-    head = "".join("<th>%s</th>" % name for name in ("Position", "Issue", "Status", "What the driver would do"))
-    parts.append("<table>\n<thead><tr>%s</tr></thead>\n<tbody>\n%s\n</tbody>\n</table>" % (head, "\n".join(rows)))
+    parts.append(table(("Position", "Issue", "Status", "What the driver would do"), rows))
     return "\n".join(parts)
 
 
+def table(columns, rows):
+    """A table of cells that are already HTML."""
+    head = "".join("<th>%s</th>" % name for name in columns)
+    body = "\n".join("<tr>%s</tr>" % "".join("<td>%s</td>" % cell for cell in row) for row in rows)
+    return "<table>\n<thead><tr>%s</tr></thead>\n<tbody>\n%s\n</tbody>\n</table>" % (head, body)
+
+
+def used(value, limit, form="%d"):
+    """'<used> of <limit>': '-' without a value, '?' for a limit whose value is refused."""
+    return "-" if value is None else "%s of %s" % (form % value, "?" if limit is None else form % limit)
+
+
 def task_table(state):
-    """The tasks. The cells between the status and the marks are empty until the criteria that fill them are built."""
+    """The tasks, and below them the busy slots that work on none (decisions 8 to 10)."""
+    parts, found = [], state.tasks()
+    if state.refused:
+        parts.append('<p class="error">Not a value the limit can have, so nothing is measured against it: %s</p>'
+                     % text(", ".join(state.refused)))
     rows = []
-    for number, title, status, marks in state.tasks():
-        cells = ["#%d %s" % (number, text(title)), text(status or "no status")] + [""] * 6
-        cells.append("".join("<div>%s</div>" % text(mark) for mark in marks))
-        rows.append("<tr>%s</tr>" % "".join("<td>%s</td>" % cell for cell in cells))
-    head = "".join("<th>%s</th>" % name for name in COLUMNS)
-    return "<table>\n<thead><tr>%s</tr></thead>\n<tbody>\n%s\n</tbody>\n</table>" % (head, "\n".join(rows))
+    for task in found:
+        slot = task.slot
+        rows.append(("#%d %s" % (task.number, text(task.title)), text(task.status or "no status"),
+                     text(slot.step) if slot else "-", "slot %d, %s" % (slot.number, slot.agent) if slot else "-",
+                     used(task.fix, state.rounds_limit), used(task.check, state.rounds_limit),
+                     used(task.cost, state.cost_limit, "$%.2f"), used(task.minutes, state.minutes_limit),
+                     "".join("<div>%s</div>" % text(mark) for mark in task.marks)))
+    parts.append(table(COLUMNS, rows))
+    others = [("slot %d" % slot.number, text(slot.branch or "-"), text(slot.step), slot.agent)
+              for slot in state.other_slots(found)]
+    if others:
+        parts += ["<h3>Busy slots without a task</h3>", table(("Slot", "Branch", "Step", "Agent"), others)]
+    return "\n".join(parts)
 
 
 def corner(place):
@@ -130,6 +152,9 @@ def graph(state):
 WORDS = """<h2>What the words mean</h2>
 <p>The queue is judged as of the last sync. Whether the driver already tried an entry in its current run is not known
 here.</p>
+<p>The fix and check rounds are those of the stage the task is at, and the minutes are the working time in its current or last
+take of a slot. Only headless runs of the driver report a cost. An agent is stalled when its last report is older than
+worktrees.stalledAfterMinutes, and unknown without a report.</p>
 <p>An arrow goes from an issue to the one that depends on it. It is solid while the first is open and dashed when it is done;
 an arrow of a circle is red, and the circle is named under the graph.</p>"""
 

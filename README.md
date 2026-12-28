@@ -1065,6 +1065,12 @@ The page lists the queue in its order. Each entry says `can start`, `in work in 
 reason the driver would give: it is not on the board, an epic or at another status, it waits for another issue, its epic has
 the label `paused`, or it has used up `limits.costPerIssueUsd`. With `limits.paused` a line says that the driver starts nothing.
 
+For each task, an open issue that is not at Backlog or Done or that a busy slot works on, the page shows its status, the step
+its slot reported, the slot and whether the agent is `running`, `stalled` or `unknown`, the fix rounds and check rounds of
+its stage of `review.maxFixRounds`, the cost of `limits.costPerIssueUsd` and the working minutes of `limits.minutesPerIssue`.
+Only headless runs of the driver report a cost. Busy slots without a task stand below the table. A limit whose value is
+refused shows as `?`.
+
 The page draws the open issues of the board and what they depend on as a graph, each with its status. An arrow goes from an
 issue to the one that waits for it: solid while the first is open, dashed when it is done, red when it is part of a circle,
 which is named under the graph. The page shows the state of the last sync; `sync --watch` in another terminal keeps it fresh.
