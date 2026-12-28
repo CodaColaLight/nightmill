@@ -124,7 +124,7 @@ should wait has no such flag, correct the line before a run starts it.
 | `scripts/render-templates.sh` | Writes the project's issue forms from `areas` and `invariants`; with `--rules <file>` also the workflow rules for other coding agents. |
 | `scripts/template-board.sh` | Read-only check of whether `/init` can copy nightmill's template board for a config; prints one line. |
 | `templates/workflows/nightmill-drive.yml` | A workflow for the project to copy: runs the driver on a schedule and on demand on a self-hosted runner. |
-| `companion/` | Optional, in Python 3: `companion sync [--watch]` copies the board's items, the slots' record and the slot markers into one SQLite file ([The optional companion](#the-optional-companion)). No skill, hook or script needs it. |
+| `companion/` | Optional, in Python 3: `companion sync [--watch]` copies the board's items, the slots' record and the slot markers into one SQLite file, and `companion queue` keeps the order of the driver's queue in it ([The optional companion](#the-optional-companion)). No skill, hook or script needs it. |
 | `schema/nightmill.schema.json` | Every configuration key, described. |
 
 Every script in the table except the two hooks (`guard.sh` and `session-start.sh`) answers `-h` and `--help` with its usage on standard output (exit 0).
@@ -1034,11 +1034,25 @@ python3 "<plugin>/companion" sync --watch   # one now and then one every compani
 Both keys are read from the base branch's configuration. When you put the database in the checkout, let git ignore its
 whole folder: the two lock files are written beside it.
 
-It is only a copy. The scripts go on writing `ledger.tsv` and the markers, which stay the record; the companion reads
+The same file holds the driver's queue, the order in which the maintainer wants the issues worked. These calls keep it,
+from any checkout or worktree, once a first sync has made the database:
+
+```
+python3 "<plugin>/companion" queue add <n>            # put issue <n> at the end
+python3 "<plugin>/companion" queue move <n> <p>       # put it at position <p>; the others close up
+python3 "<plugin>/companion" queue remove <n>         # take it out
+python3 "<plugin>/companion" queue list               # the queue, with titles and statuses as of the last sync
+python3 "<plugin>/companion" queue list --porcelain   # one number per line, in order
+```
+
+A call that is refused or fails changes nothing, says why in one line and ends with exit 1; exit 2 is a usage error or a
+missing database. A sync never changes the queue.
+
+Everything else in the file is only a copy. The scripts go on writing `ledger.tsv` and the markers, which stay the record; the companion reads
 them and never changes them, and it writes nothing to the board. No skill, hook or script reads the database or needs
 it: without it nothing looks for Python and nothing changes, and with it only the driver starts a sync
 ([The driver](#the-driver)). To remove the companion from a project, stop a running `--watch` and delete the database
-with its two lock files (by default `state.db.sync-lock` and `state.db.watch-lock`).
+with its two lock files (by default `state.db.sync-lock` and `state.db.watch-lock`). That deletes the queue too, which exists only there.
 
 ### Changing the numbers during a session
 

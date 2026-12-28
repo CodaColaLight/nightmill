@@ -442,8 +442,9 @@ def board_part(config, db):
 
 # --- the command ---
 
-def start():
-    """The configuration, the main checkout, the database's path and the seconds between two syncs."""
+def start(create=True):
+    """The configuration, the main checkout, the database's path and the seconds between two syncs. Without create
+    nothing is made on the disk."""
     gitdir = git(None, "rev-parse", "--path-format=absolute", "--git-common-dir")
     if gitdir is None:
         raise Stop("run it from inside a git checkout of the project")
@@ -456,7 +457,7 @@ def start():
     seconds = sync_seconds(config)  # before the path, which may create a folder
     value = get(config, "companion.database", "")
     path = store.database_path(DATABASE if value == "" else value, main_checkout, gitdir,
-                               lambda name: git(main_checkout, "check-ignore", "-q", "--", name) is not None)
+                               lambda name: git(main_checkout, "check-ignore", "-q", "--", name) is not None, create)
     return config, main_checkout, path, seconds
 
 
