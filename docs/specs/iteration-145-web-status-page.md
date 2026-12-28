@@ -1,6 +1,6 @@
 # Iteration 145: the companion serves a page with the dependencies, the queue and each task's state
 
-Status: draft, awaiting approval (#525)
+Status: delivered in iteration 145 (PR #709)
 
 Story #525, epic #518. `python3 "<plugin>/companion" serve` starts a read-only web page on the local machine. It draws
 the open issues and what they depend on, lists the queue, and shows for each task its stage, its slot, its rounds, its
