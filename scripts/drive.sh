@@ -159,6 +159,7 @@ base=$(json_get git.baseBranch main); [ -n "$base" ] || base=main
 status_key=$(json_get board.statusField Status | tr '[:upper:]' '[:lower:]')
 prio_key=$(json_get board.priorityField Priority | tr '[:upper:]' '[:lower:]')
 st_ready=$(json_text board.statuses.ready Ready)
+st_approved=$(json_text board.statuses.approved Approved)
 lb_bug=$(json_text labels.bug bug)
 lb_epic=$(json_text labels.epic epic)
 spec_prefix=$(json_text git.specPrefix spec/)
@@ -201,6 +202,8 @@ companion_py=()    # the Python of the companion, looked for once, when first ne
 companion_looked=0
 queue=""           # the queued issues at the last read, one per line in order (iteration 144)
 queue_why=""       # why the last call of companion queue failed
+queue_last=""      # the queue at the last read that worked: what the summary names is still in it
+queue_failed=0     # the rounds in which the queue could not be read
 has_queue=""       # 1 from the first read that found an entry until the end of the run
 steps=0
 gh_ok=""           # "", yes or no: gh auth status was run
@@ -210,6 +213,8 @@ left_total=0
 not_ended=""
 cleaning=0
 : > "$run/tried.tsv"
+: > "$run/refused.tsv"   # number TAB the outcome's text of an item the gate refused (its epic is paused, a limit)
+: > "$run/skipped.tsv"   # number TAB the steps run so far TAB why the driver passed over this queued issue
 : > "$run/outcome.tsv"   # number TAB blocked|not started TAB the outcome's text (a breach or a pause of the item)
 idle=0             # the runs in a row that made no commit and changed no board status (iteration 136)
 started=0          # the items of this run whose board status after their step differs from before it
@@ -401,6 +406,9 @@ build_summary() { # build_summary <start|end> <reason>
     else text="$text"$'\n'"Not run by the driver: none."$'\n'; fi
     rest=$(cat "$run/held-fix.txt" "$run/held-next.txt" 2>/dev/null | LC_ALL=C awk '{ printf "%s%s", (NR > 1 ? "; " : ""), $0 }')
     if [ -n "$rest" ]; then text="${text}Waiting for other issues: $rest."$'\n'; fi
+    rest=$(skipped_items)
+    if [ -n "$rest" ]; then text="${text}Skipped in the queue: $rest."$'\n'; fi
+    if [ "$queue_failed" -gt 0 ]; then text="${text}The queue could not be read in $queue_failed rounds; those picks went by priority."$'\n'; fi
     text="$text$(retro_line)"$'\n'
     if [ "$board_full" = 1 ]; then text="${text}The board listing returned 200 items, its limit; items past it may be missing."$'\n'; fi
   fi
@@ -1093,15 +1101,16 @@ companion_queue() {
 read_queue() {
   local f="$run/queue-$round.txt"
   queue=""
-  [ -f "$companion_db" ] || return 0
+  if [ ! -f "$companion_db" ]; then queue_last=""; return 0; fi
   if companion_queue list --porcelain "$f"; then
     if ! LC_ALL=C grep -qvE '^[1-9][0-9]{0,8}$' "$f"; then
-      queue=$(cat "$f")
+      queue=$(cat "$f"); queue_last=$queue
       [ -z "$queue" ] || has_queue=1
       return 0
     fi
     queue_why="a line of the list is not an issue number"
   fi
+  queue_failed=$((queue_failed + 1))
   if grep -qxF -- "$queue_why" "$run/queue-seen.txt" 2>/dev/null; then return 0; fi
   printf '%s\n' "$queue_why" >> "$run/queue-seen.txt"
   echo "drive: the queue was not read: $queue_why; this pick goes by priority" >&2
@@ -1115,6 +1124,43 @@ first_queued() {
   QUEUE=$queue LC_ALL=C awk -F '\t' '
     $1 == "bug" || $1 == "story" { rec[$2] = $0 }
     END { k = split(ENVIRON["QUEUE"], q, "\n"); for (i = 1; i <= k; i++) if (q[i] in rec) { print rec[q[i]]; exit } }' "$@"
+}
+# note_skipped <board tsv> <taken issue, "" when none> <records file>...: the queued issues before the taken one, or all of
+# them, were passed over; each with the first reason that fits (decision 9) into skipped.tsv
+note_skipped() {
+  local board=$1 taken=$2
+  shift 2
+  [ -n "$queue" ] || return 0
+  QUEUE=$queue TAKEN=$taken STEPS=$steps READY=$st_ready APPROVED=$st_approved BUG=",$lb_bug," EPIC=",$lb_epic," LC_ALL=C awk -F '\t' '
+    kind == "refused" { why[$1] = $2; next }
+    kind == "tried" { split($0, a, "\037"); if (!(a[1] in why)) why[a[1]] = "was tried in this run"; next }
+    kind == "board" {
+      if ($2 != "Issue") next
+      seen[$1] = 1
+      if (index($5, ENVIRON["EPIC"]) > 0) { state[$1] = "is an epic"; next }
+      state[$1] = "is at " ($3 == "" ? "no status" : $3) ", not " (index($5, ENVIRON["BUG"]) > 0 ? ENVIRON["READY"] : ENVIRON["APPROVED"])
+      next
+    }
+    $1 == "held" { t = $5; sub(/^#[0-9]+ /, "", t); wait[$2] = t }
+    END {
+      k = split(ENVIRON["QUEUE"], q, "\n")
+      for (i = 1; i <= k && q[i] != ENVIRON["TAKEN"]; i++) {
+        n = q[i]
+        r = (n in why) ? why[n] : (n in wait) ? wait[n] : (n in seen) ? state[n] : "is not on the board"
+        print n "\t" ENVIRON["STEPS"] "\t" r
+      }
+    }' kind=refused "$run/refused.tsv" kind=tried "$run/tried.tsv" kind=board "$board" kind=records "$@" >> "$run/skipped.tsv"
+}
+# skipped_items: "#<n> <reason>; ..." of every issue passed over that did not run later and was still queued at the last
+# read, in queue order, each with its last reason (decision 9)
+skipped_items() {
+  QUEUE=$queue_last LC_ALL=C awk -F '\t' '
+    kind == "tried" { split($0, a, "\037"); if (a[3] + 0 > ran[a[1]] + 0) ran[a[1]] = a[3]; next }
+    { at[$1] = $2; why[$1] = $3 }
+    END {
+      k = split(ENVIRON["QUEUE"], q, "\n")
+      for (i = 1; i <= k; i++) if (q[i] in why && ran[q[i]] + 0 <= at[q[i]] + 0) printf "%s#%s %s", (c++ ? "; " : ""), q[i], why[q[i]]
+    }' kind=tried "$run/tried.tsv" kind=skipped "$run/skipped.tsv"
 }
 # note_tie <records file of --all>: one line when several stories share the priority of the first, which is taken (decision 6)
 note_tie() {
@@ -1135,7 +1181,7 @@ pick_next() {
 }
 # start_issue <next|fix> <record of pick.sh> <1 when it comes from the queue, else "">: the step of one issue
 start_issue() {
-  local skill=$1 r=$2 queued=$3 pick pick_status pick_title spent budget
+  local skill=$1 r=$2 queued=$3 pick pick_status pick_title spent budget refusal
   r=${r#*$'\t'}; pick=${r%%$'\t'*}; r=${r#*$'\t'}; pick_status=${r%%$'\t'*}; r=${r#*$'\t'}; pick_title=${r#*$'\t'}
   # the pause of its epic and its limits (iteration 53 decision 8): a skip counts as tried, the step is not run
   gate --issue "$pick"
@@ -1150,6 +1196,9 @@ start_issue() {
         breach "$pick" "${gate_reason#limit: }" "$pick_status" nothing
         printf '%s\t%s\t%s\n' "$pick" blocked "$gate_reason" >> "$run/outcome.tsv"
       fi
+      refusal="not started: $gate_reason"; [ "$gate_rc" = 4 ] || refusal="blocked: $gate_reason"
+      printf '%s\t%s\n' "$pick" "$refusal" >> "$run/refused.tsv"
+      [ -z "$queued" ] || printf '%s\t%s\t%s\n' "$pick" "$steps" "$refusal" >> "$run/skipped.tsv"
       return 0 ;;
     *) gate_stop ;;
   esac
@@ -1185,6 +1234,8 @@ while :; do
   if [ -n "$has_queue" ]; then
     pick_next --all
     rec=$(first_queued "$pf" "$pn")
+    n=${rec#*$'\t'}
+    note_skipped "$run/board-$round.tsv" "${n%%$'\t'*}" "$pf" "$pn"
     if [ -n "$rec" ]; then
       case "$rec" in bug*) start_issue fix "$rec" 1 ;; *) start_issue next "$rec" 1 ;; esac
       continue

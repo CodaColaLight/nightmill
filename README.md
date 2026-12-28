@@ -1375,6 +1375,8 @@ and 3. The driver reads it in every round, so a change made during a step counts
 - When no queued issue can start, it goes on with everything else that is Ready or Approved, as in points 2 and 3. From the
   first round that finds a queued issue until the run ends, a tie of priorities does not end the run: the driver takes the
   lowest number and says so.
+- An entry it passes over stays in the queue, also one that someone moved to another status by hand; the summary says why
+  it was skipped, until the maintainer removes it.
 - When the queue cannot be read, it prints `drive: the queue was not read: <reason>; this pick goes by priority`.
 
 After each step, when the file of `companion.database` exists (the optional companion was started in this project), the
@@ -1493,7 +1495,8 @@ before and after, its outcome (merged, pull request open, blocked with the reaso
 one count line; one line per step with its exit code, duration, cost and turns, and the total cost; how many of the
 steps crashed and which (`Crashed runs:`, a step whose `claude` exited non-zero or gave no result; one that a turn or
 budget limit or a signal ended did not crash); the Ready stories the driver did not run; the bugs and stories that wait for other issues, when there are any
-(`Waiting for other issues:`); a driver run before this one that died without a summary (`Crashed driver runs:`, from the lock it
+(`Waiting for other issues:`); the queued issues the driver passed over that did not run later, each with the reason, when there are any
+(`Skipped in the queue:`), and in how many rounds the queue could not be read; a driver run before this one that died without a summary (`Crashed driver runs:`, from the lock it
 left); what the start reconciled (`Leftovers at the start:`, the slots freed, the items labelled `blocked` and what could
 not be checked), these two also in the summary of a run that could not start; whether any process was left behind; and each step's final message, folded. The comment names
 no local path. The cost is `total_cost_usd` as Claude Code reports it in each step's JSON result; with a subscription
