@@ -3,7 +3,7 @@
 # the texts are in docs/specs/iteration-114-one-command-pick.md (decisions 1 to 8 and 12).
 #
 #   pick.sh --skill <spec|next|fix> [--issue <n>] [--no-gate]
-#   pick.sh --skill <spec|next|fix> [--all (not spec)] [--from <file>] [--except <n>[,<n>...]] [--porcelain] [--no-gate]
+#   pick.sh --skill <spec|next|fix> [--all] [--from <file>] [--except <n>[,<n>...]] [--porcelain] [--no-gate]
 #   pick.sh --claim --issue <n> --expected <status>
 #   pick.sh -h | --help        # print the usage line on standard output and exit 0, in any position
 #
@@ -93,7 +93,6 @@ if [ -n "$has_claim" ]; then
 else
   [ -n "$skill" ] || usage
   [ -z "$has_expected" ] || usage
-  if [ -n "$has_all" ]; then [ "$skill" != spec ] || usage; fi
   if [ -n "$issue" ]; then [ -z "$has_all$has_from$has_except$has_porc" ] || usage; fi
 fi
 

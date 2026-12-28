@@ -5,8 +5,9 @@
 #
 # What it does: runs scripts/drive.sh of the installed nightmill plugin in the main checkout (in Git Bash on a Windows
 # runner), on a schedule and on demand (Actions > nightmill driver > Run workflow, or gh workflow run nightmill-drive.yml).
-# The driver runs /nightmill:fix all and /nightmill:next <N> headless until nothing is Ready or Approved, its time
-# limit (unattended.maxMinutes) is reached or its kill switch (.git/nightmill-stop) is set, and posts one summary.
+# The driver runs /nightmill:fix all and /nightmill:next <N> headless, and /nightmill:spec <N> for the stories in the spec
+# queue of the optional companion, until nothing is Ready or Approved, its time limit (unattended.maxMinutes) is
+# reached or its kill switch (.git/nightmill-stop) is set, and posts one summary.
 #
 # To install it (README, "The workflow template"):
 #   1. Do everything of "Before the first run" in the README on the machine of the runner (/init, the trusted

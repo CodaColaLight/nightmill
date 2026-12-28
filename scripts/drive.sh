@@ -9,6 +9,9 @@
 # first queued issue that can start before that, a story with /nightmill:next <N>, a bug with /nightmill:fix <N>, and takes it
 # out of the queue when its status has changed; a tie of priorities then takes the lowest number. A queue that cannot be read
 # is a note, and the pick goes by priority (docs/specs/iteration-144-driver-queue.md, decisions 4 to 8 and 10).
+# When no queued issue can start, it runs /nightmill:spec <N> for the first story of the spec queue (companion spec-queue, read
+# right after the queue) that is Ready and waits for no other issue, before the work picked by priority; without an entry
+# there it starts no spec (docs/specs/iteration-146-driver-spec-queue.md, decisions 5 to 7).
 # In its first round, before the pick, it reconciles what an earlier run left (the same spec, decisions 5 to 8): it frees the
 # slots of merged pull requests and labels each stuck item (at In progress, assigned to its login only, no pull request, no
 # slot at work on it, its epic not paused) blocked with one comment; it moves no status and frees no other slot. The summary
@@ -165,6 +168,7 @@ lb_epic=$(json_text labels.epic epic)
 spec_prefix=$(json_text git.specPrefix spec/)
 has_slots=0; if json_has worktrees; then has_slots=1; fi
 st_done=$(json_text board.statuses.done Done)
+st_specreview=$(json_text board.statuses.specReview "Spec review")
 st_progress=$(json_text board.statuses.inProgress "In progress")
 st_review=$(json_text board.statuses.review Review)
 # worktrees.stalledAfterMinutes as slot.sh reads it (which notes an unusable value)
@@ -201,9 +205,10 @@ sync_pid=""        # the sync that runs
 companion_py=()    # the Python of the companion, looked for once, when first needed
 companion_looked=0
 queue=""           # the queued issues at the last read, one per line in order (iteration 144)
-queue_why=""       # why the last call of companion queue failed
+queue_why=""       # why the last call of companion queue or spec-queue failed
 queue_last=""      # the queue at the last read that worked: what the summary names is still in it
 queue_failed=0     # the rounds in which the queue could not be read
+spec_queue=""      # the stories queued for their spec at the last read, one per line in order (iteration 146)
 has_queue=""       # 1 from the first read that found an entry until the end of the run
 steps=0
 gh_ok=""           # "", yes or no: gh auth status was run
@@ -364,7 +369,7 @@ build_summary() { # build_summary <start|end> <reason>
       after=$(LC_ALL=C awk -F '\t' -v n="$n" '$1 == n { print $3; exit }' "$run/after.tsv")
       [ -n "$after" ] || after="?"
       pr=""; state=""
-      if [ "$prs_ok" = 1 ]; then
+      if [ "$prs_ok" = 1 ] && [ "$step" != /spec ]; then
         line=$(LC_ALL=C awk -F '\t' -v n="$n" '$1 == n { print $2 "\037" $3; exit }' "$run/prs.tsv")
         if [ -n "$line" ]; then pr=${line%%$'\037'*}; state=${line#*$'\037'}; fi
       fi
@@ -382,6 +387,7 @@ build_summary() { # build_summary <start|end> <reason>
       if [ -n "$over" ]; then
         outcome="${over%%$'\037'*}: ${over#*$'\037'}"
         if [ "${over%%$'\037'*}" = blocked ]; then b=$((b + 1)); else s=$((s + 1)); fi
+      elif [ "$step" = /spec ] && spec_finished "$after"; then outcome="spec written"
       elif [ "$state" = MERGED ]; then outcome="merged"; m=$((m + 1))
       elif [ "$state" = OPEN ]; then outcome="pull request open"; o=$((o + 1))
       elif [ "$after" = "$before" ]; then outcome="not started: $why"; s=$((s + 1))
@@ -758,6 +764,11 @@ token_lines() {
 # status_of <board tsv> <number>: the item's status on that board read ("" when it is not there)
 status_of() { LC_ALL=C awk -F '\t' -v n="$2" '$1 == n { print $3; exit }' "$1" 2>/dev/null; }
 
+# spec_finished <status>: 0 when a story at this status has its spec: Spec review or a later status (iteration 146 decision 7)
+spec_finished() {
+  case "$1" in "$st_specreview"|"$st_approved"|"$st_progress"|"$st_review"|"$st_done") return 0 ;; *) return 1 ;; esac
+}
+
 # read_login: the login the driver runs as in agent_login ("" when it could not be read), one gh call per driver run
 read_login() {
   [ "$login_read" = 0 ] || return 0
@@ -968,7 +979,8 @@ commit_made() {
 }
 
 # run_step <prompt> <issues> <T> <B> <k of the limits> [1 when the issue is queued]: one headless step in the main
-# checkout, as its own process group; then a queued issue whose status changed leaves the queue, its run line, the breach of every item it left undone when a limit inside it ended it, and the stop after
+# checkout, as its own process group; then a queued issue whose status changed leaves the queue and a story whose spec is
+# written the spec queue, its run line, the breach of every item it left undone when a limit inside it ended it, and the stop after
 # unattended.maxRunsWithoutProgress runs in a row without progress (iteration 136 decisions 3 and 4)
 run_step() {
   local prompt=$1 k rc left how="" sub="" dur="" cst="" trn="" changed="" n before now limit_kind="" reason iserr="" refused board_read=0 made=0
@@ -1017,6 +1029,7 @@ run_step() {
       now=$(status_of "$run/board-post-$k.tsv" "$n")
       if [ -n "$now" ] && [ "$now" != "$before" ]; then changed="$changed${changed:+,}$n"; started=$((started + 1)); fi
       if [ -n "${6-}" ] && [ "$now" != "$before" ]; then unqueue "$n"; fi
+      if [ "$prompt" = "/nightmill:spec $n" ] && spec_finished "$now"; then unqueue_spec "$n"; fi
     done < "$run/tried.tsv"
   fi
   # progress sets the count to 0, a run without it adds 1; a run that could not be judged leaves it
@@ -1082,46 +1095,70 @@ note_held() {
   done < "$run/held-$2.txt"
 }
 
-# --- the queue of the companion (iteration 144) ---
-# companion_queue <word> <argument> <file>: 'companion queue <word> <argument>' in the main checkout, its output in <file>
-# without carriage returns; on a failure return 1 with the reason in queue_why
+# --- the queues of the companion (iterations 144 and 146) ---
+# companion_queue <queue|spec-queue> <word> <argument> <file>: that call of the companion in the main checkout, its output
+# in <file> without carriage returns; on a failure return 1 with the reason in queue_why
 companion_queue() {
   local rc=0
   find_companion_python
   if [ "${#companion_py[@]}" = 0 ]; then queue_why="no Python 3.9 or later with sqlite3 was found"; return 1; fi
-  (cd "$main" && "${companion_py[@]}" "$(dirname "$here")/companion" queue "$1" "$2") < /dev/null > "$3.raw" 2> "$3.err" || rc=$?
-  tr -d '\r' < "$3.raw" > "$3"
+  (cd "$main" && "${companion_py[@]}" "$(dirname "$here")/companion" "$1" "$2" "$3") < /dev/null > "$4.raw" 2> "$4.err" || rc=$?
+  tr -d '\r' < "$4.raw" > "$4"
   [ "$rc" != 0 ] || return 0
-  queue_why=$(one_line "$3.err"); queue_why=${queue_why#queue: }
+  queue_why=$(one_line "$4.err"); queue_why=${queue_why#"$1": }
   [ -n "$queue_why" ] || queue_why="exit $rc"
   return 1
 }
+# list_queue <queue|spec-queue> <file>: the issues of that queue in <file>, one per line in order; on a failure return 1 with
+# the reason in queue_why
+list_queue() {
+  companion_queue "$1" list --porcelain "$2" || return 1
+  LC_ALL=C grep -qvE '^[1-9][0-9]{0,8}$' "$2" || return 0
+  queue_why="a line of the list is not an issue number"
+  return 1
+}
+# first_time <file> <line>: 0 when the line is not in the file yet, which then has it
+first_time() {
+  if grep -qxF -- "$2" "$1" 2>/dev/null; then return 1; fi
+  printf '%s\n' "$2" >> "$1"
+}
 # read_queue: the queued issues in $queue, one per line in order (decision 4). Empty without the companion's database, and
-# when the queue cannot be read, which is one line on standard error per run for each different reason
+# when the queue cannot be read, which is one line on standard error per run for each different reason. Right after a queue
+# that could be read, the spec queue in $spec_queue, by the same rules (iteration 146 decision 5)
 read_queue() {
   local f="$run/queue-$round.txt"
-  queue=""
+  queue=""; spec_queue=""
   if [ ! -f "$companion_db" ]; then queue_last=""; return 0; fi
-  if companion_queue list --porcelain "$f"; then
-    if ! LC_ALL=C grep -qvE '^[1-9][0-9]{0,8}$' "$f"; then
-      queue=$(cat "$f"); queue_last=$queue
-      [ -z "$queue" ] || has_queue=1
-      return 0
-    fi
-    queue_why="a line of the list is not an issue number"
+  if ! list_queue queue "$f"; then
+    queue_failed=$((queue_failed + 1))
+    if first_time "$run/queue-seen.txt" "$queue_why"; then echo "drive: the queue was not read: $queue_why; this pick goes by priority" >&2; fi
+    return 0
   fi
-  queue_failed=$((queue_failed + 1))
-  if grep -qxF -- "$queue_why" "$run/queue-seen.txt" 2>/dev/null; then return 0; fi
-  printf '%s\n' "$queue_why" >> "$run/queue-seen.txt"
-  echo "drive: the queue was not read: $queue_why; this pick goes by priority" >&2
+  queue=$(cat "$f"); queue_last=$queue
+  [ -z "$queue" ] || has_queue=1
+  f="$run/spec-queue-$round.txt"
+  if list_queue spec-queue "$f"; then
+    spec_queue=$(cat "$f")
+  elif first_time "$run/spec-queue-seen.txt" "$queue_why"; then
+    echo "drive: the spec queue was not read: $queue_why; no spec is started in this round" >&2
+  fi
 }
 # unqueue <n>: take the issue out of the queue after its step (decision 10); a failure is a note only
 unqueue() {
-  companion_queue remove "$1" "$run/unqueue-$1.txt" || echo "drive: #$1 was not taken out of the queue: $queue_why" >&2
+  companion_queue queue remove "$1" "$run/unqueue-$1.txt" || echo "drive: #$1 was not taken out of the queue: $queue_why" >&2
 }
-# first_queued <records file>...: the record of the first queued issue that can start, "" when none can (decision 6)
+# unqueue_spec <n>: take the story out of the spec queue (iteration 146 decision 7); a failure is a note only, once per run
+# for each story
+unqueue_spec() {
+  companion_queue spec-queue remove "$1" "$run/unqueue-spec-$1.txt" && return 0
+  if first_time "$run/unqueue-spec-seen.txt" "$1"; then echo "drive: #$1 was not taken out of the spec queue: $queue_why" >&2; fi
+}
+# first_queued <queue> <records file>...: the record of the first issue of that queue that can start, "" when none can
+# (decision 6)
 first_queued() {
-  QUEUE=$queue LC_ALL=C awk -F '\t' '
+  local q=$1
+  shift
+  QUEUE=$q LC_ALL=C awk -F '\t' '
     $1 == "bug" || $1 == "story" { rec[$2] = $0 }
     END { k = split(ENVIRON["QUEUE"], q, "\n"); for (i = 1; i <= k; i++) if (q[i] in rec) { print rec[q[i]]; exit } }' "$@"
 }
@@ -1179,7 +1216,15 @@ pick_next() {
   case "$pc" in 0|5|6) ;; *) pick_stop "$pn" "$pc" ;; esac
   note_held "$pn" next
 }
-# start_issue <next|fix> <record of pick.sh> <1 when it comes from the queue, else "">: the step of one issue
+# pick_spec: the record of the first story of the spec queue that can start in $rec, "" when none can (iteration 146
+# decision 5); the exit code of pick.sh stays out of pc, which belongs to the other picks
+pick_spec() {
+  local ps="$run/pick-$round-spec.tsv" rc=0
+  bash "$here/pick.sh" --skill spec --all --from "$run/board-$round.json" ${ex[@]+"${ex[@]}"} --porcelain --no-gate > "$ps" 2> "$ps.err" || rc=$?
+  case "$rc" in 0|5) ;; *) pick_stop "$ps" "$rc" ;; esac
+  rec=$(first_queued "$spec_queue" "$ps")
+}
+# start_issue <next|fix|spec> <record of pick.sh> <1 when it comes from the queue, else "">: the step of one issue
 start_issue() {
   local skill=$1 r=$2 queued=$3 pick pick_status pick_title spent budget refusal
   r=${r#*$'\t'}; pick=${r%%$'\t'*}; r=${r#*$'\t'}; pick_status=${r%%$'\t'*}; r=${r#*$'\t'}; pick_title=${r#*$'\t'}
@@ -1219,7 +1264,8 @@ while :; do
   read_queue
   if [ "$round" = 1 ]; then reconcile "$run/board-1.tsv"; fi
   # the pick (iteration 114, #541): scripts/pick.sh on the board just read (--from), the tried issues left
-  # out; the first queued issue that can start (iteration 144), else the Ready bugs (/nightmill:fix all), else the
+  # out; the first queued issue that can start (iteration 144), else the first story of the spec queue that can start
+  # (iteration 146), else the Ready bugs (/nightmill:fix all), else the
   # Approved story of the best rank
   tried=$(LC_ALL=C awk 'BEGIN { FS = "\037" } $1 != "" { printf "%s%s", (c++ ? "," : ""), $1 }' "$run/tried.tsv")
   ex=(); [ -z "$tried" ] || ex=(--except "$tried")
@@ -1233,13 +1279,17 @@ while :; do
   pn="$run/pick-$round-next.tsv"
   if [ -n "$has_queue" ]; then
     pick_next --all
-    rec=$(first_queued "$pf" "$pn")
+    rec=$(first_queued "$queue" "$pf" "$pn")
     n=${rec#*$'\t'}
     note_skipped "$run/board-$round.tsv" "${n%%$'\t'*}" "$pf" "$pn"
     if [ -n "$rec" ]; then
       case "$rec" in bug*) start_issue fix "$rec" 1 ;; *) start_issue next "$rec" 1 ;; esac
       continue
     fi
+  fi
+  if [ -n "$spec_queue" ]; then
+    pick_spec
+    if [ -n "$rec" ]; then start_issue spec "$rec" ""; continue; fi
   fi
   if [ "$pcf" = 0 ]; then
     slot_room

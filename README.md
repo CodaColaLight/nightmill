@@ -101,7 +101,7 @@ should wait has no such flag, correct the line before a run starts it.
 | `scripts/strays.sh` | Read-only: lists the processes earlier runs left behind in the checkout or a slot, for the room check and `/status`. Stops nothing. |
 | `scripts/approval.sh` | Who last set the issue's board status to Approved and whether that login is an admin, for /next's approval check (read only); with --by-rule, applies approval.byRule: sets Approved and comments when every condition holds; with approval.required false, --by-rule does so for every story that meets the conditions of 0012, whatever its priority and areas, and adds the label approval-off first. |
 | `scripts/control.sh` | One controller pass: measures like the load command and changes the live agent limit (and slot count) only through `slot --capacity`, only in `apply` mode. Stops nothing. |
-| `scripts/drive.sh` | Runs `/nightmill:fix all` and `/nightmill:next <N>` headless in a loop, the issues of the driver's queue first and in its order, until nothing is Ready or Approved, the time limit is reached, the kill switch is set or several runs in a row made no progress, then posts one summary. At its start it frees the slots of merged pull requests and labels stuck items `blocked`. Sets no status. |
+| `scripts/drive.sh` | Runs `/nightmill:fix all` and `/nightmill:next <N>` headless in a loop, the issues of the driver's queue first and in its order, then `/nightmill:spec <N>` for the stories of the spec queue, until nothing is Ready or Approved, the time limit is reached, the kill switch is set or several runs in a row made no progress, then posts one summary. At its start it frees the slots of merged pull requests and labels stuck items `blocked`. Sets no status. |
 | `scripts/gate.sh` | Checks the pause flag and the limits before a step: exit 0 go, 1 paused, 2 cannot check, 3 a limit is breached, 4 the epic is paused. Changes nothing on GitHub; with `--role` and `--model` it appends the launch's line to the slots' record. |
 | `scripts/step.sh` | The bookkeeping of a step in one call: the gate, the slot's report, the board status change and its read-back, in that order, stopping at the first that fails; refuses Ready and Approved before any call. `--criterion <list>` and `--round <r>` go into the report and never make the call fail. |
 | `scripts/pick.sh` | The pick and the claim of an issue in one call each: lists the board once, applies the picking rules (an issue that waits for another one is left out and named) and the gate's point 2, and prints the picking line, a tie or why there is none, or with `--all` every Ready bug or Approved story that can start; the claim assigns, reads back and takes the assignment back when another run claimed the issue. Text from the board is printed without control characters. |
@@ -1101,7 +1101,7 @@ terminal keeps it fresh.
 
 Everything else in the file is only a copy. The scripts go on writing `ledger.tsv` and the markers, which stay the record; the companion reads
 them and never changes them, and it writes nothing to the board. Of the skills, hooks and scripts only the
-driver uses the database: it works the queue and starts a sync after each step ([The driver](#the-driver)). None needs
+driver uses the database: it works the two queues and starts a sync after each step ([The driver](#the-driver)). None needs
 it: without it nothing looks for Python and nothing changes. To remove the companion from a project, stop a running `--watch` and delete the database
 with its two lock files (by default `state.db.sync-lock` and `state.db.watch-lock`). That deletes both queues too, which exist only there.
 
@@ -1426,6 +1426,14 @@ and 3. The driver reads it in every round, so a change made during a step counts
   it was skipped, until the maintainer removes it.
 - When the queue cannot be read, it prints `drive: the queue was not read: <reason>; this pick goes by priority`.
 
+The spec queue comes right after that queue and before everything picked by priority. When no queued issue can start, the
+driver takes the first story of the spec queue that is at Ready, waits for no other issue and was not tried in this run, and
+runs `/nightmill:spec <N>`, one at a time. Once the story is at Spec review or a later status after its step, the driver takes
+it out of the spec queue. A story whose spec was written in this run is implemented by a later run, also when it is Approved
+meanwhile. A spec queue alone does not change what a tie of priorities does: it ends the run, after the specs that can start.
+When only the spec queue cannot be read, the driver prints
+`drive: the spec queue was not read: <reason>; no spec is started in this round`.
+
 After each step, when the file of `companion.database` exists (the optional companion was started in this project), the
 driver also runs `companion sync` once. A sync that fails prints one line, `drive: the companion was not synced: <reason>`,
 and changes nothing else.
@@ -1443,7 +1451,7 @@ run left, also when nothing is Ready or Approved:
 It moves no status, frees no slot without a merged pull request and starts no run on a stuck item. What it cannot read it
 does not judge: a note on standard error and `Not checked:` in the summary say so, and the run goes on.
 
-Ready stories are not run: they wait for `/spec`, and the summary lists them. A run that cannot start (another driver,
+Ready stories outside the spec queue are not run: they wait for `/spec`, and the summary lists them. A run that cannot start (another driver,
 the kill switch, `gh` not signed in, no `claude`, a failed fetch, a dirty main checkout, no slot, no room) prints
 `drive: cannot start: <reason>`. Exit codes: 0 the run ended for a reason of the loop (also with nothing to do), 1 it
 could not start, a step's `claude` exited non-zero, Claude Code refused the session's model
