@@ -6,6 +6,7 @@ import re
 import sqlite3
 import time
 from contextlib import contextmanager
+from pathlib import Path
 
 try:
     import fcntl
@@ -110,6 +111,31 @@ def database_path(value, main, gitdir, ignored, create=True):
     return path
 
 
+def table_names(db, path):
+    """The tables of an opened database; one that is not the companion's is closed and refused."""
+    try:
+        version = db.execute("PRAGMA user_version").fetchone()[0]
+        names = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    except sqlite3.Error as e:
+        db.close()
+        raise CannotOpen("%s cannot be used as the companion's database: %s" % (path, e))
+    if version != VERSION or not names.issuperset(TABLES):
+        db.close()
+        raise CannotOpen("%s is not a companion database of version %d; it was left as it is" % (path, VERSION))
+    return names
+
+
+def open_read_only(path):
+    """A connection that cannot write and never creates the file (iteration 145, decision 3). A table a newer version
+    added can be missing."""
+    try:
+        db = sqlite3.connect(Path(path).as_uri() + "?mode=ro", uri=True, isolation_level=None)
+    except sqlite3.Error as e:
+        raise CannotOpen("%s cannot be opened: %s" % (path, e))
+    table_names(db, path)
+    return db
+
+
 def open_database(path):
     """A connection to the database, created when the file is missing or empty. Another file is left alone.
     An older database without the table queue gets it."""
@@ -126,14 +152,10 @@ def open_database(path):
                 db.execute(QUEUE)
                 db.execute("PRAGMA user_version = %d" % VERSION)
             return db
-        version = db.execute("PRAGMA user_version").fetchone()[0]
-        names = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     except sqlite3.Error as e:
         db.close()
         raise CannotOpen("%s cannot be used as the companion's database: %s" % (path, e))
-    if version != VERSION or not names.issuperset(TABLES):
-        db.close()
-        raise CannotOpen("%s is not a companion database of version %d; it was left as it is" % (path, VERSION))
+    names = table_names(db, path)
     if "queue" not in names:
         try:
             db.execute(QUEUE)

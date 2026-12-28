@@ -1052,6 +1052,15 @@ An issue that waits for another one can be queued. The other calls do not ask Gi
 A call that is refused or fails changes nothing, says why in one line and ends with exit 1; exit 2 is a usage error or a
 missing database. A sync never changes the queue.
 
+`serve` starts a read-only web page on this machine and prints its address, until Ctrl-C:
+
+```
+python3 "<plugin>/companion" serve   # companion: the page is at http://127.0.0.1:<port>/; stop with Ctrl-C
+```
+
+It needs the database of a first sync. It listens on `127.0.0.1` only, so another machine cannot open the page; anyone with
+an account on this one can. The system gives a free port, so the address can differ at each start.
+
 Everything else in the file is only a copy. The scripts go on writing `ledger.tsv` and the markers, which stay the record; the companion reads
 them and never changes them, and it writes nothing to the board. Of the skills, hooks and scripts only the
 driver uses the database: it works the queue and starts a sync after each step ([The driver](#the-driver)). None needs
