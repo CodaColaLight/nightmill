@@ -1,6 +1,6 @@
 # Iteration 143: Each task's steps, rounds and cost are recorded as events and shown as a timeline
 
-Status: draft, awaiting approval (#523)
+Status: delivered in iteration 143 (PR #704)
 
 The maintainer sees, per task, what happened when: every take of a slot, every reported step with its criterion and
 round, every launch of a role with model, turns and time, and the cost of headless runs. The slots' record
