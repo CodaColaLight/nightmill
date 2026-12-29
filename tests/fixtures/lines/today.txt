@@ -1328,6 +1328,14 @@ arg pr=34
 want 2 commits of feat/12-x are not on PR #34.
 
 # iteration 150 (#712)
+key workflow.no-extra-round-granted
+from skills/workflow/findings.md
+from skills/shared/extra-round.md
+from skills/spec/extra-round.md
+text No extra round: a granted run has worked on PR #<pr> since.
+arg pr=34
+want No extra round: a granted run has worked on PR #34 since.
+
 key workflow.granted-round-not-finished
 from skills/workflow/findings.md
 text The granted round did not finish: <reason>. <The slot <s> | The branch <branch>> keeps the round's work, not pushed.

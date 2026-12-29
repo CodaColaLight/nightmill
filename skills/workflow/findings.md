@@ -132,6 +132,19 @@ extra round on a pull request it did not review itself, and one that runs the re
 and F4) proposes it as any run does. When a limit ended a session in its extra round, the granted run does not repeat that
 round: it ends with the findings open and records the stop `other`.
 
+**A grant and the extra round** (#712) are two things, and neither uses up the other: the extra round is asked for in the session
+that held the reviews, at most once per pull request; a granted round is asked for by a click on the companion's page, one per
+grant, and counts on its own line of `## Review`. The run records its stop before the proposal, so the maintainer can answer or
+click, and a pull request whose extra round left findings open can still get a granted round.
+- **A click first, then the answer.** Before the first step of an extra round the session reads the slots' record
+  (tab-separated: field 1 the kind of the line, field 11 the issue). When a `grant-use` line
+  of the issue stands below the `stop` line this session recorded before its proposal (not a `stop` line a later run wrote), no
+  extra round runs, and the session prints
+  `line.sh workflow.no-extra-round-granted pr=<pr>`
+  Without the record, or without a `stop` line of this session in it, there is no such grant, and the round runs.
+- **The answer first, then a click.** The round goes on. A new stop at its end makes the grant lapse; when the round fixed
+  everything, the granted run finds no finding and only finishes its row.
+
 The final messages. `<r>` is `Fix rounds used`, `<m>` is `review.maxFixRounds`, `<b>` the count of open blocking
 findings, `<finding is | findings are>` by `<b>`; `<producer>` is `specWriter`, `implementer` or `fixer`, `<reviewer>`
 `specReviewer` or `codeReviewer`, each with the model passed in the run. The fixable case:
@@ -161,7 +174,7 @@ the final message is asked further, as **Asking the maintainer** says:
 
   ```
   Dialog `Extra round`: Run one extra review round on PR #<pr>?
-  - option `Extra round (Recommended)`: the <producer> role on <model> fixes the <b> blocking findings listed above, then the <reviewer> role on <model> reviews again. Costs: one more producer and one more review, the last round this pull request can have. Typed: `extra round`
+  - option `Extra round (Recommended)`: the <producer> role on <model> fixes the <b> blocking findings listed above, then the <reviewer> role on <model> reviews again. Costs: one more producer and one more review, the only extra round of this pull request. Typed: `extra round`
   - option `Leave it as it is`: PR #<pr> stays open with auto-merge off and the findings in its Review section, for the maintainer to revise. Costs: nothing now; until the findings are fixed, a revision is the next step, not a merge. Typed: `leave it as it is`
   ```
 

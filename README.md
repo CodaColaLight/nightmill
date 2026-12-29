@@ -690,7 +690,9 @@ reviews the spec before it goes to Spec review (`agents/spec-reviewer.md`, read-
 back to the writer for at most `review.maxFixRounds` rounds. When the rounds are used up and every open blocking
 finding names a concrete fix, the final message proposes one extra review round (at most one per pull request), which
 runs only when the maintainer answers `extra round`; a finding that needs a decision ends the run as before, and the
-message names the decision. A run nobody answers ends with the pull request as it was opened. The spec pull request
+message names the decision. A run nobody answers ends with the pull request as it was opened. A granted run
+([Limits and the kill switch](#limits-and-the-kill-switch)) does not use up the extra round, but once one has worked on the pull
+request, a later answer `extra round` in the first session runs nothing. The spec pull request
 has the same Review section as a code pull request, and a blocking finding that is still open keeps auto-merge off and is said on the issue.
 `/nightmill:models` prints the table of every
 role, its model, where the model comes from, its effort (from the config, or not set), its rank and whether its pairing holds, and a last row for the driver's session, which is never paired; it only reads.
@@ -720,7 +722,9 @@ change, as a separate agent that never sees the implementer's own account, and s
 implementer or fixer for at most `review.maxFixRounds` rounds. When the rounds are used up and every open blocking
 finding names a concrete fix, the final message proposes one extra review round (at most one per pull request), which
 runs only when the maintainer answers `extra round`; a finding that needs a decision ends the run as before, and the
-message names the decision. A run nobody answers ends with the pull request as it was opened. The findings format and the rounds are in the workflow
+message names the decision. A run nobody answers ends with the pull request as it was opened. A granted run
+([Limits and the kill switch](#limits-and-the-kill-switch)) does not use up the extra round, but once one has worked on the pull
+request, a later answer `extra round` in the first session runs nothing. The findings format and the rounds are in the workflow
 skill; the reviewer is `agents/code-reviewer.md` and can only read. The pull request has a Review section with the
 reviewer's and the author's model, the rounds used and the findings fixed and still open, and a blocking finding that
 is still open keeps auto-merge off. After enabling auto-merge, `/next`, `/fix` and `/spec` watch the pull request's checks for at most

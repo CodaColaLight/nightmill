@@ -42,6 +42,7 @@ workflow.decision-record-not-posted	The decision record could not be posted: {me
 workflow.check-over-budget	Stopped: the check is over its budget; #{n} was not taken. Nothing was changed.
 workflow.no-extra-round-left	No extra round: PR #{pr} stays as it was opened, with auto-merge off and the findings listed in its Review section.
 workflow.no-extra-round-decisions	No extra round: PR #{pr} stays as it was opened, with auto-merge off; the decisions are recorded on it.
+workflow.no-extra-round-granted	No extra round: a granted run has worked on PR #{pr} since.
 workflow.fixable-opening	PR #{pr} is open with auto-merge off: {b} blocking review {count:one=finding is|many=findings are} still open after {r} of {m} fix rounds, and each names a concrete fix. A revision is the next step, not a merge.
 workflow.fixable-proposed	Proposed: one extra review round, the {producer} role on {model} and then the {reviewer} role on {reviewer-model}, to fix:
 workflow.fixable-answer	Answer `extra round` to run it now; any other answer leaves the pull request as it is for the maintainer.
