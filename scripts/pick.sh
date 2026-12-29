@@ -29,7 +29,12 @@
 # status, the priority, the title) or "none<TAB><k>".
 # The claim: gh api user, the assignees, the assignment when the login is not listed, the assignees and the status read
 # back, and the assignment taken back when another login is now assigned (exit 0, 5 refused, 7 failed or claimed
-# meanwhile). Every value from the board or gh is printed without control characters (C0, DEL, C1; the escapes \n, \t
+# meanwhile). A claim that succeeds then looks at the record <worktrees.root>/.slots/ledger.tsv (iteration 148, #528,
+# docs/specs/iteration-148-one-more-run-grant.md decision 6; lib/grant.sh): an open grant of the issue is used up with one
+# grant-use line, named on a line 'Grant: ', and the label blocked is removed (a use that cannot be written is exit 7); a
+# grant an earlier run left in use gets its grant-end line; an issue that is stopped and has no grant gets one stop-end
+# line. Without such lines the record is not touched. The refusal of a bug at In progress or Review whose granted run has
+# written nothing for worktrees.stalledAfterMinutes records its stop, so that it can be granted again (decision 9). Every value from the board or gh is printed without control characters (C0, DEL, C1; the escapes \n, \t
 # and \r of a flat record removed).
 # Every line goes to standard output, but the usage error, the warning at 200 items and the issues that wait (standard
 # error).
@@ -105,6 +110,10 @@ here=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$here/lib/gh.sh"
 # shellcheck source=scripts/lib/deps.sh
 . "$here/lib/deps.sh"
+# shellcheck source=scripts/lib/ledger.sh
+. "$here/lib/ledger.sh"
+# shellcheck source=scripts/lib/grant.sh
+. "$here/lib/grant.sh"
 
 tmpfiles=()
 cleanup() { [ ${#tmpfiles[@]} -eq 0 ] || rm -f "${tmpfiles[@]}"; }
@@ -144,9 +153,9 @@ CLEAN_AWK='
 clean_text() { LC_ALL=C awk "$CLEAN_AWK"' { print clean($0, 0) }'; }
 
 # --- the configuration ---
-cfg_stop=""
+cfg_stop=""; main=""
 read_config() {
-  local gitdir main err
+  local gitdir err
   gitdir=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || { cfg_stop="run pick.sh from inside a git checkout of the project"; return 1; }
   main=$(dirname "$gitdir")
   base_config "$main" || { cfg_stop=$base_cfg_stop; return 1; }
@@ -193,6 +202,10 @@ why() {
   w=$(first_line "$2")
   if [ -n "$w" ]; then printf '%s' "$w"; else printf 'exit %s' "$1"; fi
 }
+# the slots' record and the start of the driver's step, for the grant (iteration 148)
+root_rel=$(json_get worktrees.root); record="$main/${root_rel:-"../$(basename "$main")-wt"}/.slots/ledger.tsv"
+step_start=""; rs=${NIGHTMILL_RUN_STARTED:-}
+if [[ "$rs" =~ ^[0-9]{1,12}$ ]]; then step_start=$(ledger_stamp $((10#$rs))); fi
 ans=""; aerr=""
 newtmp ans || { echo "Stopped: pick.sh could not read the configuration: cannot make a temporary file. Nothing was changed."; exit 2; }
 newtmp aerr || { echo "Stopped: pick.sh could not read the configuration: cannot make a temporary file. Nothing was changed."; exit 2; }
@@ -208,6 +221,28 @@ ghc() {
 # ============================== the claim (decision 8) ==============================
 if [ -n "$has_claim" ]; then
   n=$issue
+  # claim_grant: what the claim writes into the record (iteration 148 decision 6)
+  claim_grant() {
+    local rc=0
+    grant_read "$record" "$n"
+    if [ "$GRANT_STATE" = open ]; then
+      if ! grant_append "$record" grant-use "$step_start" "$GRANT_AT" "" "" "$n"; then
+        echo "pick: the record was not written ($GRANT_WHY)" >&2
+        echo "Stopped: the grant of #$n could not be recorded as used. The assignment stays."; exit 7
+      fi
+      echo "Grant: #$n runs on one more run, granted by $GRANT_WHO at $GRANT_AT, after: ${STOP_TEXT%.}."
+      ghc issue view "$n" --json labels --jq '.labels[].name' || rc=$?
+      if [ "$rc" = 0 ]; then
+        grep -qxF blocked "$ans" || return 0
+        ghc issue edit "$n" --remove-label blocked || rc=$?
+      fi
+      [ "$rc" = 0 ] || echo "The label blocked could not be removed: $(why "$rc" "$aerr" | clean_text)."
+    elif [ "$GRANT_STATE" = in-use ]; then
+      grant_append "$record" grant-end "" "$GRANT_AT" "" "" "$n" || echo "pick: the end of the earlier granted run was not recorded ($GRANT_WHY)" >&2
+    elif [ -n "$STOP_NOW" ]; then
+      grant_append "$record" stop-end "" "$STOP_AT" "" "" "$n" || echo "pick: the end of the stop was not recorded ($GRANT_WHY)" >&2
+    fi
+  }
   # logins <file>: the logins of a comma-separated answer, cleaned, one per line, empty ones left out
   logins() { head -n 1 "$1" | tr ',' '\n' | clean_text | awk 'NF'; }
   joined() { awk 'NR > 1 { printf "," } { printf "%s", $0 }'; }
@@ -254,6 +289,7 @@ if [ -n "$has_claim" ]; then
   if [ "$after" = "$login" ] && [ "$now" = "$expected" ]; then
     if [ "$made" = 1 ]; then w=now; else w=already; fi
     echo "Claimed #$n for $login: assigned $w, at $expected."
+    claim_grant
     exit 0
   fi
   others=$(printf '%s\n' "$after" | awk -v me="$login" 'NF && $0 != me')
@@ -393,6 +429,23 @@ if [ -n "$issue" ]; then
     [ "$is_bug" = 0 ] || refuse "#$n is a bug; /fix takes it."
   fi
   s=$(shown_status "$status")
+  # died_grant: a bug has no later run whose claim could end a granted run that died, so its refusal records the stop
+  # (iteration 148 decision 9)
+  died_grant() {
+    local stalled
+    grant_read "$record" "$n"
+    [ "$GRANT_STATE" = in-use ] || return 0
+    stalled=$(json_get worktrees.stalledAfterMinutes); [[ "$stalled" =~ ^[1-9][0-9]{0,5}$ ]] || stalled=30
+    ledger_clock
+    # ledger_s is set by ledger_clock (lib/ledger.sh)
+    # shellcheck disable=SC2154
+    [ $((ledger_s - $(ledger_epoch "$GRANT_LAST_AT"))) -ge $((stalled * 60)) ] || return 0
+    if grant_append "$record" stop "$step_start" "" "$GRANT_WORD" "the granted run ended without a report" "$n"; then
+      echo "The granted run of #$n ended without a report; the page can grant one more."
+    else
+      echo "pick: the stop of the granted run was not recorded ($GRANT_WHY)" >&2
+    fi
+  }
   # not_waiting: refuse the issue when it waits for another one (iteration 141, decision 7)
   not_waiting() {
     read_deps "$n"
@@ -431,7 +484,9 @@ if [ -n "$issue" ]; then
       esac ;;
     fix)
       if [ -n "$status" ] && [ "$status" = "$st_ready" ]; then not_waiting; echo "$line"; run_gate "$n" 0; fi
-      refuse "#$n is at $s, not $st_ready; /fix only takes Ready bugs." ;;
+      echo "#$n is at $s, not $st_ready; /fix only takes Ready bugs."
+      if [ "$status" = "$st_inprogress" ] || [ "$status" = "$st_review" ]; then died_grant; fi
+      exit 5 ;;
   esac
 fi
 

@@ -67,6 +67,14 @@ case "${1:-} ${2:-}" in
           grep -qxF "$FAKE_RACE_READ" "$S/assignees" || echo "$FAKE_RACE_READ" >> "$S/assignees"
         fi
         awk 'NR > 1 { printf "," } { printf "%s", $0 } END { print "" }' "$S/assignees" ;;
+      labels)
+        # iteration 148: the labels of $S/labels, in the form the filter of the call asks for
+        f=$S/labels; [ -f "$f" ] || f=/dev/null
+        case "$*" in
+          *join*) awk 'NR > 1 { printf "," } { printf "%s", $0 } END { print "" }' "$f" ;;
+          *) if [ "$hasj" = 1 ]; then cat "$f"
+             else awk 'BEGIN { printf "{\"labels\":[" } { printf "%s{\"name\":\"%s\"}", (NR > 1 ? "," : ""), $0 } END { print "]}" }' "$f"; fi ;;
+        esac ;;
       *) bad "$@" ;;
     esac ;;
   "issue edit")
@@ -937,5 +945,150 @@ board board.json
 run --skill spec
 no_edit "pick"
 if grep -q 'api user' "$GH_LOG"; then fail "pick: a claim call was made: $(cat "$GH_LOG")"; fi
+
+echo "== iteration 148 (#528): the claim and the grant (docs/specs/iteration-148-one-more-run-grant.md, decisions 6 and 9)"
+set_cfg ""
+board board.json
+RL="$c/wt/.slots/ledger.tsv"
+T0=1794297600 # 2026-11-10T08:00:00Z
+ST=2026-11-10T06:40:00Z; GT=2026-11-10T06:45:00Z; NOW=2026-11-10T08:00:00Z; STEP=2026-11-10T07:59:00Z
+lrec() { mkdir -p "$(dirname "$RL")"; printf '%s\t%s\t%s\t%s\t%s\t\t%s\t\t\t\t%s\n' "$@" >> "$RL"; }
+stopped_issue() { lrec stop "$ST" "" 1 cost "the limit was reached" "$1"; }
+granted() { stopped_issue "$1"; lrec grant "$GT" Alex "$ST" cost "" "$1"; }
+# claim <n> [labels]: a claim of #n at Ready with these labels on the issue; $new: the lines appended to the record
+claim() {
+  local n=0
+  claim_state "" Ready
+  : > "$FAKE_DIR/labels"; [ -z "${2:-}" ] || printf '%s\n' "$2" | tr ',' '\n' > "$FAKE_DIR/labels"
+  echo "$T0" > "$c/clock"; NIGHTMILL_CLOCK_FILE="$c/clock"; export NIGHTMILL_CLOCK_FILE
+  [ -z "${FAIL_WORD:-}" ] || { FAKE_FAIL=$FAIL_WORD; export FAKE_FAIL; }
+  [ -z "${RS:-}" ] || { NIGHTMILL_RUN_STARTED=$RS; export NIGHTMILL_RUN_STARTED; }
+  [ ! -f "$RL" ] || n=$(wc -c < "$RL" | tr -d ' ')
+  run --claim --issue "$1" --expected Ready
+  new=""; [ ! -f "$RL" ] || new=$(tail -c +$((n + 1)) "$RL")
+  knobs_off
+}
+FAIL_WORD=""; RS=""
+CLAIMED='Claimed #11 for agent: assigned now, at Ready.'
+GRANTLINE="Grant: #11 runs on one more run, granted by Alex at $GT, after: the limit was reached."
+removed() { grep -cE '^issue edit 11 (.* )?--remove-label blocked' "$GH_LOG" || true; }
+USE=$(printf 'grant-use\t%s\t\t%s\t\t\t\t\t\t\t11' "$NOW" "$GT")
+
+echo "== claim on a grant: the grant is used up, the line says so and the label blocked is removed"
+rm -rf "$c/wt"; granted 11
+claim 11 story,blocked
+want_code 0 "claim on a grant"
+want_out "claim on a grant" "$CLAIMED
+$GRANTLINE"
+want_quiet "claim on a grant"
+[ "$new" = "$USE" ] || fail "claim on a grant: the record got [$new], [$USE] expected"
+[ "$(removed)" = 1 ] || fail "claim on a grant: the label blocked was not removed once: $(cat "$GH_LOG")"
+
+echo "== claim after a granted run: the grant was used by that one run"
+claim 11 story,blocked
+want_code 0 "claim after a granted run"; want_out "claim after a granted run" "$CLAIMED"
+want=$(printf 'grant-end\t%s\t\t%s\t\t\t\t\t\t\t11' "$NOW" "$GT")
+[ "$new" = "$want" ] || fail "claim after a granted run: the record got [$new], [$want] expected"
+[ "$(removed)" = 0 ] || fail "claim after a granted run: the label was removed"
+claim 11 story,blocked
+want_out "a third claim" "$CLAIMED"
+[ -z "$new" ] || fail "a third claim: the record got [$new]"
+
+echo "== claim on a grant: under the driver the line has the start of the step; no label, a failed removal"
+rm -rf "$c/wt"; granted 11
+RS=$((T0 - 60)); claim 11 story; RS=""
+want_code 0 "grant, driver"
+want=$(printf 'grant-use\t%s\t%s\t%s\t\t\t\t\t\t\t11' "$NOW" "$STEP" "$GT")
+[ "$new" = "$want" ] || fail "grant, driver: the record got [$new], [$want] expected"
+[ "$(removed)" = 0 ] || fail "grant, no label: a label was removed: $(cat "$GH_LOG")"
+rm -rf "$c/wt"; granted 11
+FAIL_WORD=--remove-label; claim 11 blocked; FAIL_WORD=""
+want_code 0 "grant, removal fails"
+want_out "grant, removal fails" "$CLAIMED
+$GRANTLINE
+The label blocked could not be removed: fake gh: boom."
+[ "$new" = "$USE" ] || fail "grant, removal fails: the record got [$new]"
+
+echo "== claim on a grant: a grant of another issue is left alone"
+rm -rf "$c/wt"; granted 12
+claim 11 blocked
+want_code 0 "another issue's grant"; want_out "another issue's grant" "$CLAIMED"
+[ -z "$new" ] || fail "another issue's grant: the record got [$new]"
+[ "$(removed)" = 0 ] || fail "another issue's grant: the label was removed"
+claim 12 blocked
+grep -qxF "Grant: #12 runs on one more run, granted by Alex at $GT, after: the limit was reached." "$c/out.txt" || fail "another issue's grant: #12 does not run on its own grant: $out"
+
+echo "== claim on a grant: a use that cannot be written stops the claim"
+rm -rf "$c/wt"; granted 11; chmod 444 "$RL"
+if [ ! -w "$RL" ]; then
+  claim 11 blocked
+  want_code 7 "grant, unwritable"
+  [ "$(tail -n 1 "$c/out.txt")" = 'Stopped: the grant of #11 could not be recorded as used. The assignment stays.' ] || fail "grant, unwritable: the output is: $out"
+  if grep -q '^Grant: ' "$c/out.txt"; then fail "grant, unwritable: the grant line was printed"; fi
+  [ "$(removed)" = 0 ] || fail "grant, unwritable: the label was removed"
+fi
+chmod 644 "$RL"
+
+claim_on_stopped() { # claim_on_stopped <what>: the record $RL, with and without worktrees
+  rm -rf "$(dirname "$(dirname "$RL")")"; stopped_issue 11
+  claim 11 blocked
+  want_code 0 "$1"; want_out "$1" "$CLAIMED"; want_quiet "$1"
+  want=$(printf 'stop-end\t%s\t\t%s\t\t\t\t\t\t\t11' "$NOW" "$ST")
+  [ "$new" = "$want" ] || fail "$1: the record got [$new], [$want] expected"
+  [ "$(removed)" = 0 ] || fail "$1: the label blocked was removed without a grant"
+  claim 11 blocked
+  [ -z "$new" ] || fail "$1, second claim: the record got [$new]"
+}
+echo "== claim on a stopped issue without a grant: one stop-end line, the label stays"
+claim_on_stopped "stopped issue, with slots"
+rm -rf "$c/wt"; stopped_issue 12
+claim 11
+[ -z "$new" ] || fail "an issue without a stop line: the record got [$new]"
+rm -rf "$c/wt"
+claim 11
+[ ! -e "$c/wt/.slots" ] || fail "a claim without a stop created the folder .slots"
+stopped_issue 11; chmod 444 "$RL"
+if [ ! -w "$RL" ]; then
+  claim 11
+  want_code 0 "stop-end, unwritable"; want_out "stop-end, unwritable" "$CLAIMED"
+  [ -n "$err" ] || fail "stop-end, unwritable: no note on standard error"
+fi
+chmod 644 "$RL"
+printf '{\n  "github": { "owner": "acme", "repo": "widgets", "projectNumber": 1 },\n  "maintainer": { "name": "Alex" },\n  "verification": { "check": "true" }\n}\n' > "$main/.claude/nightmill.json"
+git -C "$main" commit -q -am "no worktrees"
+git -C "$main" push -q origin main 2> /dev/null
+git -C "$main" fetch -q origin
+RL="$c/main-wt/.slots/ledger.tsv"
+claim_on_stopped "stopped issue, without slots"
+RL="$c/wt/.slots/ledger.tsv"
+set_cfg ""
+
+echo "== a granted fix that died: the refusal records the stop, after worktrees.stalledAfterMinutes"
+printf '{"items":[{"id":"PVTI_14","content":{"number":14,"title":"[Bug] Fourteen","type":"Issue"},"labels":["bug"],"status":"Review","title":"[Bug] Fourteen"}],"totalCount":1}\n' > "$c/board-bugreview.json"
+# died <minutes since the grant-use>: the refusal of #14 at Review with its grant in use
+died() {
+  local n=0
+  FAKE_BOARD="$c/board-bugreview.json"; export FAKE_BOARD; knobs_off
+  echo $((T0 + $1 * 60)) > "$c/clock"
+  n=$(wc -c < "$RL" | tr -d ' ')
+  NIGHTMILL_CLOCK_FILE="$c/clock" run --skill fix --issue 14
+  new=$(tail -c +$((n + 1)) "$RL")
+  want_code 5 "a granted fix, $1 minutes"
+  [ "$(sed -n 1p "$c/out.txt")" = '#14 is at Review, not Ready; /fix only takes Ready bugs.' ] || fail "a granted fix, $1 minutes: the output is: $out"
+}
+used_14() { rm -rf "$c/wt"; granted 14; lrec grant-use "$NOW" "" "$GT" "" "" 14; }
+used_14; died 30
+[ "$(sed -n 2p "$c/out.txt")" = 'The granted run of #14 ended without a report; the page can grant one more.' ] || fail "a granted fix that died: the output is: $out"
+[ "$(printf '%s\n' "$new" | awk -F'\t' '{ print NR "|" NF "|" $1 "|" $5 "|" $7 "|" $11 }')" = '1|11|stop|cost|the granted run ended without a report|14' ] ||
+  fail "a granted fix that died: the record got [$new]"
+died 90
+[ -z "$new" ] || fail "a granted fix that died, asked again: the record got [$new]"
+[ "$(awk 'END { print NR }' "$c/out.txt")" = 1 ] || fail "a granted fix that died, asked again: the output is: $out"
+used_14; died 1
+[ -z "$new" ] || fail "a granted fix, one minute old: the record got [$new]"
+[ "$(awk 'END { print NR }' "$c/out.txt")" = 1 ] || fail "a granted fix, one minute old: the output is: $out"
+used_14; lrec stop-end 2026-11-10T08:44:00Z "" "$ST" "" "" 14; died 45
+[ -z "$new" ] || fail "a granted fix with a young later line: the record got [$new]"
+board board.json
 
 echo "SMOKE PICK OK"

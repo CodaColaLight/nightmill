@@ -141,7 +141,7 @@ differences (step 7 does not run: `/fix all` watches no pull request):
   A `failed` fixer, each `Stopped:` line of "The tester" except a model or an effort that cannot be used, a code review that
   could not be had, and a prompt call that stops (**Prompt files**: its line, or the line of `workflow.prompt-could-not-run`)
   are skips of that bug too; nothing is launched for it. A skip ends that bug only, and the run goes on: its slot stays held (see
-  "Freeing the slot once the PR is open"), and the session reports `stopped` to it.
+  "Freeing the slot once the PR is open"), and the session records the stop ("The end of the run") and reports `stopped` to it.
 - **The whole run stops** if the working tree is dirty at the start, `git` or `gh` fails on authentication
   or network, or the check is red on a clean base branch (that is not a bug fix: report it). It also stops on a model
   or an effort that cannot be used (any role; every later bug would fail the same way), a wait for room that runs out, an unusable

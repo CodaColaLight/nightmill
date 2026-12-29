@@ -101,10 +101,10 @@ should wait has no such flag, correct the line before a run starts it.
 | `scripts/strays.sh` | Read-only: lists the processes earlier runs left behind in the checkout or a slot, for the room check and `/status`. Stops nothing. |
 | `scripts/approval.sh` | Who last set the issue's board status to Approved and whether that login is an admin, for /next's approval check (read only); with --by-rule, applies approval.byRule: sets Approved and comments when every condition holds; with approval.required false, --by-rule does so for every story that meets the conditions of 0012, whatever its priority and areas, and adds the label approval-off first. |
 | `scripts/control.sh` | One controller pass: measures like the load command and changes the live agent limit (and slot count) only through `slot --capacity`, only in `apply` mode. Stops nothing. |
-| `scripts/drive.sh` | Runs `/nightmill:fix all` and `/nightmill:next <N>` headless in a loop, the issues of the driver's queue first and in its order, then `/nightmill:spec <N>` for the stories of the spec queue, until nothing is Ready or Approved, the time limit is reached, the kill switch is set or several runs in a row made no progress, then posts one summary. At its start it frees the slots of merged pull requests and labels stuck items `blocked`. Sets no status. |
-| `scripts/gate.sh` | Checks the pause flag and the limits before a step: exit 0 go, 1 paused, 2 cannot check, 3 a limit is breached, 4 the epic is paused. Changes nothing on GitHub; with `--role` and `--model` it appends the launch's line to the slots' record. |
+| `scripts/drive.sh` | Runs `/nightmill:fix all` and `/nightmill:next <N>` headless in a loop, an issue with a grant of one more run first, then the issues of the driver's queue and in its order, then `/nightmill:spec <N>` for the stories of the spec queue, until nothing is Ready or Approved, the time limit is reached, the kill switch is set or several runs in a row made no progress, then posts one summary. At its start it frees the slots of merged pull requests and labels stuck items `blocked`. Sets no status. |
+| `scripts/gate.sh` | Checks the pause flag and the limits before a step: exit 0 go, 1 paused, 2 cannot check, 3 a limit is breached, 4 the epic is paused. Changes nothing on GitHub; with `--role` and `--model` it appends the launch's line to the slots' record. `--stopped <word>` records why a run stopped (only with the companion's database) and `--finished` the end of a granted run. |
 | `scripts/step.sh` | The bookkeeping of a step in one call: the gate, the slot's report, the board status change and its read-back, in that order, stopping at the first that fails; refuses Ready and Approved before any call. `--criterion <list>` and `--round <r>` go into the report and never make the call fail. |
-| `scripts/pick.sh` | The pick and the claim of an issue in one call each: lists the board once, applies the picking rules (an issue that waits for another one is left out and named) and the gate's point 2, and prints the picking line, a tie or why there is none, or with `--all` every Ready bug or Approved story that can start; the claim assigns, reads back and takes the assignment back when another run claimed the issue. Text from the board is printed without control characters. |
+| `scripts/pick.sh` | The pick and the claim of an issue in one call each: lists the board once, applies the picking rules (an issue that waits for another one is left out and named) and the gate's point 2, and prints the picking line, a tie or why there is none, or with `--all` every Ready bug or Approved story that can start; the claim assigns, reads back and takes the assignment back when another run claimed the issue; it also uses up an open grant of one more run and then removes the label `blocked`. Text from the board is printed without control characters. |
 | `scripts/watch-checks.sh` | Watches a pull request's checks in one call: the gate and the slot's report first, then `gh pr checks` until green, red, its own limit (call again with the start it printed) or the bound `review.watchChecksMinutes`; a red check comes with the failing job and the end of its log (at most 200 lines, 16000 bytes, control characters removed); a rate limit or a failed call is said as such. Keeps the slot's report time fresh while it waits. |
 | `scripts/resume.sh` | Read-only: where a run of /next or /spec resumes. From the story's pull requests, branch, slot, tree, commits, stash and spec file it prints the resume line, a refusal or a state the table does not know, the rows that decided, the facts of the next step and the evidence it read. Changes nothing. |
 | `scripts/tester-files.sh` | The tester's files of a run, one call each: --record keeps each file's content in git's object store and a record in the checkout's git folder, which a resumed run reads back (--list); --check names the files changed since and prints nothing when none did; --restore takes the round's commits back and writes the tester's text back into the changed files, leaving every other file as it is. |
@@ -1422,6 +1422,12 @@ main checkout on its branch and the driver ends before the next step. What it do
    `unattended.maxRunsWithoutProgress` runs in a row made no commit and changed no board status, or no slot or no room is
    there.
 
+An issue with an open grant of one more run ([Limits and the kill switch](#limits-and-the-kill-switch)) comes before
+everything else, the oldest grant first, each at most once per run: `/nightmill:fix <N>` for a bug, `/nightmill:spec <N>` for
+a story at Ready, Spec or Spec review, `/nightmill:next <N>` for one at Approved, In progress or Review, with the full
+`limits.costPerIssueUsd` as its budget. A slot that already holds the issue counts as free for it. The checks of point 1 and
+the pause of its epic hold as for every step. When the step ends before its claim, the grant stays open for the next driver run.
+
 When the maintainer has queued issues ([The optional companion](#the-optional-companion)), the queue comes before points 2
 and 3. The driver reads it in every round, so a change made during a step counts at the next pick:
 
@@ -1492,7 +1498,7 @@ To start it from a local scheduler instead of the workflow, one cron line:
   the count again; a new branch without a commit does not. A run after which the board or git could not be read is not
   judged. The count starts at 0 with each driver run, and the stop labels nothing.
 - **Leftovers:** a paused or stopped project is not touched, because the driver looks for them only after those checks. The
-  label `blocked` on a stuck item stops no run and nothing removes it: the maintainer looks at the item, continues it
+  label `blocked` on a stuck item stops no run and nothing but the claim of a granted run removes it: the maintainer looks at the item, continues it
   (`/next <N>`) or frees its slot, and removes the label. While it has the label, no later start comments on it again.
 - **The kill switch:** the file `.git/nightmill-stop` in the main checkout. Set it with `touch .git/nightmill-stop`
   and clear it by deleting the file. Only its existence counts. Set
@@ -1534,8 +1540,16 @@ run, driver or not ([#165](https://github.com/CodaColaLight/nightmill/issues/165
 - **A breach** (a limit reached, or a headless run ended by its `--max-turns` or `--max-budget-usd`): the issue gets one
   comment `Stopped by a limit: <reason>. ...`, the label `blocked`, and its work stops. No status is set: the item stays
   at Spec, In progress or Review with its slot and branch for the maintainer, who removes `blocked`, raises the limit
-  or moves the item. A `/fix all` run and a driver run go on with their other items. The issue limit, the time limit,
+  or moves the item (the claim of a granted run removes the label itself). A `/fix all` run and a driver run go on with their other items. The issue limit, the time limit,
   the kill switch and a pause label nothing.
+- **The stop record and one more run:** in a project where the file of `companion.database` exists, a run that stops appends
+  a `stop` line to `ledger.tsv` with a word (`cost`, `minutes`, `turns`, `decision`, `story`, `other`) and the reason; the
+  driver does so for a breach, a crashed granted run and a stuck item. A `grant` line that answers the last stop of an issue
+  gives it one more run and changes no limit. The claim of its next run appends `grant-use`, removes `blocked` and says
+  `Grant: #<n> runs on one more run, ...`; the gate then counts that run's cost and minutes from there. The grant is used up
+  however the run ends: with a new `stop` line, a `grant-end` line or the driver's `run` line. The claim of a run without a
+  grant appends `stop-end` when the issue was stopped. The pause and the kill switch still hold. No skill or script writes a
+  `grant` line. Each of these lines has eleven fields, with the issue in the last one.
 - **The run ledger:** after every headless run the driver appends one `run` line to
   `<worktrees.root>/.slots/ledger.tsv` (untracked, outside the repository with the default root), eleven tab-separated
   fields: `run`, the stamp, the driver run's start, the step's number, the prompt, the issues it worked on (for
@@ -1556,7 +1570,7 @@ run, driver or not ([#165](https://github.com/CodaColaLight/nightmill/issues/165
   tokens, the duration, the issue and an empty cost. A value the harness does not give is left empty; a bad value is
   recorded empty with a note, never an exit of its own; with no `<worktrees.root>/.slots` folder nothing is recorded.
   The timeline of `history.sh --html` shows every launch ([How the work went](#how-the-work-went)).
-  Apart from that line the gate writes nothing.
+  Apart from that line, the stop record and its answer about the epic the gate writes nothing.
 
 ### The summary
 
@@ -1566,7 +1580,8 @@ The summary holds the start, the end and why the run ended; a table of every ite
 before and after, its outcome (merged, pull request open, spec written, blocked with the reason, not started) and its pull request;
 one count line; one line per step with its exit code, duration, cost and turns, and the total cost; how many of the
 steps crashed and which (`Crashed runs:`, a step whose `claude` exited non-zero or gave no result; one that a turn or
-budget limit or a signal ended did not crash); the Ready stories the driver did not run; the bugs and stories that wait for other issues, when there are any
+budget limit or a signal ended did not crash); the steps that ran on a grant, when there are any (`Runs on a grant:`, with who
+granted it and when); the Ready stories the driver did not run; the bugs and stories that wait for other issues, when there are any
 (`Waiting for other issues:`); the queued issues the driver passed over that did not run later, each with the reason, when there are any
 (`Skipped in the queue:`), and in how many rounds the queue could not be read; when the spec queue had an entry, the specs the run
 wrote with their pull requests (`Specs written:`), every story now at Spec review, also from earlier runs (`Waiting for approval:`),

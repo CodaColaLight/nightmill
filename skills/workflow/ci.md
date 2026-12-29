@@ -193,7 +193,8 @@ The pull request stays at Review the whole time; the watch sets no status.
   `line.sh workflow.label-not-added message=<the first line of gh's message>` and go on. (3) Print the
   comment's text, report `handed-over`, end the run. The status stays Review, the slot stays taken with the round's
   work as it is, auto-merge is left as it is, nothing is reverted or deleted. A `blocked` label already on the issue
-  does not stop a run and is not removed.
+  does not stop a run and is not removed, except by the claim of a granted run (**The stop record and the grant** in
+  **Parallel work**).
 - **Never forced.** The skill never runs `gh pr merge` other than `gh pr merge <pr> <git.mergeFlags>`, never with
   `--admin`, never retries or re-runs a CI job (`gh run rerun`), and never disables a check.
 - **The commands** all have a rule `/init` writes: `gh pr checks`, `gh pr view`, `gh pr comment`, `gh issue comment`,

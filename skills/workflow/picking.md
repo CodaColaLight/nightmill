@@ -133,6 +133,7 @@ removes control characters from every value of the board.
     `line.sh workflow.pick-could-not-run answer=<the first line of its answer>`
 - The claim call: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/pick.sh" --claim --issue <n> --expected "<expected>"`, at
   the place rule 5 names. **0**: go on; its line `Claimed #<n> for <login>: assigned <now | already>, ...`
-  names `<login>`. **5**: the refusal of step 1: print it and stop, nothing was changed. **7** or **2**: print
+  names `<login>`; print also each line after it (`Grant: ...`, **The stop record and the grant** in **Parallel
+  work**, and a label that could not be removed). **5**: the refusal of step 1: print it and stop, nothing was changed. **7** or **2**: print
   its lines and stop with the last. In `/fix all`, 5 is the skip `assigned to <logins>` and 7 or 2 the skip
   `claim failed: <the last line without "Stopped: ">`.

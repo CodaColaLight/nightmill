@@ -371,6 +371,268 @@ want_code 1 "dependencies not read"; [ "$(calls)" = 0 ] || fail "dependencies no
 has "$c/err.txt" "drive: cannot start: the dependencies could not be read: fake gh: boom" "dependencies not read"
 audit "dependencies not read"
 
+# ---------- iteration 148 (#528): the stop record and the grant (docs/specs/iteration-148-one-more-run-grant.md, 2 and 10) ----------
+
+# lrec <kind> <when> <field 3> <field 4> <word> <text> <issue>: one line of 11 fields appended to the record
+lrec() { mkdir -p "$(dirname "$LEDGER")"; printf '%s\t%s\t%s\t%s\t%s\t\t%s\t\t\t\t%s\n' "$@" >> "$LEDGER"; }
+# db_on: the file of companion.database exists (the stop record asks no more than that)
+db_on() { mkdir -p "$main/.git/nightmill"; echo "this is not a database" > "$main/.git/nightmill/state.db"; }
+SAT=2027-01-15T06:00:00Z
+# granted <n> [who] [when granted]: #n was stopped by its cost and has an open grant
+granted() {
+  lrec stop "$SAT" "" "" cost "the limit was reached" "$1"
+  lrec grant "${3:-2027-01-15T07:00:00Z}" "${2:-Alex}" "$SAT" cost "" "$1"
+}
+lines_of() { awk -F'\t' -v k="$1" -v n="$2" '$1 == k && $11 == n' "$LEDGER" | wc -l | tr -d ' '; }
+of() { [ "$(lines_of "$1" "$2")" = "$3" ] || fail "$4: $(lines_of "$1" "$2") $1 lines of #$2, $3 expected: $(cat "$LEDGER")"; }
+# last_stop <n>: "<field 5>|<field 7>" of the last stop line of #n
+last_stop() { awk -F'\t' -v n="$1" '$1 == "stop" && $11 == n { l = $5 "|" $7 } END { print l }' "$LEDGER"; }
+# steps_are <what> <prompt>...: exactly these claude calls, in this order, each with the default turns and budget
+steps_are() {
+  local what=$1 k=0 p
+  shift
+  [ "$(calls)" = "$#" ] || fail "$what: $(calls) claude calls, $# expected: $(cat "$CLAUDE_LOG" 2>/dev/null; head -c 600 "$c/err.txt")"
+  for p in "$@"; do
+    k=$((k + 1))
+    [ "$(sed -n ${k}p "$CLAUDE_LOG")" = "-p /nightmill:$p $FLAGS" ] || fail "$what: call $k is '$(sed -n ${k}p "$CLAUDE_LOG")', /nightmill:$p expected"
+  done
+}
+# grant_case [status] [config]: a new case with the database and the story #31 at this status
+grant_case() { new_case "${2-$CFG}"; : > "$BOARD"; db_on; row 31 "${1:-In progress}" story "[Story] Granted"; }
+
+echo "== grant, picked: the granted issue gets the prompt of its kind and status"
+for pair in "Ready=spec" "Spec=spec" "Spec review=spec" "Approved=next" "In progress=next" "Review=next"; do
+  grant_case "${pair%=*}"; granted 31; script "cost:0.10 claim:31"; drive
+  want_code 0 "grant at ${pair%=*}"
+  steps_are "grant at ${pair%=*}" "${pair#*=} 31"
+  of grant-use 31 1 "grant at ${pair%=*}: the driver writes no grant-use of its own"
+  audit "grant at ${pair%=*}"
+done
+new_case "$CFG"; : > "$BOARD"; db_on; row 11 Ready bug "[Bug] Crash on start"; granted 11; script "cost:0.10 claim:11"; drive
+want_code 0 "granted bug"
+steps_are "granted bug" "fix 11"
+audit "granted bug"
+
+echo "== grant, picked: before the bugs and the priorities, the oldest grant first"
+grant_case "In progress"
+row 11 Ready bug "[Bug] Crash on start"; row 21 Approved story "[Story] Add export" Critical; row 32 "In progress" story "[Story] Older" Low
+granted 31; granted 32 Alex 2027-01-15T06:30:00Z
+script "cost:0.10 claim:32" "cost:0.10 claim:31" "status:11:Review pr:101:OPEN:11" "status:21:Done pr:121:MERGED:21"; drive
+want_code 0 "grant first"
+steps_are "grant first" "next 32" "next 31" "fix all" "next 21"
+audit "grant first"
+
+echo "== grant, picked: not an issue that is off the board, Done or at Backlog"
+grant_case "In progress"; row 41 Done story "[Story] Done"; row 42 Backlog story "[Story] Later"
+granted 40; granted 41; granted 42; granted 31
+script "cost:0.10 claim:31"; drive
+want_code 0 "grant, not takeable"
+steps_are "grant, not takeable" "next 31"
+audit "grant, not takeable"
+
+echo "== grant, picked: the full budget and the configured turns, whatever was spent"
+grant_case "In progress" "$CFG, \"limits\": { \"costPerIssueUsd\": 5, \"turnsPerRole\": { \"session\": 150 } }"
+mkdir -p "$(dirname "$LEDGER")"
+printf 'run\t2027-01-14T08:00:00Z\t2027-01-14T07:00:00Z\t1\t/nightmill:next 31\t31\tok\t2027-01-14T07:30:00Z\t1000\t9.00\t3\n' >> "$LEDGER"
+granted 31; script "cost:0.10 claim:31"; drive
+want_code 0 "grant, budget"
+[ "$(cat "$CLAUDE_LOG" 2>/dev/null)" = "-p /nightmill:next 31 --permission-mode manual --output-format json --max-turns 150 --max-budget-usd 5.00" ] ||
+  fail "grant, budget: the call is '$(cat "$CLAUDE_LOG" 2>/dev/null)'"
+audit "grant, budget"
+
+echo "== grant, picked: a busy slot that names the issue counts as free for it"
+stuck_case; db_on; row 31 "In progress" story "[Story] Granted"
+take 1 31; fresh_report 1; take 2 ""; fresh_report 2
+granted 31; script "cost:0.10 claim:31"; drive
+want_code 0 "grant, its own slot"
+steps_are "grant, its own slot" "next 31"
+audit "grant, its own slot"
+
+echo "== grant, summary: the steps that ran on a grant are named"
+grant_case "In progress"; row 32 "In progress" story "[Story] Older"
+granted 31 Kim; granted 32 Alex 2027-01-15T06:30:00Z
+script "cost:0.10 claim:32" "cost:0.10 claim:31"; drive
+want_code 0 "grant, summary"
+grep -qxE 'Runs on a grant: #32 \(granted by Alex at 2027-01-15T06:30:00Z\), #31 \(granted by Kim at 2027-01-15T07:00:00Z\)\.?' "$COMMENT" ||
+  fail "grant, summary: no line 'Runs on a grant: ...' with #32 and #31: $(head -30 "$COMMENT")"
+a=$(grep -n -m1 '^Runs on a grant: ' "$COMMENT" | cut -d: -f1); b=$(grep -n -m1 '^Not run by the driver: ' "$COMMENT" | cut -d: -f1)
+[ "$a" -lt "$b" ] || fail "grant, summary: the line is not before 'Not run by the driver'"
+new_case "$CFG"; loop_board 1; db_on; script "status:11:Review pr:101:OPEN:11" "status:21:Done pr:121:MERGED:21"; drive
+want_code 0 "no grant, summary"
+hasnt "$COMMENT" "Runs on a grant" "no grant, summary"
+
+# unpause: the pause a step or a case committed is taken back
+unpause() {
+  sed 's/"paused": true/"paused": false/' "$main/.claude/nightmill.json" > "$c/cfg.new" && cp "$c/cfg.new" "$main/.claude/nightmill.json"
+  git -C "$main" commit -q -am unpause && git -C "$main" push -q origin main 2>/dev/null || fail "setup: unpause"
+}
+
+echo "== grant, not claimed: a step that ends before its claim leaves the grant open, and the next run uses it"
+# before the claim <what> <actions of the first step> <exit code of the driver>
+before_claim() {
+  grant_case "In progress"; granted 31
+  script "$2" "cost:0.10 claim:31"
+  drive
+  want_code "$3" "not claimed, $1"
+  steps_are "not claimed, $1" "next 31"
+  of grant-use 31 0 "not claimed, $1"
+  of stop 31 1 "not claimed, $1: no new stop line while the grant is open"
+  [ "$1" != pause ] || unpause
+  drive
+  [ "$(calls)" = 2 ] || fail "not claimed, $1: the next run made no second call ($(calls) calls)"
+  [ "$(sed -n 2p "$CLAUDE_LOG")" = "-p /nightmill:next 31 $FLAGS" ] || fail "not claimed, $1: the second call is $(sed -n 2p "$CLAUDE_LOG")"
+  of grant-use 31 1 "not claimed, $1, next run"
+  audit "not claimed, $1"
+}
+before_claim "missing results" "stopped:#31_cannot_be_continued" 0
+before_claim "turn limit" "subtype:error_max_turns" 0
+before_claim "crash" "exit:3" 1
+before_claim "pause" "pause" 0
+
+echo "== grant, used: a run that finishes uses the grant once, and the next driver run starts nothing"
+grant_case "In progress"; granted 31; script "cost:0.10 claim:31 gend:31"; drive
+want_code 0 "used, finished"
+drive
+steps_are "used, finished" "next 31"
+of grant-use 31 1 "used, finished"
+of stop 31 1 "used, finished"
+audit "used, finished"
+
+echo "== grant, used: a run that stops after its claim can be granted again"
+# after_claim <what> <actions> <exit code> <word|text of the driver's stop line, a pattern>
+after_claim() {
+  grant_case "In progress"; granted 31
+  script "claim:31 $2" "cost:0.10 claim:31 gend:31"
+  drive
+  want_code "$3" "used, $1"
+  of grant-use 31 1 "used, $1"
+  of stop 31 2 "used, $1"
+  # shellcheck disable=SC2254  # the expected value is a pattern
+  case "$(last_stop 31)" in $4) ;; *) fail "used, $1: the stop line says '$(last_stop 31)', '$4' expected" ;; esac
+  drive
+  steps_are "used, $1" "next 31"
+  nt=$(awk -F'\t' '$1 == "stop" && $11 == 31 { t = $2 } END { print t }' "$LEDGER")
+  lrec grant 2027-01-15T09:00:00Z Alex "$nt" "$(last_stop 31 | cut -d'|' -f1)" "" 31
+  drive
+  [ "$(calls)" = 2 ] || fail "used, $1: the second grant started no step ($(calls) calls)"
+  of grant-use 31 2 "used, $1, granted again"
+  audit "used, $1"
+}
+after_claim "turn limit" "subtype:error_max_turns" 0 'turns|*turn limit*'
+after_claim "budget" "subtype:error_max_budget_usd" 0 'cost|*budget*'
+after_claim "crash" "exit:3" 1 'cost|the granted run ended with exit 3'
+after_claim "no result" "nojson" 0 'cost|the granted run ended with no-result'
+
+echo "== grant, used: a run that wrote its grant-end and then exits with an error gets no stop line"
+grant_case "In progress"; granted 31; script "claim:31 gend:31 exit:3"; drive
+want_code 1 "used, error after the end"
+steps_are "used, error after the end" "next 31"
+of stop 31 1 "used, error after the end"
+audit "used, error after the end"
+
+echo "== grant and the switches: the kill switch stops a granted run"
+grant_case "In progress"; granted 31; script "cost:0.10 claim:31"; touch "$STOPFILE"; drive
+[ "$(calls)" = 0 ] || fail "grant, kill switch: claude was called"
+of grant-use 31 0 "grant, kill switch"
+rm -f "$STOPFILE"; drive
+steps_are "grant, kill switch removed" "next 31"
+audit "grant, kill switch"
+grant_case "In progress"; row 32 "In progress" story "[Story] Older"; granted 31; granted 32 Alex 2027-01-15T06:30:00Z
+script "stop claim:32" "cost:0.10 claim:31"; drive
+steps_are "grant, kill switch during a granted step" "next 32"
+of grant-use 31 0 "grant, kill switch during a granted step"
+audit "grant, kill switch during a step"
+
+echo "== grant and the switches: the pause stops a granted run"
+grant_case "In progress" "$CFG, \"limits\": { \"paused\": true }"; granted 31; script "cost:0.10 claim:31"; drive
+[ "$(calls)" = 0 ] || fail "grant, pause: claude was called"
+of grant-use 31 0 "grant, pause"
+unpause; drive
+steps_are "grant, after the pause" "next 31"
+audit "grant, pause"
+
+echo "== grant and the switches: a paused epic stops a granted run"
+grant_case "In progress"; granted 31; script "cost:0.10 claim:31"; export EPIC_FOR=31; drive
+[ "$(calls)" = 0 ] || fail "grant, paused epic: claude was called"
+line "$c/out.txt" "drive: #31 not started: paused: epic #5 has the label paused" "grant, paused epic"
+of grant-use 31 0 "grant, paused epic"
+unset EPIC_FOR
+# past the gate's epic cache (limits.epicCacheSeconds, 300 s), or it answers "paused" again
+echo $(($(head -n 1 "$NIGHTMILL_CLOCK_FILE") + 301)) > "$NIGHTMILL_CLOCK_FILE"
+drive
+steps_are "grant, epic no longer paused" "next 31"
+audit "grant, paused epic"
+
+# the_stop <n> <what>: field 1, 3, 5 and 11 of the one stop line of #n
+the_stop() { of stop "$1" 1 "$2"; awk -F'\t' -v n="$1" '$1 == "stop" && $11 == n { print NF "|" $3 "|" $5 }' "$LEDGER"; }
+
+echo "== stopped: a breach by the driver writes its stop line with the database and none without"
+for db in yes no; do
+  new_case "$CFG"; : > "$BOARD"; [ "$db" = no ] || db_on
+  row 21 Approved story "[Story] Add export" High
+  script "subtype:error_max_turns"; drive
+  has "$GH_LOG" "issue edit 21 --add-label blocked" "breach, database $db"
+  if [ "$db" = yes ]; then
+    got=$(the_stop 21 "breach, turns")
+    [ "$got" = "11|2027-01-15T08:00:00Z|turns" ] || fail "breach, turns: fields are $got"
+    case "$(last_stop 21)" in *"turn limit of 200"*) ;; *) fail "breach, turns: the text is $(last_stop 21)" ;; esac
+  elif [ -f "$LEDGER" ]; then
+    of stop 21 0 "breach without the database"
+  fi
+  audit "breach, database $db"
+done
+new_case "$CFG"; : > "$BOARD"; db_on; row 21 Approved story "[Story] Add export" High
+script "subtype:error_max_budget_usd"; drive
+case "$(last_stop 21)" in "cost|"*budget*) ;; *) fail "breach, budget: the stop line says '$(last_stop 21)'" ;; esac
+new_case "$CFG"; : > "$BOARD"; db_on; row 21 Approved story "[Story] Add export" High
+mkdir -p "$(dirname "$LEDGER")"
+printf 'run\t2027-01-14T08:00:00Z\t2027-01-14T07:00:00Z\t1\t/nightmill:next 21\t21\tok\t2027-01-14T07:30:00Z\t1000\t30.00\t3\n' >> "$LEDGER"
+drive
+[ "$(calls)" = 0 ] || fail "breach before the step: claude was called"
+case "$(last_stop 21)" in "cost|"*costPerIssueUsd*) ;; *) fail "breach before the step: the stop line says '$(last_stop 21)'" ;; esac
+audit "breach before the step"
+
+echo "== stopped, leftover: the word of the stop line follows what the record says"
+# old <kind> <time of day> <field 4> <word> <text> <issue>: a line of an earlier day
+old() { lrec "$1" "2020-01-01T$2Z" "" "$3" "$4" "$5" "$6"; }
+old_grant() { old stop 01:00:00 "" "$2" "the limit" "$1"; lrec grant 2020-01-01T02:00:00Z Alex 2020-01-01T01:00:00Z "$2" "" "$1"; }
+old_use() { old grant-use 03:00:00 2020-01-01T02:00:00Z "" "" "$1"; }
+# old_run <n> <how it ended>
+old_run() { printf 'run\t2020-01-01T05:00:00Z\t2020-01-01T03:00:00Z\t1\t/nightmill:next %s\t%s\t%s\t2020-01-01T03:00:00Z\t1000\t0.10\t3\n' "$1" "$1" "$2" >> "$LEDGER"; }
+for db in yes no; do
+  stuck_case; [ "$db" = no ] || db_on
+  for n in 41 42 43 44 45 46; do left "$n" "[Story] Left $n"; done
+  old_grant 41 cost; old_use 41; old stop 04:00:00 "" cost "gate: paused" 41
+  old_grant 42 cost
+  old_grant 43 minutes; old_use 43
+  old_grant 44 turns; old_use 44; old_run 44 signal
+  old_grant 45 cost; old_use 45; old grant-end 04:00:00 2020-01-01T02:00:00Z "" "" 45; old_run 45 "exit 1"
+  mkdir -p "$(dirname "$LEDGER")"
+  drive
+  want_code 0 "leftover, database $db"
+  for n in 41 42 43 44 45 46; do labelled "$n" "no slot works on it" "leftover, database $db"; done
+  if [ "$db" = yes ]; then
+    of stop 41 2 "leftover after a recorded pause"
+    [ "$(last_stop 41)" = "cost|gate: paused" ] || fail "leftover after a recorded pause: $(last_stop 41)"
+    of stop 42 1 "leftover with an open grant"
+    of grant-use 42 0 "leftover with an open grant"
+    of stop 43 2 "leftover with a grant in use"
+    [ "$(last_stop 43)" = "minutes|the granted run ended without a report" ] || fail "leftover with a grant in use: $(last_stop 43)"
+    of stop 44 2 "leftover after a run line with signal"
+    [ "$(last_stop 44)" = "turns|the granted run ended without a report" ] || fail "leftover after a run line with signal: $(last_stop 44)"
+    of stop 45 2 "leftover after a later run without a grant"
+    [ "$(last_stop 45)" = "other|left by an earlier run" ] || fail "leftover after a later run without a grant: $(last_stop 45)"
+    of stop 46 1 "leftover without a grant"
+    [ "$(last_stop 46)" = "other|left by an earlier run" ] || fail "leftover without a grant: $(last_stop 46)"
+    steps_are "leftover: the open grant is still open and runs" "next 42"
+  else
+    of stop 41 2 "leftover without the database"
+    for n in 42 43 44 45; do of stop "$n" 1 "leftover without the database"; done
+    of stop 46 0 "leftover without the database"
+  fi
+  audit "leftover, database $db"
+done
+
 # ---------- iteration 144 (#524): the driver's queue (docs/specs/iteration-144-driver-queue.md, decisions 4 to 10) ----------
 
 PY=""
@@ -668,6 +930,15 @@ not_read "queue lost"
 grep -q '^drive: #25 was not taken out of the queue: ..*' "$c/err.txt" || fail "queue lost: no line that #25 was not taken out of the queue: $(head -c 800 "$c/err.txt")"
 unset CLAUDE_HOOK
 audit "queue lost"
+
+echo "== grant, picked: the granted issue comes before a queued one"
+queue_case
+row 21 Approved story "[Story] Queued" High; row 31 "In progress" story "[Story] Granted" Low
+queue_db 21; granted 31
+script "cost:0.10 claim:31" "$(done_step 21)"; drive
+want_code 0 "grant before the queue"
+ran "grant before the queue" "next 31" "next 21"
+audit "grant before the queue"
 
 # ---------- iteration 146 (#526): the spec queue (docs/specs/iteration-146-driver-spec-queue.md, decisions 4 to 9) ----------
 

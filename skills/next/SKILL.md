@@ -546,6 +546,13 @@ written below.
    - **The hand-over** is the workflow rule's: the issue comment, the label `blocked`, then report `handed-over` and
      end the run; the status stays Review and the slot stays taken.
 
+## The end of the run
+
+Right before the report `stopped`, `handed-over` or `done`, without slots before the final message, a
+run that stops after its claim calls `gate.sh --issue <n> --stopped <word>` with the reason on standard input, and a run on a
+grant that ends without a stop calls `bash "${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh" --issue <n> --finished`
+(**The stop record and the grant** in **Parallel work** of the `workflow` skill: the words, and what a grant is).
+
 ## Reporting the steps
 
 **Shared step:** read `${CLAUDE_PLUGIN_ROOT}/skills/shared/reporting.md` ("Reporting the steps") before the first
