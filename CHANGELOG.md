@@ -614,6 +614,7 @@
   the description of `roles` in the schema say that the validator checks it. No config key, flag or status change.
 
 - Iteration 14 (#38): `/spec` hands the writing to a spec writer subagent on the configured model. The spec file
+- Iteration 148 (#528): a task stopped by its cost, time or turn limit can be given one more run. In a project with the companion every stop is recorded with its reason; a grant recorded for such a stop (by hand until the companion's page gets its button) makes the next run of the issue, by hand or by the driver, which takes granted issues first and names them in its summary, remove the label blocked, run past that limit and use the grant up, however it ends. The pause and the kill switch still hold.
   is written by a `specWriter` subagent, launched as a fresh agent (not a fork, not the `worker`) on
   `roles.specWriter.model` or the schema default, passed explicitly, after the session created the spec branch from
   the up-to-date base and counted the agents against `parallel.maxAgents`. The prompt carries the story, its epic
