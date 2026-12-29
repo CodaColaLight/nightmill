@@ -3,7 +3,7 @@
 # stopped and why, and whether it has a grant, from the lines stop, stop-end, grant, grant-use and grant-end of
 # <worktrees.root>/.slots/ledger.tsv. The rules are decisions 1 and 2 of docs/specs/iteration-148-one-more-run-grant.md.
 # Source it after lib/ledger.sh:  . "$(dirname "$0")/lib/grant.sh"
-# Used by gate.sh, pick.sh and drive.sh. No script writes a grant line: only the maintainer grants a run.
+# Used by gate.sh, pick.sh, resume.sh and drive.sh. No script writes a grant line: only the maintainer grants a run.
 #
 #   grant_read RECORD ISSUE     what the record says of the issue, in these variables (all empty without a record):
 #     STOP_NOW   1 when the issue is stopped: a stop line and no later stop-end, take, grant-use or step line of the

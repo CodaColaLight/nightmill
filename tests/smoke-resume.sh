@@ -366,8 +366,14 @@ mkworld A slots
 mkworld B noslots
 mkworld T slots 1
 
-USAGE='usage: resume.sh --skill next --issue <n> --status <status> --spec <file> --criteria <c> | --skill spec --issue <n> --status <status>'
 use A slots
+# the usage line: what -h prints; it names the three calls (iteration 148, #528, decision 9 adds --skill fix)
+USAGE=$(bash "$RESUME" -h)
+case "$USAGE" in
+  'usage: resume.sh '*'--skill next --issue <n> --status <status> --spec <file> --criteria <c>'*) ;;
+  *) fail "the usage line does not name the /next call: $USAGE" ;;
+esac
+case "$USAGE" in *fix*'--issue <n> --status <status>'*) ;; *) fail "the usage line does not name --skill fix: $USAGE" ;; esac
 
 echo "== -h and --help"
 for a in -h --help; do
@@ -393,7 +399,9 @@ usage_case() { # usage_case <label> <args>...
 N=(--skill next --issue 7 --status "In progress" --spec "$fx/iteration-12-one-part.md" --criteria 4)
 usage_case "nothing at all"
 usage_case "no --skill" --issue 7 --status "In progress"
-usage_case "--skill fix" --skill fix --issue 7 --status "In progress"
+usage_case "--skill story" --skill story --issue 7 --status "In progress"
+usage_case "fix with --spec" --skill fix --issue 7 --status "In progress" --spec x
+usage_case "fix with --criteria" --skill fix --issue 7 --status "In progress" --criteria 3
 usage_case "no --issue" --skill spec --status Spec
 usage_case "no --status" --skill spec --issue 7
 usage_case "--issue 0" --skill spec --issue 0 --status Spec
@@ -1003,5 +1011,341 @@ printf '{"state":"OPEN","milestone":{"number":3,"title":"iteration-12\\u001b[31m
 sp Spec
 want_code 5 "control characters in a milestone title"
 if LC_ALL=C grep -q "$(printf '[\033\007]')" "$c/out.txt"; then fail "a milestone title: an escape or a bell in the output: $out"; fi
+
+echo "== iteration 148 (#528): a run on a grant (docs/specs/iteration-148-one-more-run-grant.md, decisions 7 to 9)"
+use A slots
+TF="$here/scripts/tester-files.sh"
+# lrec <kind> <time> <field 3> <field 4> <field 5> <field 7> <issue>: one line of the slots' record
+lrec() {
+  mkdir -p "$root/.slots"
+  printf '%s\t%s\t%s\t%s\t%s\t\t%s\t\t\t\t%s\n' "$@" >> "$root/.slots/ledger.tsv"
+}
+T1=2026-11-10T11:40:00Z; T_STEP=2026-11-10T11:50:00Z; T_STOP=2026-11-10T11:55:00Z; T_GRANT=2026-11-10T11:56:00Z
+T_USE=2026-11-10T11:57:00Z; T_LATER=2026-11-10T11:58:00Z
+stopped() { lrec stop "$T_STOP" "" 1 minutes "the limit was reached" "${1:-7}"; }
+granted() { stopped "${1:-7}"; lrec grant "$T_GRANT" Alex "$T_STOP" minutes "" "${1:-7}"; }
+# report <step> <marker time>: the marker of slot 1 after that report
+report() {
+  json_marker_report 1 "$RB" 2026-11-10T11:00:00 next implementer "$1" "$2" > "$root/.slots/slot-1.json"
+}
+# worked <step>: a take and one step of the run, then its marker (a slot at work, last report at 11:50)
+worked() {
+  lrec take "$T1" 1 "" "" "" 7
+  lrec step "$T_STEP" 1 "" "$1" "" 7
+  report "$1" 2026-11-10T11:50:00
+}
+# running_line <report time> <step> [<skill>]
+running_line() { printf '#7: slot 1 (%s) is running (last report %s, step %s); another run is working on it. Nothing was changed.' "$RB" "$1" "$2"; }
+
+echo "== grant: a slot that has stopped is not at work"
+RB=$B
+stopped_world() { reset_world; mkbranch "$B" both "work"; mkslot 1 "$B" running; }
+# the run reported stopped a minute ago
+said_stopped() {
+  lrec take "$T1" 1 "" "" "" 7
+  lrec stop 2026-11-10T11:58:00Z "" 1 minutes "the limit was reached" 7
+  lrec step 2026-11-10T11:59:00Z 1 "" stopped "" 7
+  report stopped 2026-11-10T11:59:00
+}
+stopped_world; said_stopped
+nx "In progress"
+refuses "stopped a minute ago, no grant" 5 "$(running_line 2026-11-10T11:59:00 stopped)" at-work
+lrec grant 2026-11-10T11:59:30Z Alex 2026-11-10T11:58:00Z minutes "" 7
+nx "In progress"
+want_code 0 "stopped a minute ago, with a grant"; want_rows "stopped a minute ago, with a grant" N6 N9
+# the session died in implement: the driver wrote the stop after the last report
+stopped_world; worked implement; stopped
+nx "In progress"
+refuses "died in implement, no grant" 5 "$(running_line 2026-11-10T11:50:00 implement)" at-work
+lrec grant "$T_GRANT" Alex "$T_STOP" minutes "" 7
+nx "In progress"
+want_code 0 "died in implement, with a grant"; want_rows "died in implement, with a grant" N6 N9
+lrec grant-use "$T_USE" "" "$T_GRANT" "" "" 7
+nx "In progress"
+want_code 0 "died in implement, the grant in use"; want_rows "died in implement, the grant in use" N6 N9
+# the run that has the slot reports resumed: the exception ends for everyone else
+lrec step "$T_LATER" 1 "" resumed "" 7
+report resumed 2026-11-10T11:58:00
+nx "In progress"
+refuses "a run has reported resumed" 5 "$(running_line 2026-11-10T11:58:00 resumed)" at-work
+stopped_world; worked implement; granted 8
+nx "In progress"
+refuses "a grant of another issue" 5 "$(running_line 2026-11-10T11:50:00 implement)" at-work
+reset_world; mkbranch "$B" both "work"; mkslot 1 "$B" taking; granted
+nx "In progress"
+refuses "a take in progress, with a grant" 5 "#7: slot 1 ($B) is being taken; another run is working on it. Nothing was changed." at-work
+# /spec has the same exception
+RB=$SB
+reset_world; issue_set OPEN iteration-12; mkbranch "$SB" both; mkslot 1 "$SB" running writing; worked writing; granted
+sp Spec
+want_code 0 "/spec, died while writing, with a grant"; want_rows "/spec, died while writing, with a grant" S6
+
+echo "== grant, files: the uncommitted files of a stopped /next"
+RB=$B
+W1="$root/slot-1"
+slotw() { printf '%s\n' "$2" > "$W1/$1"; }
+files_world() { # files_world <commit subject>...: the branch, a stalled slot, the tester's file recorded and not committed
+  reset_world
+  mkbranch "$B" both "$@"
+  mkslot 1 "$B" stalled implement
+  mkdir -p "$W1/tests" "$W1/src"
+  slotw tests/a.test.sh "expect one"
+  bash "$TF" --record --dir "$W1" --issue 7 --round 0 -- tests/a.test.sh > /dev/null || fail "setup: --record failed"
+}
+files_line() { printf 'Resuming #7 at the files of the stopped run: slot 1 (%s) has %s.' "$B" "$1"; }
+at_files() { # at_files <label> <"<k> uncommitted path(s)"> <stash count>: the call with a grant
+  nx "In progress"
+  want_code 0 "$1"
+  want_first "$1" "$(files_line "$2")"
+  has_line "$1" "row${TAB}N7"
+  has_line "$1" "branch${TAB}$B${TAB}local"
+  has_line "$1" "stash${TAB}$3"
+  grep -q "^slot${TAB}1${TAB}" "$c/out.txt" || fail "$1: no slot line: $out"
+}
+# stash_of <message>: the number of the newest stash entry with that message, nothing without one
+stash_of() { g -C "$main" stash list --format=%gs | awk -v m="$1" 'index($0, ": " m) && !f { print NR - 1; f = 1 }'; }
+stash_holds() { # stash_holds <label> <message> <path>: the stash entry holds the path
+  local k
+  k=$(stash_of "$2")
+  [ -n "$k" ] || fail "$1: no stash entry \"$2\""
+  { g -C "$main" stash show --name-only "stash@{$k}"; g -C "$main" ls-tree -r --name-only "stash@{$k}^3" 2> /dev/null; } |
+    grep -xF -- "$3" > /dev/null || fail "$1: the stash entry \"$2\" does not hold $3"
+}
+TESTS_MSG="Tests not yet in a checkpoint of #7"; WORK_MSG="Unfinished work for #7"
+decision8() { # the commands of decision 8, steps 1 to 4, in the slot
+  local k base p paths=()
+  k=$(stash_of "$TESTS_MSG")
+  if [ -n "$k" ]; then g -C "$W1" stash pop -q "stash@{$k}" || fail "decision 8: the pop failed"; fi
+  if ! bash "$TF" --check --dir "$W1" --issue 7 > /dev/null; then
+    base=$(g -C "$W1" rev-parse -q --verify "origin/$B") || base=$(g -C "$W1" merge-base HEAD origin/main)
+    bash "$TF" --restore --dir "$W1" --issue 7 --base "$base" --producer implementer > /dev/null || fail "decision 8: --restore failed"
+  fi
+  if [ "$(g -C "$W1" rev-list --count origin/main..HEAD)" -gt 0 ]; then
+    while IFS= read -r p; do [ -z "$p" ] || paths+=("$p"); done <<< "$(bash "$TF" --list --dir "$W1" --issue 7 | awk -F '\t' '$1 == "file" && $4 == "not committed" { print $2 }')"
+    [ "${#paths[@]}" = 0 ] || g -C "$W1" stash push -q --include-untracked -m "$TESTS_MSG" -- "${paths[@]}"
+  fi
+  if [ -n "$(g -C "$W1" status --porcelain)" ]; then g -C "$W1" stash push -q --include-untracked -m "$WORK_MSG"; fi
+}
+second_call() { # second_call <label>: the tree is clean, N9 with one stash entry
+  nx "In progress"
+  want_code 0 "$1, second call"; want_rows "$1, second call" N6 N9
+  has_line "$1, second call" "stash${TAB}1"
+  stash_holds "$1" "$TESTS_MSG" tests/a.test.sh
+  stash_holds "$1" "$WORK_MSG" src/x.sh
+  g -C "$main" show "stash@{$(stash_of "$TESTS_MSG")}^3:tests/a.test.sh" > "$W/stashed.txt" 2> /dev/null
+  [ "$(cat "$W/stashed.txt")" = "expect one" ] || fail "$1: the stashed tester's file does not hold its recorded text"
+}
+
+files_world "$CK2"
+slotw src/x.sh "half done"
+nx "In progress"
+want_code 5 "grant, files, without a grant"
+has_line "grant, files, without a grant" "row${TAB}N7"
+granted
+at_files "grant, files, open" "2 uncommitted paths" 0
+lrec grant-use "$T_USE" "" "$T_GRANT" "" "" 7
+at_files "grant, files, in use" "2 uncommitted paths" 0
+decision8
+second_call "grant, files"
+
+files_world "$CK2"
+g -C "$W1" stash push -q --include-untracked -m "$TESTS_MSG" -- tests/a.test.sh
+mkdir -p "$W1/src"; slotw src/x.sh "half done"; granted
+at_files "grant, a stash entry left by a launch" "1 uncommitted path" 1
+decision8
+second_call "grant, a stash entry left by a launch"
+
+files_world "$CK2"
+slotw tests/a.test.sh "expect anything"; slotw src/x.sh "half done"; granted
+at_files "grant, the tester's file changed" "2 uncommitted paths" 0
+decision8
+second_call "grant, the tester's file changed"
+
+files_world "$CK2"
+slotw tests/a.test.sh "expect anything"; slotw src/x.sh "half done"
+g -C "$W1" add -A; g -C "$W1" commit -q -m "a launch that was interrupted"
+slotw src/y.sh "not committed"; granted
+at_files "grant, the tester's file changed by a commit" "1 uncommitted path" 0
+decision8
+second_call "grant, the tester's file changed by a commit"
+
+files_world
+slotw src/x.sh "half done"; granted
+at_files "grant, no commit" "2 uncommitted paths" 0
+decision8
+nx "In progress"
+want_code 0 "grant, no commit, second call"; want_rows "grant, no commit, second call" N6 N8
+stash_holds "grant, no commit" "$WORK_MSG" src/x.sh
+stash_holds "grant, no commit" "$WORK_MSG" tests/a.test.sh
+
+reset_world; mkbranch "$B" both; mkslot 1 "$B" stalled implement; mkstash "$TESTS_MSG"; granted
+nx "In progress"
+want_code 0 "grant, a stash entry and no commit"
+has_line "grant, a stash entry and no commit" "row${TAB}N7"
+
+echo "== fix: where a granted /fix continues, rows F1 to F6"
+FB=fix/7-demo; FT="Fix the count (#7)"
+CANNOT='#7 cannot be continued: the results of its stopped run are not there. Nothing was changed.'
+fix_run() { run --skill fix --issue 7 --status "$1"; }
+fix_world() { reset_world; rm -rf "$main/.git/nightmill"; RB=$FB; W1="$root/slot-1"; }
+results() { bash "$here/scripts/pr-body.sh" --start --dir "$1" --issue 7 --skill fix > /dev/null || fail "setup: pr-body.sh --start failed"; }
+record() { # record <dir>: the tester's file, written and recorded
+  mkdir -p "$1/tests" "$1/src"
+  printf 'expect one\n' > "$1/tests/a.test.sh"
+  bash "$TF" --record --dir "$1" --issue 7 --round 0 -- tests/a.test.sh > /dev/null || fail "setup: --record failed"
+}
+continues() { # continues <label> <row>
+  want_code 0 "$1"
+  has_line "$1" "row${TAB}$2"
+}
+fix_world
+mkbranch "$FB" both "$FT"
+pr_add 21 OPEN "$FB" "$FT" 7 "Fixes #7"; pr_flush
+for st in "In progress" Review; do
+  fix_run "$st"
+  continues "F1 at $st" F1
+  has_line "F1 at $st" "branch${TAB}$FB${TAB}local"
+  grep -q "^pr${TAB}21${TAB}open${TAB}" "$c/out.txt" || fail "F1: no pr line: $out"
+done
+pr_add 21 MERGED "$FB" "$FT" 7 "Fixes #7"; pr_flush
+fix_run "In progress"
+want_code 5 "F2"; has_line "F2" "row${TAB}F2"; no_facts "F2"
+
+fix_world
+mkbranch "$FB" both "$FT"
+mkslot 1 "$FB" stalled fixing
+fix_run "In progress"
+want_code 5 "F3 without results"; want_first "F3 without results" "$CANNOT"; no_facts "F3 without results"
+results "$W1"
+mkdir -p "$W1/src"; printf 'half done\n' > "$W1/src/x.sh"
+fix_run "In progress"
+continues "F3" F3
+has_line "F3" "branch${TAB}$FB${TAB}local"
+grep -q "^slot${TAB}1${TAB}" "$c/out.txt" || fail "F3: no slot line: $out"
+
+# the slot that stopped a moment ago, with a grant
+fix_world
+mkbranch "$FB" both "$FT"
+mkslot 1 "$FB" running fixing
+results "$W1"
+worked fixing; stopped
+fix_run "In progress"
+want_code 5 "fix, died, no grant"; want_rows "fix, died, no grant" at-work
+lrec grant "$T_GRANT" Alex "$T_STOP" minutes "" 7
+fix_run "In progress"
+continues "fix, died, with a grant" F3
+
+fix_world
+mkbranch "$FB" both "$FT"
+results "$main"
+fix_run "In progress"
+want_code 5 "F3, no slot holds the branch"; want_first "F3, no slot holds the branch" "$CANNOT"
+
+# F4: the tester's files and no commit; the fixer's uncommitted code is set aside (decision 9)
+fix_world
+mkbranch "$FB" both
+mkslot 1 "$FB" stalled fixing
+record "$W1"
+fix_run "In progress"
+want_code 5 "F4 without results"; want_first "F4 without results" "$CANNOT"
+results "$W1"
+printf 'half done\n' > "$W1/src/x.sh"
+printf 'changed\n' >> "$W1/README.md"
+printf 'expect anything\n' > "$W1/tests/a.test.sh"
+fix_run "In progress"
+continues "F4" F4
+bash "$TF" --restore --dir "$W1" --issue 7 --base "$(g -C "$W1" rev-parse HEAD)" --producer fixer > /dev/null || fail "F4: --restore failed"
+g -C "$W1" stash push -q --include-untracked -m "$WORK_MSG" -- README.md src/x.sh
+stash_holds "F4" "$WORK_MSG" README.md
+stash_holds "F4" "$WORK_MSG" src/x.sh
+[ "$(cat "$W1/tests/a.test.sh")" = "expect one" ] || fail "F4: the tester's file does not have its recorded text"
+fix_run "In progress"
+continues "F4 after the files are set aside" F4
+# the same with the tester's file deleted
+rm -f "$W1/tests/a.test.sh"
+fix_run "In progress"
+continues "F4, the tester's file deleted" F4
+
+# F3 with the tester's file changed by a commit: the first restore exits 5, the second takes the commit back
+fix_world
+mkbranch "$FB" both "$FT"
+mkslot 1 "$FB" stalled fixing
+record "$W1"
+results "$W1"
+printf 'expect anything\n' > "$W1/tests/a.test.sh"; printf 'half done\n' > "$W1/src/x.sh"
+g -C "$W1" add -A; g -C "$W1" commit -q -m "a launch that was interrupted"
+fix_run "In progress"
+continues "F3, the tester's file committed" F3
+bash "$TF" --restore --dir "$W1" --issue 7 --base "$(g -C "$W1" rev-parse HEAD)" --producer fixer > /dev/null
+[ "$?" = 5 ] || fail "F3: the first --restore did not exit 5"
+bash "$TF" --restore --dir "$W1" --issue 7 --base "$(g -C "$W1" rev-parse "origin/$FB")" --producer fixer > /dev/null || fail "F3: the second --restore failed"
+g -C "$W1" stash push -q --include-untracked -m "$WORK_MSG" -- src/x.sh
+stash_holds "F3, the tester's file committed" "$WORK_MSG" src/x.sh
+
+# a branch already pushed, without a pull request, and the base has moved on origin: step 6 of the continued run merges
+# the base and pushes without force (decision 9)
+fix_world
+mkbranch "$FB" both "@src/fix.sh|$FT"
+mkslot 1 "$FB" stalled fixing
+results "$W1"
+old_base=$(g -C "$main" rev-parse origin/main)
+printf 'newer\n' > "$main/base.txt"
+g -C "$main" add base.txt
+g -C "$main" commit -q -m "the base moves"
+g -C "$main" push -q origin main 2> /dev/null || fail "grant, pushed fix: setup: the base was not pushed"
+new_base=$(g -C "$main" rev-parse HEAD)
+g -C "$main" reset -q --hard "$old_base"
+old_head=$(g -C "$origin" rev-parse "refs/heads/$FB")
+g -C "$main" fetch -q origin
+fix_run "In progress"
+continues "grant, pushed fix" F3
+g -C "$W1" rev-parse -q --verify "refs/remotes/origin/$FB" > /dev/null || fail "grant, pushed fix: the branch is not seen on origin"
+g -C "$W1" merge -q --no-edit origin/main > /dev/null 2>&1 || fail "grant, pushed fix: the merge of the base failed"
+g -C "$W1" push -q -u origin "$FB" > /dev/null 2>&1 || fail "grant, pushed fix: the push without force was refused"
+g -C "$origin" merge-base --is-ancestor "$old_head" "refs/heads/$FB" || fail "grant, pushed fix: origin lost the old commits"
+g -C "$origin" merge-base --is-ancestor "$new_base" "refs/heads/$FB" || fail "grant, pushed fix: origin does not hold the base's commits"
+g -C "$origin" update-ref refs/heads/main "$old_base"
+g -C "$main" fetch -q origin
+
+# F5: a branch without a commit and without tester's files; F6: no branch
+fix_world
+mkbranch "$FB" both
+mkslot 1 "$FB" stalled fixing
+mkdir -p "$W1/src"; printf 'half done\n' > "$W1/src/x.sh"
+fix_run "In progress"
+continues "F5" F5
+fix_world
+mkbranch "$FB" both
+fix_run "In progress"
+continues "F5 without a slot" F5
+fix_world
+fix_run "In progress"
+continues "F6" F6
+has_line "F6" "branch${TAB}none"
+fix_world
+mkbranch "$FB" both "$FT"
+mkbranch fix/7-other local "$FT"
+fix_run "In progress"
+want_code 5 "two branches of the bug"
+case "$(sed -n 1p "$c/out.txt")" in *"$FB"*fix/7-other* | *fix/7-other*"$FB"*) ;; *) fail "two branches of the bug: $out" ;; esac
+no_facts "two branches of the bug"
+
+# without slots the session's checkout is used
+use B noslots
+fix_world
+mkbranch "$FB" both "$FT"
+g -C "$main" checkout -q "$FB"
+fix_run "In progress"
+want_code 5 "F3 without slots, no results"; want_first "F3 without slots, no results" "$CANNOT"
+results "$main"
+fix_run "In progress"
+continues "F3 without slots" F3
+g -C "$main" checkout -q main
+printf 'x\n' > "$main/other.txt"
+fix_run "In progress"
+want_code 5 "without slots, another branch and not clean"
+[ ! -s "$SLOT_LOG" ] || fail "fix without slots: slot.sh was called: $(cat "$SLOT_LOG")"
+rm -rf "$main/.git/nightmill"
+use A slots
 
 echo "RESUME OK"

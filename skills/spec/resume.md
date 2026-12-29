@@ -27,6 +27,9 @@ free-slot check of step 1 ("A free slot") before its first change. "The slot tha
 
 The status is read back, not set again.
 
+A run on a grant of one more run (its claim printed the line `Grant: ...`; **The stop record and the grant** in **Parallel
+work**) continues at the same rows. The watch of S1 and R1 then follows **A run on a grant** of **Watching the checks**.
+
 At **Spec**:
 
 | Row | Then |

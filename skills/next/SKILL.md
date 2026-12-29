@@ -849,7 +849,8 @@ on resume. The maintainer then stashes the tester files with
 when no entry of that whole message exists yet; when one exists (the session died during a launch's check, between its
 stash and its pop), the maintainer first pops it by its message, so that no second entry is made. The maintainer
 discards the rest, and `/next <n>` goes on at the next criterion. On a branch with no commit the maintainer discards
-the tester files instead: row N8 refuses such an entry.
+the tester files instead: row N8 refuses such an entry. A run on a grant of one more run does all this itself and keeps
+every file in the stash (row N7).
 
 ## The criteria line
 

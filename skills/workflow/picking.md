@@ -20,6 +20,9 @@
    checked out in another worktree. Every refusal changes nothing. Right after the picking line (rule 3) and before
    the first change, a resumed run prints `Resuming #<n> at <step>: <what was found>` (the branch, the slot with its
    agent state and last report, the pull request, the spec file); a run that starts at Ready or Approved prints none.
+   `/fix` takes a bug at In progress or Review only named by number and only while it has an open grant of one more run
+   (**The stop record and the grant** in **Parallel work**); then it continues it ("Resuming a bug" of the skill). A slot
+   that has stopped is not visibly at work for a run with a grant.
 2. **Without a number**, the pick call lists the board (**The pick call** below), keeps the issues at the skill's
    status without the label `labels.epic` and without the label `labels.bug` (with it for `/fix`), and takes the
    highest `board.priorityField` (the order of
@@ -45,7 +48,7 @@
    idempotent: a status already set is not set again but read back, an existing branch is switched to, an open pull
    request is reused, and a comment, a CHANGELOG entry or a status line already written is not written twice. Where
    `/spec` and `/next` resume is decided by `scripts/resume.sh` (**The resume call** in "Resuming a story" of each
-   skill); what each row then does is there.
+   skill, "Resuming a bug" of `/fix`); what each row then does is there.
 5. **The claim**. `/spec`, `/next`, `/fix` and each bug of `/fix all` claim their issue before the run's first change
    to the board, a branch or a slot: after the gate's point 2 (`gate.sh --issue <n>`) and after every check that
    changes nothing (the resume and its refusals, `/spec`'s free-slot check, `/next`'s check for a body edited after
@@ -53,7 +56,7 @@
    change makes no claim. `<n>` is the issue, `<login>` the login the run works as (the login the claim call's line
    names), and
    `<expected>` the status the picking accepted (Ready or Approved for a fresh run, the status found for a resumed
-   one, Ready for every bug). Someone else is any assignee whose login is not `<login>`; an issue assigned to
+   one, Ready for every bug but one that continues on a grant). Someone else is any assignee whose login is not `<login>`; an issue assigned to
    `<login>` alone is the run's own, whoever assigned it. The steps, in this order; steps 1 to 4 are one call, the
    claim call (**The pick call** below):
    1. **The check before.** An issue assigned to someone else is refused, changing nothing; in `/fix all` this is a

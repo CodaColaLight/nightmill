@@ -132,13 +132,18 @@ NIGHTMILL_NOTES_EOF
    or an epic, pointing to `/spec` or `/next`) are its lines: print them and stop. Nothing is changed: the refusal
    comes before step 2 and before any status change, slot or agent. Read the issue with
    `gh issue view N --json number,title,labels,body`.
+   A bug named by number is also taken at In progress or Review, only while it has an open grant of one more run (**The
+   stop record and the grant** in **Parallel work**); it continues from where the work stopped.
+   **Rare path:** when the picking line names the status In progress or Review, read
+   `${CLAUDE_PLUGIN_ROOT}/skills/fix/resume.md` ("Resuming a bug") before step 2; a run that does not take that path does
+   not read it.
 2. **Decide whether it is a bug.** If the fix needs one of `escalation.storyTriggers` or a design choice,
    stop: say so and suggest the maintainer files it as a story (`/story`). Then, with `review.fastLane` set, print
    the lane line of "The fast lane", rule 2.
    **Rare path:** when the base-branch configuration has the key `review.fastLane` (any value), read
    `${CLAUDE_PLUGIN_ROOT}/skills/fix/fast-lane.md` ("The fast lane") before the lane line; a run that does not take
    that path does not read it.
-3. **The claim** (rule 5 of **Picking an issue** in the `workflow` skill, `<expected>` Ready) comes first, before
+3. **The claim** (rule 5 of **Picking an issue** in the `workflow` skill, `<expected>` Ready, or the status found for a bug that continues) comes first, before
    the status and before the room check: the claim call,
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/pick.sh" --claim --issue <n> --expected "<board.statuses.ready>"`. Then **Set the status to In progress** and read it back with the step call (**The step call** in **Parallel
    work**): `bash "${CLAUDE_PLUGIN_ROOT}/scripts/step.sh" --issue <n> --status "<board.statuses.inProgress>"`. Before it, check the room on the machine (**Parallel work** in the `workflow` skill).
@@ -180,7 +185,8 @@ NIGHTMILL_NOTES_EOF
    `git -C <slot path> rebase origin/<git.baseBranch>` (on any conflict, listed by
    `git -C <slot path> diff --name-only --diff-filter=U`: **A rebase conflict** in the `workflow` skill, with
    `git -C <slot path> rebase --abort`, a draft pull request without auto-merge, the comment, the label `blocked` and
-   the stop; nothing is resolved or continued), and push with `git -C <slot path> push -u origin <branch>`. Without slots
+   the stop; nothing is resolved or continued; in a run that continues a bug, a branch already on `origin` is merged
+   instead, "Resuming a bug"), and push with `git -C <slot path> push -u origin <branch>`. Without slots
    the same commands run in the checkout without `-C <slot path>` (`git rebase origin/<git.baseBranch>`,
    `git push -u origin <branch>`). Every commit message is passed with `-m "<message>"`, never through a command
    substitution or a heredoc. Open the PR titled `fix: <what> (#N)`. The session types no line of the body:
@@ -326,6 +332,7 @@ report.
 | When | Role | Step |
 |---|---|---|
 | right after the take (step 3) | `session` | `slot-taken` |
+| when a run that continues a bug has its slot ("Resuming a bug") | `session` | `resumed` |
 | just before the tester is launched (step 4, "The tester") | `tester` | `write-tests` |
 | just before the fixer is launched (step 4) | `fixer` | `fix` |
 | just before the fast lane's launch ("The fast lane", rule 3) | `fixer` | `fast-fix` |

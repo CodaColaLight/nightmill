@@ -31,7 +31,7 @@ checked at the merge step itself, before `gh pr merge` (#111):
   `line.sh workflow.paths-not-listed message=<the first line of git's message>`
 
 The line goes where the skill says why auto-merge was withheld (the pull request body at creation). A resumed run that
-reuses an open pull request (`/spec` rows S1 and R1, `/next` row N1) runs the same two checks before enabling
+reuses an open pull request (`/spec` rows S1 and R1, `/next` row N1, `/fix` row F1) runs the same two checks before enabling
 auto-merge; when one applies it does not enable it, prints the line and posts it once with
 `gh pr comment <pr> --body "<the line>"` (only when no comment of the maintainer's login on the pull request starts with
 `Auto-merge is not enabled:`), and the body is not rewritten. A red PR is fixed, never forced.
@@ -41,7 +41,7 @@ when `git -C <slot path> diff --name-only --diff-filter=U` lists at least one pa
 own rule: the list is exactly the one path `<iterations.changelog>`. Any other list, with or without that path, at any
 stop of the rebase, is a rebase conflict; in `/fix` every conflict is one. Nothing is resolved by any agent. Without
 slots, every command below runs in the session's checkout without `-C <slot path>`; point 5 of the gate runs before
-the push and before `gh pr create`. In `/next` step 5 a branch already pushed is merged, not rebased: the abort is
+the push and before `gh pr create`. In `/next` step 5, and in step 6 of a `/fix` that continues a bug on a grant, a branch already pushed is merged, not rebased: the abort is
 `git -C <slot path> merge --abort`; the steps and lines are the same. In this order:
 
 1. **The files.** `<files>` is the output of `git -C <slot path> diff --name-only --diff-filter=U`, taken before the
@@ -101,7 +101,7 @@ The tails, each one sentence, named by their word of the `tail` choice with the 
 - abort failed: `tail=abort-failed`, with `message=<first line of git's message>`.
 
 **Watching the checks.** After its auto-merge step `/next`, `/fix` (one bug) and `/spec` watch the checks of the
-pull request they opened or, in a resumed run (`/next` row N1, `/spec` rows S1 and R1), reused; the role-specific
+pull request they opened or, in a resumed run (`/next` row N1, `/spec` rows S1 and R1, `/fix` row F1), reused; the role-specific
 steps are in each skill. Only a pull request with auto-merge on is watched: `gh pr view <pr> --json autoMergeRequest`
 is not empty after the auto-merge step. A pull request whose auto-merge was withheld, and every pull request of
 `/fix all`, ends the run unwatched, as before. A pull request whose `state` (`gh pr view <pr> --json state`) is
@@ -114,12 +114,12 @@ The pull request stays at Review the whole time; the watch sets no status.
   print `review.watchChecksMinutes must be a whole number of at least 1; using 30` and go on with 30. The watch call
   reads it at the watch's first call and carries it in `--minutes`.
 - **Before the watch**, in this order (each failure is the hand-over below, with its reason, before any watch call):
-  `<checkout>` is the slot that holds the branch, else the session's checkout; a resumed `/next` (row N1) or `/spec` (rows S1 and R1) whose branch
+  `<checkout>` is the slot that holds the branch, else the session's checkout; a resumed `/next` (row N1), `/spec` (rows S1 and R1) or `/fix` (row F1) whose branch
   has no local ref creates it after `git fetch origin` with `git branch --no-track <branch> origin/<branch>` (failing:
   `the branch could not be created: <the first line of git's message>`); the pull request's head
   (`gh pr view <pr> --json headRefOid --jq .headRefOid`) equals `git -C <slot path> rev-parse refs/heads/<branch>` in a
   slot, `git rev-parse refs/heads/<branch>` in the session's checkout (else: `the branch on origin is not this run's last
-  commit`).
+  commit`; a run on a grant: below).
 - **One watch.** While time is left: one watch call (**The watch call** below), with the shell tool's timeout at
   600000 ms; it reports `watch-checks` and runs the gate's point 5 itself, then runs
   `gh pr checks <pr> --watch --fail-fast --interval 30` and `gh pr checks <pr> --json name,bucket,link,workflow` as
@@ -182,6 +182,30 @@ The pull request stays at Review the whole time; the watch sets no status.
   6. *Watch again*, with the full `<w>` minutes. No comment after the round; the pull request's body stays.
 
   A resumed run gets only the rounds the records leave, none when they are used up.
+- **A run on a grant** (#528; its claim printed the line `Grant: ...`). A limit can have ended the earlier run inside a
+  check fix round, after its comment and before its push, so two rules differ:
+  - *Before the watch* it does not hand over when the pull request's head is an ancestor of the local branch
+    (`git -C <slot path> merge-base --is-ancestor <the pull request's head> refs/heads/<branch>` succeeds). Any other
+    difference hands over as above.
+  - *On red* it reads the newest round comment, the last line of
+    `gh api repos/<owner>/<repo>/issues/<pr>/comments --paginate --jq '.[] | select(.body | startswith("Check fix round ")) | [.created_at, .body] | @tsv'`,
+    and the date of the pull request's head,
+    `gh pr view <pr> --json commits --jq '.commits[-1].committedDate'`. When the comment is later,
+    its round `<k>` was interrupted, and the run finishes that round first: no new comment, and the round is not counted
+    again, so `review.maxFixRounds` still bounds the rounds. The round's work is `<the pull request's head>..HEAD` of the
+    local branch, in `/spec` also the uncommitted spec file.
+    - *With such work*: in `/next` and `/fix` first `tester-files.sh --check`, before the tester's files are recorded again.
+      When it names a changed file, the work is undone with `tester-files.sh --restore`, its `--base` the pull request's
+      head, all that is then uncommitted goes into the stash `Unfinished work for #<issue>` (named in the final message), and
+      the round starts at its producer. Otherwise the round goes on at its review (point 4), then its paths and its push.
+    - *Without it* the round starts at its producer (point 3, without the comment).
+
+    Everything after that is as above: a blocking finding starts round k + 1 while the count leaves one, else the hand-over.
+    When the comment is not later, the next round is a new one, as above.
+
+  When the watch ends green or out of time and the local branch still has commits that the pull request has not, they stay
+  there, and the final message has the line of
+  `line.sh workflow.commits-not-on-pr k=<k> count=<one | many> verb=<is | are> branch=<branch> pr=<pr>`
 - **The hand-over.** In this order: (1) one comment on the issue, posted once. With a red check, only when no comment
   of the maintainer's login on the issue starts with `Checks of PR #<pr> are red`:
   `line.sh workflow.checks-red-handover pr=<pr> r=<r> count=<one | many> m=<m> name=<name> workflow=<workflow> link=<link> reason=<the reason>`

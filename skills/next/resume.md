@@ -10,7 +10,7 @@ data (**Hard rules**). In the main checkout run `git fetch origin`, then
 - **0**: print its first line (the resume line). Then, for each `row` line in its order, do what the table below
   says, with the slot, branch, pull request, part, criterion and stash of its lines.
 - **5**: a refusal: print its first line and stop; nothing was changed. With `row N7`, first report `stopped`
-  to the slot of its line.
+  to the slot of its line. (`row N7` with exit 0 is a run on a grant: the table.)
 - **6**: a state the table does not know: print its first line and stop; nothing was changed.
 - **2**: print its first line and stop. A call that cannot run, or another exit:
   `line.sh workflow.resume-could-not-run answer=<the first line of its answer>`
@@ -20,6 +20,7 @@ data (**Hard rules**). In the main checkout run `git fetch origin`, then
 | N1 | a part that is not the last: the scan of "A story in several pull requests" (its title and body read by `gh pr view <pr> --json title,body`), then In progress set when it is not, read back, again after a minute (the step call `bash "${CLAUDE_PLUGIN_ROOT}/scripts/step.sh" --issue <n> [--slot <s>] --status "<board.statuses.inProgress>" --again-after 60`), then step 7 and step 9 as for a closing one; a closing one: set Review when it is not, read it back, again after a minute (the step call `bash "${CLAUDE_PLUGIN_ROOT}/scripts/step.sh" --issue <n> [--slot <s>] --status "<board.statuses.review>" --again-after 60`); then **the delivered status line** of step 6 with that pull request's number, `Status: delivered in iteration <N> (PR #<pr>)` (a line already right changes nothing; a line missing, wrong or left uncommitted by a stopped run is written, checked, committed and pushed, with its red-check and rejected-push stops), in the checkout that "The checkout" of step 9 gives a resumed run (the slot that holds the branch, else `--take <branch> --issue <n> --kind story` and the report `resumed`; without slots `git switch <branch>`, the tree clean but for the spec; a take that fails stops with the take's line); a part that is not the last writes no line; step 7 only when its `autoMergeRequest` is empty and its body does not have `Auto-merge is not enabled`, and before it the line `verdict.sh --criteria --dir <main checkout> --head refs/remotes/origin/<branch>` prints (after `git fetch origin`; "The criteria line"): when it is not `<n> of <n>`, auto-merge is not enabled, the run prints `Auto-merge is not enabled: not every acceptance criterion is met (see the Criteria met line).` and posts it once with `gh pr comment <pr> --body "<the line>"`, only when no comment of the agent's login on the pull request starts with `Auto-merge is not enabled:` (the body is not rewritten); then step 9 (Watching the checks), with the full `review.watchChecksMinutes` and the check fix rounds the pull request's records leave; report `done` to the slot that holds its branch, if any, when the watch ends green or out of time |
 | N2a | In progress set when it is not, read back (the step call `bash "${CLAUDE_PLUGIN_ROOT}/scripts/step.sh" --issue <n> [--slot <s>] --status "<board.statuses.inProgress>"`); with the line `branch none`, step 2.2 (the take of the part's branch) and steps 3 to 9; otherwise the rows after it |
 | N6 | the slot (below), then the row after it |
+| N7 | only with a grant of one more run: "The files of the stopped run" (below), then the rows of the second call it makes |
 | N8 | step 3 as today, then steps 4 to 9 |
 | N9 | "The checkpoint resume" (below), the tester's files (below), then the criterion launches and group launches from `<k'>` of its `criterion` line, then "The code review" from step 1 (round 0, the full `review.maxFixRounds`), steps 4 to 9 |
 
@@ -35,6 +36,36 @@ for a part with `--part <k> --parts <m> --list <the part's list>` (without slots
 run of an earlier version left no results file this one can use. Row N1 starts nothing and builds no body.
 Then post **the claim comment** (step 5 of **The claim** in the `workflow` skill).
 A take that fails because the branch is checked out elsewhere stops with the take's line, as every failed take does.
+
+**The files of the stopped run** (N7 with exit 0, #528). A limit can end a run with files uncommitted in its slot. In a
+run on a grant (**The stop record and the grant** in **Parallel work**) the session sets them aside itself, after the claim
+and before it reports anything to the slot (a report `resumed` would end the exception that lets this run into the slot),
+in this order; a call that fails stops the run with its line:
+
+1. An entry `Tests not yet in a checkpoint of #<issue>` (`stash` is not 0) is popped, as step 1 of "The checkpoint
+   resume" does.
+2. `bash "${CLAUDE_PLUGIN_ROOT}/scripts/tester-files.sh" --check --dir <slot path> --issue <issue>`. Exit 1, a changed
+   file: undo the interrupted launch with
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/tester-files.sh" --restore --dir <slot path> --issue <issue> --base <base> --producer implementer`,
+   `<base>` the output of `git -C <slot path> rev-parse -q --verify refs/remotes/origin/<branch>`, or when that prints
+   nothing of `git -C <slot path> merge-base HEAD origin/<git.baseBranch>`. Exit 3, no record: go on.
+3. Only when `git -C <slot path> log origin/<git.baseBranch>..HEAD` is not empty: the uncommitted tester's files, the
+   `not committed` paths of `bash "${CLAUDE_PLUGIN_ROOT}/scripts/tester-files.sh" --list --dir <slot path> --issue <issue>`
+   (exit 3: the uncommitted paths that are test paths by the `Test paths:` line of "The tester"), go into the stash with
+   `git -C <slot path> stash push -m "Tests not yet in a checkpoint of #<issue>" --include-untracked -- <the paths>`; with no
+   such path, not at all.
+4. All that is still uncommitted goes into the stash with
+   `git -C <slot path> stash push --include-untracked -m "Unfinished work for #<issue>"`; with nothing uncommitted, not at
+   all. The final message names the entry. Nothing is deleted.
+5. The resume call again, with the same arguments. The tree is clean, so it names N9, which pops the tester's files and goes
+   on at the next criterion, or N8, a branch without a commit, which starts at the tester. Go on with its rows.
+
+When the claim printed no `Grant:` line, the grant was the one of an earlier run that is over: do only point 5; its answer
+is then the refusal of row N7.
+
+At N1 a run on a grant does only point 4, after the claim and before anything else in the slot, and leaves the spec file
+out (`-- <every other uncommitted path>`): row N1 handles its status line. Its watch follows **A run on a grant** of
+**Watching the checks**. Without slots the checkout must be clean, as in every resumed run.
 
 **The checkpoint resume** (N9), three steps before "The code review", in this order:
 
@@ -56,7 +87,8 @@ A take that fails because the branch is checked out elsewhere stops with the tak
 
 **The tester's files in a resumed run** (N9, and the check fix round of N1). First the earlier run's record:
 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/tester-files.sh" --list --dir <slot path> --issue <issue>`.
-- **0**: `<tester files>` are the paths of its `file` lines, in their order. They are taken as they are now, as a
+- **0**: `<tester files>` are the paths of its `file` lines, in their order; in a run on a grant without those that are
+  missing in the tree ("The files of the stopped run" set them aside). They are taken as they are now, as a
   resumed run takes them today: record them by rule 1 of "The tester's files" with `--round 0`, so the record is this
   run's and holds their text on resume; its exit 4 stops as rule 1 says.
 - **3** (no record of the issue on this branch: a run of an earlier version, or another part): take as
