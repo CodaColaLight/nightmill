@@ -937,6 +937,23 @@ gate --issue 21; want_code 0 "in use before the grant-end"
 lrec grant-end "$(stamp_at 90)" "" "$GT" "" "" 21
 gate --issue 21; want_code 3 "after a grant-end"
 
+echo "== grant, rounds: a grant for used-up rounds passes the cost for one run of one issue (iteration 150, #712)"
+rounds_in_use() {
+  reset_ledger
+  lrec stop "$ST" "" 1 fix-rounds "fix rounds used up: 1 blocking finding is open on PR #12" 21
+  gate --issue 21; want_code 3 "fix-rounds, no grant yet"
+  lrec grant "$GT" Alex "$ST" fix-rounds "" 21
+  use_grant 21
+  gate --issue 21; want_code 0 "fix-rounds grant in use"
+  last_lines "fix-rounds grant in use" "$GRANT_LINE" 'gate: spent on #21: $0.00 of $4.00' "gate: go"
+}
+rounds_in_use
+lrec grant-end "$(stamp_at 90)" "" "$GT" "" "" 21
+gate --issue 21; want_code 3 "fix-rounds, after the grant-end"
+rounds_in_use
+lrec stop "$(stamp_at 90)" "" 1 fix-rounds "fix rounds used up: 1 blocking finding is open on PR #12" 21
+gate --issue 21; want_code 3 "fix-rounds, after a new stop"
+
 echo "== grant: the pause flag and the paused epic still stop a granted run"
 for state in open in-use; do
   set_cfg '"limits": { "costPerIssueUsd": 4 }'
