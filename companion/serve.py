@@ -1,7 +1,8 @@
 """companion/serve.py - the page's server on the local machine (iteration 145, #525, decisions 1, 3 and 4). A load only
 reads: no GitHub call, no file written. A button of the page changes one of the two queues through queue_command.py
-(iteration 147, #527, decisions 5 to 7), or opens the pull request of the approval switch through approval.py (iteration
-149, #529, decisions 7 to 9), and nothing else can be changed."""
+(iteration 147, #527, decisions 5 to 7), opens the pull request of the approval switch through approval.py (iteration 149,
+#529, decisions 7 to 9), or grants one more run through grant.py (iteration 148, #528, decision 3), and nothing else can be
+changed."""
 import os
 import re
 import socketserver
@@ -12,6 +13,7 @@ from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import approval
+import grant
 import page
 import queue_command
 import store
@@ -31,7 +33,9 @@ RESULTS = 5  # how many results of changes are kept
 CHANGE = re.compile(rb"change=((?:add|remove)\+%(n)s|move\+(%(n)s)\+(?:before|after)\+(?!\2\Z)%(n)s)"
                     % {b"n": rb"[1-9][0-9]{0,8}"})
 SWITCH = re.compile(rb"approval=(off|on)")
-FORMS = {"/queue": CHANGE, "/spec-queue": CHANGE, "/approval": SWITCH}  # path -> the body it takes
+# an issue and the time of its stop, whose colons a browser encodes
+GRANT = re.compile(rb"grant=([1-9][0-9]{0,8}\+[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}%3A[0-9]{2}%3A[0-9]{2}Z)")
+FORMS = {"/queue": CHANGE, "/spec-queue": CHANGE, "/approval": SWITCH, "/grant": GRANT}  # path -> the body it takes
 
 
 class NoDatabase(Exception):
@@ -39,12 +43,12 @@ class NoDatabase(Exception):
 
 
 def open_state():
-    """The configuration, where it came from and a read-only connection to the database."""
-    config, _, path, _, source = sync.start(create=False)
+    """The configuration, where it came from, a read-only connection to the database, its path and the main checkout."""
+    config, main_checkout, path, _, source = sync.start(create=False)
     # an empty file is one that a first sync is still filling
     if not os.path.exists(path) or os.path.getsize(path) == 0:
         raise NoDatabase("there is no database yet; run companion sync first")
-    return config, source, store.open_read_only(path)
+    return config, source, store.open_read_only(path), path, main_checkout
 
 
 CANNOT_READ = (sync.Stop, store.CannotOpen, NoDatabase, OSError, sqlite3.Error)
@@ -73,12 +77,29 @@ def answer(path, results):
     """The status and the document of one request, from one read of the configuration and the database."""
     asks = path == "/approval"
     try:
-        config, source, db = open_state()
+        config, source, db, _, _ = open_state()
         with closing(db):
             state = read_state(config, source, db)
     except CANNOT_READ as e:
         return 503, page.failure(str(e), reloads=not asks)
     return 200, page.question(state) if asks else page.document(config, state, results)
+
+
+def grant_run(value):
+    """Grant one more run for '<n>+<time of the stop>': the line of the result, and whether it is an error."""
+    number, at = value.replace("%3A", ":").split("+")
+    issue = int(number)
+    try:
+        config, source, db, path, main_checkout = open_state()
+        with closing(db):
+            open_tasks = {task.number for task in read_state(config, source, db).tasks()}
+        grant.give(config, main_checkout, issue, at, open_tasks)
+    except grant.Refused as e:
+        return "grant: refused: %s" % e, True
+    except CANNOT_READ + (sync.PartFailed,) as e:
+        return "grant: failed: %s" % sync.one_line(str(e)), True
+    sync.sync_local(config, main_checkout, path)  # so that the page shows the grant at once
+    return "grant: #%d gets one more run" % issue, False
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -131,6 +152,9 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/approval":
                 with self.server.approval_lock:  # so that a second click finds the pull request of the first
                     self.server.keep(*approval.change(value))
+            elif path == "/grant":
+                with self.server.grant_lock:  # so that a second click finds the grant of the first
+                    self.server.keep(*grant_run(value))
             else:
                 code, lines = queue_command.call(path[1:], value.split("+"))
                 self.server.keep(lines[0], code != 0)
@@ -151,7 +175,7 @@ class Handler(BaseHTTPRequestHandler):
 class Server(ThreadingHTTPServer):
     def __init__(self, *args):
         self.kept, self.kept_lock = [], threading.Lock()  # each request has its own thread
-        self.approval_lock = threading.Lock()
+        self.approval_lock, self.grant_lock = threading.Lock(), threading.Lock()
         super().__init__(*args)
 
     def keep(self, line, failed):

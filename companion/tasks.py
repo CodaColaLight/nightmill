@@ -127,9 +127,15 @@ def read_takes(record):
     return takes
 
 
-# the last stop of an issue that is stopped: its time as the record has it, the word and the text of its reason, and whether
-# an open grant answers it
-Stop = namedtuple("Stop", "at word text granted")
+# the last stop of an issue that is stopped: its time as the record has it, and the word and the text of its reason
+Stop = namedtuple("Stop", "at word text")
+
+
+def issue_line(line):
+    """The fields of a line of the record and the issue in its last one, None when it names none or has no usable time."""
+    fields = line.rstrip("\r").split("\t")
+    usable = len(fields) == 11 and utc_seconds(fields[1]) is not None
+    return fields, issue_number(fields[10]) if usable else None
 
 
 def read_stops(record, takes):
@@ -146,17 +152,40 @@ def read_stops(record, takes):
     for number, line in enumerate(record):
         for issue in goes_on.get(number, ()):
             stops.pop(issue, None)
-        fields = line.rstrip("\r").split("\t")
-        issue = issue_number(fields[10]) if len(fields) == 11 and utc_seconds(fields[1]) is not None else None
+        fields, issue = issue_line(line)
         if issue is None:
             continue
         if fields[0] == "stop":
-            stops[issue] = Stop(fields[1], fields[4], fields[6], False)
+            stops[issue] = Stop(fields[1], fields[4], fields[6])
         elif fields[0] in ("stop-end", "grant-use"):
             stops.pop(issue, None)
-        elif fields[0] == "grant" and issue in stops and fields[3] == stops[issue].at:
-            stops[issue] = stops[issue]._replace(granted=True)
     return stops
+
+
+def read_grants(record):
+    """issue -> "open" or "in use", for the issues that have one more run (iteration 148, decision 1): grant_read of
+    scripts/lib/grant.sh, the same rule; a change to one is a change to the other."""
+    stopped_at, grants = {}, {}
+    for line in record:
+        fields, issue = issue_line(line)
+        kind = fields[0]
+        if kind == "run" and len(fields) == 11:
+            for number in {issue_number(n) for n in fields[5].split(",")}:
+                if grants.get(number) == "in use":
+                    del grants[number]
+        elif issue is None:
+            continue
+        elif kind == "stop":  # it ends a use, and an unused grant lapses
+            stopped_at[issue] = fields[1]
+            grants.pop(issue, None)
+        elif kind == "grant" and issue not in grants and fields[3] == stopped_at.get(issue):
+            grants[issue] = "open"
+        elif kind == "grant-use":
+            stopped_at.pop(issue, None)  # its stop is answered
+            grants[issue] = "in use"
+        elif kind == "grant-end" and grants.get(issue) == "in use":
+            del grants[issue]
+    return grants
 
 
 def driver_starts(record):
@@ -271,7 +300,7 @@ class State:
         stalled_after = whole_limit(config, "worktrees.stalledAfterMinutes", 1, 999999, 30) or 30
         self.slots = [Slot(row, self.clock, stalled_after) for row in slots]
         self.takes, self.driver = read_takes(record), driver_starts(record)
-        self.stops = read_stops(record, self.takes)
+        self.stops, self.grants = read_stops(record, self.takes), read_grants(record)
         open_takes = {take.slot: take for take in self.takes if take.end is None}
         self.working = {}  # issue -> the first busy slot that works on it (decision 8)
         for slot in self.slots:
@@ -500,8 +529,9 @@ class State:
         return number in self.stops and self.stops[number].word in LIMIT_WORDS
 
     def grantable(self, number):
-        """The stop that one more run can answer: by a limit, and without an open grant (iteration 148, decision 3)."""
-        return self.stops[number] if self.stopped_by_limit(number) and not self.stops[number].granted else None
+        """The stop that one more run can answer: by a limit, and without a grant open or in use (iteration 148, decision
+        3)."""
+        return self.stops[number] if self.stopped_by_limit(number) and number not in self.grants else None
 
     def marks(self, number, status, minutes):
         """The marks of a task other than those of its rounds, each one line (decision 10)."""
