@@ -45,7 +45,9 @@ today.
   decision 6, "A reused open pull request (row N1, step 6's reuse) keeps its body", and decision 7, *Row N1*, "The body is not
   rewritten"): a run that did a granted fix round changes the lines of decision 5 in it, once, after its push. In every other
   resumed run, and in a granted check fix round, the body stays as it is;
-- iteration 44, rows R1 and R2 of `/spec`: with an open grant they claim the issue also when nothing else is to do (decision 3).
+- iteration 44, rows R1 and R2 of `/spec`, and iteration 92, "A `/spec` resume at Spec review with nothing to do makes no claim either":
+  with an open grant both rows claim the issue also when nothing else is to do (decision 3); without one, R1 does so when a
+  blocking finding is open on the pull request (decision 1). In every other case they make no claim, as today.
 
 ## Facts this rests on
 
@@ -87,6 +89,13 @@ other two only as their spec.
      with `stands: `. When it cannot tell, the finding needs a decision.
    - So a run of a story without a grant that comes past such a pull request ends the stop with its claim and records it again.
      The button comes back.
+   - **Row R1 of `/spec` with nothing else to do** makes no claim today, so it would record nothing. When the file of
+     `companion.database` exists (the test `gate.sh --stopped` makes) and no grant is open, R1 therefore calls
+     `pr-body.sh --findings` (decision 5) before it says that every step is done. With `blocking` at least 1 that counts as
+     something to do: the run makes the claim with its claim comment, takes no slot, and goes to step 6. There it says that the
+     findings are open (`workflow.resumed-findings-open`), records the stop as above, and gives the assignment back. It does not
+     print `spec.every-step-done`. With no blocking finding, or when the call fails (its line is printed), R1 ends without a
+     claim, as today. R2 has a merged pull request and nothing to fix; it stays as it is.
    - **A bug stopped with `other` gets no button any more.** A bug at In progress or Review is taken only with an open grant
      (iteration 148, decision 9), and `other` cannot be granted. So no later run can record one of the three words for it, and the
      maintainer finishes the bug by hand. Wherever this spec says that a later run without a grant records a stop again, it
@@ -131,7 +140,11 @@ other two only as their spec.
    1. **The findings**: `pr-body.sh --findings` (decision 5). None is blocking: no round; the row goes on. The findings are not
       sorted again before the round: the recorded word says that they were fixable.
    2. **The checkout**: the slot that holds the branch, else a take, as for a check fix round in a resumed run; without slots the
-      session's checkout on the branch. `/next` and `/fix` set uncommitted files aside as iteration 148 says for these rows. The
+      session's checkout on the branch. `/next` and `/fix` set uncommitted files aside as iteration 148 says for these rows.
+      In `/spec` an uncommitted spec file, left by a round that a limit or a crash ended, is kept: when it is the only uncommitted
+      path, the session commits it to the local branch as `docs: iteration <N> spec (#<issue>), granted review round, unfinished`,
+      not pushed, and it is then work of an earlier round (step 3). With any other uncommitted path nothing is committed, and the
+      checkout is not clean (decision 7). After that, the
       pull request's head must be the local branch's last commit or an ancestor of it.
    3. **Work of an earlier granted round** that was committed and not pushed stays, and the round builds on it. When it changed a
       tester's file (`tester-files.sh --check`), it is first undone and set aside, as iteration 148, decision 8, does for a check fix
@@ -173,24 +186,46 @@ other two only as their spec.
 
 5. **The body of an open pull request**, two new modes of `pr-body.sh`. Both read it with one `gh pr view` through `lib/gh.sh`.
    - `pr-body.sh --findings --issue <n> --pr <pr>` prints `round<TAB><k>`, `granted<TAB><g>`, `blocking<TAB><b>`,
-     `disputes<TAB><d>` and `stands<TAB><yes | no>`, then the `<b>` open blocking lines as they are. `<g>` is the number of
+     `disputes<TAB><d>`, `stands<TAB><yes | no>` and `verdict<TAB><the body's line that begins "Verdict: " | none>`, then the
+     `<b>` open blocking lines as they are. `<g>` is the number of
      granted rounds so far; `<k>` is the fix rounds, the extra round and the granted rounds used so far, plus 1. A body without
      `## Review` (the fast lane) has no finding. Exit 3: the section is there twice, lacks its count lines, or a count differs from
-     its lines. Exit 2: the body could not be read.
+     its lines; or the body has more than one line that begins `Verdict: `, or one that is neither
+     `Verdict: reproduced yes, fixed verified` nor `Verdict: reproduced yes, fixed partial`, the only two an open pull request can
+     have. Exit 2: the body could not be read.
    - `pr-body.sh --granted-round --dir <dir> --issue <n> --skill <next | fix | spec> --pr <pr>` takes the round's entries on
      standard input, writes the new body to the body file and prints its path. The entries are `round`, `sent`, `answer`,
      `review` and `check` in the forms of today, `model-producer` and `model-reviewer`, and `line` with the criteria line or the
      verdict line that `verdict.sh` prints after the round (`/spec` gives none). A round other than `<k>` is exit 3, so a round is
      never entered twice; so is a call without a `review` entry.
+   - **A round without a producer** (decision 4, step 5: the tester answered every finding `stands: ` and there is no code finding)
+     has neither `model-producer` nor `check`. The session runs no check for it, and the reviewer's prompt gets
+     `not run: no <producer> ran in this round` as its `producer-check`. The body says so in the two lines below. The script takes
+     such a call only for `/next` and `/fix`, with at least one `answer`, each of them `stands: `. Any other call without
+     `model-producer`, and in `/next` and `/fix` a call with only one of the two entries, is exit 3.
+   - **`/spec`** always has a producer. Its body has no "How verified", so its call has no `check` and no `answer` entry (one is
+     exit 3), and no line is added there.
+   - **The verdict line of a granted `/fix` round.** After the review the session runs
+     `verdict.sh --verdict --reproduced yes --fixer <complete | partial> --pr opened` and gives the printed line as `line`. Its facts
+     come from the `verdict` line that `--findings` printed before the round and from the round, never from the results file:
+     - `--reproduced` is `yes`, as both forms of that line say.
+     - `--fixer` is the `Result:` of the round's fixer when one ran, also when it committed nothing. When no fixer ran (decision 4,
+       step 5), it is what the old line says: `complete` for `fixed verified`, `partial` for `fixed partial`. So the line then stays
+       as it was. A fixer that failed, gave no valid result or was undone gives no line: the round does not finish (decision 7).
+     - When `--findings` printed blocking findings and `verdict<TAB>none`, `/fix` starts no round: that is a body `--findings` cannot
+       read (decision 7).
 
    It changes these lines and copies every other line:
    - under `Fix rounds used`, or under `Extra rounds used` when it is there, one line, replaced by the next granted round:
      `- Granted rounds used: <g>, each granted by the maintainer; the last by the <producer> role on <model>, reviewed by the <reviewer> role on <model>`;
+     in a round without a producer
+     `- Granted rounds used: <g>, each granted by the maintainer; the last with the tester's answers only, reviewed by the <reviewer> role on <model>`;
    - `Findings fixed` grows by the sent findings that the new review does not repeat with the same file and text, and each gets
      `fixed in granted round <g>: blocking <file>:<line> <text>` after the other fixed lines;
    - `Findings still open` and the open lines are those of the new review;
-   - in "How verified" one line `- Granted round <g>: check: <the check line>`, and one per tester's answer in the form of today,
-     before the manual check;
+   - in `/next` and `/fix` only, in "How verified", before the manual check: one line
+     `- Granted round <g>: check: <the check line>`, in a round without a producer
+     `- Granted round <g>: check: not run: no <producer> ran in this round`, and one line per tester's answer in the form of today;
    - the criteria line or the verdict line becomes the given one;
    - `Auto-merge is not enabled: blocking review findings are still open (see Review).` is there exactly when a blocking finding is
      open, and the line on the criteria or on the verdict exactly when that line is not full. Other lines that withhold auto-merge
@@ -203,6 +238,7 @@ other two only as their spec.
    - Work that an earlier round committed and did not push stays on the local branch, and the round builds on it. "Before the
      watch" accepts it as in any granted run (iteration 148, decision 8). The round starts at its producer: an earlier round is not
      finished first, because that round did end. A tester's file changed by that work is first undone as that decision says.
+     In `/spec` an uncommitted spec file is first committed as decision 4, step 2, says, and is then such work.
    - With such work the producer's prompt call also gets `--tail tail-nothing-to-change` (decision 4). A valid result that is not
      `failed` and has no commit (in `/spec`: no change) is then no hand-over: the round goes on at its review, and with no
      blocking finding the earlier work is pushed and watched. Without such work a producer that commits nothing leaves nothing to
@@ -225,7 +261,7 @@ other two only as their spec.
    | the driver's budget or turn limit ended the session, or it crashed | the word of the grant | the driver's reason, as today |
    | the producer disputes a tester's test, whether or not it committed | `decision` | `the <producer> disputes the tester's test: <the Disputes line>` |
    | the producer failed or gave no valid result; in a check fix round, it committed nothing and the local branch has no commit that the pull request lacks; the round was undone; the review could not be had | the word of the grant | `the granted round did not finish: <reason>` |
-   | the checkout is not clean, no slot, a head that is no ancestor, a body `--findings` cannot read, a closing keyword, a rejected push, a failed edit of the body, a spec over its size limit, a path under `.claude/` or `.github/` in a check fix round | `other` | `the granted round did not finish: <reason>` |
+   | the checkout is not clean (in `/spec`: a path other than the spec file is uncommitted), no slot, a head that is no ancestor, a body `--findings` cannot read, a closing keyword, a rejected push, a failed edit of the body, a spec over its size limit, a path under `.claude/` or `.github/` in a check fix round | `other` | `the granted round did not finish: <reason>` |
 
    - So a task whose round failed on the way has the button again, and one that needs a hand first has not. After that hand, the
      next run of a story by number records `fix-rounds` or `check-rounds` again when the pull request still needs a round. A bug
@@ -235,7 +271,7 @@ other two only as their spec.
      that finds nothing to use it on goes on without (decision 3). `drive.sh` writes this word when the session's claim used a grant
      with one of the two words; else it writes the limit's own word, as today.
    - The final message has the line `The granted round did not finish: <reason>.` and says where the round's work is: in the slot,
-     on the branch, or pushed. `/spec` commits an uncommitted spec file as after an unfinished extra round.
+     on the branch, or pushed. `/spec` commits an uncommitted spec file with the message of decision 4, step 2, and does not push it.
 
 8. **A grant and the extra review round.** They are two things, and neither uses up the other.
 
@@ -281,6 +317,9 @@ New cases in existing test files; no new test step.
     the exact mark. A refused limit value gives its line and no button. `decision`, `story` and `other` still have none.
   - `tests/smoke-gate.sh`, *stopped*: each new word writes its line with the database and none without; an unknown word stays a
     usage error.
+  - `tests/test-claim.sh`, *resume order*: in `skills/spec/resume.md` the look for open findings at R1, with its claim, comes
+    before `spec.every-step-done`, and the end without a claim stays for every other case. That the button then comes back, only
+    the manual check shows (step 10).
   - That a run without a grant records `check-rounds` before the watch, only the manual check shows (step 6).
   - `tests/test-limits-docs.sh`: `parallel.md` holds the three words.
 - Criterion 2:
@@ -288,10 +327,13 @@ New cases in existing test files; no new test step.
     `undone-round`, `cost` and a claim without a grant give none.
   - `tests/smoke-pr-body.sh`, *findings*: a body of `/next`, `/fix` and `/spec`; after two fix rounds, with and without an extra
     round, and after a granted one the round is 3, 4 and one more; no `## Review`; a body with CRLF; a tester's `stands: `; an open
-    dispute; two sections and a wrong count give exit 3; a failed `gh` gives exit 2.
+    dispute; two sections and a wrong count give exit 3; a failed `gh` gives exit 2. The `verdict` line is each of the two forms for `/fix` and
+    `none` for `/next` and `/spec`; two verdict lines, and one with `fixed failed`, give exit 3.
     *granted round*: for each skill the whole new body against a fixture: all findings fixed, one repeated, one new, a round
     without a commit whose review finds nothing, a second granted round, a criteria line and a verdict line that become full and that do not, another withholding line that stays.
-    The same round twice, and a call without a `review` entry, give exit 3 and leave the body file. The other modes still run no `gh`.
+    A round without a producer gives its two lines for `/next` and `/fix`; the `/spec` body gets no "How verified" line.
+    The same round twice, a call without a `review` entry, one without `model-producer` that has a `check` or an answer other than
+    `stands: `, and a `/spec` call with a `check` give exit 3 and leave the body file. The other modes still run no `gh`.
   - `tests/smoke-resume.sh`, *grant, rounds*: with an open `fix-rounds` or `check-rounds` grant a slot that reported `done` or
     `handed-over` a minute ago is not refused; with an `undone-round` grant and uncommitted files it gives `row N7`.
   - `tests/test-extra-round.sh`: `skills/shared/granted-round.md` and `skills/spec/granted-round.md` hold the commands
@@ -331,8 +373,15 @@ By hand, in a test project with slots, the companion's database and `claude --pl
 7. End the session of a granted fix round after its producer committed, once before the push and once between the push and the edit
    of the body. Grant a run each time: the producer commits nothing, the review runs, and the branch and the body are brought up
    to date. The same with a commit that fixes a red check and was not pushed: it is reviewed, pushed and watched.
+   The same with a granted `/spec` round ended after its writer changed the spec file, before the commit: the next granted run
+   commits the file as unfinished, its round builds on it, and the review and the push cover it.
 8. Answer `extra round` in the session that proposed it, after a granted run worked on the same pull request: no round runs.
 9. Let a finding need a decision: no button, and the mark names the decision.
+10. Take a story at Spec review with a fixable blocking finding open on its spec pull request, every step of `/spec` done and its
+    last stop recorded as `other` (the `stop` line written by hand). The page shows no button. Run `/spec <n>` without a grant: it
+    claims, says that the findings are open, records `fix-rounds` and removes its assignment; no round runs, and the button is
+    there. Without the companion's database, and with no blocking finding open, the same call says that every step is done and
+    makes no claim.
 
 In the first pull request the scripts take the new words and decisions 3 to 8 are built, but a run that is not on a rounds grant
 goes on recording `other`. So no button promises a round before the round exists. Until the second one is there, the `stop` and
