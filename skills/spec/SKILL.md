@@ -457,6 +457,11 @@ The last column is the flag the report also gets; `-` is none.
 | at step 6, before the slot is freed | `session` | `done` | - |
 | on any other `Stopped:` line after the take, before the clean-up | `session` | `stopped` | - |
 
+**The end of the run.** Right before the report `stopped`, `handed-over` or `done`, without slots before the final message, a
+run that stops after its claim calls `gate.sh --issue <n> --stopped <word>` with the reason on standard input, and a run on a
+grant that ends without a stop calls `bash "${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh" --issue <n> --finished`
+(**The stop record and the grant** in **Parallel work** of the `workflow` skill: the words, and what a grant is).
+
 A writer that runs longer than `worktrees.stalledAfterMinutes` shows `stalled` until its next report.
 
 ## Freeing the slot

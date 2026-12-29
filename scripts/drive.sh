@@ -15,6 +15,11 @@
 # docs/specs/iteration-149-two-queues.md, decision 5), and is implemented from there. The summary then
 # names the specs written and the stories that wait for approval
 # (docs/specs/iteration-146-driver-spec-queue.md, decisions 5 to 8).
+# Before the queues and every pick by priority it takes the issue with the oldest open grant of one more run in the slots' record
+# (lib/grant.sh), once per run: /nightmill:fix <N> for a bug, /nightmill:spec <N> for a story up to Spec review, else
+# /nightmill:next <N>, with the full budget. Only the session's claim uses the grant up; a granted run that crashed after its
+# claim gets a stop line. With the file of companion.database, a breach and a stuck item are recorded as stop lines too. The
+# summary names the steps that ran on a grant (docs/specs/iteration-148-one-more-run-grant.md, decisions 2 and 10).
 # In its first round, before the pick, it reconciles what an earlier run left (the same spec, decisions 5 to 8): it frees the
 # slots of merged pull requests and labels each stuck item (at In progress, assigned to its login only, no pull request, no
 # slot at work on it, its epic not paused) blocked with one comment; it moves no status and frees no other slot. The summary
@@ -69,6 +74,8 @@ here=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$here/lib/baseconfig.sh"
 # shellcheck source=scripts/lib/ledger.sh
 . "$here/lib/ledger.sh"
+# shellcheck source=scripts/lib/grant.sh
+. "$here/lib/grant.sh"
 # shellcheck source=scripts/lib/gh.sh
 . "$here/lib/gh.sh"
 
@@ -170,6 +177,8 @@ lb_bug=$(json_text labels.bug bug)
 lb_epic=$(json_text labels.epic epic)
 spec_prefix=$(json_text git.specPrefix spec/)
 has_slots=0; if json_has worktrees; then has_slots=1; fi
+st_backlog=$(json_text board.statuses.backlog Backlog)
+st_spec=$(json_text board.statuses.spec Spec)
 st_done=$(json_text board.statuses.done Done)
 st_specreview=$(json_text board.statuses.specReview "Spec review")
 st_progress=$(json_text board.statuses.inProgress "In progress")
@@ -191,6 +200,8 @@ ledger="$slot_root/.slots/ledger.tsv"
 if [ "$has_slots" = 1 ]; then work_text="the slot and branch"; else work_text="the branch"; fi
 companion_db="$main/$(json_text companion.database .git/nightmill/state.db)"
 step_issues=""
+step_grant=""      # the time of the open grant the issue of this step had at its start, "" without one (iteration 148)
+grant_runs=""      # "#<n> (granted by <who> at <time>), ..." of the steps that used a grant up
 tok_usage=""       # the step's usage numbers: input, output, cacheRead, cacheWrite, \037 separated (iteration 107)
 tok_models=""      # the step's model rows: name, then the four numbers, \037 separated, one per line
 tok_note=""        # the notes of the step's model rows (more than 20, a name with a backslash)
@@ -338,7 +349,7 @@ title_of() { # title_of <title>: without a leading [Bug] or [Story], at most 80 
 money() { LC_ALL=C awk -v x="$1" 'BEGIN { printf "%.2f", x }'; }
 
 build_summary() { # build_summary <start|end> <reason>
-  local kind=$1 reason=$2 end_s head over prs_ok=0 prc rows="" p=0 m=0 o=0 b=0 s=0 w=0 k sum="0" nocost=0 text n step kk before title after pr state outcome why line rest avail block cut more c rf len used fields ready_from
+  local kind=$1 reason=$2 end_s head over prs_ok=0 prc rows="" p=0 m=0 o=0 b=0 s=0 w=0 k sum="0" nocost=0 text n step kk before title after pr state outcome why line rest avail block cut more c rf len used fields ready_from spec_count
   ledger_clock; end_s=$ledger_s
   head="**nightmill driver run** $(ledger_stamp "$start_s") to $(ledger_stamp "$end_s") UTC ($(ledger_duration $((end_s - start_s))))."
   if [ "$kind" = start ]; then head="$head Did not start: $reason."; else head="$head Ended: $reason."; fi
@@ -410,7 +421,9 @@ build_summary() { # build_summary <start|end> <reason>
       if [ -n "$pr" ] && { [ "$step" = /spec ] || [ "$state" = MERGED ] || [ "$state" = OPEN ]; }; then pr="#$pr"; else pr="-"; fi
       rows="$rows| #$n $(title_of "$title") | $step | $before | $after | $outcome | $pr |"$'\n'
     done < "$run/tried.tsv"
-    text="$text$rows"$'\n'"Picked $p, merged $m, pull request open $o, blocked $b, not started $s${has_specs:+, spec written $w}."$'\n\n'
+    # a granted /spec step can write a spec without a spec queue
+    spec_count=""; if [ -n "$has_specs" ] || [ "$w" -gt 0 ]; then spec_count=", spec written $w"; fi
+    text="$text$rows"$'\n'"Picked $p, merged $m, pull request open $o, blocked $b, not started $s$spec_count."$'\n\n'
     for ((k = 1; k <= steps; k++)); do
       if [ "${step_cost[$k]}" = "?" ]; then nocost=$((nocost + 1)); c="?"; else
         c="\$$(money "${step_cost[$k]}")"; sum=$(LC_ALL=C awk -v a="$sum" -v b="${step_cost[$k]}" 'BEGIN { print a + b }'); fi
@@ -429,6 +442,7 @@ build_summary() { # build_summary <start|end> <reason>
     fi
     rest=$(LC_ALL=C awk -F '\t' -v r="$st_ready" -v bug=",$lb_bug," -v epic=",$lb_epic," \
       '$2 == "Issue" && $3 == r && index($5, bug) == 0 && index($5, epic) == 0 { printf "%s#%s", (c++ ? ", " : ""), $1 }' "$ready_from" 2>/dev/null)
+    if [ -n "$grant_runs" ]; then text="$text"$'\n'"Runs on a grant: $grant_runs."$'\n'; fi
     if [ -n "$rest" ]; then text="$text"$'\n'"Not run by the driver: Ready stories wait for /spec: $rest."$'\n'
     else text="$text"$'\n'"Not run by the driver: none."$'\n'; fi
     rest=$(cat "$run/held-fix.txt" "$run/held-next.txt" 2>/dev/null | LC_ALL=C awk '{ printf "%s%s", (NR > 1 ? "; " : ""), $0 }')
@@ -662,6 +676,7 @@ on_signal() {
     run_line "$steps" signal "$step_issues" "" "" ""
     tok_usage=""; tok_models=""; tok_note=""
     token_lines "$steps" "$step_issues"
+    after_grant "$step_issues"
   fi
   echo "drive: ended: stopped by SIG$sig"
   build_code=130; [ "$sig" = TERM ] && build_code=143
@@ -852,10 +867,35 @@ label_blocked() {
   return 1
 }
 
-# breach <n> <reason> <status> <work>: iteration 53 decision 9 by the driver: one comment, the label blocked, no status
+# record_stop <n> <word> <reason> [<start of the step>]: the stop line of issue n (iteration 148 decision 2), only with the
+# companion's database and never for an issue with an open grant, which a new stop would make lapse
+record_stop() {
+  [ -f "$companion_db" ] || return 0
+  grant_read "$ledger" "$1"
+  [ "$GRANT_STATE" != open ] || return 0
+  mkdir -p "$(dirname "$ledger")" 2>/dev/null || true
+  grant_append "$ledger" stop "${4-}" "" "$2" "$(printf '%s' "$3" | grant_text)" "$1" ||
+    echo "drive: the stop of #$1 was not recorded ($GRANT_WHY)" >&2
+}
+# after_grant <n>: after the run line of a step whose issue had an open grant (decision 10): when the session's claim used
+# it, the step goes into the summary, and a run that crashed after that gets a stop line with the word of the old stop
+after_grant() {
+  [ -n "$step_grant" ] || return 0
+  grant_read "$ledger" "$1"
+  if [ "$GRANT_STATE" != open ] && [ "$GRANT_AT" = "$step_grant" ]; then
+    grant_runs="$grant_runs${grant_runs:+, }#$1 (granted by $GRANT_WHO at $GRANT_AT)"
+    [ -z "$GRANT_CRASH" ] || record_stop "$1" "$GRANT_WORD" "the granted run ended with $GRANT_CRASH" "$(ledger_stamp "$step_t0")"
+  fi
+  step_grant=""
+}
+
+# breach <n> <reason> <status> <work> [<start of the step>]: iteration 53 decision 9 by the driver: one comment, the label
+# blocked, no status; and the stop line of iteration 148
 breach() {
-  local n=$1 reason=$2 status=$3 work=$4 key found=0 vrc
+  local n=$1 reason=$2 status=$3 work=$4 key found=0 vrc word
   key=$(printf '%s\n' "$reason" | grep -o 'limits\.[A-Za-z.]*[A-Za-z]' | tail -n 1 || true)
+  case "$key" in *minutesPerIssue) word=minutes ;; *turnsPerRole*) word=turns ;; *) word=cost ;; esac
+  record_stop "$n" "$word" "$reason" "${5-}"
   read_login
   vrc=1
   if [ -n "$agent_login" ]; then
@@ -962,6 +1002,11 @@ judge_item() {
     echo "drive: the comment on #$n could not be posted: $(one_line "$f.err")" >&2
   fi
   echo "drive: #$n: left by an earlier run. Labelled blocked."
+  # its stop line (iteration 148 decision 2): none when the issue is stopped already or its grant is open
+  grant_read "$ledger" "$n"
+  if [ -n "$STOP_NOW" ]; then return 0; fi
+  if [ "$GRANT_STATE" = in-use ] || [ -n "$GRANT_CRASH" ]; then record_stop "$n" "$GRANT_WORD" "the granted run ended without a report"
+  else record_stop "$n" other "left by an earlier run"; fi
 }
 # reconcile <board tsv>: once per driver run; nothing here ends the run or changes its exit code
 reconcile() {
@@ -998,14 +1043,15 @@ reconcile() {
   for n in $items; do judge_item "$n"; done
 }
 
-# slot_room: a free slot (with worktrees) and room on the machine, before a step
+# slot_room [<n>]: a free slot (with worktrees) and room on the machine, before a step; a busy slot that names issue n counts
+# as free (a granted run, iteration 148 decision 10)
 slot_room() {
   local since="" rc line busy
   if [ "$has_slots" = 1 ]; then
     reap_slots
     if ! (cd "$main" && bash "$here/slot.sh" --status --porcelain) > "$run/slots.tsv" 2> "$run/slots.err"; then
       echo "drive: slot --status failed: $(one_line "$run/slots.err")" >&2
-    elif ! LC_ALL=C awk -F '\t' '$2 == "free" { f = 1 } END { exit !f }' "$run/slots.tsv"; then
+    elif ! LC_ALL=C awk -F '\t' -v n="${1-}" '$2 == "free" || (n != "" && $2 == "busy" && $11 == n) { f = 1 } END { exit !f }' "$run/slots.tsv"; then
       busy=$(LC_ALL=C awk -F '\t' '$2 == "busy" { printf "%s%s: %s", (c++ ? ", " : ""), $1, $3 } END { printf "\t%d", c }' "$run/slots.tsv")
       stop_at "no free slot: all ${busy##*$'\t'} slots are busy (${busy%$'\t'*})" 0
     fi
@@ -1098,7 +1144,7 @@ run_step() {
       now=$(status_of "$run/board-post-$k.tsv" "$n")
       if [ -n "$now" ] && [ "$now" != "$before" ]; then changed="$changed${changed:+,}$n"; started=$((started + 1)); fi
       if [ -n "${6-}" ] && [ "$now" != "$before" ]; then unqueue "$n"; fi
-      if [ "$prompt" = "/nightmill:spec $n" ] && spec_finished "$now"; then unqueue_spec "$n" "$now"; fi
+      if [ "$prompt" = "/nightmill:spec $n" ] && in_list "$spec_queue" "$n" && spec_finished "$now"; then unqueue_spec "$n" "$now"; fi
     done < "$run/tried.tsv"
   fi
   # progress sets the count to 0, a run without it adds 1; a run that could not be judged leaves it
@@ -1108,7 +1154,7 @@ run_step() {
   if [ "$prompt" = "/nightmill:fix all" ]; then step_issues=$changed; fi
   run_line "$k" "$how" "$step_issues" "$dur" "$cst" "$trn"
   token_lines "$k" "$step_issues"
-  companion_sync
+  after_grant "$step_issues"
   # stop B of iteration 108 (decision 6): Claude Code refused the session's model; checked before the limits and the exit
   if [ -n "$sess_model" ] && { [ "$rc" != 0 ] || [ "$iserr" = true ]; }; then
     # each file read on its own: the result file has no trailing newline, so cat would fuse its last line with the error file's first
@@ -1131,10 +1177,12 @@ run_step() {
       else
         { [ "$now" = "$st_progress" ] || [ "$now" = "$st_review" ]; } || continue
       fi
-      breach "$n" "$reason" "${now:-?}" "$work_text"
+      breach "$n" "$reason" "${now:-?}" "$work_text" "$(ledger_stamp "$step_t0")"
       printf '%s\t%s\t%s\n' "$n" blocked "$reason" >> "$run/outcome.tsv"
     done
-  elif [ "$rc" != 0 ]; then
+  fi
+  companion_sync  # after the stop lines of the step, so that the page has them
+  if [ -z "$limit_kind" ] && [ "$rc" != 0 ]; then
     ended "claude exited $rc in $prompt" 1
   fi
   if [ "$idle" -ge "$max_idle" ]; then
@@ -1186,6 +1234,8 @@ list_queue() {
   queue_why="a line of the list is not an issue number"
   return 1
 }
+# in_list <list> <n>: 0 when the list, one number per line, has the issue
+in_list() { case $'\n'"$1"$'\n' in *$'\n'"$2"$'\n'*) return 0 ;; *) return 1 ;; esac; }
 # first_time <file> <line>: 0 when the line is not in the file yet, which then has it
 first_time() {
   if grep -qxF -- "$2" "$1" 2>/dev/null; then return 1; fi
@@ -1331,6 +1381,26 @@ pick_spec() {
   local n=${rec#*$'\t'}
   note_skipped "$spec_queue" "$st_ready" "$run/skipped-specs.tsv" "$run/board-$round.tsv" "${n%%$'\t'*}" "$ps"
 }
+# pick_grant: the skill in $granted_skill and the record in $rec of the issue with the oldest open grant that is on the
+# board, neither Done nor at Backlog, and not tried in this run (iteration 148 decision 10); $rec is "" without one
+pick_grant() {
+  local n
+  rec=""; granted_skill=""
+  for n in $(grant_list "$ledger"); do
+    ! in_list "$(cut -d $'\037' -f 1 "$run/tried.tsv")" "$n" || continue
+    rec=$(LC_ALL=C awk -F '\t' -v n="$n" -v bug=",$lb_bug," -v epic=",$lb_epic," \
+      '$1 == n && $2 == "Issue" { if (index($5, epic) == 0) print (index($5, bug) ? "bug" : "story") "\t" $1 "\t" $3 "\t" $4 "\t" $6; exit }' "$run/board-$round.tsv")
+    [ -n "$rec" ] || continue
+    case "$(status_of "$run/board-$round.tsv" "$n")" in
+      ""|"$st_done"|"$st_backlog") rec=""; continue ;;
+      "$st_ready"|"$st_spec"|"$st_specreview") granted_skill=spec ;;
+      "$st_approved"|"$st_progress"|"$st_review") granted_skill=next ;;
+      *) rec=""; continue ;;
+    esac
+    case "$rec" in bug*) granted_skill=fix ;; esac
+    return 0
+  done
+}
 # start_issue <next|fix|spec> <record of pick.sh> <1 when it comes from the queue, else "">: the step of one issue
 start_issue() {
   local skill=$1 r=$2 queued=$3 pick pick_status pick_title spent budget refusal
@@ -1357,7 +1427,9 @@ start_issue() {
   esac
   spent=$(sed -n "s/^gate: spent on #$pick: \$\([0-9.]*\) of .*/\1/p" "$run/gate.out" | tail -n 1)
   budget=$(LC_ALL=C awk -v c="$lim_cost" -v s="${spent:-0}" 'BEGIN { b = c - s; if (b < 0.01) b = 0.01; printf "%.2f", b }')
-  slot_room
+  grant_read "$ledger" "$pick"
+  step_grant=""
+  if [ "$GRANT_STATE" = open ]; then step_grant=$GRANT_AT; slot_room "$pick"; else slot_room; fi
   printf '%s\037%s\037%s\037%s\037%s\n' "$pick" "/$skill" "$((steps + 1))" "$pick_status" "$pick_title" >> "$run/tried.tsv"
   run_step "/nightmill:$skill $pick" "$pick" "$lim_turns" "$budget" 1 "$queued"
 }
@@ -1383,6 +1455,13 @@ while :; do
   case "$pc" in 0|5) ;; *) pick_stop "$pf" "$pc" ;; esac
   note_held "$pf" fix
   pcf=$pc
+  # an issue the maintainer granted one more run comes first (iteration 148); when it is queued too, it leaves the queue
+  pick_grant
+  if [ -n "$rec" ]; then
+    n=${rec#*$'\t'}; n=${n%%$'\t'*}
+    if in_list "$queue" "$n"; then start_issue "$granted_skill" "$rec" 1; else start_issue "$granted_skill" "$rec" ""; fi
+    continue
+  fi
   # a run with a queue lists the stories too, all of them, and first takes the first queued issue that can start
   pn="$run/pick-$round-next.tsv"
   if [ -n "$has_queue" ]; then

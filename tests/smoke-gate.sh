@@ -390,7 +390,8 @@ rgate() {
   fi
   n=$(wc -c < "$lb" | tr -d ' ')
   if [ -f "$L" ]; then
-    head -c "$n" "$L" | cmp -s - "$lb" || fail "gate $*: the record's earlier lines changed"
+    # macOS head refuses -c 0; with no earlier record there is nothing to compare
+    [ "$n" = 0 ] || head -c "$n" "$L" | cmp -s - "$lb" || fail "gate $*: the record's earlier lines changed"
     tail -c +$((n + 1)) "$L" > "$c/newlines.txt"
   else
     : > "$c/newlines.txt"
@@ -779,5 +780,207 @@ gate --role tester; want_code 2 "role without turns"
 gate --bogus; want_code 2 "unknown option"
 gate --help; want_code 0 "help"
 has "$out" "gate.sh" "help"
+
+# --- iteration 148 (#528): the stop record and the grant (docs/specs/iteration-148-one-more-run-grant.md, 1, 2, 5) ---
+DB="$main/.git/nightmill/state.db"
+db_on() { mkdir -p "$(dirname "$DB")"; : > "$DB"; }
+# lrec <kind> <when> <field 3> <field 4> <word> <text> <issue>: one line of 11 fields appended to the record
+lrec() { printf '%s\t%s\t%s\t%s\t%s\t\t%s\t\t\t\t%s\n' "$@" >> "$L"; }
+ST=2026-11-10T06:40:00Z; GT=2026-11-10T06:45:00Z
+UT=$(stamp_at 60)
+open_grant() { lrec stop "$ST" "" 1 cost "over the limit" "$1"; lrec grant "$GT" Alex "$ST" cost "" "$1"; }
+use_grant() { lrec grant-use "$UT" "" "$GT" "" "" "$1"; }
+GRANT_LINE="gate: grant: #21 has one more run, granted by Alex at $GT"
+run_of_21() { printf 'run\t%s\t2026-11-10T08:30:00Z\t1\t/nightmill:next 21\t21\tok\t2026-11-10T08:30:00Z\t1000\t1.50\t3\n' "$(stamp_at 90)" >> "$L"; }
+
+echo "== stopped: with the companion's database each word writes one stop line"
+reset_ledger; db_on; clock_at 100
+for w in cost minutes turns decision story other; do
+  RS=$((T0 + 60 * 60))
+  rgate --issue 21 --slot 2 --stopped "$w" <<< "the reason of $w"
+  want_code 0 "stopped $w"
+  [ -z "$out$err" ] || fail "stopped $w: output: $out $err"
+  [ "$nnew" = 1 ] || fail "stopped $w: $nnew lines written, 1 expected: $newlines"
+  want=$(printf 'stop\t%s\t%s\t2\t%s\t\t%s\t\t\t\t21' "$(stamp_at 100)" "$(stamp_at 60)" "$w" "the reason of $w")
+  [ "$newlines" = "$want" ] || fail "stopped $w: the line is [$newlines], [$want] expected"
+  [ ! -s "$GH_LOG" ] || fail "stopped $w: gh was called"
+done
+RS=""
+reset_ledger
+rgate --issue 21 --stopped other <<< "no slot, no driver"
+want=$(printf 'stop\t%s\t\t\tother\t\tno slot, no driver\t\t\t\t21' "$(stamp_at 100)")
+[ "$newlines" = "$want" ] || fail "stopped without slot and driver: the line is [$newlines], [$want] expected"
+
+echo "== stopped: none of the gate's checks is made"
+set_cfg '"limits": { "paused": true, "minutesPerIssue": 0 }'
+reset_ledger
+rgate --issue 21 --stopped cost <<< "while paused"
+want_code 0 "stopped while paused"
+[ "$nnew" = 1 ] || fail "stopped while paused: $nnew lines written ($all)"
+set_cfg ""
+
+echo "== stopped: the reason is cleaned and cut to 200 characters"
+reset_ledger
+long=$(head -c 5000 /dev/zero | tr '\0' x)
+rgate --issue 21 --stopped other <<< "$(printf 'a\tb\001c\nd')$long"
+want_code 0 "stopped, long text"
+[ "$nnew" = 1 ] || fail "stopped, long text: $nnew lines written ($all)"
+want="abc d$(printf '%s' "$long" | head -c 195)"
+[ "$(lf 7)" = "$want" ] || fail "stopped, long text: field 7 is [$(lf 7)]"
+[ "$(printf '%s\n' "$newlines" | awk -F'\t' '{ print NF }')" = 11 ] || fail "stopped, long text: not 11 fields: $newlines"
+
+echo "== stopped: a missing folder .slots is created, a record that cannot be written is a note"
+rm -rf "$c/wt"
+rgate --issue 21 --stopped cost <<< "no folder"
+want_code 0 "stopped, no folder"
+[ "$nnew" = 1 ] || fail "stopped, no folder: $nnew lines written ($all)"
+rm -f "$L"; mkdir "$L"
+rgate --issue 21 --stopped cost <<< "cannot write"
+want_code 0 "stopped, cannot write"
+[ -z "$out" ] || fail "stopped, cannot write: standard output: $out"
+[ -n "$err" ] || fail "stopped, cannot write: no note on standard error"
+rmdir "$L"; reset_ledger
+
+echo "== stopped: an unknown word is a usage error"
+rgate --issue 21 --stopped other <<< "x"
+want_code 0 "stopped, a known word"
+reset_ledger
+rgate --issue 21 --stopped boredom <<< "x"
+want_code 2 "stopped, unknown word"
+has "$err" "usage" "stopped, unknown word"
+no_line "stopped, unknown word"
+
+echo "== stopped: without the companion's database nothing is written, printed or created"
+rm -rf "$main/.git/nightmill"
+rgate --issue 21 --stopped cost <<< "no companion"
+want_code 0 "stopped, no database"
+[ -z "$out$err" ] || fail "stopped, no database: output: $out $err"
+no_line "stopped, no database"
+rm -rf "$c/wt"
+rgate --issue 21 --stopped cost <<< "no companion"
+want_code 0 "stopped, no database and no folder"
+[ ! -e "$c/wt" ] || fail "stopped, no database: the folder was created"
+[ ! -e "$DB" ] || fail "stopped, no database: the database was created"
+reset_ledger
+
+echo "== stopped: companion.database says where the database is"
+set_cfg '"companion": { "database": "data/c.db" }'
+db_on
+rgate --issue 21 --stopped cost <<< "other place"
+want_code 0 "stopped, database elsewhere"
+no_line "stopped, only the default database is there"
+mkdir -p "$main/data"; echo "this is not a database" > "$main/data/c.db"
+rgate --issue 21 --stopped cost <<< "other place"
+want_code 0 "stopped, configured database"
+[ "$nnew" = 1 ] || fail "stopped, configured database: $nnew lines written ($all)"
+[ "$(cat "$main/data/c.db")" = "this is not a database" ] || fail "stopped: the database file was changed"
+rm -rf "$main/data"; set_cfg ""; reset_ledger
+
+echo "== grant: an open grant counts no cost and no minutes, and the gate names it"
+set_cfg '"limits": { "costPerIssueUsd": 4 }'
+reset_ledger
+gate --issue 21; want_code 3 "no grant yet"
+open_grant 21
+clock_at 500
+gate --issue 21 --slot 1
+want_code 0 "open grant"
+last_lines "open grant" "$GRANT_LINE" 'gate: spent on #21: $0.00 of $4.00' "gate: go"
+gate --issue 21 --role tester --turns 151
+want_code 3 "open grant: the turns of a role are the configured ones"
+lrec stop 2026-11-10T06:50:00Z "" 1 cost "again" 21
+gate --issue 21; want_code 3 "a new stop makes the unused grant lapse"
+reset_ledger
+lrec stop 2026-11-10T06:30:00Z "" 1 cost "first" 21
+lrec stop "$ST" "" 1 cost "second" 21
+lrec grant "$GT" Alex 2026-11-10T06:30:00Z cost "" 21
+gate --issue 21; want_code 3 "a grant for an earlier stop is not open"
+
+echo "== grant: another issue over its cost is refused all the time"
+set_cfg '"limits": { "costPerIssueUsd": 3 }'
+reset_ledger; open_grant 21
+gate --issue 21; want_code 0 "granted issue"
+gate --issue 12; want_code 3 "the issue without a grant"
+use_grant 21
+gate --issue 12; want_code 3 "the issue without a grant, the other grant in use"
+set_cfg '"limits": { "costPerIssueUsd": 4 }'
+
+echo "== grant: in use, cost and minutes count from the grant-use line"
+reset_ledger; open_grant 21; use_grant 21
+clock_at 239
+gate --issue 21 --slot 1
+want_code 0 "in use, 179 minutes after the grant-use"
+last_lines "in use" "$GRANT_LINE" 'gate: spent on #21: $0.00 of $4.00' "gate: go"
+clock_at 240
+gate --issue 21 --slot 1
+want_code 3 "in use, 180 minutes after the grant-use"
+has "$all" "has been worked on for 180 minutes" "in use, minutes"
+
+echo "== grant: the use ends with the run line, a stop or a grant-end"
+clock_at 100
+run_of_21
+gate --issue 21
+want_code 3 "after the run line"
+has "$all" '#21 has spent $5.50 in headless runs' "after the run line"
+reset_ledger; open_grant 21; use_grant 21
+gate --issue 21; want_code 0 "in use before the stop"
+lrec stop "$(stamp_at 90)" "" 1 cost "again" 21
+gate --issue 21; want_code 3 "after a stop"
+reset_ledger; open_grant 21; use_grant 21
+gate --issue 21; want_code 0 "in use before the grant-end"
+lrec grant-end "$(stamp_at 90)" "" "$GT" "" "" 21
+gate --issue 21; want_code 3 "after a grant-end"
+
+echo "== grant: the pause flag and the paused epic still stop a granted run"
+for state in open in-use; do
+  set_cfg '"limits": { "costPerIssueUsd": 4 }'
+  reset_ledger; open_grant 21
+  [ "$state" = open ] || use_grant 21
+  clock_at 100
+  epic epic-none.json
+  gate --issue 21; want_code 0 "$state grant, not paused"
+  has "$out" "$GRANT_LINE" "$state grant, not paused"
+  set_cfg '"limits": { "costPerIssueUsd": 4, "paused": true }'
+  gate --issue 21; want_code 1 "$state grant, limits.paused"
+  has "$all" "gate: paused: limits.paused is true" "$state grant, limits.paused"
+  set_cfg '"limits": { "costPerIssueUsd": 4 }'
+  epic epic-paused.json
+  gate --issue 21; want_code 4 "$state grant, paused epic"
+  epic epic-none.json
+done
+
+echo "== finished: a granted run that ends writes one grant-end line"
+reset_ledger; open_grant 21; use_grant 21; db_on; clock_at 120
+rgate --issue 21 --finished
+want_code 0 "finished"
+[ -z "$out$err" ] || fail "finished: output: $out $err"
+[ "$nnew" = 1 ] || fail "finished: $nnew lines written, 1 expected: $newlines"
+want=$(printf 'grant-end\t%s\t\t%s\t\t\t\t\t\t\t21' "$(stamp_at 120)" "$GT")
+[ "$newlines" = "$want" ] || fail "finished: the line is [$newlines], [$want] expected"
+gate --issue 21; want_code 3 "after finished the cost counts again"
+rgate --issue 21 --finished
+want_code 0 "finished twice"; no_line "finished twice"
+reset_ledger; open_grant 21
+rgate --issue 21 --finished
+want_code 0 "finished, open grant"; no_line "finished, open grant"
+reset_ledger
+rgate --issue 21 --finished
+want_code 0 "finished, no grant"; no_line "finished, no grant"
+rm -rf "$c/wt"
+rgate --issue 21 --finished
+want_code 0 "finished, no folder"; [ ! -e "$c/wt" ] || fail "finished: the folder was created"
+reset_ledger; open_grant 21; use_grant 21
+chmod 444 "$L"
+if [ ! -w "$L" ]; then
+  rgate --issue 21 --finished
+  want_code 0 "finished, cannot write"
+  [ -z "$out" ] || fail "finished, cannot write: standard output: $out"
+  [ -n "$err" ] || fail "finished, cannot write: no note on standard error"
+fi
+chmod 644 "$L"
+rgate --issue 21 --stopped cost --finished <<< "x"
+want_code 2 "finished with stopped"
+has "$err" "usage" "finished with stopped"
+no_line "finished with stopped"
+rm -rf "$main/.git/nightmill"; set_cfg ""; reset_ledger; clock_at 1
 
 echo "smoke-gate.sh: ok"
