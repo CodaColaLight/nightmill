@@ -1,5 +1,5 @@
 """companion/tasks.py - what the page shows, from the rows of the database and the configuration, without HTML: which
-issues wait for others, which are tasks (iteration 145, #525, decisions 7 to 10) and where the graph's nodes stand
+issues wait for others, which are tasks (iteration 145, #525, decisions 7 to 10), which queue each stands in (iteration 149, #529, decisions 2 to 4) and where the graph's nodes stand
 (decision 11)."""
 import calendar
 import json
@@ -7,6 +7,7 @@ import re
 import time
 from collections import namedtuple
 
+import approval
 import queue_command
 import sync
 
@@ -169,6 +170,11 @@ class Slot:
 Task = namedtuple("Task", "number title status slot fix check cost minutes marks")
 
 
+# a row of a queue; title and status are None when it is not on the board; before: the issues it depends on that stand later;
+# passed: /next refuses it, because it passed with approval off (iteration 149, decision 4)
+Entry = namedtuple("Entry", "number title status step says before passed")
+
+
 class Issue:
     """One row of the table issues. epic comes from the labels of its row in items."""
 
@@ -195,13 +201,13 @@ class Sync:
 
 class State:
     """What one request of the page reads: items (number, title, status, labels, the state of the linked pull request) of
-    the board's issues, issues, the rows of that table, record, the lines of the record, slots, the rows of Slot, queue,
-    the numbers in order, and syncs, source -> its ok_at, failed_at, reason and retry_at. clock is the time of the last good
+    the board's issues, issues, the rows of that table, record, the lines of the record, slots, the rows of Slot, queue
+    and spec_queue, the numbers of each in order, setting, the approval.Setting in force, and syncs, source -> its ok_at, failed_at, reason and retry_at. clock is the time of the last good
     sync of the local files, for which minutes and agents are computed (decision 6). copied is False when no
     sync has copied the dependencies yet (decision 3)."""
 
-    def __init__(self, config, items, issues, record, slots, queue, syncs):
-        self.config = config
+    def __init__(self, config, setting, items, issues, record, slots, queue, spec_queue, syncs):
+        self.config, self.setting = config, setting
         self.statuses = {key: sync.text_of(config, "board.statuses." + key, name) for key, name in STATUSES}
         epic = sync.text_of(config, "labels.epic", "epic")
         self.labels = {number: json.loads(labels) for number, _, _, labels, _ in items}
@@ -213,7 +219,6 @@ class State:
         self.paused = sync.get(config, "limits.paused") is True
         self.cost_limit = cost_limit(config)
         self.costs = costs(record)
-        self.queue = queue
         self.minutes_limit = whole_limit(config, "limits.minutesPerIssue", 1, 10080, 180)
         self.rounds_limit = whole_limit(config, "review.maxFixRounds", 0, None, 3)
         self.refused = [key for key, limit in (("review.maxFixRounds", self.rounds_limit),
@@ -232,6 +237,20 @@ class State:
                 take.issues.add(slot.issue)
             for number in [slot.issue] if slot.issue else sorted(take.issues) if take else ():
                 self.working.setdefault(number, slot)
+        self.place_queued(queue, spec_queue)
+
+    def place_queued(self, queue, spec_queue):
+        """Which issues the page shows in which part: a story that waits for approval is in no queue, and one at Done is not
+        in the spec queue (iteration 149, decision 4)."""
+        # an item without a row in issues is an issue of another repository
+        self.on_board = {number: (title, status) for number, title, status, _, _ in self.items
+                         if not self.copied or number in self.issues}
+        review, done = self.statuses["specReview"], self.statuses["done"]
+        self.waiting = [number for number, (_, status) in self.on_board.items()
+                        if status == review and self.is_story(number) and self.is_open(number, status)]
+        finished = {number for number, (_, status) in self.on_board.items() if status == done and self.is_story(number)}
+        self.shown_queue = [n for n in queue if n not in self.waiting]
+        self.shown_specs = [n for n in spec_queue if n not in self.waiting and n not in finished]
 
     def followed(self, number):
         """The dependencies of an open issue that are open too: the steps on which a circle can run."""
@@ -273,14 +292,18 @@ class State:
         spent = self.costs.get(number, 0)
         return spent if self.cost_limit is not None and spent >= self.cost_limit - 1e-7 else None
 
-    def why_skipped(self, number, item):
+    def why_skipped(self, number, item, for_spec):
         """Why the driver would pass over a queued issue now, or None: the first reason of decision 7, with the words of
-        iteration 144, decision 9. item: its title and status, None when it is not on the board."""
+        iteration 144, decision 9, and for an entry of the spec queue those of iteration 146, decision 8. item: its title
+        and status, None when it is not on the board."""
         if item is None:
             return "is not on the board"
         if number in self.epics:
             return "is an epic"
-        needed = self.statuses["ready" if self.bug in self.labels[number] else "approved"]
+        bug = self.bug in self.labels[number]
+        if bug and for_spec:
+            return "is a bug"
+        needed = self.statuses["ready" if bug or for_spec else "approved"]
         if item[1] != needed:
             return "is at %s, not %s" % (item[1] or "no status", needed)
         waits = self.waits_for(number)
@@ -295,33 +318,62 @@ class State:
                     % (number, spent, self.cost_limit))
         return None
 
-    def queued(self):
-        """The queue in order: number, title, status and what would happen to the entry; no title and no status when the
-        issue is not on the board (decision 7)."""
-        # an item without a row in issues is an issue of another repository
-        items = {number: (title, status) for number, title, status, _, _ in self.items
-                 if not self.copied or number in self.issues}
-        found = []
-        for number in self.queue:
-            item = items.get(number)
-            why = self.why_skipped(number, item)
+    def is_story(self, number):
+        return number in self.labels and queue_command.is_story(self.config, self.labels[number])
+
+    def next_step(self, number, for_spec):
+        """What the driver would run for an entry of the joined queue; '-' for one that is no story and no bug."""
+        if for_spec:
+            return "spec"
+        if self.is_story(number):
+            return "implementation"
+        return "fix" if number in self.labels and number not in self.epics else "-"
+
+    def queued(self, for_spec):
+        """The entries of one queue that the page shows in it, in order; no title and no status when the issue is not on the
+        board (decision 7)."""
+        numbers, found = self.shown_specs if for_spec else self.shown_queue, []
+        for number in numbers:
+            title, status = self.on_board.get(number, (None, None))
+            why = self.why_skipped(number, self.on_board.get(number), for_spec)
             if number in self.working:
                 says = "in work in slot %d" % self.working[number].number
             elif why:
                 says = "would be skipped: " + why
             else:
                 says = "can start" if self.copied else NOT_KNOWN
-            found.append((number,) + (item or (None, None)) + (says,))
+            found.append(Entry(number, title, status, self.next_step(number, for_spec), says,
+                               self.stands_before(number, numbers),
+                               not for_spec and not self.setting.off and self.passed_without_approval(number)))
         return found
 
-    def stands_before(self, number):
-        """The issues that a queued one depends on and that stand later in the queue, not done, in ascending order; none for
-        an entry in work or before the dependencies are copied (iteration 147, decision 4)."""
+    def stands_before(self, number, numbers):
+        """The issues that a queued one depends on and that stand later in the same queue, not done, in ascending order; none
+        for an entry in work or before the dependencies are copied (iteration 147, decision 4)."""
         if number in self.working or number not in self.issues:
             return []
-        later = self.queue[self.queue.index(number) + 1:]
+        later = numbers[numbers.index(number) + 1:]
         return sorted(n for n in set(self.issues[number].depends_on)
                       if n in later and not (n in self.issues and self.issues[n].done))
+
+    def passed_without_approval(self, number):
+        """Whether it is a story at Approved that passed with approval off, which /next refuses when approval is on."""
+        return (self.is_story(number) and approval.LABEL in self.labels[number]
+                and self.on_board.get(number, (None, None))[1] == self.statuses["approved"])
+
+    def refused_with_approval(self):
+        """Every open issue of that kind: the queued ones in their order, then the others."""
+        others = [item[0] for item in self.items if self.is_open(item[0], item[2])]
+        numbers = dict.fromkeys(self.shown_queue + self.shown_specs + others)  # each once, in this order
+        return [number for number in numbers if self.passed_without_approval(number)]
+
+    def waits_for_approval(self, number):
+        """What a story at Spec review waits for (iteration 149, decision 4)."""
+        if number in self.working:
+            return "in work in slot %d" % self.working[number].number
+        if self.setting.off:
+            return "your approval, or /spec %d run again, which lets it pass when every condition holds" % number
+        return "your approval"
 
     def status_place(self, status):
         """The place of a status in the order of the tables; an unknown one and no status come last."""
@@ -334,16 +386,31 @@ class State:
             return status != self.statuses["done"]
         return number in self.issues and self.issues[number].state == "open"
 
+    def why_not_queueable(self, number, status):
+        """Why neither queue can take an issue on the board, or None; the page offers both queues, so two reasons are its own
+        (iteration 149, decision 6)."""
+        if number in self.epics:
+            return "#%d is an epic; an epic cannot be queued" % number
+        ready, approved = self.statuses["ready"], self.statuses["approved"]
+        if self.is_story(number):
+            if status in (ready, approved):
+                return None
+            return ("#%d is a story at %s; a story can be queued at %s for its spec or at %s for its implementation"
+                    % (number, status or "no status", ready, approved))
+        return queue_command.why_not_startable(self.config, number, status, self.labels[number])
+
     def not_queued(self):
-        """The open issues on the board that are not in the queue: number, title, status and why it cannot be queued, None
-        when it can; those come first (iteration 147, decision 3). None instead of a list when no issue is open."""
+        """The open issues on the board that stand in no queue and do not wait for approval: number, title, status, whether
+        it is for the spec queue, and why it cannot be queued, None when it can; those come first (iteration 147, decision
+        3). None instead of a list when no issue is open."""
         open_ones = [item for item in self.items if self.is_open(item[0], item[2])]
         if not open_ones:
             return None
-        found = [(number, title, status,
-                  queue_command.why_not_startable(self.config, number, status, self.labels[number]))
-                 for number, title, status, _, _ in open_ones if number not in self.queue]
-        return sorted(found, key=lambda row: (row[3] is not None, self.status_place(row[2]), row[0]))
+        shown = {*self.shown_queue, *self.shown_specs, *self.waiting}
+        found = [(number, title, status, self.is_story(number) and status == self.statuses["ready"],
+                  self.why_not_queueable(number, status))
+                 for number, title, status, _, _ in open_ones if number not in shown]
+        return sorted(found, key=lambda row: (row[4] is not None, self.status_place(row[2]), row[0]))
 
     def rounds(self, number, skills):
         """The fix rounds and the check rounds of the stage with these skills (decision 9), and whether its last step is the

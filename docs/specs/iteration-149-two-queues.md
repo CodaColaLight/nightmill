@@ -1,6 +1,6 @@
 # Iteration 149: the page shows two queues while the approval of specs is on and one while it is off, and has a switch for it
 
-Status: draft, awaiting approval (#529)
+Status: delivered in iteration 149 (PR #718)
 
 Story #529, epic #518. The companion's page gets the spec queue beside the queue it has. With `approval.required` on it shows
 the spec queue, the stories that wait for approval, and the implementation queue. With it off it shows one queue, and a story

@@ -1,5 +1,6 @@
 """companion/sync.py - the sync, once or on an interval: the configuration, the local part and the board part (iteration
-140, #520), which also copies the dependencies (iteration 145, #525)."""
+140, #520), which also copies the dependencies (iteration 145, #525) and moves the queued stories whose status changed
+(iteration 149, #529)."""
 import json
 import os
 import re
@@ -9,7 +10,9 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections import namedtuple
 
+import queue_command  # it imports this module too, so neither uses the other before both are loaded
 import store
 
 CONFIG = ".claude/nightmill.json"
@@ -31,6 +34,10 @@ class PartFailed(Exception):
     def __init__(self, reason, retry_at=None):
         super().__init__(reason)
         self.retry_at = retry_at
+
+
+class NoAnswer(PartFailed):
+    """gh did not answer in time, so what it asked for may have been done."""
 
 
 class Waiting(Exception):
@@ -105,25 +112,36 @@ def text_of(config, path, default):
     return value if isinstance(value, str) and value else default
 
 
+# where the configuration came from: the base branch and its commit, or why it is the working tree's (iteration 149)
+Source = namedtuple("Source", "base commit why")
+
+
+def config_at(main, branch):
+    """The commit of a branch of origin and the text of the configuration in it, or None for what is not there."""
+    commit = (git(main, "rev-parse", "-q", "--verify", "origin/%s^{commit}" % branch) or b"").decode().strip()
+    # from the commit, so that a fetch in between cannot make it another one
+    return commit, git(main, "show", "%s:%s" % (commit, CONFIG)) if commit else None
+
+
 def base_config(main):
-    """The configuration on the base branch, or the working tree's where the rule falls back to it."""
+    """The configuration on the base branch, or the working tree's where the rule falls back to it, and its Source."""
     head = (git(main, "symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD") or b"").decode().strip()
     if not head:
         if git(main, "for-each-ref", "--count=1", "refs/remotes/origin"):
             raise Stop("origin/HEAD is not set, so the base branch's configuration cannot be found; "
                        "run git remote set-head origin --auto once")
         return working_config(main, "no branch of origin is known")
-    shown = git(main, "show", "origin/HEAD:" + CONFIG)
+    commit, shown = config_at(main, "HEAD")
     if shown is None:
         return working_config(main, "origin/HEAD has no " + CONFIG)
     config = parse_config(shown, "on origin/HEAD")
     base = text_of(config, "git.baseBranch", "main")
     if head != "origin/" + base:
-        shown = git(main, "show", "origin/%s:%s" % (base, CONFIG))
+        commit, shown = config_at(main, base)
         if shown is None:
             raise Stop("origin/%s has no %s (git.baseBranch of the configuration on origin/HEAD)" % (base, CONFIG))
         config = parse_config(shown, "on origin/" + base)
-    return config
+    return config, Source(base, commit, None)
 
 
 def working_config(main, why):
@@ -131,7 +149,7 @@ def working_config(main, why):
     path = os.path.join(main, CONFIG)
     try:
         with open(path, "rb") as f:
-            return parse_config(f.read(), path)
+            return parse_config(f.read(), path), Source(None, None, why)
     except OSError:
         raise Stop("no %s (run /nightmill:init)" % path)
 
@@ -321,7 +339,7 @@ def gh_api(what, deadline, seconds, body=None):
         try:
             code = process.wait(max(0, deadline - time.monotonic()))
         except subprocess.TimeoutExpired:
-            raise PartFailed("no answer from gh api %s within %d s (github.ghTimeoutSeconds)" % (what, seconds))
+            raise NoAnswer("no answer from gh api %s within %d s (github.ghTimeoutSeconds)" % (what, seconds))
         finally:
             if process.poll() is None:
                 end_process(process)
@@ -570,6 +588,7 @@ def board_part(config, db):
     with store.transaction(db):
         store.replace_rows(db, "items", rows)
         store.replace_rows(db, "issues", issues)
+        queue_command.follow_statuses(db, config)
         store.record_success(db, "board", now())
     return "%d items" % len(rows)
 
@@ -577,14 +596,14 @@ def board_part(config, db):
 # --- the command ---
 
 def start(create=True):
-    """The configuration, the main checkout, the database's path and the seconds between two syncs. Without create
-    nothing is made on the disk."""
+    """The configuration, the main checkout, the database's path, the seconds between two syncs and the
+    Source of the configuration. Without create nothing is made on the disk."""
     gitdir = git(None, "rev-parse", "--path-format=absolute", "--git-common-dir")
     if gitdir is None:
         raise Stop("run it from inside a git checkout of the project")
     gitdir = os.path.realpath(os.fsdecode(gitdir).rstrip("\r\n"))
     main_checkout = os.path.dirname(gitdir)
-    config = base_config(main_checkout)
+    config, source = base_config(main_checkout)
     number = get(config, "github.projectNumber")
     if not (text_of(config, "github.owner", "") and text_of(config, "github.repo", "") and type(number) is int):
         raise Stop("github.owner, github.repo and github.projectNumber are needed in the configuration")
@@ -592,7 +611,7 @@ def start(create=True):
     value = get(config, "companion.database", "")
     path = store.database_path(DATABASE if value == "" else value, main_checkout, gitdir,
                                lambda name: git(main_checkout, "check-ignore", "-q", "--", name) is not None, create)
-    return config, main_checkout, path, seconds
+    return config, main_checkout, path, seconds, source
 
 
 def run_part(db, source, part):
@@ -679,7 +698,7 @@ def main(watching=False):
     sys.stdout.reconfigure(errors="replace")
     sys.stderr.reconfigure(errors="replace")
     try:
-        config, main_checkout, path, seconds = start()
+        config, main_checkout, path, seconds, _ = start()
         if not watching:
             return sync_once(config, main_checkout, path)
         with store.lock(path + ".watch-lock"):  # held between the syncs too, so that a second watch ends at once

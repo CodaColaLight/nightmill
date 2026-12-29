@@ -4,7 +4,9 @@
 # (tests/fixtures/companion/); the database is read with Python's sqlite3. Needs bash, git, awk and Python 3.9 or later
 # with sqlite3, no network. tests/check.sh skips it without such a Python, unless CI is set. The cases of iteration
 # 145 (#525; docs/specs/iteration-145-web-status-page.md) start 'companion serve' and fetch its page on 127.0.0.1.
-# The cases of iteration 147 (#527; docs/specs/iteration-147-web-queue-ordering.md) send that page's forms.
+# The cases of iteration 147 (#527; docs/specs/iteration-147-web-queue-ordering.md) send that page's forms. The cases of
+# iteration 149 (#529; docs/specs/iteration-149-two-queues.md) are at the end: the two queues, the one queue, what a sync
+# moves and the approval switch.
 set -uo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 fx="$here/tests/fixtures/companion"
@@ -1005,7 +1007,7 @@ db = sqlite3.connect(sys.argv[1], timeout=20)
 T0 = int(sys.argv[2])
 db.execute("CREATE TABLE IF NOT EXISTS issues (number INTEGER PRIMARY KEY, title TEXT, state TEXT, card TEXT, "
            "status TEXT, depends_on TEXT, paused_epic INTEGER)")
-for table in ("items", "record", "slots", "sync", "queue", "issues"):
+for table in ("items", "record", "slots", "sync", "queue", "spec_queue", "issues"):
     db.execute("DELETE FROM %s" % table)
 
 def utc(s=0):
@@ -1069,6 +1071,9 @@ def sync(source, ok=0, failed=None, reason=None, retry=None):
 
 def queue(*numbers):
     db.executemany("INSERT INTO queue VALUES (?, ?)", [(n, p) for p, n in enumerate(numbers, 1)])
+
+def spec_queue(*numbers):
+    db.executemany("INSERT INTO spec_queue VALUES (?, ?)", [(n, p) for p, n in enumerate(numbers, 1)])
 PY
 # fill (Python on standard input): the database holds the rows of the case, both syncs good at the clock's start
 fill() {
@@ -1533,7 +1538,7 @@ ENTRIES = [
     (r"Obsidian", "#61", "Approved", NOT + "blocked: limit: #61 has spent $30.00 in headless runs; "
      "the limit is $25.00 (limits.costPerIssueUsd)"),
 ]
-has_line("Queue")
+has_line("Implementation queue")
 last = -1
 for title, n, status, reason in ENTRIES:
     row = entry(title)
@@ -1554,12 +1559,12 @@ cfg
 q "DELETE FROM queue" >/dev/null
 load "queue, empty"
 page "queue, empty" <<'PY'
-has_line("The queue is empty; the driver picks by priority.")
+has_line("The implementation queue is empty; the driver picks by priority.")
 PY
 q "DROP TABLE queue" >/dev/null
 load "queue, no table"
 page "queue, no table" <<'PY'
-has_line("The queue is empty; the driver picks by priority.")
+has_line("The implementation queue is empty; the driver picks by priority.")
 PY
 is "SELECT count(*) FROM sqlite_master WHERE name = 'queue'" "0" "queue, no table: a load of the page created it"
 
@@ -1579,8 +1584,14 @@ unknown = "not known: the dependencies were not copied yet"
 for title, reason in ((r"Marble", "would be skipped: is at Ready, not Approved"), (r"Obsidian", "would be skipped: blocked: limit: #61"),
                       (r"Basalt", "in work in slot 1"), (r"Flint", unknown), (r"Chalk", unknown), (r"Quartz", unknown)):
     need(reason in flat(entry(title)), "the entry %s: '%s' lacks '%s'" % (title, flat(entry(title)), reason))
-need("can start" not in ALL, "the page says 'can start'")
-need("waits for" not in ALL, "the page says 'waits for'")
+# the texts of the two queues (iteration 149, decisions 2 and 4) hold both phrases and say nothing about an issue's
+# dependencies; everything else on the page is still searched
+rest = ALL
+for fixed in ("The driver takes the first issue of the implementation queue that can start, and a story of the spec queue only "
+              "when there is none.", "No story waits for approval.", "What it waits for"):
+    rest = rest.replace(fixed, "")
+need("can start" not in rest, "the page says 'can start'")
+need("waits for" not in rest, "the page says 'waits for'")
 need(marks(61) == ["used up: budget, $30.00 of $25.00 (limits.costPerIssueUsd)"], "#61: %s" % tasks()[61]["marks"])
 need("stopped: the label blocked is set" in tasks()[57]["marks"], "#57: %s" % tasks()[57]["marks"])
 PY
@@ -1961,8 +1972,9 @@ ALLOWED = {"#root", "html", "head", "meta", "title", "style", "body", "header", 
 forms = [n for n in root.walk() if n.tag == "form"]
 need(forms, "the page has no form")
 for form in forms:
-    need(form.attrs.get("action") == "/queue" and form.attrs.get("method", "").lower() == "post",
-         "a form that is not a POST of /queue: %s" % form.attrs)
+    need((form.attrs.get("action"), form.attrs.get("method", "").lower()) in
+         (("/queue", "post"), ("/spec-queue", "post"), ("/approval", "get")),
+         "a form that the page may not have: %s" % form.attrs)
 for node in root.walk():
     need(node.tag in ALLOWED, "an element <%s> is on the page" % node.tag)
     bad = [a for a in node.attrs if a.startswith("on") or a in ("href", "src", "xlink:href", "formaction")
@@ -2048,8 +2060,9 @@ def labelled(node):
         form = b.parent
         while form and form.tag != "form":
             form = form.parent
-        need(form and form.attrs.get("action") == "/queue" and form.attrs.get("method", "").lower() == "post",
-             "the button %s is not in a form that posts to /queue" % value)
+        need(form and form.attrs.get("method", "").lower() == "post" and
+             (b.attrs.get("formaction") or form.attrs.get("action")) in ("/queue", "/spec-queue"),
+             "the button %s is not in a form that posts to a queue" % value)
         n = value.split()[1] if len(value.split()) > 1 else "?"
         need(re.search(r"#%s(?![0-9])" % n, b.attrs.get("aria-label", "")),
              "the aria-label of the button %s does not name the issue: %s" % (value, b.attrs))
@@ -2060,7 +2073,7 @@ def results():
     """The results on the page, newest first, without their times."""
     out = []
     for line in LINES:
-        match = re.match(STAMP + r" ((?:spec-)?queue: .*)$", line)
+        match = re.match(STAMP + r" ((?:(?:spec-)?queue|approval): .*)$", line)
         if match:
             out.append(match.group(1))
     return out
@@ -2177,16 +2190,29 @@ REASONS="$tmp/reasons" qpage "not in the queue" <<'PY'
 import os
 reasons = dict((int(n), why) for n, why in (l.rstrip("\n").split("|", 1) for l in open(os.environ["REASONS"])))
 rows = numbered(FREE)
-need([n for n, _ in rows] == [11, 14, 16, 18, 19, 15, 20, 17],
+need([n for n, _ in rows] == [11, 14, 15, 16, 18, 19, 20, 17],
      "the rows of 'Not in the queue' are %s:\n%s" % ([n for n, _ in rows], ALL[:3000]))
 status = {11: "Go", 14: "Todo", 16: "Go", 18: "Go", 19: "In progress", 15: "Todo", 20: "Backlog", 17: "no status"}
 for n, row in rows:
     need(flat(row[1]) == status[n], "#%d, status: '%s'" % (n, flat(row[1])))
-    if n in (11, 14):
+    if n in (11, 14, 15):
         need(labelled(row[2]) == {"Add": "add %d" % n} and len(buttons(row[2])) == 1, "#%d: %s" % (n, labelled(row[2])))
+        form = buttons(row[2])[0]
+        while form.tag != "form":
+            form = form.parent
+        address = buttons(row[2])[0].attrs.get("formaction") or form.attrs.get("action")
+        need(address == ("/spec-queue" if n == 15 else "/queue"), "#%d: Add posts to %s" % (n, address))
+        label = buttons(row[2])[0].attrs.get("aria-label", "")
+        need(("spec queue" in label) == (n == 15) and "queue" in label, "#%d: the aria-label: %s" % (n, label))
     else:
         need(not buttons(row[2]), "#%d may not be queued and has a button" % n)
-        need(flat(row[2]) == reasons[n], "#%d: '%s', '%s' expected" % (n, flat(row[2]), reasons[n]))
+        # two reasons are the page's own, because it offers both queues; a bug's is the command's line
+        own = {18: "#18 is an epic; an epic cannot be queued",
+               19: "#19 is a story at In progress; a story can be queued at Todo for its spec or at Go for its implementation",
+               20: "#20 is a story at Backlog; a story can be queued at Todo for its spec or at Go for its implementation",
+               17: "#17 is a story at no status; a story can be queued at Todo for its spec or at Go for its implementation"}
+        wanted = own.get(n, reasons[n])
+        need(flat(row[2]) == wanted, "#%d: '%s', '%s' expected" % (n, flat(row[2]), wanted))
 need(flat(rows[0][1][0]) == "#11 [Story] Eleven", "#11: " + flat(rows[0][1][0]))
 need(reasons[15] == "#15 is a story at Todo; a story can be queued only at Go", reasons[15])
 at = [i for i, l in enumerate(LINES) if l.startswith("Position Issue Status") or l in ("Not in the queue", "Tasks")]
@@ -2237,7 +2263,6 @@ need([n for n, _ in numbered(QUEUE)] == [12, 11], "the queue: %s" % [n for n, _ 
 need(11 not in [n for n, _ in numbered(FREE)], "#11 is queued and still listed as not in the queue")
 PY
 # a status that changed since the last sync: Go in the copy, Todo on the board
-value=$(button 15 Add 2>/dev/null) && fail "page add: a story at Todo has the button Add"
 py -c 'import json, sys
 d = json.load(open(sys.argv[1]))
 for i in d["items"]:
@@ -2254,7 +2279,9 @@ need(LINES.count("2027-01-15 08:01:00 UTC " + line) == 1, "no result '%s':\n%s" 
 need(results() == [line, "queue: #11 added at position 2 of 2"], "newest first: %s" % results())
 need(is_error(line), "a refused change is not marked as an error")
 row = dict(numbered(FREE))[13]
-need(not buttons(row[2]) and flat(row[2]) == line[len("queue: refused: "):], "the row of #13 now: " + flat(row[2]))
+need([b.attrs.get("formaction") or b.parent.attrs.get("action") for b in buttons(row[2])] != ["/queue"] and
+     labelled(row[2]) == {"Add": "add 13"} and "spec queue" in buttons(row[2])[0].attrs.get("aria-label", ""),
+     "the row of #13, now a Ready story, has no Add for the spec queue: " + flat(row[2]))
 PY
 # the change that the page could not have made: a configuration that is refused is a result too
 cfg '"companion": { "database": "nodir/<b>.db" }'
@@ -2392,19 +2419,32 @@ no_change 405 "queue only: a POST of /" POST / "change=remove+11"
 got=$(send POST "/queue?x=1" "change=remove+13")
 [ "$got" = 303 ] || fail "queue only: a query string: status $got, 303 expected"
 order_is "11" "queue only: a query string is ignored"
-py - "$tmp/plugin/companion" <<'PY' || fail "queue only: companion/ can write to GitHub"
+py - "$tmp/plugin/companion" <<'PY' || fail "in no other way: companion/ can write to GitHub in another way than the switch's three mutations"
 import ast, os, re, sys
 bad = []
 for name in sorted(os.listdir(sys.argv[1])):
     if not name.endswith(".py"):
         continue
     source = open(os.path.join(sys.argv[1], name), encoding="utf-8").read()
-    if re.search(r"\bmutation\b", source):
+    if name != "approval.py" and re.search(r"\bmutation\b", source):
         bad.append("%s holds the word mutation" % name)
+    for forbidden in ("mergePullRequest", "enablePullRequestAutoMerge", "updateRef"):
+        if forbidden in source:
+            bad.append("%s names %s" % (name, forbidden))
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Call) and getattr(node.func, "id", getattr(node.func, "attr", "")) == "gh_api":
             if not (node.args and isinstance(node.args[0], ast.Constant) and node.args[0].value in ("graphql", "rate_limit")):
                 bad.append("%s calls gh_api with something else than graphql or rate_limit" % name)
+path = os.path.join(sys.argv[1], "approval.py")
+if not os.path.exists(path):
+    bad.append("companion/approval.py does not exist")
+else:
+    source = open(path, encoding="utf-8").read()
+    if not re.search(r"\bmutation\b", source):
+        bad.append("approval.py holds no mutation")
+    names = set(re.findall(r"\b((?:create|update|delete|merge|enable|add|close)[A-Z]\w*)\s*\(", source))
+    if names != {"createRef", "createCommitOnBranch", "createPullRequest"}:
+        bad.append("approval.py calls the mutations %s" % sorted(names))
 sys.exit("; ".join(bad) or 0)
 PY
 
@@ -2483,6 +2523,722 @@ qpage "warning, back" <<'PY'
 need("Warning:" not in ALL, "the warning stays although the order is right again")
 PY
 serve_stop "$server147"
+export GH_DATA="$fx/board.json"
+
+# ---------- iteration 149 (#529): two queues or one, and the switch (docs/specs/iteration-149-two-queues.md, "Tests") ----------
+# What the page's markup has to be for these cases: each part has a heading (h1 to h4) with its name; its table is the
+# first kind of the parts of iteration 147, the joined one with the column Next step after Status; 'Waiting for approval'
+# a <table> with Issue and What it waits for; a button sends to its formaction, else to the action of its form.
+
+IFS= read -r -d '' PARTS <<'PY' || true
+NAMES = ("Last sync", "Approval of specs", "Queue", "Spec queue", "Waiting for approval", "Implementation queue",
+         "Not in the queue", "Tasks", "Dependencies")
+JOINED = ["Position", "Issue", "Status", "Next step", "What the driver would do", "Change"]
+WAIT = ["Issue", "What it waits for"]
+
+def headings():
+    return [flat(n) for n in root.walk() if n.tag in ("h1", "h2", "h3", "h4") and flat(n) in NAMES]
+
+def part(name):
+    """The column names and the rows (number, cells) of the table below the heading of that name; ([], []) without one."""
+    current, found = None, []
+    for n in root.walk():
+        if n.tag in ("h1", "h2", "h3", "h4") and flat(n) in NAMES:
+            current = flat(n)
+        elif n.tag == "table" and current == name:
+            found.append([r for r in n.walk() if r.tag == "tr"])
+    need(len(found) < 2, "two tables in the part %s" % name)
+    if not found:
+        return [], []
+    head = [flat(c) for c in cells(found[0][0])]
+    column = head.index("Issue")
+    return head, [(int(re.match(r"#([0-9]+)", flat(cells(r)[column])).group(1)), cells(r)) for r in found[0][1:]]
+
+def numbers(name):
+    return [n for n, _ in part(name)[1]]
+
+def address(button):
+    form = button.parent
+    while form and form.tag != "form":
+        form = form.parent
+    need(form and form.attrs.get("method", "").lower() == "post", "a button outside a form that posts: %s" % button.attrs)
+    return button.attrs.get("formaction") or form.attrs.get("action")
+
+def sends(node):
+    """label -> (address, value) of the buttons in a node."""
+    return dict((flat(b), (address(b), b.attrs.get("value"))) for b in node.walk() if b.tag == "button")
+
+def under(name, count):
+    """The first lines of the page below the heading line of that name."""
+    need(name in LINES, "no heading %s:\n%s" % (name, ALL[:3000]))
+    at = LINES.index(name) + 1
+    return LINES[at:at + count]
+PY
+# apage <case> (Python on standard input): assertions with the helpers of the parts
+apage() {
+  local body
+  body=$(cat)
+  qpage "$1" <<< "$PARTS"$'\n'"$body"
+}
+APPROVAL_OFF='"approval": { "required": false }'
+APPROVAL_ON='"approval": { "required": true }'
+export GH_DATA="$fx/board.json"
+clock $T0
+cfg "$APPROVAL_ON"
+rm -rf "$main/.git/nightmill" "$slots"
+sync_run; want_code 0 "two queues: the sync"
+new_server queues149
+
+# queues_rows [the dependencies of #41, as Python]: entries in both tables and three stories at Spec review
+queues_rows() {
+  fill <<PY
+item(31, "Ready"); item(32, "Spec"); item(33, "Spec review"); item(34, "Spec review"); item(35, "Spec review")
+slot(2, 35)
+item(36, "Done"); item(37, "Ready", labels=("epic",)); item(38, "Ready", labels=("bug",)); item(39, "Ready", deps=(41,))
+item(40, "Approved"); item(41, "Approved", deps=(${1-})); item(42, "In progress"); item(43, "Ready", labels=("bug",))
+item(44, "Backlog"); item(45, "Ready"); item(46, "Approved"); item(47, "Ready", labels=("bug",))
+queue(41, 43, 44, 42, 35)
+spec_queue(31, 32, 37, 38, 39, 40, 99, 33, 36)
+PY
+}
+
+echo "== page, approval on: the spec queue, the stories that wait for approval and the implementation queue"
+queues_rows
+load "two queues"
+apage "two queues" <<'PY'
+got = [h for h in headings() if h in ("Queue", "Spec queue", "Waiting for approval", "Implementation queue")]
+need(got == ["Spec queue", "Waiting for approval", "Implementation queue"], "the headings are %s" % got)
+NOT = "would be skipped: "
+for name, wanted in (
+        ("Spec queue", [(31, "Ready", "can start"), (32, "Spec", NOT + "is at Spec, not Ready"), (37, "Ready", NOT + "is an epic"),
+                        (38, "Ready", NOT + "is a bug"), (39, "Ready", NOT + "waits for #41 (Approved)"),
+                        (40, "Approved", NOT + "is at Approved, not Ready"), (99, "-", NOT + "is not on the board")]),
+        ("Implementation queue", [(41, "Approved", "can start"), (43, "Ready", "can start"),
+                                  (44, "Backlog", NOT + "is at Backlog, not Approved"),
+                                  (42, "In progress", NOT + "is at In progress, not Approved")])):
+    head, rows = part(name)
+    need(head == QUEUE, "%s: the columns are %s" % (name, head))
+    got = [(n, flat(row[2]), flat(row[3])) for n, row in rows]
+    need(got == wanted, "%s: %s, %s expected" % (name, got, wanted))
+    need([flat(row[0]) for _, row in rows] == [str(i) for i in range(1, len(wanted) + 1)], "%s: the positions" % name)
+    want_address = "/spec-queue" if name == "Spec queue" else "/queue"
+    order = [n for n, _ in rows]
+    for i, (n, row) in enumerate(rows):
+        buttons_wanted = {"Remove": (want_address, "remove %d" % n)}
+        if i > 0:
+            buttons_wanted["Up"] = (want_address, "move %d before %d" % (n, order[i - 1]))
+        if i + 1 < len(order):
+            buttons_wanted["Down"] = (want_address, "move %d after %d" % (n, order[i + 1]))
+        need(sends(row[4]) == buttons_wanted, "%s, #%d: %s, %s expected" % (name, n, sends(row[4]), buttons_wanted))
+head, rows = part("Waiting for approval")
+need(head == WAIT, "the columns of the waiting stories: %s" % head)
+got = [(n, flat(row[1])) for n, row in rows]
+need(got == [(33, "your approval"), (34, "your approval"), (35, "in work in slot 2")], "waiting: %s" % got)
+need("The driver takes the first issue of the implementation queue that can start, and a story of the spec queue only when "
+     "there is none." in LINES, "no line about the order of the driver:\n" + ALL[:3000])
+free = dict((n, row) for n, row in numbered(FREE))
+need(sorted(free) == [45, 46, 47], "'Not in the queue' lists %s" % sorted(free))
+for n, where in ((45, "/spec-queue"), (46, "/queue"), (47, "/queue")):
+    need(sends(free[n][2]) == {"Add": (where, "add %d" % n)}, "#%d: %s" % (n, sends(free[n][2])))
+PY
+cfg "$APPROVAL_ON, \"limits\": { \"paused\": true }"
+load "two queues, paused"
+apage "two queues, paused" <<'PY'
+said = "The project is paused (limits.paused): the driver starts nothing."
+need(LINES.count(said) == 1, "the line stands %d times" % LINES.count(said))
+need("Spec queue" in LINES and LINES.index(said) < LINES.index("Spec queue"), "the line does not stand above the first part")
+PY
+cfg "$APPROVAL_ON"
+q "DELETE FROM queue" >/dev/null
+q "DELETE FROM spec_queue" >/dev/null
+q "UPDATE items SET status = 'Backlog' WHERE status = 'Spec review'" >/dev/null
+q "UPDATE issues SET status = 'Backlog' WHERE status = 'Spec review'" >/dev/null
+load "two queues, empty"
+apage "two queues, empty" <<'PY'
+for name, said in (("Spec queue", "The spec queue is empty; the driver writes no spec."),
+                   ("Waiting for approval", "No story waits for approval."),
+                   ("Implementation queue", "The implementation queue is empty; the driver picks by priority.")):
+    need(under(name, 1) == [said], "%s: %s, '%s' expected" % (name, under(name, 1), said))
+PY
+
+echo "== page, approval off: one queue, the implementation entries and then the spec entries, with the next step"
+cfg "$APPROVAL_OFF"
+queues_rows "31,"
+load "one queue"
+apage "one queue" <<'PY'
+got = [h for h in headings() if h in ("Queue", "Spec queue", "Waiting for approval", "Implementation queue")]
+need(got == ["Queue", "Waiting for approval"], "the headings are %s" % got)
+head, rows = part("Queue")
+need(head == JOINED, "the columns of the queue: %s" % head)
+order = [n for n, _ in rows]
+need(order == [41, 43, 44, 42, 31, 32, 37, 38, 39, 40, 99], "the queue: %s" % order)
+need([flat(row[0]) for _, row in rows] == [str(i) for i in range(1, 12)], "the positions are not numbered through")
+steps = dict((n, flat(row[3])) for n, row in rows)
+want = {41: "implementation", 43: "fix", 44: "implementation", 42: "implementation"}
+want.update((n, "spec") for n in (31, 32, 37, 38, 39, 40, 99))
+need(steps == want, "Next step: %s, %s expected" % (steps, want))
+border = dict((n, sends(row[5])) for n, row in rows)
+need(border[42] == {"Up": ("/queue", "move 42 before 44"), "Remove": ("/queue", "remove 42")},
+     "the last entry of the first part: %s" % border[42])
+need(border[31] == {"Down": ("/spec-queue", "move 31 after 32"), "Remove": ("/spec-queue", "remove 31")},
+     "the first entry of the second part: %s" % border[31])
+need(border[41]["Down"] == ("/queue", "move 41 after 43"), "#41: %s" % border[41])
+need(border[32]["Up"] == ("/spec-queue", "move 32 before 31"), "#32: %s" % border[32])
+need("Warning:" not in ALL, "a warning for a dependency across the border of the parts")
+need("An issue that can be implemented stands before a story whose spec is not written." in LINES,
+     "no line about the order below the table:\n" + ALL[:3000])
+head, rows = part("Waiting for approval")
+need(head == WAIT, "the columns of the waiting stories: %s" % head)
+said = "your approval, or /spec %d run again, which lets it pass when every condition holds"
+got = [(n, flat(row[1])) for n, row in rows]
+need(got == [(33, said % 33), (34, said % 34), (35, "in work in slot 2")], "waiting: %s" % got)
+PY
+q "DELETE FROM queue" >/dev/null
+q "DELETE FROM spec_queue" >/dev/null
+q "UPDATE items SET status = 'Backlog' WHERE status = 'Spec review'" >/dev/null
+q "UPDATE issues SET status = 'Backlog' WHERE status = 'Spec review'" >/dev/null
+load "one queue, empty"
+apage "one queue, empty" <<'PY'
+need(under("Queue", 1) == ["The queue is empty; the driver writes no spec and picks by priority."], "Queue: %s" % under("Queue", 1))
+need("Waiting for approval" not in LINES, "an empty 'Waiting for approval' is shown with approval off")
+PY
+
+echo "== page, switched off: the next load shows the first order followed by the second, and no table changes"
+cfg "$APPROVAL_ON"
+fill <<'PY'
+item(31, "Ready"); item(32, "Ready"); item(41, "Approved"); item(43, "Approved")
+queue(43, 41)
+spec_queue(32, 31)
+PY
+load "switched off, before"
+apage "switched off, before" <<'PY'
+need(numbers("Implementation queue") == [43, 41] and numbers("Spec queue") == [32, 31],
+     "the two orders: %s %s" % (numbers("Implementation queue"), numbers("Spec queue")))
+PY
+before=$(all_tables)
+cfg "$APPROVAL_OFF"
+load "switched off"
+apage "switched off" <<'PY'
+need(numbers("Queue") == [43, 41, 32, 31], "the joined queue: %s" % numbers("Queue"))
+PY
+[ "$(all_tables)" = "$before" ] || fail "switched off: a table changed"
+
+echo "== page, switched on: separated by status; an Approved story that passed with approval off says that /next refuses it"
+fill <<'PY'
+item(31, "Ready"); item(33, "Spec review"); item(41, "Approved", labels=("story", "approval-off")); item(43, "Approved")
+queue(41, 43)
+spec_queue(33, 31)
+PY
+second="It passed with approval off; /next refuses it unless you set Approved again after that."
+load "switched on, still off"
+SECOND=$second apage "switched on, still off" <<'PY'
+import os
+need(numbers("Queue") == [41, 43, 31], "the joined queue: %s" % numbers("Queue"))
+need(os.environ["SECOND"] not in ALL, "the line of a passed story is shown with approval off")
+PY
+cfg "$APPROVAL_ON"
+load "switched on"
+SECOND=$second apage "switched on" <<'PY'
+import os
+need(numbers("Spec queue") == [31], "the spec queue: %s" % numbers("Spec queue"))
+need(numbers("Waiting for approval") == [33], "waiting: %s" % numbers("Waiting for approval"))
+need(numbers("Implementation queue") == [41, 43], "the implementation queue: %s" % numbers("Implementation queue"))
+said = dict((n, text(row[3])) for n, row in part("Implementation queue")[1])
+need(said[41] == ["can start", os.environ["SECOND"]], "#41: %s" % said[41])
+need(said[43] == ["can start"], "#43: %s" % said[43])
+PY
+
+echo "== page, the spec queue's buttons change the spec queue only, with the lines of the command"
+cfg
+export GH_DATA="$qboard"
+ready_stories
+rm -rf "$main/.git/nightmill"
+sync_run; want_code 0 "spec buttons: the sync"
+queue_run add 13; says "queue: #13 added at position 1 of 1" "spec buttons: setup"
+spec_run add 11; spec_run add 12; says "spec-queue: #12 added at position 2 of 2" "spec buttons: setup"
+new_server specbuttons149
+# pbutton <part> <number> <label>: 'address value' of that button, from the page as it is loaded now
+pbutton() {
+  load "button $3 of #$2"
+  py -c "$PAGE"$'\n'"$QPAGE"$'\n'"$PARTS"$'\n'"
+for n, row in (numbered(FREE) if '$1' == 'Not in the queue' else part('$1')[1]):
+    if n == $2 and '$3' in sends(row[-1]):
+        print('%s %s' % sends(row[-1])['$3'])
+        sys.exit(0)
+sys.exit('#$2 has no button $3 in $1:\n' + ALL[:3000])
+" "$tmp/page.html" "$T0" > "$tmp/button" 2>&1 || fail "button $3 of #$2 in $1: $(tail -c 2000 "$tmp/button")"
+  tr -d '\r' < "$tmp/button"
+}
+# ppress <part> <number> <label> <case>: click it: 303 to /, at the spec queue's address
+ppress() {
+  local found at value got
+  found=$(pbutton "$1" "$2" "$3") || exit 1
+  at=${found%% *} value=${found#* }
+  [ "$at" = /spec-queue ] || fail "$4: the button $3 of #$2 posts to $at"
+  got=$(send POST "$at" "change=${value// /+}")
+  [ "$got" = 303 ] || fail "$4: status $got for '$value', 303 expected"
+  grep -qxF 'location: /' "$tmp/headers" || fail "$4: the answer does not lead to /"
+}
+ppress "Spec queue" 12 Up "spec Up"
+specs_are "12 11" "spec Up"
+order_is "13" "spec Up: the queue"
+newest "spec-queue: #12 moved to position 1 of 2" "spec Up"
+ppress "Spec queue" 12 Down "spec Down"
+specs_are "11 12" "spec Down"
+newest "spec-queue: #12 moved to position 2 of 2" "spec Down"
+ppress "Spec queue" 12 Remove "spec Remove"
+specs_are "11" "spec Remove"
+newest "spec-queue: #12 removed; 1 left" "spec Remove"
+ppress "Not in the queue" 15 Add "spec Add"
+specs_are "11 15" "spec Add"
+order_is "13" "spec Add: the queue"
+newest "spec-queue: #15 added at position 2 of 2" "spec Add"
+for body in "change=pass+11" "change=add+12%3B+remove+11" "change=remove+11&change=remove+15" "status=remove+11"; do
+  no_change 400 "spec queue form: the body '$body'" POST /spec-queue "$body"
+done
+no_change 400 "queue form: pass is no value" POST /queue "change=pass+13"
+no_change 403 "spec queue form: a foreign Origin" POST /spec-queue "change=remove+11" "http://pages.example.com"
+specs_are "11 15" "spec queue form: the refused requests"
+
+echo "== spec-queue pass: the story leaves the spec queue and stands at the end of the queue, the same in both settings"
+for setting in "$APPROVAL_ON" "$APPROVAL_OFF"; do
+  cfg "$setting"
+  rm -rf "$main/.git/nightmill"
+  sync_run; want_code 0 "pass: the sync"
+  queue_run add 13; spec_run add 11; spec_run add 12; says "spec-queue: #12 added at position 2 of 2" "pass: setup"
+  spec_run pass 11; says "spec-queue: #11 passed on to the queue at position 2 of 2" "pass ($setting)"
+  quiet_gh "pass"
+  order_is "13 11" "pass: the queue"
+  specs_are "12" "pass: the spec queue"
+  # one that the queue has already only leaves, with the line of remove
+  q "INSERT INTO queue (issue, position) VALUES (12, 3)" >/dev/null
+  spec_run pass 12; says "spec-queue: #12 removed; 0 left" "pass: already in the queue"
+  quiet_gh "pass: already in the queue"
+  order_is "13 11 12" "pass: already in the queue"
+  s_refused "spec-queue: refused: #15 is not in the spec queue" "pass: not queued" pass 15
+  quiet_gh "pass: not queued"
+  order_is "13 11 12" "pass: not queued"
+done
+
+echo "== sync: an entry stands in the queue its status puts it in, in both settings"
+moves149="$tmp/moves-board.json"
+py -c 'import json, sys
+items = []
+for n, status, label in ((1, "Ready", "story"), (2, "Spec", "story"), (3, "Approved", "story"), (4, "In progress", "story"),
+                         (5, "Review", "story"), (6, "Done", "story"), (7, "Ready", "bug"), (8, "Ready", "epic"),
+                         (9, "Backlog", "story"), (10, "Spec review", "story"), (11, "Ready", "story"),
+                         (12, "Approved", "story"), (13, "Approved", "story"), (14, "Spec review", "story")):
+    item = {"id": "PVTI_%d" % n, "type": "ISSUE", "number": n, "title": "[Story] M%d" % n, "status": status, "labels": [label]}
+    if status == "Done":
+        item.update(state="CLOSED", stateReason="COMPLETED")
+    items.append(item)
+json.dump({"fields": ["Title", "Status", "Priority", "Area", "Labels"], "items": items, "prs": []}, open(sys.argv[1], "w"))' "$moves149"
+export GH_DATA="$moves149"
+new_server moves149
+# moves_setup <case>: a new database with both tables filled by hand
+moves_setup() {
+  rm -rf "$main/.git/nightmill"
+  sync_run; want_code 0 "$1: the first sync"
+  q "INSERT INTO queue (issue, position) VALUES (13, 1), (1, 2), (7, 3), (8, 4), (9, 5), (99, 6), (2, 7), (14, 8), (11, 9), (12, 10)" >/dev/null
+  q "INSERT INTO spec_queue (issue, position) VALUES (10, 1), (3, 2), (4, 3), (5, 4), (6, 5), (11, 6), (12, 7), (98, 8)" >/dev/null
+}
+for setting in "$APPROVAL_ON" "$APPROVAL_OFF"; do
+  cfg "$setting"
+  moves_setup "the status decides"
+  export GH_MODE=fail
+  before="$(rows_of_queue)/$(rows_of_specs)"
+  sync_run; want_code 1 "the status decides: a failed board part"
+  [ "$(rows_of_queue)/$(rows_of_specs)" = "$before" ] || fail "the status decides: a failed board part moved an entry"
+  unset GH_MODE
+  sync_run; want_code 0 "the status decides: the sync"
+  order_is "13 7 8 9 99 14 12 3 4 5" "the status decides ($setting): the queue"
+  specs_are "10 6 11 98 1 2" "the status decides ($setting): the spec queue"
+  load "the status decides"
+  SETTING=$setting apage "the status decides" <<'PY'
+import os
+if "false" in os.environ["SETTING"]:
+    need(numbers("Queue") == [13, 7, 8, 9, 99, 12, 3, 4, 5, 11, 98, 1, 2], "the joined queue: %s" % numbers("Queue"))
+else:
+    need(numbers("Implementation queue") == [13, 7, 8, 9, 99, 12, 3, 4, 5],
+         "the implementation queue: %s" % numbers("Implementation queue"))
+    need(numbers("Spec queue") == [11, 98, 1, 2], "the spec queue: %s" % numbers("Spec queue"))
+need(numbers("Waiting for approval") == [10, 14], "waiting: %s" % numbers("Waiting for approval"))
+need(not re.search(r"#6(?![0-9])", "\n".join(flat(r) for r in rows())), "#6, Done in the spec queue, is on the page")
+PY
+done
+
+echo "== sync: the statuses and the moves are written in one transaction"
+moves_setup "one transaction"
+q "CREATE TRIGGER nm_nomove BEFORE INSERT ON spec_queue BEGIN SELECT RAISE(ABORT, 'held by the test'); END" >/dev/null
+sed -e 's/"Backlog"/"Ready"/' "$moves149" > "$moves149.new" && mv "$moves149.new" "$moves149"
+sync_run
+want_code 1 "one transaction: a move that fails fails the board part"
+is "SELECT status FROM items WHERE number = 9" "Backlog" "one transaction: the statuses without their moves"
+q "DROP TRIGGER nm_nomove" >/dev/null
+
+echo "== page, setting: whether approval is on or off, and where that comes from"
+export GH_DATA="$fx/board.json"
+cfg
+rm -rf "$main/.git/nightmill"
+sync_run; want_code 0 "setting: the sync"
+new_server setting149
+ON="On: you approve each spec."
+OFF="Off: a story whose spec meets the conditions passes without you; every other one waits for you."
+RULE="On: you approve each spec, except those that approval.byRule passes."
+# from_base <branch> <what follows 'as last fetched: '>
+from_base() {
+  printf 'From .claude/nightmill.json on origin/%s, commit %s, as last fetched: %s' "$1" \
+    "$(git -C "$main" rev-parse "origin/$1" | cut -c1-7)" "$2"
+}
+# setting_is <case> <first line> <second line>: the two lines of the part and the switch for the other value
+setting_is() {
+  load "$1"
+  FIRST=$2 SECOND=$3 apage "setting: $1" <<'PY'
+import os
+first, second = os.environ["FIRST"], os.environ["SECOND"]
+need(under("Approval of specs", 2) == [first, second], "the part says %s, %s expected" % (under("Approval of specs", 2), [first, second]))
+need(LINES.index("Last sync") < LINES.index("Approval of specs") and
+     all(LINES.index("Approval of specs") < LINES.index(h) for h in headings() if h in ("Queue", "Spec queue")),
+     "the part does not stand between the syncs and the queues: %s" % headings())
+label = "Turn approval on" if first.startswith("Off") else "Turn approval off"
+forms = [n for n in root.walk() if n.tag == "form" and n.attrs.get("action") == "/approval"]
+need(len(forms) == 1 and forms[0].attrs.get("method", "").lower() == "get", "no one form that opens the question")
+need([flat(b) for b in forms[0].walk() if b.tag == "button"] == [label], "the switch is not '%s'" % label)
+PY
+}
+# agrees <case> <on|off>: scripts/approval.sh --by-rule treats it the same: only with approval on and no rule does it end
+# at once with the line about approval.byRule
+agrees() {
+  local said
+  said=$(cd "$main" && PATH="$tmp/bin:$PATH" bash "$here/scripts/approval.sh" --issue 1 --by-rule 2>&1 </dev/null)
+  case "$said" in *"approval.byRule is off (approval.byRule)."*) [ "$2" = on ] ;; *) [ "$2" = off ] ;; esac ||
+    fail "setting: $1: approval.sh does not treat it as $2: $said"
+}
+setting_is absent "$ON" "$(from_base main 'approval.required is absent, and the default is true.')"
+agrees absent on
+cfg "$APPROVAL_ON"
+setting_is true "$ON" "$(from_base main 'approval.required is true.')"
+agrees true on
+cfg "$APPROVAL_OFF"
+setting_is false "$OFF" "$(from_base main 'approval.required is false.')"
+agrees false off
+cfg '"approval": { "required": "false" }'
+setting_is "a text" "$ON" "$(from_base main 'approval.required is "false", which is not the boolean false.')"
+agrees "a text" on
+cfg '"approval": { "byRule": { "enabled": true } }'
+setting_is "by rule" "$RULE" "$(from_base main 'approval.required is absent, and the default is true.')"
+cfg '"approval": { "required": false, "byRule": { "enabled": true } }'
+setting_is "by rule with approval off" "$OFF" "$(from_base main 'approval.required is false.')"
+# a change on the remote that was not fetched does not show
+other="$tmp/other149"
+git clone -q "$w/origin.git" "$other" 2>/dev/null
+git -C "$other" config user.email t@example.com
+git -C "$other" config user.name t
+git -C "$other" config core.autocrlf false
+# push_base <file or ''> [branch]: that file as the configuration on the branch of origin, without this checkout knowing
+push_base() {
+  local branch=${2:-main}
+  git -C "$other" fetch -q origin && git -C "$other" checkout -q -B "$branch" "origin/$branch" 2>/dev/null &&
+    git -C "$other" reset -q --hard "origin/$branch" || fail "setup: the other clone"
+  if [ -n "$1" ]; then cp "$1" "$other/.claude/nightmill.json"; else rm -f "$other/.claude/nightmill.json"; fi
+  git -C "$other" add -A && git -C "$other" commit -q --allow-empty -m base &&
+    git -C "$other" push -q origin "$branch" 2>/dev/null || fail "setup: the push of the base configuration"
+}
+cfg "$APPROVAL_ON"
+config_text "$APPROVAL_OFF" > "$tmp/base.json"
+push_base "$tmp/base.json"
+setting_is "not fetched" "$ON" "$(from_base main 'approval.required is true.')"
+git -C "$main" pull -q --ff-only origin main 2>/dev/null || fail "setup: pull"
+setting_is "fetched" "$OFF" "$(from_base main 'approval.required is false.')"
+# git.baseBranch other than the branch of origin/HEAD
+cfg '"git": { "baseBranch": "dev" }'
+git -C "$main" push -q origin main:refs/heads/dev 2>/dev/null || fail "setup: the branch dev"
+config_text '"git": { "baseBranch": "dev" }, "approval": { "required": false }' > "$tmp/base.json"
+push_base "$tmp/base.json" dev
+git -C "$main" fetch -q origin
+setting_is "another base branch" "$OFF" "$(from_base dev 'approval.required is false.')"
+cfg "$APPROVAL_ON"
+
+echo "== page, the question: what the switch will change, with issues and with none; it asks and does nothing else"
+# question <case>: GET /approval into the page; no GitHub call, no file written
+question() {
+  local before
+  before=$(cksum < "$db")$(git -C "$main" status --porcelain; git -C "$main" for-each-ref)
+  : > "$GH_LOG"
+  status_is 200 "$1: GET /approval" /approval
+  [ ! -s "$GH_LOG" ] || fail "$1: GET /approval called gh: $(cat "$GH_LOG")"
+  [ "$(cksum < "$db")$(git -C "$main" status --porcelain; git -C "$main" for-each-ref)" = "$before" ] ||
+    fail "$1: GET /approval changed a file or a ref"
+}
+IFS= read -r -d '' ASK <<'PY' || true
+def asks(heading, value, lines):
+    need(heading in LINES, "no heading '%s':\n%s" % (heading, ALL[:3000]))
+    has_line("This opens a pull request that sets approval.required to %s in .claude/nightmill.json on main. Nothing changes "
+             "until you merge it and this checkout has fetched main. It is never merged by itself."
+             % ("false" if value == "off" else "true"))
+    for line in lines:
+        has_line(line)
+    has_line("This is as of the last sync of the board, 2027-01-15 08:00:00 UTC.")
+    need(not [n for n in root.walk() if n.tag == "meta" and n.attrs.get("http-equiv", "").lower() == "refresh"],
+         "the question reloads itself")
+    forms = {}
+    for form in (n for n in root.walk() if n.tag == "form"):
+        for b in (n for n in form.walk() if n.tag == "button"):
+            forms[flat(b)] = (form.attrs.get("method", "").lower(), form.attrs.get("action"), b.attrs.get("name"),
+                              b.attrs.get("value"))
+    need(sorted(forms) == ["Cancel", "Open the pull request"], "the buttons are %s" % sorted(forms))
+    need(forms["Open the pull request"] == ("post", "/approval", "approval", value), "the button: %s" % (forms["Open the pull request"],))
+    need(forms["Cancel"][:2] == ("get", "/"), "Cancel does not lead to /: %s" % (forms["Cancel"],))
+PY
+# asked <case> (Python on standard input)
+asked() {
+  local body
+  body=$(cat)
+  qpage "$1" <<< "$ASK"$'\n'"$body"
+}
+question_rows() {
+  fill <<'PY'
+item(31, "Ready"); item(32, "Ready"); item(34, "Spec review"); item(33, "Spec review")
+item(41, "Approved", labels=("story", "approval-off")); item(43, "Ready", labels=("bug",))
+queue(43, 41)
+spec_queue(32, 31, 33)
+PY
+}
+question_rows
+question "question, off"
+asked "question, off" <<'PY'
+asks("Turn the approval of specs off?", "off", (
+    "The two queues become one: #43, #41, then #32, #31.",
+    "A story whose spec meets the conditions is then implemented without your approval, and no person reads that spec.",
+    "Waiting for approval now: #33, #34. They go on waiting; /spec <n> run again lets one pass when every condition holds.",
+    "The repository needs the label approval-off; without it every story still waits for you."))
+PY
+status_is 200 "HEAD /approval" /approval HEAD
+status_is 403 "a foreign Host asks" /approval GET "pages.example.com:$PORT"
+fill </dev/null
+question "question, off, nothing"
+asked "question, off, nothing" <<'PY'
+asks("Turn the approval of specs off?", "off", (
+    "The two queues become one: none, then none.",
+    "Waiting for approval now: none. They go on waiting; /spec <n> run again lets one pass when every condition holds."))
+PY
+cfg "$APPROVAL_OFF"
+question_rows
+question "question, on"
+asked "question, on" <<'PY'
+asks("Turn the approval of specs on?", "on", (
+    "The queue is separated by status. Spec queue: #32, #31. Waiting for approval: #33, #34. Implementation queue: #43, #41.",
+    "At Approved with the label approval-off: #41. /next refuses each of them unless you set Approved again."))
+PY
+fill </dev/null
+question "question, on, nothing"
+asked "question, on, nothing" <<'PY'
+asks("Turn the approval of specs on?", "on", (
+    "The queue is separated by status. Spec queue: none. Waiting for approval: none. Implementation queue: none.",
+    "At Approved with the label approval-off: none. /next refuses each of them unless you set Approved again."))
+PY
+
+echo "== page, without a base branch: no switch, on both pages, and a POST is refused"
+noremote="$tmp/noremote149"
+mkdir -p "$noremote/.claude"
+git init -q -b main "$noremote"
+config_text "$APPROVAL_OFF" > "$noremote/.claude/nightmill.json"
+RUN_IN="$noremote" sync_run
+want_code 0 "no remote: the sync"
+serve_stop "$server147"
+serve_start noremote149 "$noremote"
+server147=$serve_pid
+cannot="It cannot be changed here: the configuration is not on a base branch."
+load "no remote"
+CANNOT=$cannot apage "no remote" <<'PY'
+import os
+first, second = "On: you approve each spec.", ("From the working tree, because no branch of origin is known: there approval "
+                                               "is always on.")
+need(under("Approval of specs", 3) == [first, second, os.environ["CANNOT"]], "the part says %s" % under("Approval of specs", 3))
+need(not [n for n in root.walk() if n.tag == "form" and n.attrs.get("action") == "/approval"], "a switch without a base branch")
+PY
+status_is 200 "no remote: GET /approval" /approval
+CANNOT=$cannot page "no remote: the question" <<'PY'
+import os
+has_line(os.environ["CANNOT"])
+need(not [n for n in root.walk() if n.tag == "button" and " ".join(text(n)) == "Open the pull request"], "a button to open")
+PY
+: > "$GH_LOG"
+got=$(send POST /approval "approval=off")
+[ "$got" = 303 ] || fail "no remote: POST /approval: status $got, 303 expected"
+[ "$(gh_count "mutation createRef")" = 0 ] || fail "no remote: a mutation was sent"
+load "no remote: refused"
+qpage "no remote: refused" <<'PY'
+need(results() and results()[0].startswith("approval: refused: "), "no refused line: %s" % results())
+PY
+
+echo "== switch: a pull request that sets the one value, by the three mutations in order, and nothing local changes"
+cfg "$APPROVAL_ON"
+rm -rf "$main/.git/nightmill"
+sync_run; want_code 0 "switch: the sync"
+apboard="$tmp/approval-board.json"
+cp "$fx/board.json" "$apboard"
+export GH_DATA="$apboard" GH_ORIGIN="$w/origin.git" GH_MUTATIONS="$tmp/mutations" GH_MODE_FILE="$tmp/gh.mode"
+new_server switch149
+# approve <on|off> <case>: the question's form: 303 to /
+approve() {
+  local got
+  : > "$GH_LOG"; : > "$GH_MUTATIONS"
+  got=$(send POST /approval "approval=$1")
+  [ "$got" = 303 ] || fail "$2: POST /approval: status $got, 303 expected"
+  grep -qxF 'location: /' "$tmp/headers" || fail "$2: the answer does not lead to /"
+}
+made() { grep '^mutation ' "$GH_LOG" | awk '{ print $2 }' | tr '\n' ' '; }
+opened() { printf 'approval: pull request #777 turns it %s when you merge it: https://github.com/acme/widgets/pull/777; then run git fetch origin' "$1"; }
+local_state() { git -C "$main" rev-parse HEAD; git -C "$main" for-each-ref; git -C "$main" status --porcelain; cat "$main/.claude/nightmill.json"; }
+before=$(local_state)
+head=$(git -C "$main" rev-parse origin/main)
+approve off "pull request"
+[ "$(made)" = "createRef createCommitOnBranch createPullRequest " ] || fail "pull request: the mutations are '$(made)'"
+[ "$(sed -n '/^read approval /{=;q;}' "$GH_LOG")" -lt "$(sed -n '/^mutation /{=;q;}' "$GH_LOG")" ] || fail "pull request: no read before the first write"
+config_text "$APPROVAL_ON" > "$tmp/old.json"
+HEAD_OID=$head py - "$GH_MUTATIONS" "$tmp/old.json" <<'PY' || fail "pull request: what was sent to GitHub"
+import base64, json, os, re, sys
+sent = [json.loads(line) for line in open(sys.argv[1])]
+old = open(sys.argv[2], "rb").read()
+ref, commit, pull = (m["input"] for m in sent)
+head = os.environ["HEAD_OID"]
+assert ref["repositoryId"] == "R_1" and ref["oid"] == head, ref
+assert re.fullmatch(r"refs/heads/chore/approval-off-\d{8}-\d{6}", ref["name"]), ref
+branch = ref["name"][len("refs/heads/"):]
+assert commit["expectedHeadOid"] == head, commit
+assert commit["branch"].get("branchName") in (branch, None), commit
+changes = commit["fileChanges"]
+assert [a["path"] for a in changes["additions"]] == [".claude/nightmill.json"] and not changes.get("deletions"), changes
+new = base64.b64decode(changes["additions"][0]["contents"])
+assert new == old.replace(b'"required": true', b'"required": false') and new != old, new
+title = "Turn the approval of specs off (approval.required false)"
+assert commit["message"]["headline"] == title and pull["title"] == title, (commit["message"], pull["title"])
+assert pull["baseRefName"] == "main" and pull["headRefName"] == branch and pull["repositoryId"] == "R_1", pull
+assert "0012" in pull["body"] and "approval.required" in pull["body"], pull["body"]
+PY
+newest "$(opened off)" "pull request"
+[ "$(local_state)" = "$before" ] || fail "pull request: the checkout, HEAD or a ref changed"
+setting_is "after the pull request" "$ON" "$(from_base main 'approval.required is true.')"
+for case in "approval=maybe" "approval=off&approval=on" "change=off" "" "approval=true"; do
+  no_change 400 "in no other way: the body '$case'" POST /approval "$case"
+done
+no_change 403 "in no other way: no Origin" POST /approval "approval=off" "-"
+no_change 403 "in no other way: a foreign Origin" POST /approval "approval=off" "http://pages.example.com"
+
+echo "== switch, the edit: only the one value changes, in every form the configuration can have"
+config_text "$APPROVAL_ON" > "$tmp/plain.json"
+# edit_case <kind> <off|on> <case>: $tmp/base.json is the configuration on GitHub; the committed text is checked
+edit_case() {
+  push_base "$tmp/base.json"
+  approve "$2" "edit: $3"
+  [ "$(made)" = "createRef createCommitOnBranch createPullRequest " ] || fail "edit: $3: the mutations are '$(made)'"
+  py - "$GH_MUTATIONS" "$tmp/base.json" "$1" "$2" <<'PY' || fail "edit: $3: the committed text"
+import base64, json, re, sys
+sent = [json.loads(line) for line in open(sys.argv[1])]
+old = open(sys.argv[2], "rb").read().decode("utf-8")
+new = base64.b64decode(sent[1]["input"]["fileChanges"]["additions"][0]["contents"]).decode("utf-8")
+kind, value = sys.argv[3], {"off": False, "on": True}[sys.argv[4]]
+want = json.loads(old)
+want.setdefault("approval", {})["required"] = value
+assert json.loads(new) == want, new
+assert type(json.loads(new)["approval"]["required"]) is bool
+word = "true" if value else "false"
+eol = "\r\n" if "\r\n" in old else "\n"
+if kind == "replace":
+    # the last "required" of the text is the one of approval
+    start = old.rindex('"required": ') + len('"required": ')
+    end = start + re.match(r'true|false|"no"', old[start:]).end()
+    assert new == old[:start] + word + old[end:], new
+elif kind == "member":
+    assert list(json.loads(new)["approval"])[0] == "required", new
+    part = '"required": ' + word
+    assert new.count(part) == old.count(part) + 1, new
+    bare = lambda s: re.sub(r"[\s,]", "", s)
+    assert bare(new.replace(part, "", 1)) == bare(old), new
+    assert new.count(eol) - old.count(eol) in (0, 1), new
+else:
+    line = '  "approval": { "required": %s },' % word
+    assert new == old.replace("{" + eol, "{" + eol + line + eol, 1), new
+PY
+  newest "$(opened "$2")" "edit: $3"
+}
+cp "$tmp/plain.json" "$tmp/base.json"; edit_case replace off "the key as true"
+config_text "$APPROVAL_OFF" > "$tmp/base.json"; edit_case replace on "the key as false"
+config_text '"approval": { "required": "no" }' > "$tmp/base.json"; edit_case replace off "the key as a text"
+config_text '"approval": { "byRule": { "enabled": false } }' > "$tmp/base.json"; edit_case member off "approval with byRule only"
+config_text '"approval": {}' > "$tmp/base.json"; edit_case member off "approval empty"
+config_text > "$tmp/base.json"; edit_case line off "no approval"
+config_text | awk '{ printf "%s\r\n", $0 }' > "$tmp/base.json"; edit_case line off "no approval, CRLF"
+config_text "$APPROVAL_ON" | awk '{ printf "%s\r\n", $0 }' > "$tmp/base.json"; edit_case replace off "the key, CRLF"
+cp "$here/.claude/nightmill.json" "$tmp/base.json"; edit_case line off "this repository's own configuration"
+config_text '"x": { "required": true }, "note": "\"approval\": {", "approval": { "required": true }' > "$tmp/base.json"
+edit_case replace off "a nested required and a text that looks like the key"
+
+echo "== switch, refused and failed: each with its line, and no mutation after what did not succeed"
+# refused_switch <case> <off|on> <line>: that newest line and no mutation
+refused_switch() {
+  approve "$2" "$1"
+  [ -z "$(made)" ] || fail "$1: a mutation was sent: $(made)"
+  newest "$3" "$1"
+}
+unsafe="approval: refused: .claude/nightmill.json on main cannot be edited safely; change approval.required by hand"
+config_text '"approval": { "required": true, "required": true }' > "$tmp/base.json"; push_base "$tmp/base.json"
+refused_switch "the key twice" off "$unsafe"
+config_text '"approval": [ true ]' > "$tmp/base.json"; push_base "$tmp/base.json"
+refused_switch "approval is a list" off "$unsafe"
+printf '{ "approval": { "required": true },, }\n' > "$tmp/base.json"; push_base "$tmp/base.json"
+refused_switch "invalid JSON" off "$unsafe"
+push_base ""
+refused_switch "the file is missing" off "$unsafe"
+push_base "$tmp/plain.json"
+echo cut > "$GH_MODE_FILE"
+refused_switch "the file is cut" off "$unsafe"
+rm -f "$GH_MODE_FILE"
+config_text "$APPROVAL_OFF" > "$tmp/base.json"; push_base "$tmp/base.json"
+refused_switch "off already" off "approval: refused: it is already off on main; run git fetch origin"
+push_base "$tmp/plain.json"
+refused_switch "on already" on "approval: refused: it is already on on main; run git fetch origin"
+py -c 'import json, sys
+d = json.load(open(sys.argv[1]))
+d["prs"] += [{"number": 900, "title": "switch", "state": "OPEN", "head": "chore/approval-off-20270101-000000", "at": "2027-01-10T00:00:00Z"}]
+json.dump(d, open(sys.argv[1], "w"))' "$apboard"
+refused_switch "a pull request is open" off "approval: refused: pull request #900 already does this: https://github.com/acme/widgets/pull/900"
+# one from a fork, and a closed one, do not count
+py -c 'import json, sys
+d = json.load(open(sys.argv[1]))
+d["prs"][-1]["cross"] = True
+d["prs"] += [{"number": 901, "title": "switch", "state": "CLOSED", "head": "chore/approval-off-20270101-000001", "at": "2027-01-10T00:00:00Z"}]
+json.dump(d, open(sys.argv[1], "w"))' "$apboard"
+approve off "a fork's pull request"
+newest "$(opened off)" "a fork's pull request and a closed one do not refuse"
+cp "$fx/board.json" "$apboard"
+# failed_switch <mode> <mutations> <start of the line> <end of the line, with BRANCH>
+failed_switch() {
+  echo "$1" > "$GH_MODE_FILE"
+  approve off "$1"
+  rm -f "$GH_MODE_FILE"
+  [ "$(made)" = "$2" ] || fail "$1: the mutations are '$(made)', '$2' expected"
+  local branch end
+  branch=$(sed -n 's|.*"name": "refs/heads/\(chore/approval-off-[0-9-]*\)".*|\1|p' "$GH_MUTATIONS")
+  end=${4//BRANCH/$branch}
+  load "$1"
+  START=$3 END=$end qpage "$1" <<'PY'
+import os
+got = results()[0] if results() else ""
+need(got.startswith(os.environ["START"]) and got.endswith(os.environ["END"]), "the line is '%s'" % got)
+need(is_error(got), "a failure is not marked as an error")
+PY
+}
+failed_switch failread "" "approval: failed: " "boom in the read; nothing was changed"
+failed_switch failref "createRef " "approval: failed: " "boom in createRef; nothing was changed"
+failed_switch failcommit "createRef createCommitOnBranch " "approval: failed: " "boom in createCommitOnBranch; look on GitHub for the branch BRANCH"
+failed_switch failpr "createRef createCommitOnBranch createPullRequest " "approval: failed: " "boom in createPullRequest; look on GitHub for the branch BRANCH"
+git -C "$main" pull -q --ff-only origin main 2>/dev/null || fail "setup: pull"
+cfg "$APPROVAL_ON" '"ghTimeoutSeconds": 2'
+failed_switch hangref "createRef " "approval: failed: " "; look on GitHub for the branch BRANCH"
+serve_stop "$server147"
+unset GH_MODE_FILE GH_ORIGIN GH_MUTATIONS
 export GH_DATA="$fx/board.json"
 
 echo "smoke-companion.sh: ok"

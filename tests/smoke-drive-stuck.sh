@@ -1102,6 +1102,7 @@ script "$(written 31)" "status:32:Approved" "status:33:Spec" "cost:0.10"; drive
 want_code 0 "spec queue, left"
 ran "spec queue, left" "spec 31" "spec 32" "spec 33" "spec 34"
 specs_left "33 34" "spec queue, left"
+queued_is "32" "spec queue, left: the story approved by its step passed on to the queue"
 audit "spec queue, left"
 
 echo "== spec queue, left: the entry goes right after its step, also when the run then ends"
@@ -1129,6 +1130,8 @@ script "$(done_step 34)"; drive
 want_code 0 "spec queue, finished at the start"
 ran "spec queue, finished at the start" "next 34"
 specs_left "35" "spec queue, finished at the start"
+# 33 and 36 passed on to the queue and cannot start; 34 passed on and ran; 31 at Spec review and 32 at Done only left
+queued_is "33 36" "spec queue, finished at the start: the entries past Approved passed on"
 audit "spec queue, finished at the start"
 
 echo "== spec queue, left: a removal that fails is one line per issue and changes nothing else"
@@ -1223,5 +1226,61 @@ queued_is "" "spec queue not read"
 line "$COMMENT" "The spec queue could not be read in 2 rounds; no spec was started in them." "spec queue not read"
 hasnt "$COMMENT" "Specs written" "spec queue not read"
 audit "spec queue not read"
+
+# ---------- iteration 149 (#529): a story moves on after its spec (docs/specs/iteration-149-two-queues.md, decision 5) ----------
+
+OFF_CFG="$CFG, \"approval\": { \"required\": false }"
+for setting in off on; do
+  if [ "$setting" = off ]; then pass_cfg=$OFF_CFG; else pass_cfg=$CFG; fi
+
+  echo "== spec passes on, approval $setting: an Approved story is the last entry of the queue, one at Spec review is in none; the next run implements it"
+  spec_case "$pass_cfg"; row 29 Backlog story "[Story] Later"; ready 31 "One"; ready 32 "Two"
+  queue_db 29; spec_db 31 32
+  script "status:31:Approved" "$(written 32)" "$(done_step 31)"; drive
+  want_code 0 "spec passes on ($setting)"
+  ran "spec passes on ($setting)" "spec 31" "spec 32"
+  queued_is "29 31" "spec passes on ($setting)"
+  specs_left "" "spec passes on ($setting)"
+  audit "spec passes on ($setting)"
+  drive
+  want_code 0 "spec passes on ($setting): the next run"
+  # its budget is what the spec step left of it, so only the command of the call is compared
+  [ "$(calls)" = 3 ] || fail "spec passes on ($setting): the next run: $(calls) claude calls, 3 expected"
+  case "$(sed -n 3p "$CLAUDE_LOG")" in "-p /nightmill:next 31 "*) ;; *) fail "spec passes on ($setting): the next run: call 3 is '$(sed -n 3p "$CLAUDE_LOG")', /nightmill:next 31 expected" ;; esac
+  queued_is "29" "spec passes on ($setting): the next run"
+  audit "spec passes on ($setting): the next run"
+
+  echo "== passed before the pick, approval $setting: an Approved entry of the spec queue is the first pick, before a better priority"
+  spec_case "$pass_cfg"; row 21 Approved story "[Story] Better" High; row 31 Approved story "[Story] Passed" Low
+  specs 31
+  script "$(done_step 31)" "$(done_step 21)"; drive
+  want_code 0 "passed before the pick ($setting)"
+  ran "passed before the pick ($setting)" "next 31" "next 21"
+  specs_left "" "passed before the pick ($setting)"
+  queued_is "" "passed before the pick ($setting)"
+  audit "passed before the pick ($setting)"
+
+  echo "== spec passes on and a tie, approval $setting: the run has a queue now, so the tied stories run by number"
+  spec_case "$pass_cfg"
+  row 23 Approved story "[Story] Print" High; row 21 Approved story "[Story] Export" High; ready 31 "Spec me"
+  specs 31
+  script "status:31:Approved" "$(done_step 21)" "$(done_step 23)"; drive
+  want_code 0 "spec passes on and a tie ($setting)"
+  ran "spec passes on and a tie ($setting)" "spec 31" "next 21" "next 23"
+  line "$c/out.txt" "$(tie_line High '#21, #23')" "spec passes on and a tie ($setting)"
+  queued_is "31" "spec passes on and a tie ($setting): the story stays in the queue for the next run"
+  audit "spec passes on and a tie ($setting)"
+done
+
+echo "== spec passes on, the move fails: one line, the story stays in the spec queue and the queue is as before"
+spec_case; row 31 Approved story "[Story] Passed"; specs 31
+sql "CREATE TRIGGER nm_nopass BEFORE INSERT ON queue BEGIN SELECT RAISE(ABORT, 'held by the test'); END" >/dev/null
+script "cost:0.10"; drive
+want_code 0 "the move fails"
+[ "$(grep -c '^drive: #31 was not taken out of the spec queue: ..*' "$c/err.txt")" = 1 ] ||
+  fail "the move fails: not one line for #31: $(head -c 800 "$c/err.txt")"
+specs_left "31" "the move fails"
+queued_is "" "the move fails"
+audit "the move fails"
 
 echo "smoke-drive-stuck.sh: ok"

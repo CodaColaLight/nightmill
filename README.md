@@ -49,7 +49,8 @@ a story back removes the label (`gh issue edit <n> --remove-label approval-off`)
 through the gate after an approval by hand, until `/next` starts the story and removes it. A project set up before
 iteration 142 needs the label before it turns approval off: run `/nightmill:init` again, or
 `gh label create approval-off --color BFD4F2 --description "Passed the Approved gate with approval.required false; no person approved the spec"`.
-Without it the script changes nothing and every story stops at Spec review.
+Without it the script changes nothing and every story stops at Spec review. The page of `companion serve` shows the setting and
+has a switch that opens the pull request for it ([The optional companion](#the-optional-companion)).
 
 ### Dependencies between issues
 
@@ -124,7 +125,7 @@ should wait has no such flag, correct the line before a run starts it.
 | `scripts/render-templates.sh` | Writes the project's issue forms from `areas` and `invariants`; with `--rules <file>` also the workflow rules for other coding agents. |
 | `scripts/template-board.sh` | Read-only check of whether `/init` can copy nightmill's template board for a config; prints one line. |
 | `templates/workflows/nightmill-drive.yml` | A workflow for the project to copy: runs the driver on a schedule and on demand on a self-hosted runner. |
-| `companion/` | Optional, in Python 3: `companion sync [--watch]` copies the board's items with their dependencies, the slots' record and the slot markers into one SQLite file, `companion queue` keeps the order of the driver's queue in it, `companion spec-queue` that of the stories whose spec the driver writes, and `companion serve` shows it as a page on this machine, on which the driver's queue can be changed ([The optional companion](#the-optional-companion)). No skill, hook or script needs it. |
+| `companion/` | Optional, in Python 3: `companion sync [--watch]` copies the board's items with their dependencies, the slots' record and the slot markers into one SQLite file, `companion queue` keeps the order of the driver's queue in it, `companion spec-queue` that of the stories whose spec the driver writes, and `companion serve` shows it as a page on this machine, on which both queues can be changed and a switch opens the pull request that turns the approval of specs off or on ([The optional companion](#the-optional-companion)). No skill, hook or script needs it. |
 | `schema/nightmill.schema.json` | Every configuration key, described. |
 
 Every script in the table except the two hooks (`guard.sh` and `session-start.sh`) answers `-h` and `--help` with its usage on standard output (exit 0).
@@ -628,7 +629,7 @@ The schema documents every key; the short version:
 | `review.maxFixRounds` | How many fix rounds a producer gets after a review, and how many check fix rounds a pull request gets after a red check, over every run (default 3) |
 | `review.watchChecksMinutes` | Minutes a skill watches its pull request's checks after enabling auto-merge, per push (default 30) |
 | `review.fastLane` | Which bugs `/fix` fixes in one pass, without the tester and the code review: `priorities` (names from `board.priorities`, default none) and `paths` (files or directories the fix may change, default none); a fix outside `paths`, in a hot file, needing a story trigger or partial goes the long way. Absent: every bug goes the long way |
-| `approval.required` | Whether the maintainer approves each spec (default true). `false`: `scripts/approval.sh --by-rule` sets Approved for every story whose spec meets the conditions of [0012](docs/decisions/0012-the-approval-of-specs-can-be-turned-off.md), and adds the label `approval-off`; every other story still waits for the maintainer, and `approval.byRule` is not read. Read from the base branch only; only the maintainer changes it |
+| `approval.required` | Whether the maintainer approves each spec (default true). `false`: `scripts/approval.sh --by-rule` sets Approved for every story whose spec meets the conditions of [0012](docs/decisions/0012-the-approval-of-specs-can-be-turned-off.md), and adds the label `approval-off`; every other story still waits for the maintainer, and `approval.byRule` is not read. Read from the base branch only; only the maintainer changes it, by merging the change; the switch on the page of `companion serve` can open that pull request ([The optional companion](#the-optional-companion)) |
 | `approval.byRule` | Whether a reviewed, merged spec of a story whose priority and areas are on `priorities` and `areas` passes Approved by rule (`enabled`, default false; both lists default empty); read from the base branch only ([0009](docs/decisions/0009-approved-can-be-set-by-a-rule.md)) |
 | `git` | Base branch, branch prefixes, merge flags (with `--auto`, never `--admin`) |
 | `parallel` | Agent cap, hot files, task pairs to avoid, and for `scripts/load.*` the ceiling of its suggestion (`maxSuggestedAgents`, default 4), the memory one agent needs (`memoryPerAgentGB`, default 8) and the measurement window (`loadWindowSeconds`, default 10); and for the room check before each start (`scripts/room.*`) whether it runs (`roomCheck`, default true), the free memory it needs (`roomMinFreeMB`, default 2000), the highest CPU load (`roomMaxCpuPercent`, default 90), the pause between checks (`roomPauseSeconds`, default 60) and the longest wait (`roomMaxWaitMinutes`, default 30); and for the load controller (`scripts/control.*`, `/nightmill:control`) its mode (`controlMode`: `off` by default, `report`, `apply`), its bounds (`controlMinAgents`, default 1; `controlMaxAgents`, default 4), its cooldown (`controlCooldownMinutes`, default 15) and how often it runs (`controlIntervalMinutes`, default 5); and for `/fix all` the most bugs one run starts (`fixAllMaxBugs`, default 0: no limit) |
@@ -1051,17 +1052,23 @@ moment ago counts, and it refuses every other issue with the reason; when the bo
 An issue that waits for another one can be queued. The other calls do not ask GitHub.
 
 A call that is refused or fails changes nothing, says why in one line and ends with exit 1; exit 2 is a usage error or a
-missing database. A sync never changes the queue.
+missing database. A sync changes the queue only when the status of a queued story puts it into the spec queue (below).
 
 A second queue in the same file, the spec queue, holds the stories whose spec the driver writes, in the order you want them.
-`spec-queue` takes the same calls as `queue`, with the same output and exit codes, and neither changes the other queue:
+`spec-queue` takes the same calls as `queue`, with the same output and exit codes, and one more, `pass`:
 
 ```
 python3 "<plugin>/companion" spec-queue add <n>       # also move <n> <p>, remove <n>, list and list --porcelain
+python3 "<plugin>/companion" spec-queue pass <n>      # move it to the end of the other queue; the driver calls it
 ```
 
 Only a story at Ready can be queued for its spec, also one that waits for another issue. `spec-queue add` reads the board
-first, as `queue add` does, and refuses an epic, a bug and a story at another status with the reason.
+first, as `queue add` does, and refuses an epic, a bug and a story at another status with the reason. `pass` asks GitHub nothing;
+when the other queue has the story already, it only takes it out of the spec queue.
+
+The board status decides in which queue a story stands. When a sync finds a queued story in the wrong one, it moves it to the
+end of the other: a story at Ready or Spec to the spec queue, one at Approved, In progress or Review to the driver's queue.
+It adds and removes no entry otherwise, and a bug, an epic or an entry at another status stays where it is.
 
 `serve` starts a web page on this machine and prints its address, until Ctrl-C:
 
@@ -1072,21 +1079,35 @@ python3 "<plugin>/companion" serve   # companion: the page is at http://127.0.0.
 It needs the database of a first sync. It listens on `127.0.0.1` only, so another machine cannot open the page; anyone with
 an account on this one can. The system gives a free port, so the address can differ at each start.
 
-The page lists the queue in its order. Each entry says `can start`, `in work in slot <s>`, or `would be skipped:` with the
+The page names the approval setting in force (`approval.required`), and the branch and commit it comes from. While approval is on, the
+page has three parts: the spec queue, the stories at Spec review that wait for your approval, and the implementation queue,
+which is the driver's queue. While it is off, the page has one queue: the issues that can be implemented and then the stories
+whose spec is not written, which is the order in which the driver takes them. Its column `Next step` says `spec`,
+`implementation` or `fix`. A story whose spec passes moves to the end of the first part and so runs on to its pull request.
+Joining the queues changes nothing in them: each keeps its order.
+
+Each entry says `can start`, `in work in slot <s>`, or `would be skipped:` with the
 reason the driver would give: it is not on the board, an epic or at another status, it waits for another issue, its epic has
 the label `paused`, or it has used up `limits.costPerIssueUsd`. With `limits.paused` a line says that the driver starts nothing.
 
-The queue can be changed on the page. Each entry has the buttons `Up`, `Down` and `Remove`; `Up` and `Down` move it past the
-entry the page shows next to it. An entry that stands before an issue it depends on gets a warning; the move is not refused, and
-the driver passes over the entry until that issue is done. Below the queue stand the other open issues of the
-board: one that may be queued has the button `Add`, which puts it at the end, and every other one shows why it may not. `Add` follows
-the rules of `queue add`: it reads the board from GitHub again first, so it can take a while, and an issue whose status changed
-since the last sync is refused. The last five results stand above the queue until the server stops. The driver follows the new
-queue at its next pick; a running step is never interrupted. The page changes the driver's queue only, never a status, a label or
-an issue, and not the spec queue.
+Both queues can be changed on the page. Each entry has the buttons `Up`, `Down` and `Remove`; `Up` and `Down` move it past the
+entry the page shows next to it, within its queue. An entry that stands before an issue of the same queue it depends on gets a
+warning; the move is not refused, and the driver passes over the entry until that issue is done. Below the queues stand the
+other open issues of the board: one that may be queued has the button `Add`, which puts it at the end of the queue for its
+status, and every other one shows why it may not. `Add` follows the rules of `queue add` and `spec-queue add`: it reads the
+board from GitHub again first, so it can take a while, and an issue whose status changed since the last sync is refused. The
+last five results stand above the queues until the server stops. The driver follows the new order at its next pick; a running
+step is never interrupted. These buttons change the two queues only, never a status, a label or an issue.
+
+The switch `Turn approval off` or `Turn approval on` first shows a page that says what will change and asks.
+`Open the pull request` there opens a pull request that changes `approval.required` in `.claude/nightmill.json` and nothing else; it needs `gh`, logged in
+with an account that can push a branch. The setting changes only when you merge that pull request and run `git fetch origin`
+here: the page never merges it, enables no auto-merge and changes no local file. When a call fails after the branch was made,
+the result names the branch, which stays on GitHub. Without a base branch on `origin` there is no switch.
 
 A change is accepted only from the page's own address on this machine, so a web site open in the same browser cannot send one.
-There is no login: a program or another account on this machine can change the queue through the page.
+There is no login: a program or another account on this machine can change the queues through the page, and open that pull
+request, but not merge it.
 
 For each task, an open issue that is not at Backlog or Done or that a busy slot works on, the page shows its status, the step
 its slot reported, the slot and whether the agent is `running`, `stalled` or `unknown`, the fix rounds and check rounds of
@@ -1108,11 +1129,12 @@ time and the reason, with the time after which GitHub is asked again at a rate l
 those of the last good sync, not of now.
 
 The page reloads itself every 30 seconds. Opening or reloading it reads only the database and the local configuration: that
-never calls GitHub, needs no `gh`, does not wait for a running sync and starts none. Only `Add` reads the board. `sync --watch`
+never calls GitHub, needs no `gh`, does not wait for a running sync and starts none. Only `Add` and the switch's
+`Open the pull request` call GitHub. `sync --watch`
 in another terminal keeps the page fresh.
 
 Everything else in the file is only a copy. The scripts go on writing `ledger.tsv` and the markers, which stay the record; the companion reads
-them and never changes them, and it writes nothing to the board. Of the skills, hooks and scripts only the
+them and never changes them, and it writes nothing to the board. The only thing it writes to GitHub is the pull request of the switch. Of the skills, hooks and scripts only the
 driver uses the database: it works the two queues and starts a sync after each step ([The driver](#the-driver)). None needs
 it: without it nothing looks for Python and nothing changes. To remove the companion from a project, stop a running `--watch` and delete the database
 with its two lock files (by default `state.db.sync-lock` and `state.db.watch-lock`). That deletes both queues too, which exist only there.
@@ -1447,10 +1469,11 @@ and 3. The driver reads it in every round, so a change made during a step counts
 The spec queue comes right after that queue and before everything picked by priority. When no queued issue can start, the
 driver takes the first story of the spec queue that is at Ready, waits for no other issue and was not tried in this run, and
 runs `/nightmill:spec <N>`, one at a time. Once the story is at Spec review or a later status, the driver takes it out of the
-spec queue: after its step, and at the start of every round, which also covers a spec written by hand. An entry that cannot
+spec queue; one at Approved, In progress or Review moves on to the end of the first queue. This happens after its step, and at the start of every round, which also covers a spec written by hand. An entry that cannot
 be taken out is one line on standard error per run and is never started. A story whose spec was written in this run is
-implemented by a later run, also when it is Approved meanwhile. A spec queue alone does not change what a tie of priorities
-does: it ends the run, after the specs that can start.
+implemented by a later run, from its place in the first queue, also when it is Approved meanwhile. A spec queue alone does
+not change what a tie of priorities does: it ends the run, after the specs that can start. Once a story has moved on, the run
+has a queue, and a tie no longer ends it.
 When only the spec queue cannot be read, the driver prints
 `drive: the spec queue was not read: <reason>; no spec is started in this round`.
 

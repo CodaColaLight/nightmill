@@ -1,5 +1,6 @@
 """companion/queue_command.py - the driver's queue and the spec queue: add, move, remove and list their entries (iteration
-144, #524, and iteration 146, #526, decisions 1 to 3 of each). Not named queue.py, which would hide Python's own module."""
+144, #524, and iteration 146, #526, decisions 1 to 3 of each), and move a story from one to the other when its status
+changed (iteration 149, #529, decisions 4 and 5). Not named queue.py, which would hide Python's own module."""
 import json
 import os
 import sqlite3
@@ -48,6 +49,11 @@ def on_board(db, issue):
     return row[0], json.loads(row[1])
 
 
+def is_story(config, labels):
+    """Whether an issue with these labels is a story: neither a bug nor an epic."""
+    return not {sync.text_of(config, "labels.bug", "bug"), sync.text_of(config, "labels.epic", "epic")} & set(labels)
+
+
 def why_not_startable(config, issue, status, labels):
     """Why an issue on the board cannot be queued, or None, for the command and the page: only a story at Approved or a bug
     at Ready can be; which label makes what is the rule of scripts/pick.sh."""
@@ -83,6 +89,25 @@ QUEUES = {queue.command: queue for queue in (
     Queue("queue", "queue", "the queue", refuse_not_startable),
     Queue("spec-queue", "spec_queue", "the spec queue", refuse_not_specable),
 )}
+
+
+def follow_statuses(db, config):
+    """Move each queued story that its status puts into the other queue to the end of that one; one that is there already
+    only leaves the wrong one. Every other entry stays. Call it in the transaction that writes the statuses."""
+    def named(*keys):
+        return [sync.text_of(config, "board.statuses." + key, name) for key, name in keys]
+
+    before_spec = named(("ready", "Ready"), ("spec", "Spec"))
+    after_approval = named(("approved", "Approved"), ("inProgress", "In progress"), ("review", "Review"))
+    rows = db.execute("SELECT number, status, labels FROM items WHERE type = 'Issue' AND number IN "
+                      "(SELECT number FROM issues)")
+    status = {number: status for number, status, labels in rows if is_story(config, json.loads(labels))}
+    queue, specs = entries(db, QUEUES["queue"]), entries(db, QUEUES["spec-queue"])
+    back = [n for n in queue if status.get(n) in before_spec]
+    on = [n for n in specs if status.get(n) in after_approval]
+    if back or on:
+        write(db, QUEUES["queue"], [n for n in queue if n not in back] + [n for n in on if n not in queue])
+        write(db, QUEUES["spec-queue"], [n for n in specs if n not in on] + [n for n in back if n not in specs])
 
 
 def add(db, queue, config, path, issue):
@@ -131,7 +156,25 @@ def remove(db, queue, issue):
     with store.transaction(db):
         others = without(queue, entries(db, queue), issue)
         write(db, queue, others)
+    return removed(queue, issue, others)
+
+
+def removed(queue, issue, others):
     return "%s: #%d removed; %d left" % (queue.command, issue, len(others))
+
+
+def pass_on(db, queue, issue):
+    """Take a story out of the spec queue and put it at the end of the driver's queue, for the driver; one that is there
+    already is only taken out (iteration 149, decision 5)."""
+    with store.transaction(db):
+        others = without(queue, entries(db, queue), issue)
+        issues = entries(db, QUEUES["queue"])
+        write(db, queue, others)
+        if issue in issues:
+            return removed(queue, issue, others)
+        issues.append(issue)
+        write(db, QUEUES["queue"], issues)
+    return "%s: #%d passed on to the queue at position %d of %d" % (queue.command, issue, len(issues), len(issues))
 
 
 def show(db, queue):
@@ -165,7 +208,7 @@ def run(db, queue, config, path, args):
         return [add(db, queue, config, path, int(numbers[0]))]
     if word == "move" and len(numbers) == 3:
         return [move_beside(db, queue, int(numbers[0]), numbers[1], int(numbers[2]))]
-    return [{"move": move, "remove": remove}[word](db, queue, *map(int, numbers))]
+    return [{"move": move, "remove": remove, "pass": pass_on}[word](db, queue, *map(int, numbers))]
 
 
 def call(command, args):
@@ -176,7 +219,7 @@ def call(command, args):
         return code, ["%s: %s" % (queue.command, sync.one_line(str(why)))]
 
     try:
-        config, _, path, _ = sync.start(create=False)
+        config, _, path, _, _ = sync.start(create=False)
         # an empty file is one that a first sync is still filling
         if not os.path.exists(path) or os.path.getsize(path) == 0:
             return stopped("there is no database yet; run companion sync first", 2)
