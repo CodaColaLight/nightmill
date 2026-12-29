@@ -85,17 +85,21 @@ other two only as their spec.
    - A resumed run did not see the reviews. It takes the findings from the pull request (decision 5). An open dispute there is a
      finding that needs a decision. So is a finding whose text begins with `test: ` when the body holds a tester's answer
      with `stands: `. When it cannot tell, the finding needs a decision.
-   - So a run without a grant that comes past such a pull request ends the stop with its claim and records it again. The button
-     comes back.
+   - So a run of a story without a grant that comes past such a pull request ends the stop with its claim and records it again.
+     The button comes back.
+   - **A bug stopped with `other` gets no button any more.** A bug at In progress or Review is taken only with an open grant
+     (iteration 148, decision 9), and `other` cannot be granted. So no later run can record one of the three words for it, and the
+     maintainer finishes the bug by hand. Wherever this spec says that a later run without a grant records a stop again, it
+     means a story. A bug whose stop is recorded with one of the three words has the button at once, as a story has.
    - **Commits that were not pushed, in a run without a grant.** After a `check-rounds` stop the last round's commits can be on the
-     local branch only. The next run without a grant then hands over before the watch, as today, with the reason
+     local branch only. The next run of a story without a grant then hands over before the watch, as today, with the reason
      `the branch on origin is not this run's last commit`: same comment, same label, no watch. It records `check-rounds`, not `other`, when both
      hold: `git merge-base --is-ancestor <the pull request's head> refs/heads/<branch>` exits 0, and `<done>`, the count the
      hand-over reads anyway, is at least `review.maxFixRounds`. So the button comes back, and the granted run watches and builds
      on these commits (decision 6). Any other difference between the two, or a round that is left, stays `other`. The check itself
      is not read here; when it is green by then, the granted run finds nothing to use the round on (decision 3).
    - Outside a granted round (decision 7) every other hand-over of the watch stays `other`: a producer that committed nothing, a dispute, a path under `.claude/`, a
-     rejected push. When a later run finds the check still red and no round left, it records `check-rounds`.
+     rejected push. When a later run of a story finds the check still red and no round left, it records `check-rounds`.
    - The stop `shared.producer-dispute-open` stays `other`: the maintainer has to settle the dispute.
 
 2. **The button.** A task stopped by one of the three words has the button of iteration 148, decision 3, under the same rules for
@@ -224,7 +228,8 @@ other two only as their spec.
    | the checkout is not clean, no slot, a head that is no ancestor, a body `--findings` cannot read, a closing keyword, a rejected push, a failed edit of the body, a spec over its size limit, a path under `.claude/` or `.github/` in a check fix round | `other` | `the granted round did not finish: <reason>` |
 
    - So a task whose round failed on the way has the button again, and one that needs a hand first has not. After that hand, the
-     next run by number records `fix-rounds` or `check-rounds` again when the pull request still needs a round (decision 1).
+     next run of a story by number records `fix-rounds` or `check-rounds` again when the pull request still needs a round. A bug
+     gets no button in that case and is finished by hand (decision 1).
    - A dispute is not sent to the tester: no round is left for its answer.
    - The first two rows hold for the whole run on such a grant, also after its round. The next grant then offers a round, and a run
      that finds nothing to use it on goes on without (decision 3). `drive.sh` writes this word when the session's claim used a grant
@@ -250,7 +255,8 @@ other two only as their spec.
      `No extra round: a granted run has worked on PR #<pr> since.` In the other order, a click during an extra round gives a grant
      that lapses when the round ends with a new stop. When the round fixed everything, a granted run finds no finding and only
      finishes its row.
-   - An extra round that does not finish records its stop as today; the next run by number brings the button back.
+   - An extra round that does not finish records its stop as today. For a story the next run by number brings the button back; a
+     bug whose stop is then `other` gets no button and is finished by hand (decision 1).
    - In the `Extra round` dialog, `the last round this pull request can have` becomes `the only extra round of this pull request`.
 
 9. **Everything else of a grant** is iteration 148 unchanged: one issue, recorded with who and when, at most one open grant, used up
@@ -388,7 +394,10 @@ files. By pull request about 640 and 190.
 - No extra round and no granted round for a fast-lane bug, which has no review. Its red check can get a granted round.
 - The line `Merge after the manual check: ...` is not added when a granted round removes the last other reason against auto-merge.
 - `/nightmill:status`, the dashboard and the pane do not show the new words.
-- No button for rounds used up before this version: the record then says `other`. A run by number records the stop anew.
+- No button for rounds used up before this version: the record then says `other`. For a story a run by number records the
+  stop anew; a bug at In progress or Review stays without a button.
+- No button for a bug whose stop is recorded as `other`, such as a granted round that ended at a rejected push, also not after the
+  cause is gone. The maintainer finishes such a bug by hand (decision 1; decided by the maintainer).
 
 ## Left
 
