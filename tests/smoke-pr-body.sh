@@ -83,10 +83,18 @@ if [ -n "${FAKE_GIT_FAIL:-}" ]; then
 fi
 exec "$REAL_GIT" "$@"
 EOF
+# gh: with FAKE_BODY it answers "pr view" with that file as the pull request's body (iteration 150), else it fails
 cat > "$tmp/bin/gh" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$*" >> "${GH_LOG:-/dev/null}"
-exit 1
+if [ -z "${FAKE_BODY:-}" ] || [ "${1:-} ${2:-}" != "pr view" ]; then echo "fake gh: boom" >&2; exit 1; fi
+for a in "$@"; do
+  case $a in --jq|--jq=*|-q) cat "$FAKE_BODY"; exit 0 ;; esac
+done
+TAB=$(printf '\t')
+CR=$(printf '\r')
+sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e "s/$TAB/\\\\t/g" -e "s/$CR/\\\\r/g" "$FAKE_BODY" |
+  awk 'BEGIN { printf "{\"body\":\"" } NR > 1 { printf "\\n" } { printf "%s", $0 } END { printf "\"}\n" }'
 EOF
 chmod +x "$tmp/bin/git" "$tmp/bin/gh"
 LOG="$tmp/git.log"
@@ -154,7 +162,7 @@ T() {
   : > "$LOG"
   rm -f "$FAKE_GIT_MARK"
   snap before
-  (cd "$tmp/work" && GIT_LOG="$LOG" PATH="$tmp/bin:$PATH" bash "${PB_RUN:-$PB}" "$@" > "$tmp/o" 2> "$tmp/e" < "${STDIN:-/dev/null}")
+  (cd "${PB_CWD:-$tmp/work}" && GIT_LOG="$LOG" PATH="$tmp/bin:$PATH" bash "${PB_RUN:-$PB}" "$@" > "$tmp/o" 2> "$tmp/e" < "${STDIN:-/dev/null}")
   code=$?
   snap after
   out=$(cat "$tmp/o")
@@ -166,7 +174,7 @@ Q() { # Q <args...>: the same without snapshots (setup of a scenario); sets code
   LABEL=setup
   : > "$LOG"
   rm -f "$FAKE_GIT_MARK"
-  (cd "$tmp/work" && GIT_LOG="$LOG" PATH="$tmp/bin:$PATH" bash "${PB_RUN:-$PB}" "$@" > "$tmp/o" 2> "$tmp/e" < "${STDIN:-/dev/null}")
+  (cd "${PB_CWD:-$tmp/work}" && GIT_LOG="$LOG" PATH="$tmp/bin:$PATH" bash "${PB_RUN:-$PB}" "$@" > "$tmp/o" 2> "$tmp/e" < "${STDIN:-/dev/null}")
   code=$?
   out=$(cat "$tmp/o")
   err=$(cat "$tmp/e")
@@ -799,6 +807,178 @@ reset_state
 uc "--again with --skill next" --start --dir "$slot" --issue 46 --skill next --iteration 119 --of 3 --again
 uc "--again with --add" --add --dir "$slot" --issue 46 --again
 uc "--again with --build" --build --dir "$slot" --issue 46 --again
+
+# ---------------------------------------------------------------------------------------------------------------
+echo "== 10: --findings reads the open findings of an open pull request (iteration 150, #712, decision 5)"
+# the body of the pull request is what the fake gh answers; the call has no --dir and runs in the main checkout
+findings() { # findings <label> <body file>
+  : > "$GHLOG"
+  FAKE_BODY="$2" PB_CWD="$main" T "$1" --findings --issue 46 --pr 55
+  grep -q '^pr view 55' "$GHLOG" || fail_ "$1: the body was not read with gh pr view 55: $(cat "$GHLOG")"
+}
+# head_of <round> <granted> <blocking> <disputes> <stands> <verdict>: the six fact lines
+head_of() {
+  printf 'round\t%s\ngranted\t%s\nblocking\t%s\ndisputes\t%s\nstands\t%s\nverdict\t%s' "$1" "$2" "$3" "$4" "$5" "$6"
+}
+OPEN_A='- blocking a.sh:3 the loop stops one short'
+OPEN_B='- blocking b.sh:7 the guard is skipped'
+reset_state
+findings "findings of /next" "$FX/granted-next-before.md"
+ck 0 "$(head_of 3 0 2 0 no none)${NL}$OPEN_A${NL}$OPEN_B"
+findings "findings of /fix, partial" "$FX/granted-fix-before.md"
+ck 0 "$(head_of 3 0 1 0 no 'Verdict: reproduced yes, fixed partial')${NL}$OPEN_A"
+findings "findings of /fix, verified" "$FX/fix-verified.md"
+ck 0 "$(head_of 1 0 0 0 no 'Verdict: reproduced yes, fixed verified')"
+findings "findings of /spec" "$FX/granted-spec-before.md"
+ck 0 "$(head_of 3 0 1 0 no none)${NL}- blocking docs/specs/iteration-119-x.md:9 the exit code is not named"
+findings "findings after two fix rounds" "$FX/next-findings.md"
+ck 0 "$(head_of 3 0 0 0 no none)"
+findings "findings after an extra round" "$FX/next-extra-round.md"
+ck 0 "$(head_of 4 0 0 0 no none)"
+findings "findings after a granted round" "$FX/granted-next-repeated.md"
+ck 0 "$(head_of 4 1 2 0 no none)${NL}- blocking a.sh:5 the loop stops one short${NL}- blocking d.sh:2 the path is not quoted"
+findings "findings after two granted rounds" "$FX/granted-next-second.md"
+ck 0 "$(head_of 5 2 0 0 no none)"
+findings "findings without a Review section (the fast lane)" "$FX/fix-fast-lane.md"
+ck 0 "$(head_of 1 0 0 0 no 'Verdict: reproduced yes, fixed verified')"
+sed "s/\$/$CR/" "$FX/granted-next-before.md" > "$tmp/crlf.md"
+findings "findings of a body with CRLF" "$tmp/crlf.md"
+ck 0 "$(head_of 3 0 2 0 no none)${NL}$OPEN_A${NL}$OPEN_B"
+awk '{ print } /^- Check: / { print "- tester'"'"'s answer to the code review in fix round 1: test_adds_flag (tests/a.test.sh): stands: the spec names the flag" }' \
+  "$FX/granted-next-before.md" > "$tmp/stands.md"
+findings "findings of a body with a tester's stands:" "$tmp/stands.md"
+ck 0 "$(head_of 3 0 2 0 yes none)${NL}$OPEN_A${NL}$OPEN_B"
+findings "findings of a body with open disputes" "$FX/next-dispute.md"
+[ "$code" = 0 ] || fail_ "findings, disputes: exit $code: $out $err"
+grep -qxF "disputes${TAB}2" "$tmp/o" || fail_ "findings, disputes: no line disputes<TAB>2: $out"
+grep -qxF "blocking${TAB}0" "$tmp/o" || fail_ "findings, disputes: no line blocking<TAB>0: $out"
+refused() { # refused <label> <body file>: exit 3
+  findings "$1" "$2"
+  [ "$code" = 3 ] || fail_ "$1: exit $code, expected 3 (stdout: $out; stderr: $err)"
+}
+{ cat "$FX/granted-next-before.md"; printf '\n'; sed -n '/^## Review$/,$p' "$FX/granted-next-before.md"; } > "$tmp/bad.md"
+refused "findings: two Review sections" "$tmp/bad.md"
+grep -v '^- Findings still open: ' "$FX/granted-next-before.md" > "$tmp/bad.md"
+refused "findings: no count line" "$tmp/bad.md"
+sed 's/^- Findings still open: 2 blocking/- Findings still open: 3 blocking/' "$FX/granted-next-before.md" > "$tmp/bad.md"
+refused "findings: a count that differs from its lines" "$tmp/bad.md"
+awk '{ print } /^Verdict: / { print }' "$FX/granted-fix-before.md" > "$tmp/bad.md"
+refused "findings: two verdict lines" "$tmp/bad.md"
+sed 's/^Verdict: reproduced yes, fixed partial$/Verdict: reproduced yes, fixed failed/' "$FX/granted-fix-before.md" > "$tmp/bad.md"
+refused "findings: a verdict an open pull request cannot have" "$tmp/bad.md"
+findings "findings: gh fails" ""
+[ "$code" = 2 ] || fail_ "findings, gh fails: exit $code, expected 2 (stdout: $out; stderr: $err)"
+
+# ---------------------------------------------------------------------------------------------------------------
+echo "== 11: --granted-round writes the new body of the pull request (iteration 150, #712, decision 5)"
+# granted <label> <skill> <body before> <entries file>: the call, with that body on the pull request
+granted() {
+  : > "$GHLOG"
+  STDIN="$4" FAKE_BODY="$3" T "$1" --granted-round --dir "$slot" --issue 46 --skill "$2" --pr 55
+  STDIN=""
+}
+new_body() { # new_body <label> <skill> <body before> <entries file> <body expected>
+  reset_state
+  granted "$1" "$2" "$3" "$4"
+  [ "$code" = 0 ] || fail_ "$1: exit $code (stdout: $out; stderr: $err)"
+  case "$out" in *"$BODY"*) ;; *) fail_ "$1: the path of the body file is not printed: $out" ;; esac
+  cmp -s "$BODY" "$5" || fail_ "$1: the body differs: $(diff "$5" "$BODY" 2>&1 | head -n 12)"
+}
+ent() { printf '%s\n' "$@" > "$tmp/round.entries"; }
+SENT_A="sent 3 $OPEN_A"
+SENT_B="sent 3 $OPEN_B"
+CLEAN1=("review 3 Review: findings" "review 3 Blocking: 0" "review 3 Advisory: 1" "review 3 - advisory c.sh:1 the name is long")
+MODELS=("model-producer sonnet" "model-reviewer opus")
+CHECK="check bash tests/check.sh: green"
+ent "round 3" "$SENT_A" "$SENT_B" "${CLEAN1[@]}" "$CHECK" "${MODELS[@]}" "line Criteria met: 3 of 3"
+cp "$tmp/round.entries" "$tmp/clean.entries"
+new_body "granted round, all findings fixed" next "$FX/granted-next-before.md" "$tmp/clean.entries" "$FX/granted-next-fixed.md"
+ent "round 3" "$SENT_A" "$SENT_B" "review 3 Review: findings" "review 3 Blocking: 2" "review 3 Advisory: 0" \
+  "review 3 - blocking a.sh:5 the loop stops one short" "review 3 - blocking d.sh:2 the path is not quoted" \
+  "$CHECK" "${MODELS[@]}" "line Criteria met: 3 of 3"
+new_body "granted round, one repeated and one new" next "$FX/granted-next-before.md" "$tmp/round.entries" "$FX/granted-next-repeated.md"
+ent "round 4" "sent 4 - blocking a.sh:5 the loop stops one short" "sent 4 - blocking d.sh:2 the path is not quoted" \
+  "review 4 Review: no findings" "review 4 Blocking: 0" "review 4 Advisory: 0" "check bash tests/check.sh: green again" \
+  "model-producer opus" "model-reviewer opus" "line Criteria met: 3 of 3"
+new_body "a second granted round" next "$FX/granted-next-repeated.md" "$tmp/round.entries" "$FX/granted-next-second.md"
+# after an extra round the granted line follows the extra line, and the round is 4
+with_extra() { awk '{ print } /^- Fix rounds used: / { print "- Extra rounds used: 1 of 1, accepted by the maintainer" }' "$1"; }
+with_extra "$FX/granted-next-before.md" > "$tmp/before.md"
+with_extra "$FX/granted-next-fixed.md" > "$tmp/want.md"
+sed 's/^sent 3 /sent 4 /; s/^review 3 /review 4 /; s/^round 3$/round 4/' "$tmp/clean.entries" > "$tmp/round.entries"
+new_body "granted round after an extra round" next "$tmp/before.md" "$tmp/round.entries" "$tmp/want.md"
+# the criteria line: one that becomes full, one that does not
+CL='Auto-merge is not enabled: not every acceptance criterion is met (see the Criteria met line).'
+not_full() { sed 's/^Criteria met: 3 of 3$/Criteria met: 2 of 3; not met: 3/' "$1"; }
+not_full "$FX/granted-next-before.md" | awk -v l="$CL" '/^Auto-merge is not enabled: blocking/ { print l } { print }' > "$tmp/before.md"
+new_body "a criteria line that becomes full" next "$tmp/before.md" "$tmp/clean.entries" "$FX/granted-next-fixed.md"
+not_full "$FX/granted-next-fixed.md" | awk -v l="$CL" '/^Auto-merge is not enabled: git/ { print l } { print }' > "$tmp/want.md"
+sed 's/^line Criteria met: 3 of 3$/line Criteria met: 2 of 3; not met: 3/' "$tmp/clean.entries" > "$tmp/round.entries"
+new_body "a criteria line that stays not full" next "$tmp/before.md" "$tmp/round.entries" "$tmp/want.md"
+# the verdict line of /fix
+ent "round 3" "$SENT_A" "review 3 Review: no findings" "review 3 Blocking: 0" "review 3 Advisory: 0" "$CHECK" "${MODELS[@]}" \
+  "line Verdict: reproduced yes, fixed verified"
+cp "$tmp/round.entries" "$tmp/fix.entries"
+new_body "a verdict line that becomes full" fix "$FX/granted-fix-before.md" "$tmp/fix.entries" "$FX/granted-fix-verified.md"
+sed 's/^line Verdict: .*/line Verdict: reproduced yes, fixed partial/' "$tmp/fix.entries" > "$tmp/round.entries"
+new_body "a verdict line that stays partial" fix "$FX/granted-fix-before.md" "$tmp/round.entries" "$FX/granted-fix-partial.md"
+ent "round 3" "sent 3 - blocking docs/specs/iteration-119-x.md:9 the exit code is not named" "review 3 Review: findings" \
+  "review 3 Blocking: 0" "review 3 Advisory: 1" "review 3 - advisory docs/specs/iteration-119-x.md:12 the title is long" \
+  "model-producer opus" "model-reviewer opus"
+cp "$tmp/round.entries" "$tmp/spec.entries"
+new_body "granted round of /spec, no How verified line" spec "$FX/granted-spec-before.md" "$tmp/spec.entries" "$FX/granted-spec-after.md"
+# a round without a producer: the tester answered every finding stands:
+ANSWER='test_adds_flag (tests/a.test.sh): stands: the spec names the flag'
+no_producer() { # no_producer <skill> <producer> <entries file> <body before> <body of the round with a producer>
+  local label="granted round without a producer, /$1" l1 l2 n1 n2 nm
+  grep -vE '^(model-producer|check) ' "$3" > "$tmp/round.entries"
+  printf 'answer 3 %s\n' "$ANSWER" >> "$tmp/round.entries"
+  reset_state
+  granted "$label" "$1" "$4" "$tmp/round.entries"
+  [ "$code" = 0 ] || { fail_ "$label: exit $code (stdout: $out; stderr: $err)"; return 0; }
+  l1="- Granted round 1: check: not run: no $2 ran in this round"
+  l2="- tester's answer to the code review in fix round 3: $ANSWER"
+  n1=$(grep -nxF -- "$l1" "$BODY" | cut -d: -f1)
+  n2=$(grep -nxF -- "$l2" "$BODY" | cut -d: -f1)
+  nm=$(grep -n '^Manual check: ' "$BODY" | cut -d: -f1)
+  [ -n "$n1" ] && [ "$n1" -lt "$nm" ] || fail_ "$label: no line [$l1] before the manual check"
+  [ -n "$n2" ] && [ "$n2" -lt "$nm" ] || fail_ "$label: no line [$l2] before the manual check"
+  grep -vxF -e "$l1" -e "$l2" "$BODY" > "$tmp/got.md"
+  grep -v '^- Granted round 1: check: ' "$5" |
+    sed "s/the last by the $2 role on sonnet,/the last with the tester's answers only,/" > "$tmp/want.md"
+  cmp -s "$tmp/got.md" "$tmp/want.md" || fail_ "$label: the rest of the body differs: $(diff "$tmp/want.md" "$tmp/got.md" | head -n 12)"
+}
+no_producer next implementer "$tmp/clean.entries" "$FX/granted-next-before.md" "$FX/granted-next-fixed.md"
+grep -v '^line ' "$tmp/fix.entries" > "$tmp/fix-np.entries"
+echo "line Verdict: reproduced yes, fixed verified" >> "$tmp/fix-np.entries"
+no_producer fix fixer "$tmp/fix-np.entries" "$FX/granted-fix-before.md" "$FX/granted-fix-verified.md"
+# calls that are refused: exit 3, the body file is left
+bad_round() { # bad_round <label> <skill> <body before> <entries file>
+  reset_state
+  mkdir -p "$NMD"
+  echo "left alone" > "$BODY"
+  granted "$1" "$2" "$3" "$4"
+  [ "$code" = 3 ] || fail_ "$1: exit $code, expected 3 (stdout: $out; stderr: $err)"
+  [ "$(cat "$BODY")" = "left alone" ] || fail_ "$1: the body file was changed"
+}
+bad_round "the same round twice" next "$FX/granted-next-fixed.md" "$tmp/clean.entries"
+grep -v '^review ' "$tmp/clean.entries" > "$tmp/bad.entries"
+bad_round "no review entry" next "$FX/granted-next-before.md" "$tmp/bad.entries"
+grep -v '^model-producer ' "$tmp/clean.entries" > "$tmp/bad.entries"
+printf 'answer 3 %s\n' "$ANSWER" >> "$tmp/bad.entries"
+bad_round "no model-producer, but a check" next "$FX/granted-next-before.md" "$tmp/bad.entries"
+grep -v '^check ' "$tmp/clean.entries" > "$tmp/bad.entries"
+bad_round "a model-producer, but no check" next "$FX/granted-next-before.md" "$tmp/bad.entries"
+grep -vE '^(model-producer|check) ' "$tmp/clean.entries" > "$tmp/bad.entries"
+bad_round "no producer and no answer" next "$FX/granted-next-before.md" "$tmp/bad.entries"
+printf 'answer 3 test_adds_flag (tests/a.test.sh): revised: the flag is named\n' >> "$tmp/bad.entries"
+bad_round "no producer, an answer that is not stands:" next "$FX/granted-next-before.md" "$tmp/bad.entries"
+{ cat "$tmp/spec.entries"; echo "$CHECK"; } > "$tmp/bad.entries"
+bad_round "/spec with a check" spec "$FX/granted-spec-before.md" "$tmp/bad.entries"
+{ cat "$tmp/spec.entries"; printf 'answer 3 %s\n' "$ANSWER"; } > "$tmp/bad.entries"
+bad_round "/spec with an answer" spec "$FX/granted-spec-before.md" "$tmp/bad.entries"
+grep -v '^model-producer ' "$tmp/spec.entries" > "$tmp/bad.entries"
+bad_round "/spec without a producer" spec "$FX/granted-spec-before.md" "$tmp/bad.entries"
 
 if [ "$fails" -gt 0 ]; then
   echo "smoke-pr-body: $fails failure(s)"

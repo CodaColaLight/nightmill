@@ -570,7 +570,7 @@ report.
 | just before each launch of the code reviewer ("The code review", step 2) | `codeReviewer` | `code-review` |
 | just before the tester's dispute launch for fix round k ("The tester's files", rule 5) | `tester` | `dispute-<k>` |
 | just before the tester's launch for the test findings of fix round k ("The code review", step 4) | `tester` | `test-finding-<k>` |
-| just before the launch of fix round k ("The code review", step 4; in "The extra review round" `<k>` is `review.maxFixRounds + 1`) | `implementer` | `fix-round-<k>` |
+| just before the launch of fix round k ("The code review", step 4; in "The extra review round" `<k>` is `review.maxFixRounds + 1`, in "The granted round" the one `pr-body.sh --findings` prints) | `implementer` | `fix-round-<k>` |
 | the manual check (step 4), when it applies | `session` | `manual-check` |
 | the CHANGELOG entry and the rebase (step 5) | `session` | `changelog` |
 | opening the pull request (step 6) | `session` | `pull-request` |
@@ -884,7 +884,8 @@ final message byte for byte, never typed again, rebuilt or edited.
   `verdict.sh --criteria` itself and puts the line it printed, unchanged, directly under the author line (`Written by
   the implementer role on <model>.`, or the lines of a resumed run), and prints it as line 2 of its output. The body
   holds exactly one line that begins
-  `Criteria met: `. A reused open pull request (row N1, step 6's reuse) keeps its body. "The extra review round", step
+  `Criteria met: `. A reused open pull request (row N1, step 6's reuse) keeps its body, but
+  for the lines "The granted round" changes. "The extra review round", step
   3, rebuilds the body with the line derived again by the build.
 - *The final message*: its last line is the line, derived when it is printed. This covers a `Stopped:` line, the
   clean stop after six checkpoints, a hand-over, the end of the watch and the messages of **When the rounds are used

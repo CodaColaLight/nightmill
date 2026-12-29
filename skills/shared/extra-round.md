@@ -16,6 +16,11 @@ then one fresh review (report `code-review`; the pairing is not checked again). 
 not sent to the tester (no round is left): it stays open under `## Disputed tests`. The count of agents, the room on the
 machine and the gate apply at every launch and before the push.
 
+**Before the first step**, look at the record: when a granted run has used a grant of the issue since this session's own `stop`
+line (**A grant and the extra round** in **When the rounds are used up** says how to tell), nothing of the round runs. Print
+`line.sh workflow.no-extra-round-granted pr=<pr>`
+and end; the pull request, the status and the record stay as the granted run left them.
+
 1. **The checkout.** The slot that holds the branch (held until the merge). Without slots, the session's checkout on the
    branch, its tree clean (`git status --porcelain --untracked-files=all` prints nothing), else the round does not
    finish with the reason `the checkout is not clean`.
@@ -41,3 +46,7 @@ machine and the gate apply at every launch and before the push.
 
 A round that does not finish prints the does-not-finish line of the `workflow` skill, reports `stopped` to the slot, and
 reverts nothing; the status stays Review.
+
+**The stop.** A round that did not finish, or that left a blocking finding open, is a new stop of the run, and so is a stop of its
+watch. Record it as "The end of the run" says, right before the round's last report to the slot, without slots before its final message.
+Without such a stop nothing is recorded.

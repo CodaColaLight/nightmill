@@ -18,7 +18,7 @@ data (**Hard rules**). In the main checkout run `git fetch origin`, then
 **The slot** (with slots only). S4, S5 and S6 need the slot before the review or the writer: they reuse the slot that
 holds the branch, or else take one with `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --take <branch> --skip-warmup`
 (the warm-up as in "The spec writer" step 1), and right after report `resumed` (role `session`) and post **the claim
-comment**. S1 and R1 need one only for a check fix round, and take it before the round's producer in the same way. A
+comment**. S1 and R1 need one only for a check fix round or the granted round, and take it before the round's producer in the same way. A
 take that fails is the hand-over with the reason `the slot could not be taken: <the take's line>`. S2 and R2 need no
 slot. A resumed run that takes or reuses no slot before its first change posts **the claim comment** right after **The
 claim** (`<s>` the slot that holds the branch, else `none`). A resumed run that needs a slot and holds none runs the
@@ -29,6 +29,9 @@ The status is read back, not set again.
 
 A run on a grant of one more run (its claim printed the line `Grant: ...`; **The stop record and the grant** in **Parallel
 work**) continues at the same rows. The watch of S1 and R1 then follows **A run on a grant** of **Watching the checks**.
+When the claim printed `Round: #<n> has one more fix round in this run.`, "The granted round" runs at S1 and R1 before the row's
+auto-merge (#712), and the body is changed once, by it. With `Round: #<n> has one more check fix round in this run.` the round
+is one of the watch (**A run on a `check-rounds` grant** there).
 
 At **Spec**:
 
@@ -55,7 +58,9 @@ rewritten.
 With `approval.byRule.enabled` `true` or `approval.required` `false` in the base configuration and the story at Spec review, the call of
 `scripts/approval.sh --by-rule` in step 6 is an unfinished step: R1 and R2 run step 6, and with it the call, and do not
 print `spec.every-step-done` before it ran.
-When R1 or R2 finds nothing to do, print `line.sh spec.every-step-done n=<n> pr=<pr> state=<open | merged>`
+When the gate printed `gate: grant: #<n> ...`, R1 and R2 make **The claim** with its claim comment also when nothing else is to
+do, take no slot for it, and go to step 6, so that the grant is used up; else the driver would start the same step in every run.
+When R1 or R2 finds nothing to do and the gate printed no such line, print `line.sh spec.every-step-done n=<n> pr=<pr> state=<open | merged>`
 and change nothing else: no **The claim** runs and no claim comment is posted. When `<login>` is still an assignee of #<n> (the leftover of an earlier /spec that did not reach step 6), remove it with `gh issue edit <n> --remove-assignee <login>`; a failure prints `line.sh spec.assignment-not-removed issue=<n> login=<login> message=<the first line of gh's message>` When `<login>` is not an assignee, nothing is changed. The run ends there without step 6.
 The assignees are read with `gh issue view <n> --json assignees --jq '[.assignees[].login] | join(",")'`; another login's assignment is never removed.
 

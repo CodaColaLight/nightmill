@@ -7,6 +7,11 @@ messages). It is fix round
 `review.maxFixRounds + 1` and runs the same cycle as a fix round of "The spec review" step 4. Without slots it reports
 nothing.
 
+**Before the first step**, look at the record: when a granted run has used a grant of the issue since this session's own `stop`
+line (**A grant and the extra round** in **When the rounds are used up** says how to tell), nothing of the round runs. Print
+`line.sh workflow.no-extra-round-granted pr=<pr>`
+and end; the pull request, the status and the record stay as the granted run left them.
+
 1. **The checkout.** With slots: step 6 has freed the slot, so take one again with
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --take <branch> --skip-warmup` (the warm-up as in "The spec writer"
    step 1) and report `slot-taken`; a take that fails ends the round with the reason
@@ -43,6 +48,10 @@ A round that does not finish prints the does-not-finish line of the `workflow` s
 file is first committed to the local branch with
 `-m "docs: iteration <N> spec (#<issue>), extra review round, unfinished"`, not pushed, and the session switches back
 (in a slot: frees the slot, "Freeing the slot" below). Nothing is reverted; the status stays Spec review.
+
+**The stop.** A round that did not finish, or that left a blocking finding open, is a new stop of the run, and so is a stop of its
+watch. Record it as "The end of the run" says, before the slot is freed, without slots before the final message.
+Without such a stop nothing is recorded.
 
 The reviewer reads the file in the working tree, so the review runs before the commit; the commit then holds the spec
 as the last round left it. The statuses, the comment on the issue, the stop at Spec review and every hard rule stay with

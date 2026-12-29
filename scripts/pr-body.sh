@@ -7,6 +7,8 @@
 #   pr-body.sh --start --dir <dir> --issue <n> --skill fix [--again]
 #   pr-body.sh --add --dir <dir> --issue <n>            # the entries on standard input, one "<key> <value>" per line
 #   pr-body.sh --build --dir <dir> --issue <n>
+#   pr-body.sh --findings --issue <n> --pr <pr>         # in a checkout of the project
+#   pr-body.sh --granted-round --dir <dir> --issue <n> --skill next|fix|spec --pr <pr>   # the round's entries on standard input
 #   pr-body.sh -h | --help        # print the usage line on standard output and exit 0, in any position
 #
 # --start begins the run's results file, <git-path>/nightmill/pr-results-<n>.txt in the checkout's own git folder.
@@ -15,6 +17,11 @@
 # --add adds the facts the run has, as the run goes. --build writes the body, <git-path>/nightmill/pr-body-<n>.md, with
 # the Criteria met or Verdict line printed by verdict.sh and the closing line the rules allow; a part that is not the
 # last is scanned with parts.sh first. A missing result is named, and no body is written.
+# --findings and --granted-round (iteration 150, #712, docs/specs/iteration-150-one-more-run-rounds.md, decision 5) read the
+# body of the open pull request with one gh pr view; the other modes run no gh. --findings prints round, granted, blocking,
+# disputes, stands and verdict, one "<name><TAB><value>" line each, then the open blocking lines. --granted-round writes the
+# body with the granted round in it to the body file; it needs no results file. Their exit 3: a body that is not of the
+# form, or entries that do not fit it (a round the body has already, no review); 2: the body could not be read.
 # Exit: 0 done; 1 the scan of a part found a closing keyword; 2 a usage error (standard error), an entry of no known key
 # or form, verdict.sh's facts that cannot occur, or a stop that could not read; 3 a result missing or malformed; 4 no
 # results of the issue on this branch. Every line goes to standard output, but the usage error and the note of the
@@ -26,7 +33,7 @@ LC_ALL=C
 export LC_ALL
 GIT_OPTIONAL_LOCKS=0
 export GIT_OPTIONAL_LOCKS
-usage_text="usage: pr-body.sh --start --dir <dir> --issue <n> --skill next|fix [--iteration <N> --of <c> [--part <p> --parts <m> --list <k,k,...|none>]] [--again] | --add --dir <dir> --issue <n> | --build --dir <dir> --issue <n>"
+usage_text="usage: pr-body.sh --start --dir <dir> --issue <n> --skill next|fix [--iteration <N> --of <c> [--part <p> --parts <m> --list <k,k,...|none>]] [--again] | --add --dir <dir> --issue <n> | --build --dir <dir> --issue <n> | --findings --issue <n> --pr <pr> | --granted-round --dir <dir> --issue <n> --skill next|fix|spec --pr <pr>"
 for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
 
 usage() { echo "$usage_text" >&2; exit 2; }
@@ -37,17 +44,17 @@ re_iter='^[1-9][0-9]{0,5}$'
 re_num4='^[1-9][0-9]{0,3}$'
 re_list='^[1-9][0-9]{0,3}(,[1-9][0-9]{0,3})*$'
 
-mode=""; dir=""; issue=""; skill=""; iter=""; of=""; part=""; parts=""; list=""; again=""
+mode=""; dir=""; issue=""; skill=""; iter=""; of=""; part=""; parts=""; list=""; again=""; pr=""
 seen=" "
 while [ $# -gt 0 ]; do
   case "$1" in
-    --start|--add|--build)
+    --start|--add|--build|--findings|--granted-round)
       [ -z "$mode" ] || usage
       mode=${1#--} ;;
     --again)
       [ -z "$again" ] || usage
       again=1 ;;
-    --dir|--issue|--skill|--iteration|--of|--part|--parts|--list)
+    --dir|--issue|--skill|--iteration|--of|--part|--parts|--list|--pr)
       [ $# -ge 2 ] || usage
       case "$2" in --*) usage ;; esac
       case "$seen" in *" $1 "*) usage ;; esac
@@ -56,7 +63,8 @@ while [ $# -gt 0 ]; do
       case "$1" in
         --dir) case "$v" in /*|[A-Za-z]:/*|[A-Za-z]:\\*) dir=$v ;; *) usage ;; esac ;;
         --issue) [[ $v =~ $re_issue ]] || usage; issue=$v ;;
-        --skill) case "$v" in next|fix) skill=$v ;; *) usage ;; esac ;;
+        --pr) [[ $v =~ $re_issue ]] || usage; pr=$v ;;
+        --skill) case "$v" in next|fix|spec) skill=$v ;; *) usage ;; esac ;;
         --iteration) [[ $v =~ $re_iter ]] || usage; iter=$((10#$v)) ;;
         --of) [[ $v =~ $re_num4 ]] || usage; of=$((10#$v)) ;;
         --part) case "$v" in [1-9]) part=$v ;; *) usage ;; esac ;;
@@ -78,7 +86,9 @@ only() {
     [ -n "$ok" ] || usage
   done
 }
-has --dir && has --issue || usage
+has --issue || usage
+[ "$mode" = findings ] || has --dir || usage
+[ "$skill" != spec ] || [ "$mode" = granted-round ] || usage
 [ -z "$again" ] || { [ "$mode" = start ] && [ "$skill" = fix ]; } || usage
 case "$mode" in
   start)
@@ -101,6 +111,8 @@ case "$mode" in
     else
       only --dir --issue --skill
     fi ;;
+  findings) only --issue --pr; has --pr || usage ;;
+  granted-round) only --dir --issue --skill --pr; has --skill && has --pr || usage ;;
   *) only --dir --issue ;;
 esac
 
@@ -111,6 +123,46 @@ stop_read() { echo "Stopped: pr-body.sh could not read $dir: $1. Nothing was cha
 work=$(mktemp -d "${TMPDIR:-/tmp}/nightmill-pr-body.XXXXXX") || stop_read "mktemp failed"
 tmpfile=""
 trap 'rm -rf "$work"; [ -z "$tmpfile" ] || rm -f "$tmpfile"' EXIT
+
+# --- the body of the open pull request, for --findings and --granted-round (iteration 150, decision 5) ---
+body_unread() { echo "Stopped: pr-body.sh could not read the body of PR #$pr: $1. Nothing was changed."; exit 2; }
+# pr_body: the body in $work/pr, without control characters but a tab
+pr_body() {
+  local rc=0 e
+  # shellcheck source=scripts/lib/json.sh
+  . "$here/lib/json.sh"
+  # shellcheck source=scripts/lib/baseconfig.sh
+  . "$here/lib/baseconfig.sh"
+  # shellcheck source=scripts/lib/gh.sh
+  . "$here/lib/gh.sh"
+  TMPDIR=$work
+  export TMPDIR
+  base_config "$dir" || body_unread "$base_cfg_stop"
+  [ -z "$base_cfg_note" ] || echo "$base_cfg_note" >&2
+  v=""
+  if [ -f "$base_cfg_file" ]; then
+    if ! e=$(json_load "$base_cfg_file" 2>&1); then body_unread "$e"; fi
+    json_load "$base_cfg_file"
+    v=$(json_get github.ghTimeoutSeconds)
+  fi
+  gh_timeout_set "$v"
+  (cd "$dir" && gh_call pr view "$pr" --json body --jq .body) > "$work/raw" 2> "$work/raw.e" || rc=$?
+  if [ "$rc" != 0 ]; then
+    e=$(sed -n '1p' "$work/raw.e"); e=${e//$'\r'/}
+    body_unread "${e:-exit $rc}"
+  fi
+  tr -d '\000-\010\013-\037\177' < "$work/raw" > "$work/pr" || body_unread "the answer could not be written"
+}
+if [ "$mode" = findings ]; then
+  dir=$(git rev-parse --show-toplevel 2> /dev/null) || dir=""
+  [ -n "$dir" ] || body_unread "not in a checkout of the project"
+  pr_body
+  awk -v ISSUE="$issue" -v PR="$pr" -v MODE=findings -f "$here/lib/prbody.awk" "$work/pr" > "$work/facts"
+  rc=$?
+  [ "$rc" = 0 ] || [ "$rc" = 3 ] || body_unread "awk ended with $rc"
+  cat "$work/facts"
+  exit "$rc"
+fi
 
 # G <args...>: git -C <dir> <args...>; standard output in $work/o, G_OUT (without \r), G_RC and G_ERR (its first line
 # of standard error, or "exit <c>")
@@ -141,6 +193,22 @@ header="nightmill pr results 1"
 # put <file> <target>: the file moved over the target (a reader never sees half a file)
 put() { mv -f "$1" "$2" || stop_read "$2 could not be written"; tmpfile=""; }
 newtmp() { tmpfile=$(mktemp "$nmd/$1.XXXXXX") || stop_read "mktemp failed in $nmd"; }
+
+# --- --granted-round (iteration 150, decision 5) ---
+if [ "$mode" = granted-round ]; then
+  tr -d '\000-\010\013-\037\177' > "$work/in" || stop_read "the entries could not be read"
+  # awk tells the two files apart by their names, so an empty first one is still read as the entries
+  pr_body
+  mkdir -p "$nmd" || stop_read "$nmd could not be made"
+  newtmp "pr-body-$issue.md"
+  awk -v ISSUE="$issue" -v PR="$pr" -v SKILL="$skill" -v MODE=granted -f "$here/lib/prbody.awk" "$work/in" "$work/pr" > "$tmpfile"
+  rc=$?
+  if [ "$rc" = 2 ] || [ "$rc" = 3 ]; then cat "$tmpfile"; exit "$rc"; fi
+  [ "$rc" = 0 ] || stop_read "the body could not be written"
+  put "$tmpfile" "$bodyfile"
+  printf 'body\t%s\n' "$bodyfile"
+  exit 0
+fi
 
 # --- the results file of the issue on this branch (exit 4) ---
 no_results() { echo "Stopped: pr-body.sh: no results of #$issue on $branch; the run did not start them. Nothing was changed."; exit 4; }

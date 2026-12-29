@@ -140,6 +140,7 @@ NIGHTMILL_STOP_EOF
 | `cost`, `minutes`, `turns` | **A breach** of `limits.costPerIssueUsd`, `limits.minutesPerIssue` or `limits.turnsPerRole.<role>`, also with findings open | the gate's reason |
 | `decision` | the run ends in the decision case of **When the rounds are used up** | the findings that need a decision and why |
 | `story` | `/fix` finds that the bug needs a story | the story trigger or the choice |
+| `fix-rounds`, `check-rounds` | only in a run whose claim printed a `Round:` line, as **The granted round** in **Findings and fix rounds** says; every other run whose rounds are used up records `other` or `decision` | the text given there |
 | `other` | every other stop: a `Stopped:` line, the hand-over of a red check, a rebase conflict | that line |
 | `other` | the run ends with a blocking finding open on its pull request, its fix rounds used up or not | `blocking review findings are open on PR #<pr>` |
 
@@ -150,7 +151,7 @@ A **grant** is one more run for an issue that a limit stopped, given by the main
 claim call of the next run uses it up, however that run ends, and prints `Grant: #<n> runs on one more run, ...`: print
 that line, and repeat it in the final message. While the run lasts the gate counts its cost and minutes from the claim. In a
 run whose claim printed that line:
-- a gate exit of 1, 2 or 4 after the claim is recorded with the word of the stop the grant answered (the last `stop` line
+- a gate exit of 1, 2 or 4 after the claim, and in a run with a `Round:` line also exit 3, is recorded with the word of the stop the grant answered (the last `stop` line
   of the issue in the slots' record, field 5) and the gate's line as the reason, so that the pause does not cost the
   issue its next grant;
 - an end without a stop to record is told, in the same place, by
@@ -160,8 +161,11 @@ A granted run continues from where the work stopped, at the row its resume call 
 `/next`, "Resuming a bug" of `/fix`). A slot that has reported nothing since the stop but `stopped`, `handed-over` or `done`
 is then not at work, however short ago that was; the report `resumed` of the run that goes on in it ends that. Uncommitted
 files are set aside in the stash `Unfinished work for #<n>`, never deleted. A check fix round that the limit interrupted is
-finished first (**A run on a grant** in **Watching the checks**). A grant gives time, cost and turns, and no review round
-(**When the rounds are used up** in **Findings and fix rounds**).
+finished first (**A run on a grant** in **Watching the checks**). A grant for a cost, time or turn limit gives time, cost and
+turns, and no review round. One that answers a stop with the word `fix-rounds` or `check-rounds` gives one round: after `Grant:`
+the claim prints `Round: #<n> has one more fix round in this run.` or `Round: #<n> has one more check fix round in this run.`,
+and only that line gives it (**The granted round** in **Findings and fix rounds**). Print it, and repeat it in the final message. A
+grant for `undone-round` prints none: the run goes on from its last commit with its fix rounds counted from zero.
 
 **The step call** (#540). The bookkeeping of a step is one call,
 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/step.sh" --issue <n> [--slot <s> [--skill <skill> --role <role> --step <step> [--criterion <list>] [--round <r>]]] [--status "<status>" [--keep "<status>" | --again-after <seconds>]]`

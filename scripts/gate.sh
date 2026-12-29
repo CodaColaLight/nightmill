@@ -38,7 +38,8 @@
 # run that works on no issue (/nightmill:retro), seconds since 1970; after the pause checks the gate exits 3 when the
 # whole minutes since it are at least limits.minutesPerIssue. It cannot go with --issue.
 # The stop record and the grant (iteration 148, #528, docs/specs/iteration-148-one-more-run-grant.md; lib/grant.sh):
-# --stopped <cost|minutes|turns|decision|story|other> makes none of the checks: when the file of companion.database
+# --stopped <cost|minutes|turns|decision|fix-rounds|check-rounds|undone-round|story|other> (the three words of used-up
+# rounds: iteration 150, #712) makes none of the checks: when the file of companion.database
 # exists it appends one stop line with the reason from standard input to the record (the folder .slots is made when it is
 # missing), else it writes and prints nothing. --finished makes none of them either: when a grant of the issue is in use it
 # appends one grant-end line. Both exit 0, also when the record cannot be written, which is a note on standard error.
@@ -46,7 +47,7 @@
 # cost and the minutes from its grant-use line. The pause checks and the limits themselves stay. On a go the line
 # "gate: grant: #<n> has one more run, granted by <who> at <time>" comes before "gate: spent on".
 set -uo pipefail
-usage_text="usage: gate.sh [--issue <n> | --started <seconds>] [--slot <s>] [--role <role> [--turns <t>] [--model <model> [--tokens <n>] [--ms <d>]]] | --issue <n> --stopped <cost|minutes|turns|decision|story|other> [--slot <s>] | --issue <n> --finished"
+usage_text="usage: gate.sh [--issue <n> | --started <seconds>] [--slot <s>] [--role <role> [--turns <t>] [--model <model> [--tokens <n>] [--ms <d>]]] | --issue <n> --stopped <cost|minutes|turns|decision|fix-rounds|check-rounds|undone-round|story|other> [--slot <s>] | --issue <n> --finished"
 for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
 
 usage() { echo "$usage_text" >&2; exit 2; }
@@ -87,7 +88,7 @@ while [ $# -gt 0 ]; do
       shift ;;
     --stopped)
       { [ $# -ge 2 ] && [ -z "$stopped" ]; } || usage
-      case "$2" in cost|minutes|turns|decision|story|other) stopped=$2 ;; *) usage ;; esac
+      case "$2" in cost|minutes|turns|decision|fix-rounds|check-rounds|undone-round|story|other) stopped=$2 ;; *) usage ;; esac
       shift ;;
     --finished) [ -z "$finished" ] || usage; finished=1 ;;
     --role)

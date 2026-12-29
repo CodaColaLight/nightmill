@@ -18,7 +18,8 @@
 # Before the queues and every pick by priority it takes the issue with the oldest open grant of one more run in the slots' record
 # (lib/grant.sh), once per run: /nightmill:fix <N> for a bug, /nightmill:spec <N> for a story up to Spec review, else
 # /nightmill:next <N>, with the full budget. Only the session's claim uses the grant up; a granted run that crashed after its
-# claim gets a stop line. With the file of companion.database, a breach and a stuck item are recorded as stop lines too. The
+# claim gets a stop line. With the file of companion.database, a breach and a stuck item are recorded as stop lines too (a
+# breach that ended a run on a fix-rounds or check-rounds grant with that word: iteration 150, #712, decision 7). The
 # summary names the steps that ran on a grant (docs/specs/iteration-148-one-more-run-grant.md, decisions 2 and 10).
 # In its first round, before the pick, it reconciles what an earlier run left (the same spec, decisions 5 to 8): it frees the
 # slots of merged pull requests and labels each stuck item (at In progress, assigned to its login only, no pull request, no
@@ -201,6 +202,7 @@ if [ "$has_slots" = 1 ]; then work_text="the slot and branch"; else work_text="t
 companion_db="$main/$(json_text companion.database .git/nightmill/state.db)"
 step_issues=""
 step_grant=""      # the time of the open grant the issue of this step had at its start, "" without one (iteration 148)
+step_rounds=""     # the word of the grant this step's claim used up when it gave a round, fix-rounds or check-rounds (iteration 150)
 grant_runs=""      # "#<n> (granted by <who> at <time>), ..." of the steps that used a grant up
 tok_usage=""       # the step's usage numbers: input, output, cacheRead, cacheWrite, \037 separated (iteration 107)
 tok_models=""      # the step's model rows: name, then the four numbers, \037 separated, one per line
@@ -884,17 +886,20 @@ after_grant() {
   grant_read "$ledger" "$1"
   if [ "$GRANT_STATE" != open ] && [ "$GRANT_AT" = "$step_grant" ]; then
     grant_runs="$grant_runs${grant_runs:+, }#$1 (granted by $GRANT_WHO at $GRANT_AT)"
+    case "$GRANT_WORD" in fix-rounds|check-rounds) step_rounds=$GRANT_WORD ;; esac
     [ -z "$GRANT_CRASH" ] || record_stop "$1" "$GRANT_WORD" "the granted run ended with $GRANT_CRASH" "$(ledger_stamp "$step_t0")"
   fi
   step_grant=""
 }
 
 # breach <n> <reason> <status> <work> [<start of the step>]: iteration 53 decision 9 by the driver: one comment, the label
-# blocked, no status; and the stop line of iteration 148
+# blocked, no status; and the stop line of iteration 148, in a step that used up a grant for a round with that grant's word
 breach() {
   local n=$1 reason=$2 status=$3 work=$4 key found=0 vrc word
   key=$(printf '%s\n' "$reason" | grep -o 'limits\.[A-Za-z.]*[A-Za-z]' | tail -n 1 || true)
   case "$key" in *minutesPerIssue) word=minutes ;; *turnsPerRole*) word=turns ;; *) word=cost ;; esac
+  # the fifth argument is given for the step that just ended, never for an issue the gate refused before its step
+  if [ -n "${5-}" ] && [ -n "$step_rounds" ]; then word=$step_rounds; fi
   record_stop "$n" "$word" "$reason" "${5-}"
   read_login
   vrc=1
@@ -1098,7 +1103,7 @@ commit_made() {
 # unattended.maxRunsWithoutProgress runs in a row without progress (iteration 136 decisions 3 and 4)
 run_step() {
   local prompt=$1 k rc left how="" sub="" dur="" cst="" trn="" changed="" n before now limit_kind="" reason iserr="" refused board_read=0 made=0
-  step_issues=$2
+  step_issues=$2; step_rounds=""
   steps=$((steps + 1)); k=$steps
   step_prompt[$k]=$prompt; step_rc[$k]="?"; step_cost[$k]="?"; step_turns[$k]="?"; step_dur[$k]="0s"; step_ended[$k]=""
   tok_usage=""; tok_models=""; tok_note=""

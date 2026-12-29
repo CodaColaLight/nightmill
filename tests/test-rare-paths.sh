@@ -25,7 +25,8 @@ fix|fast-lane.md|The fast lane
 fix|batch.md|Batch mode: `/fix all`
 fix|resume.md|Resuming a bug
 spec|resume.md|Resuming a story
-spec|extra-round.md|The extra review round'
+spec|extra-round.md|The extra review round
+spec|granted-round.md|The granted round'
 SHARED_REF='skills/shared/extra-round.md|The extra review round'
 SHARED_SKILLS=' next fix '
 SKILLS='next fix spec'

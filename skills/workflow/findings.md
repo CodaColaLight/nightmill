@@ -75,6 +75,10 @@ fixed (sent back to it and not repeated in the extra review with the same file a
 `fixed in the extra round: blocking <file>:<line> <text>` after the `fixed in round <k>:` lines and is counted in
 `Findings fixed`; `Findings still open` and the open finding lines are those of the extra review. A pull request
 without an extra round has the section exactly as above.
+After a granted round (**The granted round**, below) one more line follows these, replaced by the next granted round:
+`- Granted rounds used: <g>, each granted by the maintainer; the last by the <producer> role on <model>, reviewed by the <reviewer> role on <model>`
+(without a producer in it `the last with the tester's answers only`), and what it fixed gets
+`fixed in granted round <g>: blocking <file>:<line> <text>`. `scripts/pr-body.sh --granted-round` writes them.
 
 A spec pull request has the same section with `specReviewer role on <model>` as the reviewer and `specWriter role on
 <model>` as the author, after the two lines `Spec for #<issue>.` and `Written by the specWriter role on <model>.` (it
@@ -122,10 +126,24 @@ run) makes a proposal, once, in its final message: `/spec` through "The spec rev
 review", `/fix` with one bug. No proposal is made by `/fix all`, by a run resumed at an open or merged pull request, or
 after an extra round; a later session never gets one for the same pull request. More rounds without asking, or more
 than one extra round, are not done.
-A grant of one more run (**The stop record and the grant** in **Parallel work**) gives no round: a granted run proposes no
+A grant of one more run (**The stop record and the grant** in **Parallel work**) for a cost, time or turn limit gives no
+round; one for used-up rounds gives one (**The granted round**, below). A granted run proposes no
 extra round on a pull request it did not review itself, and one that runs the reviews itself (`/next` row N9, `/fix` rows F3
 and F4) proposes it as any run does. When a limit ended a session in its extra round, the granted run does not repeat that
 round: it ends with the findings open and records the stop `other`.
+
+**A grant and the extra round** (#712) are two things, and neither uses up the other: the extra round is asked for in the session
+that held the reviews, at most once per pull request; a granted round is asked for by a click on the companion's page, one per
+grant, and counts on its own line of `## Review`. The run records its stop before the proposal, so the maintainer can answer or
+click, and a pull request whose extra round left findings open can still get a granted round.
+- **A click first, then the answer.** Before the first step of an extra round the session reads the slots' record
+  (tab-separated: field 1 the kind of the line, field 11 the issue). When a `grant-use` line
+  of the issue stands below the `stop` line this session recorded before its proposal (not a `stop` line a later run wrote), no
+  extra round runs, and the session prints
+  `line.sh workflow.no-extra-round-granted pr=<pr>`
+  Without the record, or without a `stop` line of this session in it, there is no such grant, and the round runs.
+- **The answer first, then a click.** The round goes on. A new stop at its end makes the grant lapse; when the round fixed
+  everything, the granted run finds no finding and only finishes its row.
 
 The final messages. `<r>` is `Fix rounds used`, `<m>` is `review.maxFixRounds`, `<b>` the count of open blocking
 findings, `<finding is | findings are>` by `<b>`; `<producer>` is `specWriter`, `implementer` or `fixer`, `<reviewer>`
@@ -156,7 +174,7 @@ the final message is asked further, as **Asking the maintainer** says:
 
   ```
   Dialog `Extra round`: Run one extra review round on PR #<pr>?
-  - option `Extra round (Recommended)`: the <producer> role on <model> fixes the <b> blocking findings listed above, then the <reviewer> role on <model> reviews again. Costs: one more producer and one more review, the last round this pull request can have. Typed: `extra round`
+  - option `Extra round (Recommended)`: the <producer> role on <model> fixes the <b> blocking findings listed above, then the <reviewer> role on <model> reviews again. Costs: one more producer and one more review, the only extra round of this pull request. Typed: `extra round`
   - option `Leave it as it is`: PR #<pr> stays open with auto-merge off and the findings in its Review section, for the maintainer to revise. Costs: nothing now; until the findings are fixed, a revision is the next step, not a merge. Typed: `leave it as it is`
   ```
 
@@ -229,3 +247,32 @@ or 4 is handled as **The pause and the limits** says, and the line above follows
 An extra round is not a check fix round: it posts no `Check fix round` comment and uses none of them, and a check fix
 round never leads to a proposal.
 
+
+**The granted round** (#712). A run whose claim printed `Round: #<n> has one more fix round in this run.` does one more fix round
+on the blocking findings open on its pull request, and has the whole change reviewed once: `/next` at row N1, `/fix` at F1 and
+`/spec` at S1 and R1, each by its file ("The granted round"). With `Round: #<n> has one more check fix round in this run.` it is
+one more check fix round (**A run on a `check-rounds` grant** in **Watching the checks**). There is no second round, and nothing is
+proposed. A run that finds nothing to use the round on (no blocking finding open, or a green check) goes on with its row and ends
+as any run; the grant is used up. What the run records at its end (**The stop record and the grant** in **Parallel work**; the first
+row that fits):
+
+| What happened | Word | Reason |
+|---|---|---|
+| a limit, a pause or a gate that cannot check, also after the round | the word of the grant | the gate's line |
+| the producer disputes a tester's test, whether or not it committed | `decision` | `the <producer> disputes the tester's test: <the Disputes line>` |
+| the producer failed or gave no valid result; in a check fix round, it committed nothing and the local branch has no commit that the pull request lacks; the round was undone; the review could not be had | the word of the grant | `the granted round did not finish: <reason>` |
+| the checkout is not clean, no slot, a head that is no ancestor, findings that cannot be read, a closing keyword, a rejected push, a failed edit of the body, a spec over its size limit, a path under `.claude/` or `.github/` in a check fix round | `other` | `the granted round did not finish: <reason>` |
+| a check fix round with a blocking finding, a check that is red again after its push, or a red check with no check fix round left | `check-rounds` | `check fix rounds used up: <name> is red on PR #<pr>` |
+| the run ends with a blocking finding open on its pull request, each of them fixable | `fix-rounds` | `fix rounds used up: <b> blocking <finding is \| findings are> open on PR #<pr>` |
+| the same, and one needs a decision | `decision` | the findings that need a decision and why |
+
+The findings of the last two rows are sorted by the rules a to e of **When the rounds are used up**, those of the round's review, or
+without a round those of `pr-body.sh --findings`: an open dispute there (`disputes`) needs a decision, and so does a finding whose
+text begins `test: ` when `stands` is `yes`; when the session cannot tell, the finding needs a decision. The final message then lists the findings as after an extra round:
+the finding lines, or with a decision the `Decision needed:` and `Also open, fixable:` blocks. In a check fix round the rows of the hand-over keep the hand-over's comment and
+label.
+
+A round that does not finish (rows 1 to 4) reverts nothing, and the final message has the line of
+`line.sh workflow.granted-round-not-finished reason=<the reason, without its last full stop> work=<slot | branch | pushed | none>`
+(with `s=<s>` for `slot`, `branch=<branch>` for `branch`), after the `Stopped:` line when there is one: it says where the round's
+work is. The run reports `stopped` (`handed-over` after a hand-over).

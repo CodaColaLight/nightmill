@@ -34,7 +34,7 @@ The line goes where the skill says why auto-merge was withheld (the pull request
 reuses an open pull request (`/spec` rows S1 and R1, `/next` row N1, `/fix` row F1) runs the same two checks before enabling
 auto-merge; when one applies it does not enable it, prints the line and posts it once with
 `gh pr comment <pr> --body "<the line>"` (only when no comment of the maintainer's login on the pull request starts with
-`Auto-merge is not enabled:`), and the body is not rewritten. A red PR is fixed, never forced.
+`Auto-merge is not enabled:`), and the body is not rewritten, but by a granted round (**The granted round** in **Findings and fix rounds**). A red PR is fixed, never forced.
 
 **A rebase conflict.** A rebase on `origin/<git.baseBranch>` (`/next` step 5, `/fix` step 6) stops on a conflict
 when `git -C <slot path> diff --name-only --diff-filter=U` lists at least one path. `/next` resolves one case by its
@@ -202,6 +202,29 @@ The pull request stays at Review the whole time; the watch sets no status.
 
     Everything after that is as above: a blocking finding starts round k + 1 while the count leaves one, else the hand-over.
     When the comment is not later, the next round is a new one, as above.
+
+- **A run on a `check-rounds` grant** (#712; its claim also printed `Round: #<n> has one more check fix round in this run.`)
+  follows the rule above *Before the watch* and has one round more:
+  - *The bound* of this run is the larger of `review.maxFixRounds` and `<done>` + 1, with `<done>` read when the run starts.
+    It stands wherever this section compares `k` with `review.maxFixRounds`, and it is the `max` of the round's comment. A
+    round that ended is not finished first, whatever the dates say: the next round is round `<done>` + 1, from its comment and
+    its producer on.
+  - *Earlier work.* Commits of the local branch that the pull request lacks stay, and the round builds on them. In `/next` and
+    `/fix` `tester-files.sh --check` comes first, and a changed file undoes them as *With such work* above says. `/spec` first
+    commits a spec file that is the only uncommitted path, with
+    `-m "docs: iteration <N> spec (#<issue>), granted review round, unfinished"`.
+  - *With earlier work* the producer's prompt call also gets `--tail tail-nothing-to-change`, and a valid result that is not
+    `failed` and has no commit (in `/spec` no change) is no hand-over: the round goes on at its review. When the newest comment
+    of the agent's login on the issue that begins `Checks of PR #<pr> are red`
+    (`gh api repos/<owner>/<repo>/issues/<issue>/comments --paginate --jq '.[] | select(.user.login == "<login>") | select(.body | startswith("Checks of PR #<pr> are red")) | [.created_at, .body] | @tsv'`,
+    its last line) names blocking findings of round `<done>`, they go to the producer too
+    (`--tail tail-check-fix-findings`).
+  - *The review* covers all of `<the pull request's head>..HEAD`, in `/spec` also the uncommitted spec file.
+  - *The hand-over* posts its comment also when an older one is there, so that the newest one holds the findings that are open.
+    What it records is in **The granted round** of **Findings and fix rounds**.
+  - A check that is green uses no round, and the run ends as on green.
+
+  A run on a `fix-rounds` grant whose check turns red has the check fix rounds that are left, as every other run.
 
   When the watch ends green or out of time and the local branch still has commits that the pull request has not, they stay
   there, and the final message has the line of

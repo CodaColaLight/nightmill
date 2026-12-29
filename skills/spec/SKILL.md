@@ -165,7 +165,7 @@ written below.
    `git commit -m "docs: iteration <N> spec (#<issue>)"`; not again when that commit exists), push (without slots `git push -u origin <branch>`;
    a rejected push stops with `line.sh spec.push-rejected branch=<branch> message=<first line of git's message> issue=<issue>`),
    a pull request is created only when no open pull request has the branch as its head (an open one is reused and
-   its body is not rewritten), PR titled `docs: iteration <N> spec (#<issue>)`
+   its body is not rewritten, but by "The granted round"), PR titled `docs: iteration <N> spec (#<issue>)`
    with the body `Spec for #<issue>.` (not `Closes`) and, on its own line,
    `Written by the specWriter role on <model>.` (`<model>` is the exact string passed as `model` in the Agent
    call), then the `## Review` section of "The spec review" (step 5 there), and `gh pr merge <pr> <git.mergeFlags>`:
@@ -215,6 +215,8 @@ written below.
    the `Extra round` option), or chooses a resolution in every `Finding <i>` dialog of the decision case, read
    `${CLAUDE_PLUGIN_ROOT}/skills/spec/extra-round.md` ("The extra review round") before the first step of that path; a
    run that does not take that path does not read it.
+   **Rare path:** when the claim of a run at row S1 or R1 printed `Round: #<n> has one more fix round in this run.`, read
+   `${CLAUDE_PLUGIN_ROOT}/skills/spec/granted-round.md` ("The granted round") before the row's auto-merge; a run that does not take that path does not read it.
    Before the final message, give the claim back: when `<login>` is an assignee of the issue,
    `gh issue edit <issue> --remove-assignee @me` (**The claim** in the `workflow` skill), so that any login may
    implement the approved spec; a failure prints
@@ -448,7 +450,7 @@ The last column is the flag the report also gets; `-` is none.
 | when a resumed run has its slot | `session` | `resumed` | - |
 | just before the writer's launch | `specWriter` | `write-spec` | - |
 | just before each launch of the spec reviewer | `specReviewer` | `spec-review` | `--round` with the number of fix rounds used before it, `0` when none |
-| just before the writer's launch for fix round k ("The spec review" step 4; in the extra round k is `review.maxFixRounds + 1`) | `specWriter` | `fix-round-<k>` | `--round <k>` |
+| just before the writer's launch for fix round k ("The spec review" step 4; in the extra round k is `review.maxFixRounds + 1`, in the granted round the one `pr-body.sh --findings` prints) | `specWriter` | `fix-round-<k>` | `--round <k>` |
 | the commit, the push and the pull request (step 4) | `session` | `pull-request` | - |
 | before each watch call (step 5) (made by the watch call) | `session` | `watch-checks` | - |
 | just before the writer's launch of check fix round k | `specWriter` | `check-fix-<k>` | `--round check-<k>` |
@@ -472,8 +474,8 @@ green watch, a watch out of time, or no watch), a `Stopped:` line after the take
 the end of an extra review round. At the end of the run:
 
 1. When the spec file is uncommitted and is the only change, commit it: `git -C <slot path> add <spec file>`, then
-   `git -C <slot path> commit -m "docs: iteration <N> spec (#<issue>), unfinished"`, or the message of the extra round
-   or of the check fix round above. Nothing is pushed.
+   `git -C <slot path> commit -m "docs: iteration <N> spec (#<issue>), unfinished"`, or the message of the extra round,
+   of the granted round or of the check fix round above. Nothing is pushed.
 2. Report `done` (step 6) or `stopped` (every other end; `handed-over` after a hand-over).
 3. Free the slot only when all three hold, checked in this order: no Agent call of this run is running;
    `git -C <slot path> status --porcelain --untracked-files=all` prints nothing; and

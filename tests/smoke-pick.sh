@@ -1114,4 +1114,32 @@ for st in "In progress" Review; do
 done
 board board.json
 
+echo "== claim on a rounds grant: the line after Grant: says that the run has a round (iteration 150, #712, decision 3)"
+set_cfg ""
+RL="$c/wt/.slots/ledger.tsv"
+# rounds_granted <n> <word>: #n was stopped with this word and has an open grant
+rounds_granted() { lrec stop "$ST" "" 1 "$2" "the rounds are used up" "$1"; lrec grant "$GT" Alex "$ST" "$2" "" "$1"; }
+RGRANT="Grant: #11 runs on one more run, granted by Alex at $GT, after: the rounds are used up."
+for pair in "fix-rounds=fix round" "check-rounds=check fix round"; do
+  rm -rf "$c/wt"; rounds_granted 11 "${pair%=*}"
+  claim 11 blocked
+  want_code 0 "claim on a ${pair%=*} grant"
+  want_out "claim on a ${pair%=*} grant" "$CLAIMED
+$RGRANT
+Round: #11 has one more ${pair#*=} in this run."
+  [ "$new" = "$USE" ] || fail "claim on a ${pair%=*} grant: the record got [$new]"
+done
+rm -rf "$c/wt"; rounds_granted 11 fix-rounds
+FAIL_WORD=--remove-label; claim 11 blocked; FAIL_WORD=""
+want_out "rounds grant, removal fails" "$CLAIMED
+$RGRANT
+Round: #11 has one more fix round in this run.
+The label blocked could not be removed: fake gh: boom."
+claim 11
+want_out "claim after the granted round" "$CLAIMED"
+rm -rf "$c/wt"; rounds_granted 11 undone-round
+claim 11
+want_out "claim on an undone-round grant" "$CLAIMED
+$RGRANT"
+
 echo "SMOKE PICK OK"

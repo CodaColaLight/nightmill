@@ -795,7 +795,7 @@ run_of_21() { printf 'run\t%s\t2026-11-10T08:30:00Z\t1\t/nightmill:next 21\t21\t
 
 echo "== stopped: with the companion's database each word writes one stop line"
 reset_ledger; db_on; clock_at 100
-for w in cost minutes turns decision story other; do
+for w in cost minutes turns decision fix-rounds check-rounds undone-round story other; do
   RS=$((T0 + 60 * 60))
   rgate --issue 21 --slot 2 --stopped "$w" <<< "the reason of $w"
   want_code 0 "stopped $w"
@@ -856,6 +856,13 @@ rgate --issue 21 --stopped cost <<< "no companion"
 want_code 0 "stopped, no database"
 [ -z "$out$err" ] || fail "stopped, no database: output: $out $err"
 no_line "stopped, no database"
+# iteration 150 (#712): the three words of used-up rounds write no line without the database either
+for w in fix-rounds check-rounds undone-round; do
+  rgate --issue 21 --stopped "$w" <<< "no companion"
+  want_code 0 "stopped $w, no database"
+  [ -z "$out$err" ] || fail "stopped $w, no database: output: $out $err"
+  no_line "stopped $w, no database"
+done
 rm -rf "$c/wt"
 rgate --issue 21 --stopped cost <<< "no companion"
 want_code 0 "stopped, no database and no folder"

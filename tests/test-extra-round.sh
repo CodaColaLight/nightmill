@@ -68,4 +68,30 @@ esac
 need templates/nightmill.example.json '"maxFixRounds": 3'
 gone templates/nightmill.example.json '"maxFixRounds": 2'
 
+# iteration 150 (#712): the granted round of a run on a fix-rounds grant, and how it goes with the extra round
+# holds <file> <extended regex> <what>: a command the skill runs, in a call of the script by its path or its name
+holds() {
+  if [ ! -f "$1" ]; then echo "FAIL: $1 does not exist ($3)"; fail=1; return 0; fi
+  grep -qE -- "$2" <<< "$(flat < "$1")" || { echo "FAIL: $1 does not hold $3"; fail=1; }
+}
+for f in skills/shared/granted-round.md skills/spec/granted-round.md; do
+  holds "$f" 'pr-body\.sh"? --findings' 'pr-body.sh --findings'
+  holds "$f" 'pr-body\.sh"? --granted-round' 'pr-body.sh --granted-round'
+  holds "$f" 'gh pr edit <pr> --body-file' 'gh pr edit <pr> --body-file'
+  holds "$f" 'fix-round-<k>' 'the step fix-round-<k>'
+done
+for pair in next=shared/granted-round.md fix=shared/granted-round.md spec=spec/granted-round.md; do
+  grep -qF -- "${pair#*=}" <<< "$(cat "skills/${pair%=*}"/*.md)" ||
+    { echo "FAIL: skills/${pair%=*} does not name ${pair#*=}"; fail=1; }
+done
+# the new fixed lines: no extra round after a granted run, the comment of /spec, the round that did not finish
+for f in skills/shared/extra-round.md skills/spec/extra-round.md; do need "$f" 'workflow.no-extra-round-granted'; done
+[ "$(rec workflow.no-extra-round-granted)" = 'No extra round: a granted run has worked on PR #{pr} since.' ] ||
+  { echo "FAIL: the record workflow.no-extra-round-granted is not 'No extra round: a granted run has worked on PR #{pr} since.'"; fail=1; }
+records=$(bash scripts/line.sh --list 2> /dev/null | cut -f 2)
+n=$(printf '%s\n' "${records}" | grep -cE '^Granted review round \{[a-z-]+\} on PR #\{pr\}:')
+[ "$n" -ge 3 ] || { echo "FAIL: ${n} records begin 'Granted review round <g> on PR #<pr>:', the three comments of /spec expected"; fail=1; }
+grep -qE '^The granted round did not finish: \{' <<< "${records}" ||
+  { echo "FAIL: no record begins 'The granted round did not finish: <reason>'"; fail=1; }
+
 [ "${fail}" = 0 ] && echo "EXTRA ROUND OK" || { echo "EXTRA ROUND FAILED"; exit 1; }

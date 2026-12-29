@@ -25,12 +25,14 @@ BT='`'
 VAR='${CLAUDE_PLUGIN_ROOT}'
 TAB=$(printf '\t')
 
-# the five shared files of decision 1: file|heading (the first line of the file without "## ")
+# the five shared files of decision 1 and the granted round of iteration 150 (#712), which the resume.md of both skills
+# names: file|heading (the first line of the file without "## ")
 LIST="reporting.md|Reporting the steps
 tester.md|The tester
 testers-files.md|The tester's files
 code-review.md|The code review
-extra-round.md|The extra review round"
+extra-round.md|The extra review round
+granted-round.md|The granted round"
 # the four headings of the cores that hold a Shared step sentence (the extra review round has its Rare path sentence)
 FOUR="reporting.md tester.md testers-files.md code-review.md"
 # the point of each sentence of decision 4
