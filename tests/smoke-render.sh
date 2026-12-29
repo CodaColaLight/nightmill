@@ -244,6 +244,9 @@ has "$f" '`docs/specs/iteration-<N>-<slug>.md`' "defaults"
 has "$f" '`iteration-<N>`' "defaults"
 has "$f" '`docs/CHANGELOG.md`' "defaults"
 has "$f" 'Manual check as the story describes' "defaults"
+# iteration 151 (#719): the delivered status line names the issue, not the pull request
+has "$f" 'Status: delivered in iteration <N> (#<issue>)' "delivered status line"
+! grep -qF 'Status: delivered in iteration <N> (PR #' "$f" || fail "delivered status line: the rules file still names a pull request number"
 ! grep -q '{{' "$f" || fail "placeholder left in the rules file"
 
 echo "== rules, configured: every value comes from the config"

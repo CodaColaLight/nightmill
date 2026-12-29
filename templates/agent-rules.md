@@ -59,7 +59,7 @@ Never push to `{{R_BASE}}` and never force-push. Run the check before every comm
   `Spec: <path> (PR #<number>). Waiting for approval.` on the issue, remove the label "{{R_NEEDS_SPEC}}", unassign
   yourself and stop: the implementation starts only from {{R_APPROVED}}.
 - **Story**: one story, a test for every acceptance criterion, one entry in `{{R_CHANGELOG}}`, the spec's status line
-  changed to `Status: delivered in iteration <N> (PR #<number>)`, and `Closes #<issue>` in the body. When the spec
+  changed to `Status: delivered in iteration <N> (#<issue>)`, and `Closes #<issue>` in the body. When the spec
   lists several pull requests, the earlier ones say `Part of #<issue>` and only the last one closes the issue and
   moves it to {{R_REVIEW}}.
 - **Bug**: one bug, a failing test first, then the smallest fix, and `Fixes #<issue>` in the body.

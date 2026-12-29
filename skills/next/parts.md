@@ -50,7 +50,7 @@ Without the section the story is one pull request and nothing here applies.
   with one step call: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/step.sh" --issue <n> --slot <s> --status "<board.statuses.inProgress>" --again-after 60`
   (without slots no `--slot`).
   Review is not set. Step 7 (auto-merge, with its rules and its two checks) and step 9 (the watch) run as for any pull
-  request. Step 5 writes the CHANGELOG entry by its rule (only when none for iteration N exists); step 6 changes the
+  request. Step 5 writes the CHANGELOG entry by its rule (only when none for iteration N exists) and changes the
   spec's status line only in the last part. Step 8 applies only to the last part: a partial earlier part is not
   auto-merged (step 7), files no new story (the later parts deliver the rest of the open issue), and its final message
   says `line.sh next.part-partial k=<k> m=<m> issue=<issue>`
