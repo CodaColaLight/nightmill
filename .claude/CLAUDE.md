@@ -11,7 +11,7 @@ the installed release. The rules are in `skills/workflow/SKILL.md`
 `CodaColaLight` account, labels, areas, the check command, slots). `/spec` writes the
 spec for a Ready story, `/next` implements an Approved one, `/fix` fixes a bug, `/story` files a story,
 `/check` runs the check. An agent only works on issues whose board status is Ready or Approved, and, named by
-number, on a story at Spec, Spec review, In progress or Review to finish its own work; only the maintainer sets
+number, on a story at Spec, Spec review, In progress or Review to finish its own work, and on a bug at In progress or Review when the maintainer granted it one more run; only the maintainer sets
 Ready and Approved. Run the check before every commit; never commit red.
 
 **Work on the installed release; never `claude --plugin-dir .` here** (`docs/decisions/0003`). A folder
