@@ -1282,6 +1282,31 @@ bash "$TF" --restore --dir "$W1" --issue 7 --base "$(g -C "$W1" rev-parse "origi
 g -C "$W1" stash push -q --include-untracked -m "$WORK_MSG" -- src/x.sh
 stash_holds "F3, the tester's file committed" "$WORK_MSG" src/x.sh
 
+# a branch already pushed, without a pull request, and the base has moved on origin: step 6 of the continued run merges
+# the base and pushes without force (decision 9)
+fix_world
+mkbranch "$FB" both "@src/fix.sh|$FT"
+mkslot 1 "$FB" stalled fixing
+results "$W1"
+old_base=$(g -C "$main" rev-parse origin/main)
+printf 'newer\n' > "$main/base.txt"
+g -C "$main" add base.txt
+g -C "$main" commit -q -m "the base moves"
+g -C "$main" push -q origin main 2> /dev/null || fail "grant, pushed fix: setup: the base was not pushed"
+new_base=$(g -C "$main" rev-parse HEAD)
+g -C "$main" reset -q --hard "$old_base"
+old_head=$(g -C "$origin" rev-parse "refs/heads/$FB")
+g -C "$main" fetch -q origin
+fix_run "In progress"
+continues "grant, pushed fix" F3
+g -C "$W1" rev-parse -q --verify "refs/remotes/origin/$FB" > /dev/null || fail "grant, pushed fix: the branch is not seen on origin"
+g -C "$W1" merge -q --no-edit origin/main > /dev/null 2>&1 || fail "grant, pushed fix: the merge of the base failed"
+g -C "$W1" push -q -u origin "$FB" > /dev/null 2>&1 || fail "grant, pushed fix: the push without force was refused"
+g -C "$origin" merge-base --is-ancestor "$old_head" "refs/heads/$FB" || fail "grant, pushed fix: origin lost the old commits"
+g -C "$origin" merge-base --is-ancestor "$new_base" "refs/heads/$FB" || fail "grant, pushed fix: origin does not hold the base's commits"
+g -C "$origin" update-ref refs/heads/main "$old_base"
+g -C "$main" fetch -q origin
+
 # F5: a branch without a commit and without tester's files; F6: no branch
 fix_world
 mkbranch "$FB" both
