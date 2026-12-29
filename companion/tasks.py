@@ -18,6 +18,7 @@ GRID = 4  # how many issues without an arrow stand in one row
 STAGES = {"spec": ("spec",), "specReview": ("spec",),  # status -> the skills whose steps are its stage (decision 9)
           "inProgress": ("next", "fix"), "review": ("next", "fix")}
 LIMIT_WORDS = ("cost", "minutes", "turns")  # the words of a stop by a limit (iteration 148, #528, decision 2)
+WAITS_FOR = {"decision": "a decision", "story": "a story"}  # what a stop by another word waits for, else the maintainer
 NOT_KNOWN = "not known: the dependencies were not copied yet"
 
 
@@ -562,10 +563,13 @@ class State:
             found.append("used up: budget, $%.2f of $%.2f (limits.costPerIssueUsd)" % (spent, self.cost_limit))
         if minutes is not None and self.minutes_limit is not None and minutes >= self.minutes_limit:
             found.append("used up: time, %d of %d minutes (limits.minutesPerIssue)" % (minutes, self.minutes_limit))
+        stop = self.stops.get(number)
         if self.stopped_by_limit(number):
-            found.append("stopped by its limit: " + self.stops[number].text)
+            found.append("stopped by its limit: " + stop.text)
+        elif stop:
+            found.append("waits for %s: %s" % (WAITS_FOR.get(stop.word, "the maintainer"), stop.text))
         elif "blocked" in self.labels[number]:
-            found.append("stopped: the label blocked is set")
+            found.append("stopped: the label blocked is set; the record does not say why, the issue's comments may")
         waiting = [self.statuses[key] for key in ("ready", "specReview", "approved")]
         waits = self.waits_for(number) if status in waiting else None
         return found + ([waits] if waits else [])

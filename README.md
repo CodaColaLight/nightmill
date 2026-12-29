@@ -1118,13 +1118,18 @@ refused shows as `?`.
 
 A task that has reached a limit is marked `used up:` with the rounds, the budget or the time, the numbers and the key of the
 limit. Used up does not mean stopped: a task with its rounds used up can still finish when its last review or check is clean,
-and one with its time used up when the limits are not checked again. A task that was stopped has the label `blocked`, which
-the page shows as `stopped: the label blocked is set`. Rounds are not marked once the pull request is merged.
+and one with its time used up when the limits are not checked again. Rounds are not marked once the pull request is merged.
 
 A task whose recorded stop is a breach of its cost, time or turn limit is marked `stopped by its limit:` with the reason. Its
 column `One more run` has a button and says what that run may use: `limits.minutesPerIssue` and, when the driver runs it,
 `limits.costPerIssueUsd` and `limits.turnsPerRole.session`. When one of these values is refused, the column names it instead,
 because no run can start. The button is gone when the work goes on or the task has a grant.
+
+A task stopped for another reason has no button, and its mark names what it waits for, with the recorded reason:
+`waits for a decision:` when review findings need one, `waits for a story:` when a bug needs a story, and
+`waits for the maintainer:` for every other stop, such as blocking findings that are still open. A task with the label
+`blocked` and no recorded stop, as after an update, has no button either and is marked
+`stopped: the label blocked is set; the record does not say why, the issue's comments may`.
 
 The column also names the last grant of the task, with who granted it and when: `granted by <who> at <time>; not started yet`,
 `runs on a grant by <who> at <time>, since <time>`, or `last grant: by <who> at <time>, used at <time>`, with `not used` when
