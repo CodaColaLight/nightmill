@@ -1,6 +1,6 @@
 # Iteration 151: /next commits the delivered status line with the CHANGELOG entry, before the pull request opens
 
-Status: draft, awaiting approval (#719)
+Status: delivered in iteration 151 (PR #726)
 
 Story #719, epic #337. The delivered status line names the iteration and the issue instead of the pull request, so
 step 5 of `/next` can write it together with the CHANGELOG entry, in the same commit, before the pull request exists.
