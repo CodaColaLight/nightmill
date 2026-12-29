@@ -1,6 +1,7 @@
 """companion/page.py - the HTML of the page (iteration 145, #525, decision 5): one document without a script or a link, and
 with nothing loaded; its only forms send a change of a queue (iteration 147, #527, decision 5) or lead to the question of the
-approval switch and back (iteration 149, #529, decisions 7 and 8); and the graph, one SVG (iteration 145, decision 11)."""
+approval switch and back (iteration 149, #529, decisions 7 and 8), or grant one more run (iteration 148, #528, decision 3);
+and the graph, one SVG (iteration 145, decision 11)."""
 import html
 import re
 import time
@@ -26,7 +27,8 @@ th, td { border: 1px solid #ccc; padding: .3rem .6rem; text-align: left; vertica
 """
 NOT_COPIED = "<p>The dependencies were not copied yet; run companion sync.</p>"
 QUEUE_COLUMNS = ("Position", "Issue", "Status", "What the driver would do", "Change")
-COLUMNS = ("Issue", "Status", "Step", "Slot and agent", "Fix rounds", "Check rounds", "Cost", "Minutes", "Marks")
+COLUMNS = ("Issue", "Status", "Step", "Slot and agent", "Fix rounds", "Check rounds", "Cost", "Minutes", "Marks",
+           "One more run")
 TITLE_LENGTH = 28
 WIDTH, HEIGHT, GAP_X, GAP_Y, MARGIN = 230, 46, 70, 26, 10  # of the graph's nodes, in pixels
 
@@ -216,6 +218,18 @@ def used(value, limit, form="%d"):
     return "-" if value is None else "%s of %s" % (form % value, "?" if limit is None else form % limit)
 
 
+def one_more_run(state, task):
+    """The button for one more run and what that run may use, for a task stopped by a limit (iteration 148, decision 3)."""
+    if not task.stop:
+        return ""
+    if state.run_refused:
+        return "no run can start: %s is not usable" % state.run_refused
+    grant = '<button name="grant" value="%d %s" aria-label="Grant #%d one more run">Grant</button>' % (
+        task.number, text(task.stop.at), task.number)
+    return "%s\n<div>One more run: %d minutes; when the driver runs it, also $%.2f and %d turns.</div>" % (
+        form(grant, "/grant"), state.minutes_limit, state.cost_limit, state.turns_limit)
+
+
 def task_table(state):
     """The tasks, and below them the busy slots that work on none (decisions 8 to 10)."""
     parts, found = [], state.tasks()
@@ -229,7 +243,8 @@ def task_table(state):
                      text(slot.step) if slot else "-", "slot %d, %s" % (slot.number, slot.agent) if slot else "-",
                      used(task.fix, state.rounds_limit), used(task.check, state.rounds_limit),
                      used(task.cost, state.cost_limit, "$%.2f"), used(task.minutes, state.minutes_limit),
-                     "".join("<div>%s</div>" % text(mark) for mark in task.marks)))
+                     "".join("<div>%s</div>" % text(mark) for mark in task.marks),
+                     one_more_run(state, task)))
     parts.append(table(COLUMNS, rows))
     if state.clock is None:
         parts.append("<p>The slots and the record were never synced, so no minutes and no agent state are known.</p>")

@@ -5,8 +5,10 @@
 # with sqlite3, no network. tests/check.sh skips it without such a Python, unless CI is set. The cases of iteration
 # 145 (#525; docs/specs/iteration-145-web-status-page.md) start 'companion serve' and fetch its page on 127.0.0.1.
 # The cases of iteration 147 (#527; docs/specs/iteration-147-web-queue-ordering.md) send that page's forms. The cases of
-# iteration 149 (#529; docs/specs/iteration-149-two-queues.md) are at the end: the two queues, the one queue, what a sync
-# moves and the approval switch.
+# iteration 149 (#529; docs/specs/iteration-149-two-queues.md): the two queues, the one queue, what a sync
+# moves and the approval switch. The cases of iteration 148 (#528; docs/specs/iteration-148-one-more-run-grant.md) are at
+# the end: the button for one more run; its click, what the page shows of a grant and the tasks that have no button are
+# in tests/companion-grant-2.part.sh, -3 and -6, which this file sources where they exist.
 set -uo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 fx="$here/tests/fixtures/companion"
@@ -858,7 +860,7 @@ line "sync: another sync is running" "held lock"
 
 # ---------- iteration 145 (#525): the page (docs/specs/iteration-145-web-status-page.md, "Tests") ----------
 # What the page's markup has to be for these cases: a queue entry, a task and a slot without a task are each one <tr> or
-# <li>; a task's row has the nine columns as cells; a node of the graph is a <g> with its <title> and a <rect>, an arrow a
+# <li>; a task's row has the nine columns as cells, and since iteration 148 the tenth, 'One more run'; a node of the graph is a <g> with its <title> and a <rect>, an arrow a
 # <line>, <path> or <polyline> from the edge of one node to the edge of another.
 
 export PYTHONIOENCODING=utf-8
@@ -1168,7 +1170,7 @@ def number(n):
     return re.compile(r"#%d(?![0-9])" % n)
 
 def task_rows():
-    return [r for r in rows() if len(cells(r)) == 9 and r.tag == "tr" and all(c.tag == "td" or i == 0 for i, c in
+    return [r for r in rows() if len(cells(r)) in (9, 10) and r.tag == "tr" and all(c.tag == "td" or i == 0 for i, c in
                                                                               enumerate(cells(r)))]
 
 def tasks():
@@ -1593,7 +1595,7 @@ for fixed in ("The driver takes the first issue of the implementation queue that
 need("can start" not in rest, "the page says 'can start'")
 need("waits for" not in rest, "the page says 'waits for'")
 need(marks(61) == ["used up: budget, $30.00 of $25.00 (limits.costPerIssueUsd)"], "#61: %s" % tasks()[61]["marks"])
-need("stopped: the label blocked is set" in tasks()[57]["marks"], "#57: %s" % tasks()[57]["marks"])
+need(any(m in tasks()[57]["marks"] for m in ("stopped: the label blocked is set", "stopped: the label blocked is set; the record does not say why, the issue's comments may")), "#57: %s" % tasks()[57]["marks"])
 PY
 done
 sync_run; want_code 0 "copied again: the sync"
@@ -1775,7 +1777,7 @@ for n, wanted in ((71, []), (72, [FIX, CHECK]), (73, []), (74, ["used up: budget
     got = sorted(marks(n))
     need(got == sorted(wanted), "#%d: %s, %s expected" % (n, got, wanted))
 for n in (77, 81):
-    need("stopped: the label blocked is set" in tasks()[n]["marks"], "#%d: %s" % (n, tasks()[n]["marks"]))
+    need(any(m in tasks()[n]["marks"] for m in ("stopped: the label blocked is set", "stopped: the label blocked is set; the record does not say why, the issue's comments may")), "#%d: %s" % (n, tasks()[n]["marks"]))
 need(not marks(72, "stopped:"), "#72 has no label blocked: %s" % tasks()[72]["marks"])
 want(72, "fix", "3 of 3"); want(78, "fix", "3 of 3"); want(75, "minutes", "179 of 180")
 PY
@@ -1973,7 +1975,7 @@ forms = [n for n in root.walk() if n.tag == "form"]
 need(forms, "the page has no form")
 for form in forms:
     need((form.attrs.get("action"), form.attrs.get("method", "").lower()) in
-         (("/queue", "post"), ("/spec-queue", "post"), ("/approval", "get")),
+         (("/queue", "post"), ("/spec-queue", "post"), ("/approval", "get"), ("/grant", "post")),
          "a form that the page may not have: %s" % form.attrs)
 for node in root.walk():
     need(node.tag in ALLOWED, "an element <%s> is on the page" % node.tag)
@@ -2073,7 +2075,7 @@ def results():
     """The results on the page, newest first, without their times."""
     out = []
     for line in LINES:
-        match = re.match(STAMP + r" ((?:(?:spec-)?queue|approval): .*)$", line)
+        match = re.match(STAMP + r" ((?:(?:spec-)?queue|approval|grant): .*)$", line)
         if match:
             out.append(match.group(1))
     return out
@@ -3240,5 +3242,229 @@ failed_switch hangref "createRef " "approval: failed: " "; look on GitHub for th
 serve_stop "$server147"
 unset GH_MODE_FILE GH_ORIGIN GH_MUTATIONS
 export GH_DATA="$fx/board.json"
+
+# ---------- iteration 148 (#528): one more run from the page (docs/specs/iteration-148-one-more-run-grant.md, "Tests") ----------
+# What the page's markup has to be for these cases: the task table has a tenth column 'One more run'; the button is a
+# <button name="grant" value="<n> <time of the stop>"> in a <form method="post" action="/grant">, in that column of the
+# task's row; a time of a grant is written as in the record or as the page writes its other times.
+# shellcheck source=scripts/lib/grant.sh
+. "$here/scripts/lib/grant.sh"
+
+IFS= read -r -d '' GROWS <<'PY' || true
+def stop(at, n, word, why="the limit was reached"):
+    line("stop", utc(at), "", "1", word, "", why, "", "", "", n)
+
+def stop_end(at, n, stopped):
+    line("stop-end", utc(at), "", utc(stopped), "", "", "", "", "", "", n)
+
+def grant(at, n, stopped, word="cost", who="Alex"):
+    line("grant", utc(at), who, utc(stopped), word, "", "", "", "", "", n)
+
+def use(at, n, granted):
+    line("grant-use", utc(at), "", "1", utc(granted), "", "", "", "", "", n)
+
+def grant_end(at, n, granted):
+    line("grant-end", utc(at), "", "", utc(granted), "", "", "", "", "", n)
+PY
+# grant_rows (Python on standard input): the rows of the case in the copy, and its record lines in ledger.tsv too
+grant_rows() {
+  local body
+  body=$(cat)
+  fill <<< "$GROWS"$'\n'"$body"
+  rm -rf "$slots"
+  mkdir -p "$slots"
+  q "SELECT text FROM record ORDER BY line" > "$slots/ledger.tsv"
+}
+IFS= read -r -d '' GPAGE <<'PY' || true
+LABEL_WITHOUT_RECORD = "stopped: the label blocked is set; the record does not say why, the issue's comments may"
+
+def use_line(minutes=180, cost="25.00", turns=200):
+    return "One more run: %d minutes; when the driver runs it, also $%s and %d turns." % (minutes, cost, turns)
+
+def at(s):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(T0 + s))
+
+def when(s):
+    """The pattern of one time, as the record or as the page writes it."""
+    return "(?:%s|%s)" % (re.escape(at(s)), re.escape(time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(T0 + s))))
+
+def task_row(n):
+    for row in task_rows():
+        if number(n).match(flat(cells(row)[0])):
+            return cells(row)
+    sys.exit("#%d has no row in the task table:\n%s" % (n, ALL[:3000]))
+
+def run_cell(n):
+    columns = task_row(n)
+    need(len(columns) == 10, "the task table has %d columns, 10 expected, the last one 'One more run'" % len(columns))
+    return columns[9]
+
+def said(n):
+    return flat(run_cell(n))
+
+def all_buttons():
+    return [b for b in root.walk() if b.tag == "button" and b.attrs.get("name") == "grant"]
+
+def grant_buttons(n):
+    found = [b for b in run_cell(n).walk() if b.tag == "button"]
+    for b in found:
+        need(b.attrs.get("name") == "grant", "a button of the column without the name grant: %s" % b.attrs)
+        form = b.parent
+        while form and form.tag != "form":
+            form = form.parent
+        need(form and form.attrs.get("method", "").lower() == "post" and form.attrs.get("action") == "/grant",
+             "the button of #%d is not in a form that posts to /grant" % n)
+    return [b.attrs.get("value") for b in found]
+
+def button_at(n, stopped, use=None):
+    need(grant_buttons(n) == ["%d %s" % (n, at(stopped))], "#%d: the buttons are %s, one with '%d %s' expected: %s"
+         % (n, grant_buttons(n), n, at(stopped), said(n)))
+    need((use or use_line()) in said(n), "#%d: '%s' is not beside the button: %s" % (n, use or use_line(), said(n)))
+
+def no_button(n):
+    need(grant_buttons(n) == [], "#%d has a button: %s" % (n, said(n)))
+    need("One more run:" not in said(n), "#%d says what a run may use without a button: %s" % (n, said(n)))
+PY
+# gpage <case> (Python on standard input): assertions over the loaded page, with the helpers of the grants
+gpage() {
+  local body
+  body=$(cat)
+  qpage "$1" <<< "$GPAGE"$'\n'"$body"
+}
+# grant_value <number> <case>: the value of the button in the issue's row, from the page as it is loaded now
+grant_value() {
+  load "$2"
+  py -c "$PAGE"$'\n'"$GPAGE"$'\n'"
+values = grant_buttons($1)
+need(len(values) == 1, '#$1 has %d buttons for one more run, 1 expected:\n%s' % (len(values), ALL[:3000]))
+print(values[0])
+" "$tmp/page.html" "$T0" > "$tmp/grant.value" 2>&1 || fail "$2: $(tail -c 2000 "$tmp/grant.value")"
+  tr -d '\r' < "$tmp/grant.value"
+}
+# grant_body <value>: the form's body as a browser sends it
+grant_body() {
+  local body="grant=${1// /+}"
+  printf '%s' "${body//:/%3A}"
+}
+# grant_click <value> <case>: the page's form with that value: 303 to /
+grant_click() {
+  local got
+  got=$(send POST /grant "$(grant_body "$1")")
+  [ "$got" = 303 ] || fail "$2: status $got for the click '$1', 303 expected"
+  grep -qxF 'location: /' "$tmp/headers" || fail "$2: the answer to the click does not lead to /: $(cat "$tmp/headers")"
+}
+grant_lines() { tr -d '\r' < "$slots/ledger.tsv" 2>/dev/null | grep "^grant${tab}" || true; }
+# grant_line <who> <time of the stop> <word> <issue>: the line a click at T0 appends
+grant_line() {
+  printf 'grant\t%s\t%s\t%s\t%s\t\t\t\t\t\t%s' "$(stamp $T0)" "$1" "$2" "$3" "$4"
+}
+
+cfg
+export GH_DATA="$fx/board.json"
+clock $T0
+rm -rf "$main/.git/nightmill" "$slots"
+sync_run; want_code 0 "grant: the sync"
+new_server grant148
+
+echo "== grant, button: a task stopped by its cost, time or turn limit has a button and what the run may use"
+limit_rows() {
+  grant_rows <<'PY'
+item(31, "In progress", labels=("story", "blocked")); item(32, "Spec"); item(33, "Review", labels=("bug", "blocked"))
+stop(-3600, 31, "cost", "#31 has spent $26.00 in headless runs")
+stop(-3500, 32, "minutes", "#32 has been worked on for 181 minutes")
+stop(-3400, 33, "turns", "the tester role took 151 turns")
+PY
+}
+limit_rows
+load "grant, button"
+gpage "grant, button" <<'PY'
+heads = [[flat(c) for c in cells(r)] for r in root.walk() if r.tag == "tr" and len(cells(r)) > 8 and
+         all(c.tag == "th" for c in cells(r))]
+need(heads == [["Issue", "Status", "Step", "Slot and agent", "Fix rounds", "Check rounds", "Cost", "Minutes", "Marks",
+                "One more run"]], "the columns of the task table: %s" % heads)
+for n, stopped, why in ((31, -3600, "#31 has spent $26.00 in headless runs"),
+                        (32, -3500, "#32 has been worked on for 181 minutes"),
+                        (33, -3400, "the tester role took 151 turns")):
+    button_at(n, stopped)
+    need("stopped by its limit: " + why in tasks()[n]["marks"], "#%d: %s" % (n, tasks()[n]["marks"]))
+    need(LABEL_WITHOUT_RECORD not in tasks()[n]["marks"], "#%d has a recorded stop: %s" % (n, tasks()[n]["marks"]))
+PY
+cfg '"limits": { "minutesPerIssue": 10, "costPerIssueUsd": 7.5, "turnsPerRole": { "session": 50 } }'
+load "grant, button, changed limits"
+gpage "grant, button, changed limits" <<'PY'
+button_at(31, -3600, use_line(10, "7.50", 50))
+PY
+for pair in 'limits.minutesPerIssue|"minutesPerIssue": "180"' 'limits.costPerIssueUsd|"costPerIssueUsd": 0' \
+  'limits.turnsPerRole.session|"turnsPerRole": { "session": 0 }'; do
+  key=${pair%%|*}
+  cfg "\"limits\": { ${pair#*|} }"
+  load "grant, button, refused $key"
+  KEY=$key gpage "grant, button, refused $key" <<'PY'
+import os
+need(said(31) == "no run can start: %s is not usable" % os.environ["KEY"], "#31: " + said(31))
+need(not all_buttons(), "a button although a limit is refused")
+PY
+done
+cfg
+
+echo "== grant, button: gone when the work goes on or a grant is open, back after a new stop by a limit"
+grant_rows <<'PY'
+for n in (31, 32, 34, 35, 36, 37):
+    item(n, "In progress")
+# a later step of the work
+stop(-3600, 31, "cost")
+take(-1800, 1, "feat/31"); step(-1790, 1, "feat/31", "implement", "next", "", 31)
+# a run without slots: only the claim's stop-end line
+stop(-3600, 32, "minutes"); stop_end(-1800, 32, -3600)
+# an open grant
+stop(-3600, 34, "turns"); grant(-3000, 34, -3600, "turns")
+# a new stop by a limit after the stop-end
+stop(-3600, 35, "cost"); stop_end(-1800, 35, -3600); stop(-600, 35, "cost")
+# the steps that end a run do not take the button away
+take(-4000, 2, "feat/36"); stop(-3600, 36, "cost")
+step(-3590, 2, "feat/36", "stopped", "next", "", 36); step(-3580, 2, "feat/36", "handed-over", "next", "", 36)
+step(-3570, 2, "feat/36", "done", "next", "", 36)
+# a step of another issue
+stop(-3600, 37, "cost"); take(-1800, 3, "feat/99"); step(-1790, 3, "feat/99", "implement", "next", "", 99)
+PY
+load "grant, button, gone and back"
+gpage "grant, button, gone and back" <<'PY'
+for n in (31, 32, 34):
+    no_button(n)
+button_at(35, -600)
+button_at(36, -3600)
+button_at(37, -3600)
+for n in (31, 32):
+    need(not any(m.startswith("stopped by its limit:") for m in tasks()[n]["marks"]),
+         "#%d goes on and is still marked as stopped: %s" % (n, tasks()[n]["marks"]))
+PY
+
+click_rows() {
+  grant_rows <<'PY'
+item(31, "In progress", labels=("story", "blocked")); item(32, "In progress", labels=("story", "blocked"))
+run(-4000, "31", "26.00"); run(-3900, "32", "26.00")
+stop(-3600, 31, "cost"); stop(-3500, 32, "cost")
+PY
+}
+# refused_click <value> <line> <case>: 303, the record unchanged and that newest result, marked as an error
+refused_click() {
+  local before
+  before=$(cksum < "$slots/ledger.tsv")
+  grant_click "$1" "$3"
+  [ "$(cksum < "$slots/ledger.tsv")" = "$before" ] || fail "$3: the record changed: $(cat "$slots/ledger.tsv")"
+  newest "$2" "$3"
+  WANT=$2 gpage "$3" <<'PY'
+import os
+need(is_error(os.environ["WANT"]), "a refusal is not marked as an error")
+PY
+}
+# the cases of criteria 2, 3 and 6 of iteration 148, one file each: tests/companion-grant-<criterion>.part.sh
+for part in "$here"/tests/companion-grant-*.part.sh; do
+  [ -f "$part" ] || continue
+  # shellcheck source=/dev/null
+  . "$part"
+done
+serve_stop "$server147"
+rm -rf "$slots"
 
 echo "smoke-companion.sh: ok"

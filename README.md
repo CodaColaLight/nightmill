@@ -1121,6 +1121,11 @@ limit. Used up does not mean stopped: a task with its rounds used up can still f
 and one with its time used up when the limits are not checked again. A task that was stopped has the label `blocked`, which
 the page shows as `stopped: the label blocked is set`. Rounds are not marked once the pull request is merged.
 
+A task whose recorded stop is a breach of its cost, time or turn limit is marked `stopped by its limit:` with the reason. Its
+column `One more run` has a button and says what that run may use: `limits.minutesPerIssue` and, when the driver runs it,
+`limits.costPerIssueUsd` and `limits.turnsPerRole.session`. When one of these values is refused, the column names it instead,
+because no run can start. The button is gone when the work goes on or the task has a grant.
+
 The page draws the open issues of the board and what they depend on as a graph, each with its status. An arrow goes from an
 issue to the one that waits for it: solid while the first is open, dashed when it is done, red when it is part of a circle,
 which is named under the graph.
