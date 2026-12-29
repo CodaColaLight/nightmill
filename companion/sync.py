@@ -221,9 +221,13 @@ def slot_row(slot, data):
             field("role"), field("step"), field("reported"), text)
 
 
+def slots_folder(config, main):
+    """The folder of the slot markers and the record."""
+    return os.path.join(main, text_of(config, "worktrees.root", "../%s-wt" % os.path.basename(main)), ".slots")
+
+
 def local_part(config, main, db):
-    root = text_of(config, "worktrees.root", "../%s-wt" % os.path.basename(main))
-    folder = os.path.join(main, root, ".slots")
+    folder = slots_folder(config, main)
     try:
         names = os.listdir(folder)
     except FileNotFoundError:
@@ -653,6 +657,20 @@ def sync_board(config, path, db):
     except store.CannotOpen as e:
         return str(e)
     return text if problem else None
+
+
+def sync_local(config, main_checkout, path):
+    """The local part alone, without output; a failure is recorded, and the page shows it. It does not take the sync lock,
+    so it never waits for GitHub: its rows are written in one transaction."""
+    try:
+        db = store.open_database(path)
+    except store.CannotOpen as e:
+        stopped(e, 1)
+        return
+    try:
+        run_part(db, "local", lambda: local_part(config, main_checkout, db))
+    finally:
+        db.close()
 
 
 def stopped(why, code):

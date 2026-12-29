@@ -10,14 +10,16 @@
   python3 "<plugin>/companion" spec-queue pass <n>   move a story whose spec is approved to the end of the other queue; the
                                          driver calls it (iteration 149)
   python3 "<plugin>/companion" serve     serve a page on 127.0.0.1 and print its address, until Ctrl-C (iteration
-                                         145); its buttons change the two queues (iterations 147 and 149), and its switch opens a pull
-                                         request that turns the approval of specs off or on (iteration 149)
+                                         145); its buttons change the two queues (iterations 147 and 149) or grant a task that a
+                                         limit stopped one more run (iteration 148), and its switch opens a pull request that turns
+                                         the approval of specs off or on (iteration 149)
   python3 "<plugin>/companion" -h        print the usage
 
 Run it from any checkout or worktree of the project. The first sync creates the database. No skill, hook or script needs
 it. The rules are in docs/specs/iteration-140-local-state-database.md, docs/specs/iteration-144-driver-queue.md,
 docs/specs/iteration-145-web-status-page.md, docs/specs/iteration-146-driver-spec-queue.md,
-docs/specs/iteration-147-web-queue-ordering.md and docs/specs/iteration-149-two-queues.md.
+docs/specs/iteration-147-web-queue-ordering.md, docs/specs/iteration-148-one-more-run-grant.md and
+docs/specs/iteration-149-two-queues.md.
 Exit: 0 every part succeeded, 1 a part failed or a queue was not changed, 2 it could not start, 130 after Ctrl-C.
 """
 # This file runs before the version check, so it keeps to syntax every Python 3 reads.

@@ -1107,8 +1107,8 @@ here: the page never merges it, enables no auto-merge and changes no local file.
 the result names the branch, which stays on GitHub. Without a base branch on `origin` there is no switch.
 
 A change is accepted only from the page's own address on this machine, so a web site open in the same browser cannot send one.
-There is no login: a program or another account on this machine can change the queues through the page, and open that pull
-request, but not merge it.
+There is no login: a program or another account on this machine can change the queues and grant a run through the page, and
+open that pull request, but not merge it.
 
 For each task, an open issue that is not at Backlog or Done or that a busy slot works on, the page shows its status, the step
 its slot reported, the slot and whether the agent is `running`, `stalled` or `unknown`, the fix rounds and check rounds of
@@ -1118,8 +1118,27 @@ refused shows as `?`.
 
 A task that has reached a limit is marked `used up:` with the rounds, the budget or the time, the numbers and the key of the
 limit. Used up does not mean stopped: a task with its rounds used up can still finish when its last review or check is clean,
-and one with its time used up when the limits are not checked again. A task that was stopped has the label `blocked`, which
-the page shows as `stopped: the label blocked is set`. Rounds are not marked once the pull request is merged.
+and one with its time used up when the limits are not checked again. Rounds are not marked once the pull request is merged.
+
+A task whose recorded stop is a breach of its cost, time or turn limit is marked `stopped by its limit:` with the reason. Its
+column `One more run` has a button and says what that run may use: `limits.minutesPerIssue` and, when the driver runs it,
+`limits.costPerIssueUsd` and `limits.turnsPerRole.session`. When one of these values is refused, the column names it instead,
+because no run can start. The button is gone when the work goes on or the task has a grant.
+
+A task stopped for another reason has no button, and its mark names what it waits for, with the recorded reason:
+`waits for a decision:` when review findings need one, `waits for a story:` when a bug needs a story, and
+`waits for the maintainer:` for every other stop, such as blocking findings that are still open. A task with the label
+`blocked` and no recorded stop, as after an update, has no button either and is marked
+`stopped: the label blocked is set; the record does not say why, the issue's comments may`.
+
+The column also names the last grant of the task, with who granted it and when: `granted by <who> at <time>; not started yet`,
+`runs on a grant by <who> at <time>, since <time>`, or `last grant: by <who> at <time>, used at <time>`, with `not used` when
+the task stopped again before a run used it. An entry of the queue with a grant that is not started is not shown as skipped
+for its cost.
+
+A click appends one `grant` line for that issue to `ledger.tsv`, with the time and the git `user.name` of the main checkout
+(`unknown` without one), and changes no limit, label or status. It is refused when the task already has a grant, has gone on
+since the page was loaded, was not stopped by a limit, or is no longer an open task. The result stands with those of the queues.
 
 The page draws the open issues of the board and what they depend on as a graph, each with its status. An arrow goes from an
 issue to the one that waits for it: solid while the first is open, dashed when it is done, red when it is part of a circle,
@@ -1135,7 +1154,7 @@ never calls GitHub, needs no `gh`, does not wait for a running sync and starts n
 in another terminal keeps the page fresh.
 
 Everything else in the file is only a copy. The scripts go on writing `ledger.tsv` and the markers, which stay the record; the companion reads
-them and never changes them, and it writes nothing to the board. The only thing it writes to GitHub is the pull request of the switch. Of the skills, hooks and scripts only the
+them and changes nothing in them but for the `grant` line that a click appends, and it writes nothing to the board. The only thing it writes to GitHub is the pull request of the switch. Of the skills, hooks and scripts only the
 driver uses the database: it works the two queues and starts a sync after each step ([The driver](#the-driver)). None needs
 it: without it nothing looks for Python and nothing changes. To remove the companion from a project, stop a running `--watch` and delete the database
 with its two lock files (by default `state.db.sync-lock` and `state.db.watch-lock`). That deletes both queues too, which exist only there.
@@ -1575,7 +1594,7 @@ run, driver or not ([#165](https://github.com/CodaColaLight/nightmill/issues/165
   grant appends `stop-end` when the issue was stopped. The run continues from where the work stopped: `/next` and `/spec` at the rows of their resume, `/fix <N>` on the
   bug's branch, also at In progress or Review. Uncommitted files of the stopped run go into the stash entry
   `Unfinished work for #<n>`, which the final message names. The pause and the kill switch still hold. No skill or script writes a
-  `grant` line. Each of these lines has eleven fields, with the issue in the last one.
+  `grant` line; only the button on the companion's page does ([The optional companion](#the-optional-companion)). Each of these lines has eleven fields, with the issue in the last one.
 - **The run ledger:** after every headless run the driver appends one `run` line to
   `<worktrees.root>/.slots/ledger.tsv` (untracked, outside the repository with the default root), eleven tab-separated
   fields: `run`, the stamp, the driver run's start, the step's number, the prompt, the issues it worked on (for

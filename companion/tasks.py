@@ -17,6 +17,8 @@ STATUSES = (("specReview", "Spec review"), ("approved", "Approved"), ("inProgres
 GRID = 4  # how many issues without an arrow stand in one row
 STAGES = {"spec": ("spec",), "specReview": ("spec",),  # status -> the skills whose steps are its stage (decision 9)
           "inProgress": ("next", "fix"), "review": ("next", "fix")}
+LIMIT_WORDS = ("cost", "minutes", "turns")  # the words of a stop by a limit (iteration 148, #528, decision 2)
+WAITS_FOR = {"decision": "a decision", "story": "a story"}  # what a stop by another word waits for, else the maintainer
 NOT_KNOWN = "not known: the dependencies were not copied yet"
 
 
@@ -61,10 +63,11 @@ Step = namedtuple("Step", "line at branch name skill round issue")
 
 class Take:
     """One take of a slot. claim: its start; issues: those its lines name; driver: the starts of the driver's steps that
-    its launch lines name; last: the time of its last take or step line; end: None while it is open."""
+    its launch lines name; last: the time of its last take or step line; end: None while it is open; line: the place of its
+    take line in the record, None when it began with a step."""
 
-    def __init__(self, slot, claim):
-        self.slot, self.claim, self.last, self.end = slot, claim, claim, None
+    def __init__(self, slot, claim, line=None):
+        self.slot, self.claim, self.last, self.end, self.line = slot, claim, claim, None, line
         self.issues, self.steps, self.driver = set(), [], []
 
     def steps_of(self, issue, skills):
@@ -114,7 +117,8 @@ def read_takes(record):
                 if take:  # taken again without a free line
                     take.end = take.last
                 claim = utc_seconds(fields[8]) if kind == "take" else None
-                take = open_takes[slot] = Take(slot, at if claim is None else claim)
+                take = open_takes[slot] = Take(slot, at if claim is None else claim,
+                                               number if kind == "take" else None)
                 takes.append(take)
             take.last = at
             if kind == "step":
@@ -122,6 +126,87 @@ def read_takes(record):
                 take.issues.update({issue} - {None})
                 take.steps.append(Step(number, at, fields[3], fields[4], fields[5], fields[8], issue))
     return takes
+
+
+# the last stop of an issue that is stopped: its time as the record has it, and the word and the text of its reason
+Stop = namedtuple("Stop", "at word text")
+
+
+def issue_line(line):
+    """The fields of a line of the record and the issue in its last one, None when it names none or has no usable time."""
+    fields = line.rstrip("\r").split("\t")
+    usable = len(fields) == 11 and utc_seconds(fields[1]) is not None
+    return fields, issue_number(fields[10]) if usable else None
+
+
+def read_stops(record, takes):
+    """issue -> its Stop, for the issues that are stopped (iteration 148, #528, decision 1): grant_read of
+    scripts/lib/grant.sh, the same rule; a change to one is a change to the other. takes: those of read_takes."""
+    goes_on = {}  # the place of a take or step line -> the issues whose work it continues
+    for take in takes:
+        if take.line is not None:
+            goes_on[take.line] = take.issues
+        for step in take.steps:
+            if step.name not in ("stopped", "handed-over", "done"):
+                goes_on[step.line] = take.issues if step.issue is None else {step.issue}
+    stops = {}
+    for number, line in enumerate(record):
+        for issue in goes_on.get(number, ()):
+            stops.pop(issue, None)
+        fields, issue = issue_line(line)
+        if issue is None:
+            continue
+        if fields[0] == "stop":
+            stops[issue] = Stop(fields[1], fields[4], fields[6])
+        elif fields[0] in ("stop-end", "grant-use"):
+            stops.pop(issue, None)
+    return stops
+
+
+# the last grant of an issue: its time as the record has it, who granted it, when a run used it (None before that) and its
+# state: open, in use, used, or lapsed when a new stop came before a run used it
+Grant = namedtuple("Grant", "at who used_at state")
+
+
+def read_grants(record):
+    """issue -> its last Grant, for the issues that were ever granted one more run (iteration 148, decision 1): grant_read of
+    scripts/lib/grant.sh, the same rule; a change to one is a change to the other."""
+    stopped_at, grants = {}, {}
+
+    def end_use(issue):
+        if issue in grants and grants[issue].state == "in use":
+            grants[issue] = grants[issue]._replace(state="used")
+
+    for line in record:
+        fields, issue = issue_line(line)
+        kind = fields[0]
+        if kind == "run" and len(fields) == 11:
+            for number in {issue_number(n) for n in fields[5].split(",")}:
+                end_use(number)
+        elif issue is None:
+            continue
+        elif kind == "stop":
+            stopped_at[issue] = fields[1]
+            end_use(issue)
+            if issue in grants and grants[issue].state == "open":
+                grants[issue] = grants[issue]._replace(state="lapsed")
+        elif kind == "grant":
+            if fields[3] == stopped_at.get(issue) and not has_run(grants.get(issue)):
+                grants[issue] = Grant(fields[1], fields[2] or "unknown", None, "open")
+        elif kind == "grant-use":
+            stopped_at.pop(issue, None)  # its stop is answered
+            grant = grants.get(issue)
+            if grant is None or grant.state != "open":  # its grant line is not in the record
+                grant = Grant(fields[3], "unknown", None, "open")
+            grants[issue] = grant._replace(used_at=fields[1], state="in use")
+        elif kind == "grant-end":
+            end_use(issue)
+    return grants
+
+
+def has_run(grant):
+    """Whether a Grant, or None, still gives its issue one more run: it is open or in use."""
+    return grant is not None and grant.state in ("open", "in use")
 
 
 def driver_starts(record):
@@ -166,8 +251,9 @@ class Slot:
             self.agent = "running" if clock - at <= stalled_after * 60 else "stalled"
 
 
-# a row of the task table; slot is a Slot or None, fix, check and minutes are numbers or None for '-'
-Task = namedtuple("Task", "number title status slot fix check cost minutes marks")
+# a row of the task table; slot is a Slot or None, fix, check and minutes are numbers or None for '-'; stop: the Stop that one
+# more run can answer, else None; grant: its last Grant, else None
+Task = namedtuple("Task", "number title status slot fix check cost minutes marks stop grant")
 
 
 # a row of a queue; title and status are None when it is not on the board; before: the issues it depends on that stand later;
@@ -224,11 +310,18 @@ class State:
         self.refused = [key for key, limit in (("review.maxFixRounds", self.rounds_limit),
                                                ("limits.costPerIssueUsd", self.cost_limit),
                                                ("limits.minutesPerIssue", self.minutes_limit)) if limit is None]
+        self.turns_limit = whole_limit(config, "limits.turnsPerRole.session", 1, 10000, 200)
+        # the first limit of a granted run whose value is refused: the gate would start none (iteration 148, decision 3)
+        self.run_refused = next((key for key, limit in (("limits.minutesPerIssue", self.minutes_limit),
+                                                        ("limits.costPerIssueUsd", self.cost_limit),
+                                                        ("limits.turnsPerRole.session", self.turns_limit))
+                                 if limit is None), None)
         self.syncs = {source: Sync(*syncs.get(source, (None,) * 4)) for source in ("board", "local")}
         self.clock = self.syncs["local"].ok
         stalled_after = whole_limit(config, "worktrees.stalledAfterMinutes", 1, 999999, 30) or 30
         self.slots = [Slot(row, self.clock, stalled_after) for row in slots]
         self.takes, self.driver = read_takes(record), driver_starts(record)
+        self.stops, self.grants = read_stops(record, self.takes), read_grants(record)
         open_takes = {take.slot: take for take in self.takes if take.end is None}
         self.working = {}  # issue -> the first busy slot that works on it (decision 8)
         for slot in self.slots:
@@ -313,7 +406,8 @@ class State:
         if epic:
             return "not started: paused: epic #%d has the label paused" % epic
         spent = self.over_budget(number)
-        if spent is not None:
+        grant = self.grants.get(number)
+        if spent is not None and not (grant and grant.state == "open"):  # the gate counts nothing while a grant is open
             return ("blocked: limit: #%d has spent $%.2f in headless runs; the limit is $%.2f (limits.costPerIssueUsd)"
                     % (number, spent, self.cost_limit))
         return None
@@ -453,6 +547,14 @@ class State:
             found.append("used up: check rounds, %d of %d (review.maxFixRounds)" % (check, limit))
         return found
 
+    def stopped_by_limit(self, number):
+        return number in self.stops and self.stops[number].word in LIMIT_WORDS
+
+    def grantable(self, number):
+        """The stop that one more run can answer: by a limit, and without a grant open or in use (iteration 148, decision
+        3)."""
+        return self.stops[number] if self.stopped_by_limit(number) and not has_run(self.grants.get(number)) else None
+
     def marks(self, number, status, minutes):
         """The marks of a task other than those of its rounds, each one line (decision 10)."""
         found = []
@@ -461,8 +563,13 @@ class State:
             found.append("used up: budget, $%.2f of $%.2f (limits.costPerIssueUsd)" % (spent, self.cost_limit))
         if minutes is not None and self.minutes_limit is not None and minutes >= self.minutes_limit:
             found.append("used up: time, %d of %d minutes (limits.minutesPerIssue)" % (minutes, self.minutes_limit))
-        if "blocked" in self.labels[number]:
-            found.append("stopped: the label blocked is set")
+        stop = self.stops.get(number)
+        if self.stopped_by_limit(number):
+            found.append("stopped by its limit: " + stop.text)
+        elif stop:
+            found.append("waits for %s: %s" % (WAITS_FOR.get(stop.word, "the maintainer"), stop.text))
+        elif "blocked" in self.labels[number]:
+            found.append("stopped: the label blocked is set; the record does not say why, the issue's comments may")
         waiting = [self.statuses[key] for key in ("ready", "specReview", "approved")]
         waits = self.waits_for(number) if status in waiting else None
         return found + ([waits] if waits else [])
@@ -487,7 +594,7 @@ class State:
             marks = [] if pull == "merged" else self.round_marks(fix, check, handed_over)
             marks += self.marks(number, status, minutes)
             found.append(Task(number, title, status, self.working.get(number), fix, check, self.costs.get(number, 0),
-                              minutes, marks))
+                              minutes, marks, self.grantable(number), self.grants.get(number)))
         return sorted(found, key=lambda task: (self.status_place(task.status), task.number))
 
     def other_slots(self, tasks):
