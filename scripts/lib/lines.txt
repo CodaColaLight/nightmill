@@ -52,6 +52,7 @@ workflow.after-extra-round-open	PR #{pr} is open with auto-merge off: {b} blocki
 workflow.extra-round-fixed	The extra review round fixed the blocking findings of PR #{pr}; auto-merge is {state:on=on.|off=off: {withheld:line}}
 workflow.resumed-findings-open	PR #{pr} has blocking review findings still open (see its Review section), so auto-merge is off; this run did not hold the review and proposes no extra round.
 workflow.extra-round-not-finished	The extra review round did not finish: {reason}. PR #{pr} stays as it was opened, with auto-merge off; {work:slot=the slot {s} keeps the round's work, not pushed.|branch=the branch {branch} keeps the round's work, not pushed.|pushed=the round's work is pushed.}
+workflow.granted-round-not-finished	The granted round did not finish: {reason}. {work:slot=The slot {s} keeps the round's work, not pushed.|branch=The branch {branch} keeps the round's work, not pushed.|pushed=The round's work is pushed.|none=It left no work.}
 workflow.withheld-guard	Auto-merge is not enabled: {guard}
 workflow.verdict-could-not-run	Stopped: verdict.sh could not run: {answer}
 workflow.pr-body-could-not-run	Stopped: pr-body.sh could not run: {answer}
@@ -134,6 +135,10 @@ spec.every-step-done	#{n}: every step of /spec is done; the spec waits for appro
 spec.extra-round-comment-clean	Extra review round on PR #{pr}: no blocking review finding is open; auto-merge is on.
 spec.extra-round-comment-open	Extra review round on PR #{pr}: {b} blocking review {count:one=finding is|many=findings are} still open; auto-merge is off, see the Review section of the pull request.
 spec.extra-round-comment-withheld	Extra review round on PR #{pr}: no blocking review finding is open; auto-merge is off: {withheld:line}
+
+spec.granted-round-comment-clean	Granted review round {g} on PR #{pr}: no blocking review finding is open; auto-merge is on.
+spec.granted-round-comment-open	Granted review round {g} on PR #{pr}: {b} blocking review {count:one=finding is|many=findings are} still open; auto-merge is off, see the Review section of the pull request.
+spec.granted-round-comment-withheld	Granted review round {g} on PR #{pr}: no blocking review finding is open; auto-merge is off: {withheld:line}
 
 # --- skills/shared
 shared.code-reviewer-ranks-below	Stopped: the codeReviewer ranks below the {producer}: {text}. Nothing was reviewed; the status of #{issue} is In progress and the slot is taken.

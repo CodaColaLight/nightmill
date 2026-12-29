@@ -343,7 +343,7 @@ report.
 | just before each launch of the code reviewer | `codeReviewer` | `code-review` |
 | just before the tester's dispute launch for fix round k ("The tester's files", rule 5) | `tester` | `dispute-<k>` |
 | just before the tester's launch for the test findings of fix round k ("The code review", step 4) | `tester` | `test-finding-<k>` |
-| just before the launch of fix round k (in "The extra review round" `<k>` is `review.maxFixRounds + 1`) | `fixer` | `fix-round-<k>` |
+| just before the launch of fix round k (in "The extra review round" `<k>` is `review.maxFixRounds + 1`, in "The granted round" the one `pr-body.sh --findings` prints) | `fixer` | `fix-round-<k>` |
 | the manual check (step 5), when it applies | `session` | `manual-check` |
 | opening the pull request (step 6) | `session` | `pull-request` |
 | before each watch call (step 7) (made by the watch call) | `session` | `watch-checks` |

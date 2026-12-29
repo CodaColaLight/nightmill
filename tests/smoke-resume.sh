@@ -1080,6 +1080,29 @@ reset_world; issue_set OPEN iteration-12; mkbranch "$SB" both; mkslot 1 "$SB" ru
 sp Spec
 want_code 0 "/spec, died while writing, with a grant"; want_rows "/spec, died while writing, with a grant" S6
 
+echo "== grant, rounds: a run on used-up rounds goes on in the slot of the finished run (iteration 150, #712)"
+RB=$B
+# rounds_granted <word>: #7 was stopped with this word at 11:58 and has an open grant
+rounds_granted() {
+  lrec stop 2026-11-10T11:58:00Z "" 1 "$1" "the rounds are used up" 7
+  lrec grant 2026-11-10T11:59:30Z Alex 2026-11-10T11:58:00Z "$1" "" 7
+}
+for word in fix-rounds check-rounds; do
+  for st in 'done' handed-over; do
+    stopped_world; lrec take "$T1" 1 "" "" "" 7; rounds_granted "$word"
+    lrec step 2026-11-10T11:59:00Z 1 "" "$st" "" 7
+    report "$st" 2026-11-10T11:59:00
+    nx "In progress"
+    want_code 0 "$word grant, $st a minute ago"; want_rows "$word grant, $st a minute ago" N6 N9
+  done
+done
+reset_world; mkbranch "$B" both "work"; mkslot 1 "$B" stalled implement
+mkdir -p "$root/slot-1/src"; printf 'half done\n' > "$root/slot-1/src/x.sh"
+rounds_granted undone-round
+nx "In progress"
+want_code 0 "undone-round grant, uncommitted files"
+has_line "undone-round grant, uncommitted files" "row${TAB}N7"
+
 echo "== grant, files: the uncommitted files of a stopped /next"
 RB=$B
 W1="$root/slot-1"

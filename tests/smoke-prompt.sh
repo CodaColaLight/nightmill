@@ -612,6 +612,39 @@ ck_ok next-implementer
 { cat "$tmp/notail.md"; printf '\nThis run makes part 2 of 3 of the story: the export command. The other parts are not yours.\n'; } > "$tmp/exp"
 cmp -s "$PFILE" "$tmp/exp" || fail_ "one tail: the file is not the prompt, an empty line and the part line: $(diff "$tmp/exp" "$PFILE" | head -n 8)"
 
+# tail-nothing-to-change (iteration 150, #712, decision 4): its text, after the tail with the findings, for each producer
+L_NOTHING='An earlier round may already have fixed this on the branch. What is already fixed needs no new change: when nothing is left to change, change nothing and return complete.'
+nothing_last() { # nothing_last <label> <line of the findings tail before it>
+  local label=$1 f n
+  f=$(grep -nxF -- "$2" "$PFILE" | head -n 1 | cut -d: -f1)
+  n=$(grep -nxF -- "$L_NOTHING" "$PFILE" | head -n 1 | cut -d: -f1)
+  [ -n "$f" ] && [ -n "$n" ] && [ "$f" -lt "$n" ] || fail_ "$label: the text of tail-nothing-to-change does not stand after [$2]"
+}
+FINDING='findings - blocking a.sh:3 the loop stops one short'
+reset_state
+setargs next
+IN="$V_IMPL${NL}$FINDING${NL}"
+T "nothing to change, after tail-findings" --template next-implementer --tail tail-nothing-to-change --tail tail-findings "${A[@]}" --criteria all
+ck_ok next-implementer
+[ "$code" != 0 ] || nothing_last "next-implementer, tail-findings" "Fix exactly these blocking findings and nothing else, run the check, commit:"
+IN="$V_IMPL${NL}$FINDING${NL}"
+T "nothing to change, after tail-check-fix-findings" --template next-implementer --tail tail-nothing-to-change --tail tail-check-fix-findings "${A[@]}" --criteria all
+ck_ok next-implementer
+[ "$code" != 0 ] || nothing_last "next-implementer, tail-check-fix-findings" "Fix exactly these blocking findings too:"
+IN="behind none${NL}tester-criteria 1. x -> t (tests/test-a.sh)${NL}tester-failing t: fails${NL}$FINDING${NL}"
+setargs fix
+GH_MODE=bug
+T "nothing to change, the fixer" --template fix-fixer --tail tail-nothing-to-change --tail tail-findings "${A[@]}"
+ck_ok fix-fixer
+[ "$code" != 0 ] || nothing_last "fix-fixer, tail-findings" "Fix exactly these blocking findings and nothing else, run the check, commit:"
+GH_MODE=""
+reset_state
+setargs spec
+IN="behind none${NL}spec-file $slot/docs/specs/iteration-121-x.md${NL}reads none${NL}resume committed${NL}$FINDING${NL}"
+T "nothing to change, the specWriter" --template spec-writer --tail tail-nothing-to-change --tail tail-spec-findings "${A[@]}"
+ck_ok spec-writer
+[ "$code" != 0 ] || nothing_last "spec-writer, tail-spec-findings" "Fix exactly these blocking findings in the spec file and nothing else:"
+
 # ---------------------------------------------------------------------------------------------------------------
 echo "== 4b: the prompts carry the criterion and the round to the roles (iteration 143)"
 reset_state

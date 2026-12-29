@@ -85,11 +85,16 @@ never forced. A branch that is not on `origin` is rebased as step 6 says.
    stash, with the command of "Starting again on the branch", point 1.
 2. Set Review when it is not, and read it back (the step call
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/step.sh" --issue <n> [--slot <s>] --status "<board.statuses.review>"`).
+   When the claim printed `Round: #<n> has one more fix round in this run.`, the granted round comes next (#712): read
+   `${CLAUDE_PLUGIN_ROOT}/skills/shared/granted-round.md` ("The granted round") before its first step, as the files of
+   **Shared steps** are read; a run without that line does not read it. The body is then changed once, and point 3 reads the
+   new one. With `Round: #<n> has one more check fix round in this run.` the round is one of step 7 (**A run on a
+   `check-rounds` grant** in **Watching the checks**).
 3. The auto-merge of step 6 only when its `autoMergeRequest` is empty and its body does not have
    `Auto-merge is not enabled`, by step 6's rules with the body's own `Verdict: ` line; before it the two checks of the
    merge step. When one applies, or the line is not `Verdict: reproduced yes, fixed verified`, auto-merge is not enabled:
    print the line that says why and post it once with `gh pr comment <pr> --body "<the line>"`, only when no comment of the
-   agent's login on the pull request starts with `Auto-merge is not enabled:`. The body is not rewritten, and its verdict
+   agent's login on the pull request starts with `Auto-merge is not enabled:`. The body is not rewritten here, and its verdict
    line is the last line of the final message.
 4. Step 7, with the check fix rounds the pull request's records leave and **A run on a grant** of **Watching the checks**.
    A check fix round needs the slot: with `slot none` it is taken before the round's producer as "The slot" says; a take

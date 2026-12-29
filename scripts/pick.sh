@@ -32,7 +32,9 @@
 # back, and the assignment taken back when another login is now assigned (exit 0, 5 refused, 7 failed or claimed
 # meanwhile). A claim that succeeds then looks at the record <worktrees.root>/.slots/ledger.tsv (iteration 148, #528,
 # docs/specs/iteration-148-one-more-run-grant.md decision 6; lib/grant.sh): an open grant of the issue is used up with one
-# grant-use line, named on a line 'Grant: ', and the label blocked is removed (a use that cannot be written is exit 7); a
+# grant-use line, named on a line 'Grant: ', and the label blocked is removed (a use that cannot be written is exit 7);
+# after a stop by used-up rounds a line 'Round: ' says that the run has one more fix round or check fix round (iteration
+# 150, #712, decision 3); a
 # grant an earlier run left in use gets its grant-end line; an issue that is stopped and has no grant gets one stop-end
 # line. Without such lines the record is not touched. The refusal of a bug at In progress or Review whose granted run has
 # written nothing for worktrees.stalledAfterMinutes records its stop, so that it can be granted again (decision 9). Every value from the board or gh is printed without control characters (C0, DEL, C1; the escapes \n, \t
@@ -232,6 +234,10 @@ if [ -n "$has_claim" ]; then
         echo "Stopped: the grant of #$n could not be recorded as used. The assignment stays."; exit 7
       fi
       echo "Grant: #$n runs on one more run, granted by $GRANT_WHO at $GRANT_AT, after: ${STOP_TEXT%.}."
+      case "$GRANT_WORD" in
+        fix-rounds) echo "Round: #$n has one more fix round in this run." ;;
+        check-rounds) echo "Round: #$n has one more check fix round in this run." ;;
+      esac
       ghc issue view "$n" --json labels --jq '.labels[].name' || rc=$?
       if [ "$rc" = 0 ]; then
         grep -qxF blocked "$ans" || return 0

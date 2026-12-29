@@ -1326,3 +1326,73 @@ arg verb=are
 arg branch=feat/12-x
 arg pr=34
 want 2 commits of feat/12-x are not on PR #34.
+
+# iteration 150 (#712)
+key workflow.granted-round-not-finished
+from skills/workflow/findings.md
+text The granted round did not finish: <reason>. <The slot <s> | The branch <branch>> keeps the round's work, not pushed.
+arg reason=the checkout is not clean
+arg work=slot
+arg s=2
+want The granted round did not finish: the checkout is not clean. The slot 2 keeps the round's work, not pushed.
+
+key workflow.granted-round-not-finished
+from skills/workflow/findings.md
+text The granted round did not finish: <reason>. <The slot <s> | The branch <branch>> keeps the round's work, not pushed.
+arg reason=the push was rejected: ! [rejected] (fetch first)
+arg work=branch
+arg branch=feat/120-widgets
+want The granted round did not finish: the push was rejected: ! [rejected] (fetch first). The branch feat/120-widgets keeps the round's work, not pushed.
+
+key workflow.granted-round-not-finished
+from skills/workflow/findings.md
+text The granted round did not finish: <reason>. <where the work is>
+part The round's work is pushed.
+arg reason=the body of PR #34 could not be changed: HTTP 502
+arg work=pushed
+want The granted round did not finish: the body of PR #34 could not be changed: HTTP 502. The round's work is pushed.
+
+key workflow.granted-round-not-finished
+from skills/workflow/findings.md
+text The granted round did not finish: <reason>. <where the work is>
+part It left no work.
+arg reason=the slot could not be taken: no slot is free
+arg work=none
+want The granted round did not finish: the slot could not be taken: no slot is free. It left no work.
+
+key spec.granted-round-comment-clean
+from skills/spec/granted-round.md
+text Granted review round <g> on PR #<pr>: <what the round left>
+part no blocking review finding is open; auto-merge is on.
+arg g=1
+arg pr=34
+want Granted review round 1 on PR #34: no blocking review finding is open; auto-merge is on.
+
+key spec.granted-round-comment-open
+from skills/spec/granted-round.md
+text Granted review round <g> on PR #<pr>: <what the round left>
+part <b> blocking review <finding is | findings are> still open; auto-merge is off, see the Review section of the pull request.
+arg g=1
+arg pr=34
+arg b=1
+arg count=one
+want Granted review round 1 on PR #34: 1 blocking review finding is still open; auto-merge is off, see the Review section of the pull request.
+
+key spec.granted-round-comment-open
+from skills/spec/granted-round.md
+text Granted review round <g> on PR #<pr>: <what the round left>
+part <b> blocking review <finding is | findings are> still open; auto-merge is off, see the Review section of the pull request.
+arg g=2
+arg pr=34
+arg b=3
+arg count=many
+want Granted review round 2 on PR #34: 3 blocking review findings are still open; auto-merge is off, see the Review section of the pull request.
+
+key spec.granted-round-comment-withheld
+from skills/spec/granted-round.md
+text Granted review round <g> on PR #<pr>: <what the round left>
+part no blocking review finding is open; auto-merge is off: <the line>.
+arg g=1
+arg pr=34
+arg withheld=Auto-merge is not enabled: the manual check is not done (see How verified).
+want Granted review round 1 on PR #34: no blocking review finding is open; auto-merge is off: Auto-merge is not enabled: the manual check is not done (see How verified).

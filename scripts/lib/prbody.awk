@@ -7,11 +7,16 @@
 #   MODE=check  the results file: the facts the script needs ("fact<TAB><name><TAB><value>" lines), or the stop line
 #               of decision 10 and exit 3
 #   MODE=body   the results file: the body (decisions 4 to 9) on standard output
+#   MODE=findings  the body of an open pull request: the facts and the open blocking lines of --findings, or the stop line
+#               and exit 3 (docs/specs/iteration-150-one-more-run-rounds.md, decision 5)
+#   MODE=granted   the round's entries, then the body of the open pull request: the new body, or the stop line and exit 3
+#               (a round the body cannot take) or 2 (an entry of no known key or form)
 #
 # Variables (-v): ISSUE, SKILL (next|fix), BRANCH, N, C, P, M, LIST (the fields of line 1, "-" when absent), MAXR
 # (review.maxFixRounds), MERGEFLAGS, BUDGET (the step budget's text, "" when no budget is set), LINE2 (the criteria or
 # verdict line), DIFF (a file with the test's diff), DIFFPATHS (its paths, comma-separated), GPL (the most criteria per
-# launch of the implementer, 1 to 6).
+# launch of the implementer, 1 to 6). MODE=findings and MODE=granted use ISSUE, PR (the pull request) and, for the second,
+# SKILL (next|fix|spec).
 
 function is_once(k) {
   return k ~ /^(title|model-tester|model-implementer|model-fixer|model-reviewer|implementer-tests|check|cause|fix|reproduced|fixer-result|lane|fast-test|dispute-set-aside|dispute-committed|resumed|manual|maintainer-asked|draft|note)$/
@@ -70,6 +75,24 @@ function take(line,   i, k, v) {
 }
 function get(k) { return (k in one) ? one[k] : "" }
 
+MODE == "findings" { sub(/\r$/, ""); B[++nb] = $0; next }
+MODE == "granted" && FILENAME == ARGV[1] {
+  sub(/\r$/, "")
+  if ($0 == "" || stopped) next
+  i = index($0, " ")
+  k = (i > 0) ? substr($0, 1, i - 1) : $0
+  v = (i > 0) ? substr($0, i + 1) : ""
+  if (!is_granted(k) || !valid_granted(k, v)) {
+    printf "Stopped: pr-body.sh: line %d of the entries is not \"<key> <value>\" of a key of a granted round: \"%s\". No body was written.\n", FNR, substr($0, 1, 80)
+    stopped = 2
+    next
+  }
+  if (k == "round" || k == "check" || k == "line" || k ~ /^model-/) { one[k] = v; has[k] = 1; times[k]++ }
+  else take($0)
+  next
+}
+MODE == "granted" { sub(/\r$/, ""); B[++nb] = $0; next }
+
 MODE == "add" && FNR == NR { old[++nold] = $0; next }
 MODE == "add" {
   line = $0
@@ -90,6 +113,8 @@ MODE != "add" { if (FNR > 1) take($0); next }
 
 END {
   if (MODE == "add") { if (!bad) add_out(); exit bad ? 2 : 0 }
+  if (MODE == "findings") { if (!stopped) findings(); exit stopped ? 3 : 0 }
+  if (MODE == "granted") { if (!stopped) granted(); exit stopped ? (stopped == 2 ? 2 : 3) : 0 }
   setup()
   if (MODE == "check") { check(); exit stopped ? 3 : 0 }
   body()
@@ -461,4 +486,203 @@ function disputes(   b, i) {
   if ("dispute-set-aside" in has) b = addl(b, "- set aside, not committed: " get("dispute-set-aside"))
   if ("dispute-committed" in has) b = addl(b, "- committed as it was, disputed: " get("dispute-committed"))
   block(b)
+}
+
+# --- the body of an open pull request (iteration 150, #712, decision 5) ---
+function is_granted(k) { return k ~ /^(round|sent|answer|review|check|model-producer|model-reviewer|line)$/ }
+function valid_granted(k, v) {
+  if (v == "") return 0
+  if (k == "sent") return valid(k, v) && split1(v) && index(WR, "- blocking ") == 1
+  if (k == "line") {
+    if (index(v, "Verdict: ") == 1) return is_verdict(v)
+    return v ~ /^Criteria met: [0-9]+ of [0-9]+( in part [1-9] of [1-9])?(; not met: [0-9]+(, [0-9]+)*)?$/
+  }
+  if (k ~ /^model-/ || k == "check") return 1
+  return valid(k, v)
+}
+function is_verdict(l) { return l == "Verdict: reproduced yes, fixed verified" || l == "Verdict: reproduced yes, fixed partial" }
+# an Answers line of the tester, "<test name> (<file>): stands: <why>"; the first of the two words decides
+function is_stands(s,   i, j) {
+  i = index(s, "): stands: "); j = index(s, "): revised: ")
+  return i > 0 && (j == 0 || i < j)
+}
+function is_fixed(l) { return l ~ /^fixed in (round [0-9]+|the extra round|granted round [0-9]+): blocking / }
+function is_open(l) { return index(l, "- blocking ") == 1 || index(l, "- advisory ") == 1 }
+function is_withheld(l) { return index(l, "Auto-merge is not enabled: ") == 1 }
+function refuse(what) {
+  if (!stopped) printf "Stopped: pr-body.sh: the body of PR #%s cannot be used for a granted round of #%s: %s. No body was written.\n", PR, ISSUE, what
+  stopped = 1
+}
+# number <line> <prefix> <rest>: the number between the prefix and a text that begins with <rest>, -1 in any other form
+function number(l, prefix, rest,   s, d) {
+  s = substr(l, length(prefix) + 1)
+  if (!match(s, /^[0-9]+/) || RLENGTH > 6) return -1
+  d = substr(s, 1, RLENGTH) + 0
+  s = substr(s, RLENGTH + 1)
+  return (rest == "" ? s == "" : index(s, rest) == 1) ? d : -1
+}
+# scan: what the body says: rs and re (the lines of "## Review" and of its end, 0 without one), usedr, usedx and usedg (the
+# fix, extra and granted rounds), nblock (its open blocking lines), ndisp, stands, vline
+function scan(   i, l, sec, in_disp, nfx, nadv, cf, co, ca) {
+  rs = 0; re = 0; usedr = 0; usedx = 0; usedg = 0; nblock = 0; ndisp = 0; stands = 0; vline = ""
+  nfx = 0; nadv = 0; cf = -1; co = -1; ca = -1; sec = 0; in_disp = 0
+  for (i = 1; i <= nb; i++) {
+    l = B[i]
+    if (index(l, "Verdict: ") == 1) {
+      if (vline != "") { refuse("it has more than one line that begins \"Verdict: \""); return }
+      if (!is_verdict(l)) { refuse("its verdict line is not one of an open pull request"); return }
+      vline = l
+    }
+    if (index(l, "- tester's answer to the code review in fix round ") == 1 && is_stands(l)) stands = 1
+    if (l == "## Review") {
+      if (rs) { refuse("it has the section \"## Review\" twice"); return }
+      rs = i; sec = 1; in_disp = 0; continue
+    }
+    if (l ~ /^## /) { if (sec) { re = i - 1; sec = 0 }; in_disp = (l == "## Disputed tests"); continue }
+    if (in_disp && index(l, "- disputed ") == 1) ndisp++
+    if (!sec) continue
+    if (is_withheld(l)) { re = i - 1; sec = 0; continue }
+    if (is_open(l)) { if (index(l, "- blocking ") == 1) { nblock++; openl[nblock] = l } else nadv++ }
+    else if (is_fixed(l)) nfx++
+    else if (index(l, "- Fix rounds used: ") == 1) { seen["r"]++; usedr = number(l, "- Fix rounds used: ", " of ") }
+    else if (index(l, "- Extra rounds used: ") == 1) { seen["x"]++; usedx = number(l, "- Extra rounds used: ", " of 1") }
+    else if (index(l, "- Granted rounds used: ") == 1) { seen["g"]++; usedg = number(l, "- Granted rounds used: ", ", ") }
+    else if (index(l, "- Findings fixed: ") == 1) { seen["f"]++; cf = number(l, "- Findings fixed: ", "") }
+    else if (index(l, "- Findings still open: ") == 1) {
+      seen["o"]++
+      co = number(l, "- Findings still open: ", " blocking, ")
+      if (co >= 0) ca = number(l, "- Findings still open: " substr(l, 24, index(substr(l, 24), " ") - 1) " blocking, ", " advisory")
+    }
+  }
+  if (!rs) return
+  if (sec) re = nb
+  if (seen["r"] != 1 || seen["f"] != 1 || seen["o"] != 1 || seen["x"] > 1 || seen["g"] > 1) refuse("its section \"## Review\" does not have each count line once")
+  else if (usedr < 0 || usedx < 0 || usedg < 0 || cf < 0 || co < 0 || ca < 0) refuse("a count line of its section \"## Review\" has another form")
+  else if (cf != nfx) refuse("it says Findings fixed: " cf " and has " nfx " fixed lines")
+  else if (co != nblock) refuse("it says " co " blocking and has " nblock " blocking lines")
+  else if (ca != nadv) refuse("it says " ca " advisory and has " nadv " advisory lines")
+}
+function findings(   i) {
+  scan()
+  if (stopped) return
+  printf "round\t%d\ngranted\t%d\nblocking\t%d\ndisputes\t%d\nstands\t%s\nverdict\t%s\n", usedr + usedx + usedg + 1, usedg, nblock, ndisp, (stands ? "yes" : "no"), (vline == "" ? "none" : vline)
+  for (i = 1; i <= nblock; i++) print openl[i]
+}
+function unfit(what) { printf "Stopped: pr-body.sh: the granted round of #%s: %s. No body was written.\n", ISSUE, what; stopped = 1 }
+# check_granted: the entries fit the skill, the body and each other
+function check_granted(   i, k, kk, n, w, name) {
+  kk = usedr + usedx + usedg + 1
+  if (!rs) { refuse("it has no section \"## Review\""); return }
+  if (get("round") == "") { unfit("the entries have no round"); return }
+  for (k in times) if (times[k] > 1) { unfit("the entries have more than one " k); return }
+  if (get("round") + 0 != kk) { unfit("round " get("round") " is not the next one of PR #" PR ", round " kk); return }
+  n = split("sent answer review", name, " ")
+  for (w = 1; w <= n; w++)
+    for (i = 1; i <= cnt[name[w]]; i++) {
+      split1(val[name[w], i])
+      if (W1 + 0 != kk) { unfit(name[w] " " W1 " is not of round " kk); return }
+    }
+  if (cnt["review"] == 0) { unfit("the entries have no review"); return }
+  if (!("model-reviewer" in has)) { unfit("the entries have no model-reviewer"); return }
+  for (i = 1; i <= cnt["review"]; i++) { split1(val["review", i]); revline[kk, ++revcnt[kk]] = WR }
+  revcounts(kk)
+  if (!HB || !HA) { unfit("the review has no " (HB ? "Advisory: " : "Blocking: ") "line"); return }
+  if (RB != NB "" || RA != NA "") { unfit("the review's counts differ from its finding lines"); return }
+  if (SKILL == "spec") {
+    if ("check" in has || cnt["answer"] > 0 || "line" in has) { unfit("a round of /spec has no check, no answer and no line"); return }
+    if (!("model-producer" in has)) unfit("the entries have no model-producer")
+    return
+  }
+  if (("model-producer" in has) != ("check" in has)) { unfit("model-producer and check come together"); return }
+  if (!("model-producer" in has)) {
+    if (cnt["answer"] == 0) { unfit("the entries have no model-producer and no answer"); return }
+    for (i = 1; i <= cnt["answer"]; i++) if (!is_stands(val["answer", i])) { unfit("the entries have no model-producer, and an answer is not stands:"); return }
+  }
+  if (index(get("line"), SKILL == "next" ? "Criteria met: " : "Verdict: ") != 1) unfit("the entries have no " (SKILL == "next" ? "criteria" : "verdict") " line")
+}
+function put(l) { O[++no] = l }
+function gap() { if (no > 0 && O[no] != "") put("") }
+function granted(   i, j, l, kk, g, producer, reviewer, gl, hv, at, last, nl, start, key, nfix, first, para, head, done, group, full, own, t) {
+  scan()
+  if (stopped) return
+  check_granted()
+  if (stopped) return
+  kk = usedr + usedx + usedg + 1; g = usedg + 1
+  producer = (SKILL == "next") ? "implementer" : (SKILL == "fix") ? "fixer" : "specWriter"
+  reviewer = (SKILL == "spec") ? "specReviewer" : "codeReviewer"
+  # the lines before the section: the given line in the place of the old one, the round's lines before the manual check
+  if (SKILL != "spec") {
+    start = (SKILL == "next") ? "Criteria met: " : "Verdict: "
+    for (i = 1; i < rs; i++) {
+      if (index(B[i], start) == 1) { at = i; nl++ }
+      if (B[i] == "## How verified" && !hv) hv = i
+      if (hv && !last && index(B[i], "Manual check: ") == 1) last = i
+    }
+    if (nl != 1) { refuse("it does not have one line that begins \"" start "\""); return }
+    if (!hv) { refuse("it has no section \"## How verified\""); return }
+    if (!last) for (last = hv + 1; last < rs && B[last] !~ /^## /; last++) ;
+    for (last--; last > hv && B[last] == ""; last--) ;
+    B[at] = get("line")
+  }
+  for (i = 1; i <= rs; i++) {
+    put(B[i])
+    if (SKILL == "spec" || i != last) continue
+    if (index(B[i], "- ") != 1) put("")
+    put("- Granted round " g ": check: " ("check" in has ? get("check") : "not run: no " producer " ran in this round"))
+    for (j = 1; j <= cnt["answer"]; j++) { split1(val["answer", j]); put("- tester's answer to the code review in fix round " kk ": " WR) }
+  }
+  # the findings: fixed are the sent ones that the review does not repeat with the same file and text
+  for (i = 1; i <= revcnt[kk]; i++) if (index(revline[kk, i], "- blocking ") == 1) openkey[fkey(substr(revline[kk, i], 12))] = 1
+  nfix = 0
+  for (i = rs + 1; i <= re; i++) if (is_fixed(B[i])) fixedl[++nfix] = B[i]
+  for (i = 1; i <= cnt["sent"]; i++) {
+    split1(val["sent", i]); key = fkey(substr(WR, 12))
+    if (key in openkey || key in fidx) continue
+    fidx[key] = 1
+    fixedl[++nfix] = "fixed in granted round " g ": " substr(WR, 3)
+  }
+  gl = "- Granted rounds used: " g ", each granted by the maintainer; the last " \
+    ("model-producer" in has ? "by the " producer " role on " get("model-producer") : "with the tester's answers only") \
+    ", reviewed by the " reviewer " role on " get("model-reviewer")
+  # the section: its paragraphs without the finding lines; the finding lines follow the paragraph with the counts
+  gap()
+  head = 0; done = 0
+  for (i = rs + 1; i <= re + 1; i++) {
+    l = (i <= re) ? B[i] : ""
+    if (l == "") {
+      if (head && !done) { section_findings(kk, nfix); done = 1 }
+      gap()
+      continue
+    }
+    if (is_open(l) || is_fixed(l) || index(l, "- Granted rounds used: ") == 1) continue
+    if (index(l, "- Findings fixed: ") == 1) l = "- Findings fixed: " nfix
+    if (index(l, "- Findings still open: ") == 1) { l = "- Findings still open: " NB " blocking, " NA " advisory"; head = 1 }
+    put(l)
+    if (index(l, usedx > 0 ? "- Extra rounds used: " : "- Fix rounds used: ") == 1) put(gl)
+  }
+  # the lines that withhold auto-merge: the one on the criteria or the verdict and the one on the findings as they are now
+  own["c"] = "Auto-merge is not enabled: not every acceptance criterion is met (see the Criteria met line)."
+  own["v"] = "Auto-merge is not enabled: the fix is not verified (see the Verdict line)."
+  own["b"] = "Auto-merge is not enabled: blocking review findings are still open (see Review)."
+  nl = 0
+  full = (SKILL == "spec") || (SKILL == "next" ? full_criteria(get("line")) : get("line") == "Verdict: reproduced yes, fixed verified")
+  if (!full) group[++nl] = own[SKILL == "next" ? "c" : "v"]
+  if (NB > 0) group[++nl] = own["b"]
+  for (i = re + 1; i <= nb; i++)
+    if (is_withheld(B[i]) && B[i] != own["c"] && B[i] != own["v"] && B[i] != own["b"]) group[++nl] = B[i]
+  done = 0
+  for (i = re + 1; i <= nb; i++) {
+    if (B[i] == "") { gap(); continue }
+    if (!is_withheld(B[i])) { put(B[i]); continue }
+    if (!done) { for (j = 1; j <= nl; j++) put(group[j]); done = 1 }
+  }
+  if (!done && nl > 0) { gap(); for (j = 1; j <= nl; j++) put(group[j]) }
+  while (no > 0 && O[no] == "") no--
+  for (i = 1; i <= no; i++) print O[i]
+}
+function section_findings(kk, nfix,   i) {
+  if (nfix > 0) gap()
+  for (i = 1; i <= nfix; i++) put(fixedl[i])
+  if (NB + NA > 0) gap()
+  for (i = 1; i <= revcnt[kk]; i++) if (is_open(revline[kk, i])) put(revline[kk, i])
 }

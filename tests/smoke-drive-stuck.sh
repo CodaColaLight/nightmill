@@ -530,6 +530,33 @@ steps_are "used, error after the end" "next 31"
 of stop 31 1 "used, error after the end"
 audit "used, error after the end"
 
+echo "== grant, rounds: a granted round a limit or a crash ends is recorded with the word of its grant (iteration 150, #712)"
+# rounds_granted <n> <word>: #n was stopped with this word and has an open grant
+rounds_granted() {
+  lrec stop "$SAT" "" "" "$2" "the rounds are used up" "$1"
+  lrec grant 2027-01-15T07:00:00Z Alex "$SAT" "$2" "" "$1"
+}
+# rounds_ended <status> <skill> <grant word> <what> <actions> <exit code> <the driver's stop line, a pattern>
+rounds_ended() {
+  grant_case "$1"; rounds_granted 31 "$3"
+  script "claim:31 $5"
+  drive
+  want_code "$6" "rounds, $3, $4"
+  steps_are "rounds, $3, $4" "$2 31"
+  of grant-use 31 1 "rounds, $3, $4"
+  of stop 31 2 "rounds, $3, $4"
+  # shellcheck disable=SC2254  # the expected value is a pattern
+  case "$(last_stop 31)" in $7) ;; *) fail "rounds, $3, $4: the stop line says '$(last_stop 31)', '$7' expected" ;; esac
+  drive
+  steps_are "rounds, $3, $4: not started again without a grant" "$2 31"
+  audit "rounds, $3, $4"
+}
+rounds_ended Review next fix-rounds "turn limit" "subtype:error_max_turns" 0 'fix-rounds|*turn limit*'
+rounds_ended "Spec review" spec fix-rounds "budget" "subtype:error_max_budget_usd" 0 'fix-rounds|*budget*'
+rounds_ended Review next check-rounds "turn limit" "subtype:error_max_turns" 0 'check-rounds|*turn limit*'
+rounds_ended Review next fix-rounds "crash" "exit:3" 1 'fix-rounds|the granted run ended with exit 3'
+rounds_ended Review next cost "turn limit" "subtype:error_max_turns" 0 'turns|*turn limit*'
+
 echo "== grant and the switches: the kill switch stops a granted run"
 grant_case "In progress"; granted 31; script "cost:0.10 claim:31"; touch "$STOPFILE"; drive
 [ "$(calls)" = 0 ] || fail "grant, kill switch: claude was called"

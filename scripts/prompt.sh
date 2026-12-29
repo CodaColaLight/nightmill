@@ -48,7 +48,7 @@ re_slot='^[1-9][0-9]{0,3}$'
 re_list='^[1-9][0-9]{0,3}(,[1-9][0-9]{0,3})*$'
 re_num='^[0-9]{1,9}$'
 # the order the tails are written in (decision 1), whatever the order of the call
-TAIL_ORDER="tail-part tail-findings-answered tail-findings tail-dispute-answered tail-undone tail-criterion tail-criteria tail-round tail-lane-attempt tail-check-fix tail-spec-findings tail-spec-check-fix tail-check-fix-findings tail-change"
+TAIL_ORDER="tail-part tail-findings-answered tail-findings tail-dispute-answered tail-undone tail-criterion tail-criteria tail-round tail-lane-attempt tail-check-fix tail-spec-findings tail-spec-check-fix tail-check-fix-findings tail-nothing-to-change tail-change"
 # the names the command reads itself (decision 4); an entry for one of them is refused
 FACTS="issue slot root dir branch owner repo base check max-rounds bench invariants spec-dir decisions-dir changelog specs-path decisions-path triggers triggers-lines manual-paths max-spec-lines budget title title-plain body criteria c criterion epic epic-body comments tester-files tester-part change group-ks group-criteria"
 

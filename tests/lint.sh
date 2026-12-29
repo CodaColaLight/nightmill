@@ -807,9 +807,9 @@ if grep -qE 'Bash\([^)]*slot-\* ' "$ini"; then echo "FAIL: $ini has a slot-* wil
 # the skills' slot git commands each have a B rule
 for f in skills/next/SKILL.md skills/fix/SKILL.md skills/spec/SKILL.md agents/tester.md \
            skills/next/resume.md skills/next/parts.md skills/fix/fast-lane.md skills/fix/batch.md \
-           skills/spec/resume.md skills/spec/extra-round.md \
+           skills/spec/resume.md skills/spec/extra-round.md skills/spec/granted-round.md \
            skills/shared/reporting.md skills/shared/tester.md skills/shared/testers-files.md \
-           skills/shared/code-review.md skills/shared/extra-round.md; do  # iterations 110 (#537) and 112 (#539): and the reference and shared files
+           skills/shared/code-review.md skills/shared/extra-round.md skills/shared/granted-round.md; do  # iterations 110 (#537) and 112 (#539): and the reference and shared files
   while IFS= read -r c; do
     sub=${c##* }
     case "$c" in
@@ -1277,9 +1277,9 @@ for w in 'scripts/room.sh' 'Stopped: '; do
 done
 for s in skills/next/SKILL.md skills/fix/SKILL.md skills/spec/SKILL.md \
            skills/next/resume.md skills/next/parts.md skills/fix/fast-lane.md skills/fix/batch.md \
-           skills/spec/resume.md skills/spec/extra-round.md \
+           skills/spec/resume.md skills/spec/extra-round.md skills/spec/granted-round.md \
            skills/shared/reporting.md skills/shared/tester.md skills/shared/testers-files.md \
-           skills/shared/code-review.md skills/shared/extra-round.md; do  # iterations 110 (#537) and 112 (#539): and the reference and shared files
+           skills/shared/code-review.md skills/shared/extra-round.md skills/shared/granted-round.md; do  # iterations 110 (#537) and 112 (#539): and the reference and shared files
   for w in room.sh roomMin; do
     if grep -qF -- "$w" "$s"; then echo "FAIL: $s names $w (the rule lives in the workflow skill only)"; fail=1; fi
   done
@@ -1835,9 +1835,9 @@ echo "== text from issues is data"
 # require of a read step only where a read step stands (the cores and three reference files).
 for f in skills/spec/SKILL.md skills/next/SKILL.md skills/fix/SKILL.md \
          skills/next/resume.md skills/next/parts.md skills/fix/fast-lane.md skills/fix/batch.md \
-         skills/spec/resume.md skills/spec/extra-round.md \
+         skills/spec/resume.md skills/spec/extra-round.md skills/spec/granted-round.md \
          skills/shared/reporting.md skills/shared/tester.md skills/shared/testers-files.md \
-         skills/shared/code-review.md skills/shared/extra-round.md; do  # iteration 112 (#539): the shared files
+         skills/shared/code-review.md skills/shared/extra-round.md skills/shared/granted-round.md; do  # iteration 112 (#539): the shared files
   [ -f "$f" ] || { echo "FAIL: $f does not exist"; fail=1; continue; }
   flat=$(tr '\n' ' ' < "$f" | sed -E 's/ +/ /g')
   # the read step no longer hands every comment of the issue to the agent
@@ -2048,10 +2048,11 @@ echo "== bash files do not use jq"
 # tests/smoke-check.sh, tests/test-ci-parts.sh, tests/test-gitbash-part-times.sh (bug #636) and
 # tests/test-gitbash-part-estimates.sh (bug #641), name the word without
 # calling jq. gh's own flag --jq runs the
-# filter inside gh, not the jq program, so a command text with --jq (iteration 97) is not a use of jq.
+# filter inside gh, not the jq program, so a command text with --jq (iteration 97) is not a use of jq, and neither is a
+# fake gh that looks for that flag in a case pattern, --jq| or --jq= (iteration 150).
 for f in scripts/*.sh scripts/lib/* tests/*.sh; do
   case "$f" in tests/smoke-json.sh|tests/lint.sh|tests/check.sh|tests/smoke-check.sh|tests/test-ci-parts.sh|tests/test-gitbash-part-times.sh|tests/test-gitbash-part-estimates.sh) continue ;; esac
-  if sed 's/--jq / /g' "$f" | grep -nw jq | grep -v -E '^[0-9]+:[[:space:]]*#' | grep . >/dev/null; then
+  if sed 's/--jq[ |=]/ /g' "$f" | grep -nw jq | grep -v -E '^[0-9]+:[[:space:]]*#' | grep . >/dev/null; then
     echo "FAIL: $f uses jq outside a comment; read JSON with scripts/lib/json.sh"; fail=1
   fi
 done
