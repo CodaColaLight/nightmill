@@ -1091,4 +1091,27 @@ used_14; lrec stop-end 2026-11-10T08:44:00Z "" "$ST" "" "" 14; died 45
 [ -z "$new" ] || fail "a granted fix with a young later line: the record got [$new]"
 board board.json
 
+echo "== a granted bug named by number is taken at In progress or Review (decision 9)"
+for st in "In progress" Review; do
+  printf '{"items":[{"id":"PVTI_14","content":{"number":14,"title":"[Bug] Fourteen","type":"Issue"},"labels":["bug"],"status":"%s","title":"[Bug] Fourteen"}],"totalCount":1}\n' "$st" > "$c/board-bugat.json"
+  FAKE_BOARD="$c/board-bugat.json"; export FAKE_BOARD; knobs_off
+  refused_line="#14 is at $st, not Ready; /fix only takes Ready bugs."
+  rm -rf "$c/wt"
+  run --skill fix --issue 14
+  want_code 5 "a bug at $st without a grant"; want_out "a bug at $st without a grant" "$refused_line"
+  rm -rf "$c/wt"; granted 12
+  run --skill fix --issue 14
+  want_code 5 "a bug at $st, the grant of another issue"
+  rm -rf "$c/wt"; granted 14
+  run --skill fix --issue 14
+  want_code 0 "a bug at $st with a grant"
+  want_out "a bug at $st with a grant" "Picking #14 \"[Bug] Fourteen\": $st, no priority, named by number"
+  if grep -q '^grant-use' "$RL"; then fail "a bug at $st with a grant: the pick used the grant up"; fi
+  # a new stop makes the unused grant lapse
+  lrec stop "$NOW" "" 1 cost "stopped again" 14
+  run --skill fix --issue 14
+  want_code 5 "a bug at $st with a lapsed grant"
+done
+board board.json
+
 echo "SMOKE PICK OK"

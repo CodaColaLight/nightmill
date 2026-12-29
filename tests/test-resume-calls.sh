@@ -62,6 +62,12 @@ rows_of() { # rows_of <root> <file>: the row ids of the "| Row | Then |" tables,
   printf '%s%s' "$tables" "$ids"
 }
 
+named() { # named <file> <text> <ERE> <what>
+  local hit
+  hit=$(printf '%s\n' "$2" | grep -cE -- "$3")
+  [ "$hit" != 0 ] || bad "$1: missing: $4"
+}
+
 checks() {
   local r=$1 f t seg n s
   errs=0
@@ -88,7 +94,11 @@ checks() {
   done
   # (3) the tables of rows: exactly the rows that act, in order
   t=$(rows_of "$r" skills/next/resume.md)
-  [ "$t" = "1 N1 N2a N6 N8 N9" ] || bad "skills/next/resume.md: the tables are [$t], [1 N1 N2a N6 N8 N9] expected (the number of '| Row | Then |' tables, then the rows)"
+  # N7 is a row that acts in a run on a grant (iteration 148)
+  case "$t" in
+    "1 N1 N2a N6 N8 N9" | "1 N1 N2a N6 N7 N8 N9") ;;
+    *) bad "skills/next/resume.md: the tables are [$t], [1 N1 N2a N6 N8 N9], with or without N7 after N6, expected (the number of '| Row | Then |' tables, then the rows)" ;;
+  esac
   t=$(rows_of "$r" skills/spec/resume.md)
   [ "$t" = "2 S1 S2 S4 S5 S6 R1 R2" ] || bad "skills/spec/resume.md: the tables are [$t], [2 S1 S2 S4 S5 S6 R1 R2] expected (the number of '| Row | Then |' tables, then the rows)"
   # (4) the step-1 bullets and picking rule 4 name the call
@@ -101,6 +111,29 @@ checks() {
   seg=${seg:0:900}
   case "$seg" in *'**The resume call**'*) ;; *) bad "skills/spec/SKILL.md: the step-1 bullet 'At Spec or Spec review' does not name **The resume call**" ;; esac
   has "$r" skills/workflow/picking.md 'scripts/resume.sh'
+  # (6) iteration 148 (#528): a granted /fix continues by skills/fix/resume.md; /fix and /next set files aside with
+  # tester-files.sh. Only commands, flags and row ids.
+  f=skills/fix/resume.md
+  if [ ! -f "$r/$f" ]; then
+    bad "$f does not exist"
+  else
+    t=$(text_of "$r" "$f")
+    named "$f" "$t" 'resume\.sh"? --skill fix --issue <n> --status ' 'resume.sh --skill fix --issue <n> --status <status>'
+    for n in F1 F2 F3 F4 F5 F6; do
+      grep -q "^| $n " "$r/$f" || bad "$f: no table row $n"
+    done
+    named "$f" "$t" 'pr-body\.sh"? --start [^`]*--again' 'pr-body.sh --start with --again'
+    printf '%s\n' "$t" | grep -oE 'pr-body\.sh"? --start [^`]*' > "$tmp/starts.txt"
+    grep -qv -- '--again' "$tmp/starts.txt" || bad "$f: missing: pr-body.sh --start without --again"
+    named "$f" "$t" 'merge --no-edit origin/<git\.baseBranch>' 'merge --no-edit origin/<git.baseBranch>'
+    for n in --check --restore --list; do
+      named "$f" "$t" "tester-files\\.sh\"? $n" "tester-files.sh $n"
+    done
+  fi
+  t=$(text_of "$r" skills/next/SKILL.md)' '$(text_of "$r" skills/next/resume.md)
+  for n in --check --restore --list; do
+    named "skills/next" "$t" "tester-files\\.sh\"? $n" "tester-files.sh $n"
+  done
   # (5) the script changes nothing: it holds no command that fetches, switches, branches, pops, commits, pushes, posts,
   # edits, takes, reports, reaps, releases or abandons a slot, or runs the gate or a step call. The refusal line that
   # tells the maintainer to free a slot with "slot --abandon <s>" is text, not a call.

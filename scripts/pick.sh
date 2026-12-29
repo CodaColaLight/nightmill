@@ -15,7 +15,8 @@
 # the issues at the skill's status (spec: Ready, next: Approved, fix: Ready) without the epic label, without the bug label (with it for
 # fix), not named in --except, and picks the one of the best priority rank (the first place in board.priorities, else
 # last); two or more at that rank are a tie (exit 6). --issue <n> checks a named issue instead (the refusals of rule 1,
-# exit 5; for next the state of the issue, exit 8 when it is closed or at Done). Once the issue is known it prints the
+# exit 5; for next the state of the issue, exit 8 when it is closed or at Done; for fix a bug at In progress or Review is
+# taken only while it has an open grant of one more run, iteration 148 decision 9). Once the issue is known it prints the
 # picking line and, unless --no-gate, runs gate.sh --issue <n> right after it (point 2 of Parallel work), its exits
 # mapped as step.sh maps them.
 # An issue that waits for another one is not picked (iteration 141, #521; docs/specs/iteration-141-issue-dependencies.md,
@@ -484,8 +485,14 @@ if [ -n "$issue" ]; then
       esac ;;
     fix)
       if [ -n "$status" ] && [ "$status" = "$st_ready" ]; then not_waiting; echo "$line"; run_gate "$n" 0; fi
+      stopped_bug=""
+      if [ -n "$status" ] && { [ "$status" = "$st_inprogress" ] || [ "$status" = "$st_review" ]; }; then stopped_bug=1; fi
+      if [ -n "$stopped_bug" ]; then
+        grant_read "$record" "$n"
+        if [ "$GRANT_STATE" = open ]; then echo "$line"; run_gate "$n" 0; fi
+      fi
       echo "#$n is at $s, not $st_ready; /fix only takes Ready bugs."
-      if [ "$status" = "$st_inprogress" ] || [ "$status" = "$st_review" ]; then died_grant; fi
+      [ -z "$stopped_bug" ] || died_grant
       exit 5 ;;
   esac
 fi

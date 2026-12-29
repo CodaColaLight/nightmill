@@ -33,7 +33,12 @@ g() { "$REAL_GIT" "$@"; }
 TAB=$'\t'
 CR=$'\r'
 NL=$'\n'
-USAGE='usage: pr-body.sh --start --dir <dir> --issue <n> --skill next|fix [--iteration <N> --of <c> [--part <p> --parts <m> --list <k,k,...|none>]] | --add --dir <dir> --issue <n> | --build --dir <dir> --issue <n>'
+# the usage line is what -h prints
+USAGE=$(bash "$PB" -h)
+case "$USAGE" in
+  'usage: pr-body.sh --start --dir <dir> --issue <n> --skill '*'--add --dir <dir> --issue <n>'*'--build --dir <dir> --issue <n>'*) ;;
+  *) echo "FAIL: the usage line is [$USAGE]"; exit 1 ;;
+esac
 
 # --- the project
 origin="$tmp/origin.git"
@@ -743,6 +748,57 @@ T "git diff fails" --build --dir "$slot" --issue 46
 unset FAKE_GIT_FAIL
 ck 2 "Stopped: pr-body.sh could not read $slot: git diff failed: fake git: boom. Nothing was changed."
 [ ! -s "$GHLOG" ] || fail_ "the script ran gh: $(cat "$GHLOG")"
+
+# ---------------------------------------------------------------------------------------------------------------
+echo "== 9: --again keeps the results of the stopped run (iteration 148, #528, decision 9)"
+case "$USAGE" in *--again*) ;; *) fail_ "again: the usage line does not name --again: $USAGE" ;; esac
+reset_state
+Q --start --dir "$slot" --issue 46 --skill fix
+cat > "$tmp/kept" <<'EOF'
+model-tester sonnet
+tester-criteria 1. Counts three -> counts three (tests/bug.test.sh)
+tester-failing counts three: fails: got 2
+model-fixer opus
+cause the loop stops one short
+fix the loop runs to the end
+check bash tests/check.sh: green
+reproduced yes
+fixer-result complete
+lane Lane: long: review.fastLane is not valid.
+fast-test counts three: fails before, passes after
+fast-test-file tests/bug.test.sh
+EOF
+cat > "$tmp/dropped" <<'EOF'
+model-reviewer opus
+round 1
+sent 1 - blocking a.sh:3 the loop stops one short
+review 0 Review: findings
+review 0 - blocking a.sh:3 the loop stops one short
+answer 1 counts three still fails for the right reason
+dispute counts three: the fixture is wrong
+dispute-set-aside counts three
+dispute-committed counts three
+manual done it was run by hand
+withheld Auto-merge is not enabled: it touches the guard.
+draft Auto-merge is not enabled: rebasing feat/119-x on origin/main conflicts in a.sh
+note The rest is filed as #9 (the rest), a new story under the same epic.
+EOF
+do_add "$tmp/kept"
+do_add "$tmp/dropped"
+head1=$(sed -n '1p' "$RESULTS")
+T "start --again" --start --dir "$slot" --issue 46 --skill fix --again
+ck 0 "results${TAB}$RESULTS"
+[ "$(sed -n '1p' "$RESULTS")" = "$head1" ] || fail_ "--again changed line 1: [$(sed -n '1p' "$RESULTS")]"
+while IFS= read -r l; do
+  grep -qxF -- "$l" "$RESULTS" || fail_ "--again dropped [$l]"
+done < "$tmp/kept"
+while IFS= read -r l; do
+  ! grep -qxF -- "$l" "$RESULTS" || fail_ "--again kept [$l]"
+done < "$tmp/dropped"
+reset_state
+uc "--again with --skill next" --start --dir "$slot" --issue 46 --skill next --iteration 119 --of 3 --again
+uc "--again with --add" --add --dir "$slot" --issue 46 --again
+uc "--again with --build" --build --dir "$slot" --issue 46 --again
 
 if [ "$fails" -gt 0 ]; then
   echo "smoke-pr-body: $fails failure(s)"

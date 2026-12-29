@@ -1,19 +1,23 @@
 #!/usr/bin/env bash
-# scripts/resume.sh - where a run of /next or /spec resumes (nightmill, iteration 116, #543). The rules and the texts are
-# in docs/specs/iteration-116-resume-command.md (decisions 1 to 8 and 12).
+# scripts/resume.sh - where a run of /next, /spec or /fix resumes (nightmill, iteration 116, #543). The rules and the texts
+# are in docs/specs/iteration-116-resume-command.md (decisions 1 to 8 and 12); a run on a grant of one more run and /fix are
+# in docs/specs/iteration-148-one-more-run-grant.md (#528, decisions 7 to 9).
 #
 #   resume.sh --skill next --issue <n> --status <status> --spec <file> --criteria <c>
 #   resume.sh --skill spec --issue <n> --status <status>
+#   resume.sh --skill fix --issue <n> --status <status>
 #   resume.sh -h | --help        # print the usage line on standard output and exit 0, in any position
 #
 # Run it from inside any checkout of the project, right after the session has fetched origin in the main checkout (it
 # reads the last fetched state). It reads the base branch's .claude/nightmill.json (scripts/lib/baseconfig.sh; git.baseBranch,
-# git.featurePrefix, git.specPrefix, iterations.specDir, iterations.specPattern, iterations.milestonePattern,
+# git.featurePrefix, git.specPrefix, git.fixPrefix, worktrees.root, iterations.specDir, iterations.specPattern, iterations.milestonePattern,
 # board.statuses.*, github.ghTimeoutSeconds, and whether a worktrees object exists), the story's pull requests (one gh pr
 # list), for /spec and for a split story of /next the issue (one gh issue view), its branches (git for-each-ref), the
 # slots (slot.sh --status --porcelain, with slots only) and their worktrees (git worktree list --porcelain), the slot's
 # tree (git status --porcelain), the commits, the stash and the spec file, in the order of the resume tables, and stops
-# reading as soon as a row decides.
+# reading as soon as a row decides. For a slot that shows as running, for uncommitted files and for a stash entry of /next it
+# also reads the slots' record (lib/grant.sh): with a grant, a slot that has reported nothing since its stop is not at
+# work, and its files are row N7 with exit 0. For /fix it reads the run's results file and tester-files.sh --list.
 # It changes nothing: no fetch, no branch, no take, no report, nothing taken from the stash, no status, no comment; the only file it
 # writes is its temporary folder under ${TMPDIR:-/tmp}, removed on exit. Every gh call goes through scripts/lib/gh.sh
 # (gh_call) and is parsed with lib/json.awk.
@@ -24,7 +28,7 @@
 # value from gh is printed without control characters (C0, DEL, C1).
 # Portability: bash 3.2 and Git Bash; no associative arrays, no mapfile, no ${x,,}; awk without GNU extensions.
 set -uo pipefail
-usage_text="usage: resume.sh --skill next --issue <n> --status <status> --spec <file> --criteria <c> | --skill spec --issue <n> --status <status>"
+usage_text="usage: resume.sh --skill next --issue <n> --status <status> --spec <file> --criteria <c> | --skill spec|fix --issue <n> --status <status>"
 for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
 
 usage() { echo "$usage_text" >&2; exit 2; }
@@ -38,7 +42,7 @@ while [ $# -gt 0 ]; do
       case "$2" in --*) usage ;; esac
       v=$2
       case "$1" in
-        --skill) [ -z "$has_skill" ] || usage; has_skill=1; case "$v" in next|spec) skill=$v ;; *) usage ;; esac ;;
+        --skill) [ -z "$has_skill" ] || usage; has_skill=1; case "$v" in next|spec|fix) skill=$v ;; *) usage ;; esac ;;
         --issue) [ -z "$has_issue" ] || usage; has_issue=1; [[ "$v" =~ ^[1-9][0-9]{0,8}$ ]] || usage; issue=$v ;;
         --status) [ -z "$has_status" ] || usage; has_status=1; status=$v ;;
         --spec) [ -z "$has_spec" ] || usage; has_spec=1; [ -n "$v" ] || usage; spec=$v ;;
@@ -80,6 +84,8 @@ here=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$here/lib/baseconfig.sh"
 # shellcheck source=scripts/lib/gh.sh
 . "$here/lib/gh.sh"
+# shellcheck source=scripts/lib/grant.sh
+. "$here/lib/grant.sh"
 
 TAB=$'\t'
 n=$issue
@@ -124,6 +130,7 @@ json_load "$base_cfg_file"
 base=$(json_text git.baseBranch main)
 fp=$(json_text git.featurePrefix feat/)
 sp=$(json_text git.specPrefix spec/)
+fixp=$(json_text git.fixPrefix fix/)
 specdir=$(json_text iterations.specDir docs/specs); specdir=${specdir%/}
 specpat=$(json_text iterations.specPattern 'iteration-<N>-<slug>.md')
 milepat=$(json_text iterations.milestonePattern 'iteration-<N>')
@@ -137,6 +144,7 @@ st_done=$(json_text board.statuses.done Done)
 has_slots=0; [ "$(json_kind worktrees)" != object ] || has_slots=1
 root_rel=$(json_text worktrees.root "../$(basename "$main")-wt")
 root_name=$(basename "$root_rel")
+record="$main/$root_rel/.slots/ledger.tsv"
 gh_timeout_set "$(json_get github.ghTimeoutSeconds)" 2>/dev/null
 top=$(git rev-parse --show-toplevel 2>/dev/null) || top=""
 
@@ -145,6 +153,11 @@ if [ "$skill" = next ]; then
   case "$status" in
     "$st_inprogress"|"$st_review"|"$st_done") ;;
     *) finish 2 "Stopped: resume.sh --skill next resumes a story at $st_inprogress, $st_review or $st_done, not at $status. Nothing was changed." ;;
+  esac
+elif [ "$skill" = fix ]; then
+  case "$status" in
+    "$st_inprogress"|"$st_review") ;;
+    *) finish 2 "Stopped: resume.sh --skill fix continues a bug at $st_inprogress or $st_review, not at $status. Nothing was changed." ;;
   esac
 else
   case "$status" in
@@ -348,6 +361,27 @@ slots_read() {
 holders() {
   printf '%s\n' "$SL_OUT" | awk -F '\t' -v b="$1" '$2 == "busy" && $3 == b { print $1 "\037" $6 "\037" $9 "\037" $10 }'
 }
+# slot_granted: 0 when the issue has a grant that is open or in use and slot S has reported nothing after the issue's last
+# stop line but stopped, handed-over or done (iteration 148 decision 7): the slot has stopped, and this run may go on in it.
+# A run that takes the slot or reports in it ends that for everyone else. Read once, after slot_step set S
+GRANTED=""
+slot_granted() {
+  if [ -z "$GRANTED" ]; then
+    GRANTED=no
+    if [ -n "$S" ]; then grant_read "$record" "$n"; else GRANT_STATE=""; fi
+    case "$GRANT_STATE" in
+      open|in-use)
+        if tr -d '\r' < "$record" | LC_ALL=C awk -F '\t' -v n="$n" -v s="$S" '
+          NF != 11 { next }
+          $1 == "stop" && $11 == n { seen = 1; late = 0; next }
+          $3 != s { next }
+          $1 == "take" { late = 1 }
+          $1 == "step" && $5 != "stopped" && $5 != "handed-over" && $5 != "done" { late = 1 }
+          END { exit !(seen && !late) }'; then GRANTED=yes; fi ;;
+    esac
+  fi
+  [ "$GRANTED" = yes ]
+}
 # slot_step <branch>: the slot that holds the branch; sets S (the slot, "" for none), S_PATH, S_AGENT, S_STEP, S_REP;
 # U2, U3 and the three refusals of a run visibly at work stop here
 S=""; S_PATH=""; S_AGENT=""; S_STEP=""; S_REP=""
@@ -382,7 +416,7 @@ slot_step() {
     taking) refuse at-work "#$n: slot $S ($b) is being taken; another run is working on it. Nothing was changed." ;;
     take-died) refuse at-work "#$n: slot $S ($b) holds a take that did not finish; free it with slot --abandon $S and run /$skill $n again. Nothing was changed." ;;
   esac
-  if [ "$S_AGENT" = running ]; then
+  if [ "$S_AGENT" = running ] && ! slot_granted; then
     refuse at-work "#$n: slot $S ($b) is running (last report ${S_REP:-none}, step ${S_STEP:-none}); another run is working on it. Nothing was changed."
   fi
 }
@@ -409,6 +443,17 @@ uncommitted() {
 dirty_list() {
   printf '%s\n' "$1" | awk 'NF { k++; if (k <= 10) printf "%s%s", (k > 1 ? ", " : ""), $0 } END { if (k > 10) printf ", and %d more", k - 10 }'
 }
+
+# stash_count: the stash entries of the tester's files not yet in a checkpoint of the issue, in ns, with its evidence
+stash_count() {
+  git_read stl -C "$main" stash list --format=%gs
+  ns=$(printf '%s\n' "$stl" | awk -v msg="Tests not yet in a checkpoint of #$n" '
+    index($0, "On ") == 1 { r = substr($0, 4); p = index(r, ": "); if (p > 0 && substr(r, p + 2) == msg) k++ }
+    END { print k + 0 }')
+  ev stash "$ns"
+}
+# count_lines <text>: its lines that are not empty
+count_lines() { printf '%s\n' "$1" | awk 'NF { k++ } END { print k + 0 }'; }
 
 # ============================== /next (decision 3) ==============================
 if [ "$skill" = next ]; then
@@ -565,11 +610,23 @@ if [ "$skill" = next ]; then
   # 6. the slot
   slot_step "$b"
   row N6
-  # 7. N7: the held slot's tree
+  # 7. N7: the held slot's tree. In a run on a grant the run sets the files of the stopped run aside itself (iteration 148
+  # decision 8): only row N7, so that nothing of row N6 or N2a runs before that
+  files_row() { # files_row <count>
+    local w=paths
+    [ "$1" != 1 ] || w=path
+    ROWS=""; row N7
+    fact "iteration$TAB$N"; fact "branch$TAB$b$TAB$bw"; slot_fact; fact "pr${TAB}none"
+    if [ "$m" -gt 1 ]; then fact "part$TAB$k$TAB$m"; else fact "part$TAB-"; fi
+    fact "criterion$TAB-"; fact "stash$TAB$ns"
+    finish 0 "Resuming #$n at the files of the stopped run: slot $S ($b) has $1 uncommitted $w."
+  }
   if [ -n "$S" ]; then
     dirty=$(uncommitted "$S_PATH")
     if [ -n "$dirty" ]; then
-      ev tree "$(printf '%s\n' "$dirty" | awk 'NF { k++ } END { print k + 0 }') uncommitted"
+      nd=$(count_lines "$dirty")
+      ev tree "$nd uncommitted"
+      if slot_granted; then stash_count; files_row "$nd"; fi
       refuse N7 "Stopped: slot $S ($b) of #$n has uncommitted files from an earlier run: $(dirty_list "$dirty"). Nothing else was changed; commit, stash or discard them and run /next $n again."
     fi
     ev tree clean
@@ -592,12 +649,9 @@ if [ "$skill" = next ]; then
     fi
   fi
   ev head "$ckv"
-  git_read stl -C "$main" stash list --format=%gs
-  ns=$(printf '%s\n' "$stl" | awk -v msg="Tests not yet in a checkpoint of #$n" '
-    index($0, "On ") == 1 { r = substr($0, 4); p = index(r, ": "); if (p > 0 && substr(r, p + 2) == msg) k++ }
-    END { print k + 0 }')
-  ev stash "$ns"
+  stash_count
   if [ "$nc" = 0 ]; then
+    if [ "$ns" != 0 ] && slot_granted; then files_row 0; fi
     [ "$ns" = 0 ] || { refuse N8 "#$n has a stash entry \"Tests not yet in a checkpoint of #$n\" but no commit on its branch; the maintainer pops or drops it. Nothing was changed."; }
     row N8
     if [ "$m" -gt 1 ]; then step="part $k of $m"; else step="the tester"; fi
@@ -622,6 +676,110 @@ if [ "$skill" = next ]; then
   if [ -n "$kp" ]; then fact "criterion$TAB$kp$TAB$crit"; else fact "criterion$TAB-"; fi
   fact "stash$TAB$ns"
   finish 0 "Resuming #$n at $step: $(branch_found "$b" "$bw")$(slot_found)$merged_item, no pull request."
+fi
+
+# ============================== /fix (iteration 148 decision 9) ==============================
+if [ "$skill" = fix ]; then
+  # 1. the pull requests that close the bug
+  gh_read "gh pr list" "$work/prs.flat" pr list --state all --search "$n in:body" --limit 50 \
+    --json number,state,title,headRefName,body,autoMergeRequest,closingIssuesReferences
+  pevs=""; opens=""; no=0; merged=""; o_num=""; o_am=""; o_wh=""; b=""; bw=""
+  while IFS=$'\037' read -r num state cl am wh _sf head _title; do
+    [ -n "$num" ] && [ "$cl" = 1 ] || continue
+    pevs="$pevs${pevs:+, }#$num $state closing $head"
+    case "$state" in
+      OPEN) opens="$opens${opens:+, }#$num"; no=$((no + 1)); o_num=$num; o_am=$am; o_wh=$wh; b=$head ;;
+      MERGED) if [ -z "$merged" ] || [ "$num" -gt "$merged" ]; then merged=$num; fi ;;
+    esac
+  done <<< "$(prs_of "$work/prs.flat")"
+  ev "pull requests" "${pevs:-none}"
+  [ "$no" -le 1 ] || unknown 1 "$no pull requests of it are open: $opens"
+  # 2. the branch: the head of the open pull request, else the one named for the bug
+  if [ "$no" = 1 ]; then
+    bw=$(branch_where "$b")
+    [ -n "$bw" ] || unknown 4 "pull request #$o_num is open, but its branch $b is neither local nor on origin"
+    ev branches "$b ($(branch_place "$b"))"
+  else
+    [ -z "$merged" ] || refuse F2 "#$n: its pull request #$merged has merged; nothing is left to do. Nothing was changed."
+    branches_of "$fixp$n-*"
+    ev branches "$BR_EV"
+    [ "$BR_N" -le 1 ] || refuse branches "#$n has more than one branch: $BR_NAMES; the maintainer keeps one. Nothing was changed."
+    b=$BR; bw=$BR_WHERE
+  fi
+  # 3. the slot that holds it, or without slots the session's checkout: dir is where its files are, "" for nowhere
+  dir=""
+  if [ -n "$b" ]; then slot_step "$b"; dir=$S_PATH; fi
+  if [ "$has_slots" = 0 ] && [ -n "$top" ]; then
+    hr=$(git -C "$top" symbolic-ref -q HEAD 2>/dev/null | tr -d '\r') || hr=""
+    if [ -n "$b" ] && [ "$hr" = "refs/heads/$b" ]; then dir=$top
+    else
+      dirty=$(uncommitted "$top")
+      if [ -n "$dirty" ]; then
+        ev tree "$(count_lines "$dirty") uncommitted"
+        refuse tree "Stopped: the checkout is on ${hr#refs/heads/} and has uncommitted files: $(dirty_list "$dirty"). Nothing was changed; commit, stash or discard them and run /fix $n again."
+      fi
+    fi
+  fi
+  if [ -n "$dir" ]; then
+    dirty=$(uncommitted "$dir")
+    if [ -n "$dirty" ]; then ev tree "$(count_lines "$dirty") uncommitted"; else ev tree clean; fi
+  fi
+  fix_row() { # fix_row <row> <where>: the facts and the resume line
+    local pre=""
+    row "$1"
+    if [ -n "$b" ]; then fact "branch$TAB$b$TAB$bw"; pre="$(branch_found "$b" "$bw")$(slot_found), "; else fact "branch${TAB}none"; fi
+    slot_fact
+    if [ "$1" = F1 ]; then
+      if [ "$o_wh" = 1 ]; then o_wh=withheld; else o_wh="not withheld"; fi
+      fact "pr$TAB$o_num${TAB}open${TAB}closing$TAB$o_am$TAB$o_wh"
+      finish 0 "Resuming #$n at $2: ${pre}pull request #$o_num open."
+    fi
+    fact "pr${TAB}none"
+    finish 0 "Resuming #$n at $2: ${pre}no pull request."
+  }
+  [ "$no" = 0 ] || fix_row F1 "$st_review"
+  [ -n "$b" ] || fix_row F6 "the take of a slot"
+  # 4. the commits, the results file and the recorded tester's files
+  if [ "$bw" = local ]; then ref="refs/heads/$b"; else ref="refs/remotes/origin/$b"; fi
+  git_read subj -C "$main" log --format=%h "origin/$base..$ref"
+  nc=$(count_lines "$subj")
+  ev commits "$nc on $b"
+  # the results file is in the git folder of the checkout that wrote it; its first line names the issue, the skill and the
+  # branch (scripts/pr-body.sh)
+  rdir=$dir; res=none; lane=""
+  if [ "$has_slots" = 0 ]; then rdir=$top; fi
+  if [ -n "$rdir" ]; then
+    git_read out -C "$rdir" rev-parse --path-format=absolute --git-path "nightmill/pr-results-$n.txt"
+    if [ -f "$out" ] && [ -r "$out" ]; then
+      if tr -d '\r' < "$out" | LC_ALL=C awk -F '\t' -v n="$n" -v b="$b" 'NR == 1 { ok = ($1 == "nightmill pr results 1" && $2 == n && $3 == "fix" && $4 == b) } END { exit !ok }'; then
+        res=found
+        if tr -d '\r' < "$out" | awk 'index($0, "lane ") == 1 { f = (index($0, "lane Lane: fast ") == 1) } END { exit !f }'; then lane=fast; fi
+      fi
+    fi
+  fi
+  ev results "$res"
+  nt=0
+  if [ -n "$dir" ]; then
+    rc=0
+    tout=$(bash "$here/tester-files.sh" --list --dir "$dir" --issue "$n" 2> "$work/tester.err") || rc=$?
+    case "$rc" in
+      0) nt=$(printf '%s\n' "$tout" | awk -F '\t' '$1 == "file" { k++ } END { print k + 0 }') ;;
+      3) ;;
+      *) w=$(printf '%s\n' "$tout" | awk 'NF { print; exit }'); [ -n "$w" ] || w=$(first_line "$work/tester.err")
+        readfail "tester-files.sh --list failed: ${w:-exit $rc}" ;;
+    esac
+  fi
+  ev "tester's files" "$nt recorded"
+  cannot() { [ "$res" = found ] || refuse "$1" "#$n cannot be continued: the results of its stopped run are not there. Nothing was changed."; }
+  if [ "$nc" -gt 0 ]; then
+    cannot F3
+    fix_row F3 "the code review"
+  fi
+  if [ "$nt" -gt 0 ] && [ "$lane" != fast ]; then
+    cannot F4
+    fix_row F4 "the fixer"
+  fi
+  fix_row F5 "the tester"
 fi
 
 # ============================== /spec (decision 4) ==============================

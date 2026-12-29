@@ -44,7 +44,7 @@
   The check never changes the agent limit, stops an agent or releases a slot; `parallel.roomCheck` false turns it off.
 - Not two tasks over the same files; `parallel.hotFiles` stay with one task. Never pair
   `parallel.doNotPair`. Rebase on the base branch before the PR, or merge it into a branch already pushed (`/next`
-  step 5). A conflict: **A rebase conflict** in **CI and
+  step 5, and step 6 of a `/fix` that continues a bug on a grant). A conflict: **A rebase conflict** in **CI and
   merging**.
 - Prefer a fresh agent with a short, specific prompt over a fork. Give a role's agent the model and the effort that
   **Agent roles and models** gives it.
@@ -155,6 +155,13 @@ run whose claim printed that line:
   issue its next grant;
 - an end without a stop to record is told, in the same place, by
   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh" --issue <n> --finished`.
+
+A granted run continues from where the work stopped, at the row its resume call names ("Resuming a story" of `/spec` and
+`/next`, "Resuming a bug" of `/fix`). A slot that has reported nothing since the stop but `stopped`, `handed-over` or `done`
+is then not at work, however short ago that was; the report `resumed` of the run that goes on in it ends that. Uncommitted
+files are set aside in the stash `Unfinished work for #<n>`, never deleted. A check fix round that the limit interrupted is
+finished first (**A run on a grant** in **Watching the checks**). A grant gives time, cost and turns, and no review round
+(**When the rounds are used up** in **Findings and fix rounds**).
 
 **The step call** (#540). The bookkeeping of a step is one call,
 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/step.sh" --issue <n> [--slot <s> [--skill <skill> --role <role> --step <step> [--criterion <list>] [--round <r>]]] [--status "<status>" [--keep "<status>" | --again-after <seconds>]]`

@@ -1,7 +1,8 @@
 ## Stories and bugs
 
 - An agent only works on issues whose status is Ready (spec, or bug fix) or Approved (implementation), and, named
-  by number, on a story at Spec, Spec review, In progress or Review to finish its own work (**Picking an issue**).
+  by number, on a story at Spec, Spec review, In progress or Review to finish its own work, and on a bug at In progress or Review when the maintainer granted it one more run
+  (**Picking an issue**).
 - Every PR closes exactly one story or fixes one bug, except the earlier pull requests of a story delivered in
   several (below). `/spec` writes the spec for a Ready story, `/next`
   implements an Approved one, `/fix` fixes a bug, `/story` files a story, `/nightmill:bug` files a bug.

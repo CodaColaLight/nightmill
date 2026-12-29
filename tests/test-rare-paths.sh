@@ -23,6 +23,7 @@ LIST='next|resume.md|Resuming a story
 next|parts.md|A story in several pull requests
 fix|fast-lane.md|The fast lane
 fix|batch.md|Batch mode: `/fix all`
+fix|resume.md|Resuming a bug
 spec|resume.md|Resuming a story
 spec|extra-round.md|The extra review round'
 SHARED_REF='skills/shared/extra-round.md|The extra review round'

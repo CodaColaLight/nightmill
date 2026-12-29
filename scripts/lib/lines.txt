@@ -18,6 +18,7 @@ workflow.label-not-added	The label blocked could not be added: {message}; /init 
 workflow.check-fix-round-comment	Check fix round {k} of {max}: {name} ({workflow}) is red; the {role} role on {model} fixes it.
 workflow.checks-red-handover	Checks of PR #{pr} are red after {r} {count:one=check fix round|many=check fix rounds} (review.maxFixRounds is {m}): {name} ({workflow}), {link}. {reason}. Labelled blocked; the pull request is left as it is for the maintainer.
 workflow.checks-not-watched-handover	Checks of PR #{pr} are not watched after {r} {count:one=check fix round|many=check fix rounds} (review.maxFixRounds is {m}): {reason}. Labelled blocked; the pull request is left as it is for the maintainer.
+workflow.commits-not-on-pr	{k} {count:one=commit|many=commits} of {branch} {verb:is=is|are=are} not on PR #{pr}.
 workflow.checks-could-not-be-read	Checks of PR #{pr} could not be read: watch-checks.sh could not run: {answer}; {skill} no longer watches them.
 workflow.room-check-failed	The room check failed: {error}; starting without it.
 workflow.no-room	Stopped: no room on this machine to start the {what} after {w} min: {details}. Nothing was started.

@@ -122,6 +122,10 @@ run) makes a proposal, once, in its final message: `/spec` through "The spec rev
 review", `/fix` with one bug. No proposal is made by `/fix all`, by a run resumed at an open or merged pull request, or
 after an extra round; a later session never gets one for the same pull request. More rounds without asking, or more
 than one extra round, are not done.
+A grant of one more run (**The stop record and the grant** in **Parallel work**) gives no round: a granted run proposes no
+extra round on a pull request it did not review itself, and one that runs the reviews itself (`/next` row N9, `/fix` rows F3
+and F4) proposes it as any run does. When a limit ended a session in its extra round, the granted run does not repeat that
+round: it ends with the findings open and records the stop `other`.
 
 The final messages. `<r>` is `Fix rounds used`, `<m>` is `review.maxFixRounds`, `<b>` the count of open blocking
 findings, `<finding is | findings are>` by `<b>`; `<producer>` is `specWriter`, `implementer` or `fixer`, `<reviewer>`

@@ -4,12 +4,14 @@
 # implementer's launches in docs/specs/iteration-122-fewer-implementer-launches.md (decision 7).
 #
 #   pr-body.sh --start --dir <dir> --issue <n> --skill next --iteration <N> --of <c> [--part <p> --parts <m> --list <k,k,...|none>]
-#   pr-body.sh --start --dir <dir> --issue <n> --skill fix
+#   pr-body.sh --start --dir <dir> --issue <n> --skill fix [--again]
 #   pr-body.sh --add --dir <dir> --issue <n>            # the entries on standard input, one "<key> <value>" per line
 #   pr-body.sh --build --dir <dir> --issue <n>
 #   pr-body.sh -h | --help        # print the usage line on standard output and exit 0, in any position
 #
 # --start begins the run's results file, <git-path>/nightmill/pr-results-<n>.txt in the checkout's own git folder.
+# With --again, for a bug that continues on a grant (iteration 148, #528, decision 9), it keeps the tester's, the fixer's
+# and the lane's entries of the stopped run and drops the others; without results to keep it is exit 4.
 # --add adds the facts the run has, as the run goes. --build writes the body, <git-path>/nightmill/pr-body-<n>.md, with
 # the Criteria met or Verdict line printed by verdict.sh and the closing line the rules allow; a part that is not the
 # last is scanned with parts.sh first. A missing result is named, and no body is written.
@@ -24,7 +26,7 @@ LC_ALL=C
 export LC_ALL
 GIT_OPTIONAL_LOCKS=0
 export GIT_OPTIONAL_LOCKS
-usage_text="usage: pr-body.sh --start --dir <dir> --issue <n> --skill next|fix [--iteration <N> --of <c> [--part <p> --parts <m> --list <k,k,...|none>]] | --add --dir <dir> --issue <n> | --build --dir <dir> --issue <n>"
+usage_text="usage: pr-body.sh --start --dir <dir> --issue <n> --skill next|fix [--iteration <N> --of <c> [--part <p> --parts <m> --list <k,k,...|none>]] [--again] | --add --dir <dir> --issue <n> | --build --dir <dir> --issue <n>"
 for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
 
 usage() { echo "$usage_text" >&2; exit 2; }
@@ -35,13 +37,16 @@ re_iter='^[1-9][0-9]{0,5}$'
 re_num4='^[1-9][0-9]{0,3}$'
 re_list='^[1-9][0-9]{0,3}(,[1-9][0-9]{0,3})*$'
 
-mode=""; dir=""; issue=""; skill=""; iter=""; of=""; part=""; parts=""; list=""
+mode=""; dir=""; issue=""; skill=""; iter=""; of=""; part=""; parts=""; list=""; again=""
 seen=" "
 while [ $# -gt 0 ]; do
   case "$1" in
     --start|--add|--build)
       [ -z "$mode" ] || usage
       mode=${1#--} ;;
+    --again)
+      [ -z "$again" ] || usage
+      again=1 ;;
     --dir|--issue|--skill|--iteration|--of|--part|--parts|--list)
       [ $# -ge 2 ] || usage
       case "$2" in --*) usage ;; esac
@@ -74,6 +79,7 @@ only() {
   done
 }
 has --dir && has --issue || usage
+[ -z "$again" ] || { [ "$mode" = start ] && [ "$skill" = fix ]; } || usage
 case "$mode" in
   start)
     has --skill || usage
@@ -136,6 +142,19 @@ header="nightmill pr results 1"
 put() { mv -f "$1" "$2" || stop_read "$2 could not be written"; tmpfile=""; }
 newtmp() { tmpfile=$(mktemp "$nmd/$1.XXXXXX") || stop_read "mktemp failed in $nmd"; }
 
+# --- the results file of the issue on this branch (exit 4) ---
+no_results() { echo "Stopped: pr-body.sh: no results of #$issue on $branch; the run did not start them. Nothing was changed."; exit 4; }
+read_results() {
+  [ -f "$results" ] || no_results
+  first=""
+  IFS= read -r first < "$results" || [ -n "$first" ] || no_results
+  first=${first%$'\r'}
+  IFS="$TAB" read -r f_head f_issue f_skill f_branch f_iter f_of f_part f_parts f_list f_extra <<< "$first"
+  [ "$f_head" = "$header" ] && [ "$f_issue" = "$issue" ] && [ "$f_branch" = "$branch" ] && [ -z "${f_extra:-}" ] || no_results
+  case "$f_skill" in next|fix) ;; *) no_results ;; esac
+  [ -n "${f_list:-}" ] || no_results
+}
+
 # --- --start (decision 2) ---
 if [ "$mode" = start ]; then
   mkdir -p "$nmd" || stop_read "$nmd could not be made"
@@ -144,24 +163,23 @@ if [ "$mode" = start ]; then
   else
     h="$header$TAB$issue${TAB}fix$TAB$branch$TAB-$TAB-$TAB-$TAB-$TAB-"
   fi
+  if [ -n "$again" ]; then
+    read_results
+    [ "$f_skill" = fix ] || no_results
+  fi
   newtmp "pr-results-$issue.txt"
   printf '%s\n' "$h" > "$tmpfile" || stop_read "$results could not be written"
+  if [ -n "$again" ]; then
+    tr -d '\r' < "$results" | awk 'NR > 1 && $1 ~ /^(model-tester|tester-criteria|tester-failing|model-fixer|cause|fix|check|reproduced|fixer-result|lane|fast-test|fast-test-file)$/' >> "$tmpfile" ||
+      stop_read "$results could not be written"
+  fi
   put "$tmpfile" "$results"
   rm -f "$bodyfile" || stop_read "$bodyfile could not be removed"
   printf 'results\t%s\n' "$results"
   exit 0
 fi
 
-# --- the results file of the issue on this branch (exit 4) ---
-no_results() { echo "Stopped: pr-body.sh: no results of #$issue on $branch; the run did not start them. Nothing was changed."; exit 4; }
-[ -f "$results" ] || no_results
-first=""
-IFS= read -r first < "$results" || [ -n "$first" ] || no_results
-first=${first%$'\r'}
-IFS="$TAB" read -r f_head f_issue f_skill f_branch f_iter f_of f_part f_parts f_list f_extra <<< "$first"
-[ "$f_head" = "$header" ] && [ "$f_issue" = "$issue" ] && [ "$f_branch" = "$branch" ] && [ -z "${f_extra:-}" ] || no_results
-case "$f_skill" in next|fix) ;; *) no_results ;; esac
-[ -n "${f_list:-}" ] || no_results
+read_results
 
 AWK() { awk -v ISSUE="$issue" -f "$here/lib/prbody.awk" "$@"; }
 
