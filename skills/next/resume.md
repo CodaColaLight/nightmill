@@ -17,7 +17,7 @@ data (**Hard rules**). In the main checkout run `git fetch origin`, then
 
 | Row | Then |
 |---|---|
-| N1 | a part that is not the last: the scan of "A story in several pull requests" (its title and body read by `gh pr view <pr> --json title,body`), then In progress set when it is not, read back, again after a minute (the step call `bash "${CLAUDE_PLUGIN_ROOT}/scripts/step.sh" --issue <n> [--slot <s>] --status "<board.statuses.inProgress>" --again-after 60`), then "The granted round" (below), when the claim gave one, then step 7 and step 9 as for a closing one; a closing one: set Review when it is not, read it back, again after a minute (the step call `bash "${CLAUDE_PLUGIN_ROOT}/scripts/step.sh" --issue <n> [--slot <s>] --status "<board.statuses.review>" --again-after 60`); then **the delivered status line** of step 6 with that pull request's number, `Status: delivered in iteration <N> (PR #<pr>)` (a line already right changes nothing; a line missing, wrong or left uncommitted by a stopped run is written, checked, committed and pushed, with its red-check and rejected-push stops), in the checkout that "The checkout" of step 9 gives a resumed run (the slot that holds the branch, else `--take <branch> --issue <n> --kind story` and the report `resumed`; without slots `git switch <branch>`, the tree clean but for the spec; a take that fails stops with the take's line); a part that is not the last writes no line; then "The granted round" (below), when the claim gave one; step 7 only when its `autoMergeRequest` is empty and its body does not have `Auto-merge is not enabled`, and before it the line `verdict.sh --criteria --dir <main checkout> --head refs/remotes/origin/<branch>` prints (after `git fetch origin`; "The criteria line"): when it is not `<n> of <n>`, auto-merge is not enabled, the run prints `Auto-merge is not enabled: not every acceptance criterion is met (see the Criteria met line).` and posts it once with `gh pr comment <pr> --body "<the line>"`, only when no comment of the agent's login on the pull request starts with `Auto-merge is not enabled:` (the body is not rewritten); then step 9 (Watching the checks), with the full `review.watchChecksMinutes` and the check fix rounds the pull request's records leave; report `done` to the slot that holds its branch, if any, when the watch ends green or out of time |
+| N1 | a part that is not the last: the scan of "A story in several pull requests" (its title and body read by `gh pr view <pr> --json title,body`), then In progress set when it is not, read back, again after a minute (the step call `bash "${CLAUDE_PLUGIN_ROOT}/scripts/step.sh" --issue <n> [--slot <s>] --status "<board.statuses.inProgress>" --again-after 60`), then "The granted round" (below), when the claim gave one, then step 7 and step 9 as for a closing one; a closing one: set Review when it is not, read it back, again after a minute (the step call `bash "${CLAUDE_PLUGIN_ROOT}/scripts/step.sh" --issue <n> [--slot <s>] --status "<board.statuses.review>" --again-after 60`); then "The status line of an open pull request" (below), in the checkout that "The checkout" of step 9 gives a resumed run (the slot that holds the branch, else `--take <branch> --issue <n> --kind story` and the report `resumed`; without slots `git switch <branch>`, the tree clean but for the spec; a take that fails stops with the take's line); a part that is not the last writes no line; then "The granted round" (below), when the claim gave one; step 7 only when its `autoMergeRequest` is empty and its body does not have `Auto-merge is not enabled`, and before it the line `verdict.sh --criteria --dir <main checkout> --head refs/remotes/origin/<branch>` prints (after `git fetch origin`; "The criteria line"): when it is not `<n> of <n>`, auto-merge is not enabled, the run prints `Auto-merge is not enabled: not every acceptance criterion is met (see the Criteria met line).` and posts it once with `gh pr comment <pr> --body "<the line>"`, only when no comment of the agent's login on the pull request starts with `Auto-merge is not enabled:` (the body is not rewritten); then step 9 (Watching the checks), with the full `review.watchChecksMinutes` and the check fix rounds the pull request's records leave; report `done` to the slot that holds its branch, if any, when the watch ends green or out of time |
 | N2a | In progress set when it is not, read back (the step call `bash "${CLAUDE_PLUGIN_ROOT}/scripts/step.sh" --issue <n> [--slot <s>] --status "<board.statuses.inProgress>"`); with the line `branch none`, step 2.2 (the take of the part's branch) and steps 3 to 9; otherwise the rows after it |
 | N6 | the slot (below), then the row after it |
 | N7 | only with a grant of one more run: "The files of the stopped run" (below), then the rows of the second call it makes |
@@ -66,6 +66,29 @@ is then the refusal of row N7.
 At N1 a run on a grant does only point 4, after the claim and before anything else in the slot, and leaves the spec file
 out (`-- <every other uncommitted path>`): row N1 handles its status line. Its watch follows **A run on a grant** of
 **Watching the checks**. Without slots the checkout must be clean, as in every resumed run.
+
+**The status line of an open pull request** (N1, a closing pull request only). A run of this version commits the
+delivered line before the pull request opens (step 5), so this writes only what an earlier or a stopped run left out:
+
+1. Report the step `status-line`.
+2. Read the first line of the spec that starts with `Status: `. It is a delivered line when it is
+   `Status: delivered in iteration <N> (#<issue>)` or `Status: delivered in iteration <N> (PR #<digits>)`, with this
+   story's `<N>`. A delivered line is left as it is, whatever its pull request number. Any other line is replaced by
+   `Status: delivered in iteration <N> (#<issue>)`.
+3. When `git -C <slot path> status --porcelain -- <the spec>` prints nothing, this ends here: no check, commit or
+   push. An edit that a stopped run left uncommitted prints a line and goes on with point 4.
+4. Check the room on the machine, then run the docs pass of the check:
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --quiet --docs-since HEAD`, its green and red
+   read as `skills/workflow/verify.md` says. Green: `git -C <slot path> add <the spec>`,
+   `git -C <slot path> commit -m "docs: iteration <N> delivered (#<issue>)"`, then
+   `git -C <slot path> push -u origin <branch>`: a new commit, never forced and never an amend.
+5. Red, after the fixing rules of the check skill: nothing is committed or pushed and auto-merge is not enabled; the
+   edit stays in the tree for the next run. Stop with
+   `line.sh next.status-line-check-red issue=<issue> last=<its last line> pr=<pr>`
+   (report `stopped`). A rejected push stops with
+   `line.sh next.status-line-push-rejected branch=<branch> message=<first line of git's message> pr=<pr> issue=<issue>`
+6. Without slots the same commands run in the session's checkout without `-C <slot path>`, the check as
+   `<verification.check>` (or with ` --affected`).
 
 **The granted round** (N1, #712). When the claim printed `Round: #<n> has one more fix round in this run.`, the run does one fix
 round on the open findings after the row's status and its delivered status line and before its step 7. Read

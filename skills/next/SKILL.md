@@ -343,11 +343,14 @@ written below.
    `git -C <slot path> commit --no-edit` (git's own merge message, which holds no text from the issue). Any other
    conflict is **A rebase conflict** with `git -C <slot path> merge --abort` as its abort, its steps and lines
    unchanged. A branch not on `origin` is rebased as above. Then add the CHANGELOG
-   entry for iteration N, only when `iterations.changelog` on the branch has no entry for iteration N. Any other docs
+   entry for iteration N, only when `iterations.changelog` on the branch has no entry for iteration N. Only for a story
+   of one pull request and for the last part, write the delivered status line next to it: in the spec in the slot's
+   tree, the first line that starts with `Status: ` becomes `Status: delivered in iteration <N> (#<issue>)`, unless it is
+   exactly that line already (the draft line and a delivered line that names a pull request are both replaced: no pull
+   request is open here). A part that is not the last leaves the spec as it is. Any other docs
    edit the project's own instructions ask of a delivery (a row in the README, a spec index) is made here too, before
-   the check below and in the same commit as the entry, never in a commit of its own: the status line of step 6 is the
-   only docs commit after the pull request opens, so a run pays for one check here, not one per docs edit. Step 5 does
-   not read or write the spec: its status line is written in step 6, once the pull request has a number. Check the
+   the check below and in the same commit as the entry, never in a commit of its own: no docs
+   commit follows once the pull request is open, so a run pays for one check here, not one per docs edit. Check the
    room on the machine (**Parallel work** in the `workflow` skill), then run the check, once. In a run in which a
    producer was launched it is the docs pass since `<pre>`:
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --quiet --docs-since <pre>`; every commit
@@ -356,9 +359,10 @@ written below.
    other path makes it the affected check of the branch. Otherwise (no producer launch in the run) it is
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --quiet` (or `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --affected --quiet`). Green and red of
    the docs pass are read as `skills/workflow/verify.md` says. It runs also when there
-   is nothing to commit: it is the check before the pull request. Green: when the CHANGELOG or another delivery docs
-   file changed, `git -C <slot path> add <iterations.changelog>` (and `add` each other delivery docs file) and
-   `git -C <slot path> commit -m "<message>"` (nothing to commit when the entry was there and nothing else changed). A run that reaches here with no producer launch in it (a run resumed at the code review
+   is nothing to commit: it is the check before the pull request. Green: when the CHANGELOG, the spec or another
+   delivery docs file changed, `git -C <slot path> add <iterations.changelog> <the spec>` (for a part that is not the
+   last without `<the spec>`; and `add` each other delivery docs file) and
+   `git -C <slot path> commit -m "<message>"` (nothing to commit when the entry and the status line were there and nothing else changed). A run that reaches here with no producer launch in it (a run resumed at the code review
    in which no implementer was launched, whatever its review found) then adds `check <the last line of this check>, green` itself, as "The check
    of a resumed run without a producer" in "Resuming a story" says; a run in which a producer ran adds none. Red,
    after the fixing rules of the check skill: nothing is committed or pushed. Stop with
@@ -417,30 +421,6 @@ written below.
    call that cannot run or is denied, is the stop of "The criteria line", *A call that fails*, with *Before the pull
    request*: nothing is opened. `<pr>` is the number at the end of the URL `gh pr create` prints, or the reused pull
    request's number.
-
-   **The delivered status line**, only for a story of one pull request and for the last part (a part that is not the
-   last writes no status line and makes no second commit):
-   1. Report the step `status-line`.
-   2. In the spec in the slot's tree, replace the first line that starts with `Status: ` by
-      `Status: delivered in iteration <N> (PR #<pr>)`, only when it is not exactly that line (a line naming another
-      number, a placeholder or the draft line is replaced; the right line is left). When the file then has no change
-      against HEAD (`git -C <slot path> status --porcelain -- <the spec>` prints nothing), nothing more happens here.
-   3. Otherwise check the room on the machine, then run the docs pass of the check:
-      `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --quiet --docs-since HEAD`. The spec is the
-      only path this step changes, so the docs pass runs the affected check of that path alone (the lint, in nightmill's own repository),
-      or none when nothing changed since HEAD; any other changed path makes it the affected check of the branch. Green
-      and red are read as `skills/workflow/verify.md` says for the docs pass.
-   4. Green: `git -C <slot path> add <the spec>`,
-      `git -C <slot path> commit -m "docs: iteration <N> delivered in PR #<pr> (#<issue>)"`, then
-      `git -C <slot path> push -u origin <branch>`, a fast-forward of the pull request's branch: a new commit, never
-      forced and never an amend.
-   5. Red, after the fixing rules of the check skill: nothing is committed or pushed and auto-merge is not enabled;
-      the edit stays in the tree (no restore command is allowed; row N1 picks it up). Stop with
-      `line.sh next.status-line-check-red issue=<issue> last=<its last line> pr=<pr>`
-      (report `stopped`). A rejected push stops with
-      `line.sh next.status-line-push-rejected branch=<branch> message=<first line of git's message> pr=<pr> issue=<issue>`
-   6. Without slots the same commands run in the session's checkout without `-C <slot path>`, the check as
-      `<verification.check>` (or with ` --affected`).
 
    Then set the status to **Review**, read it back, and check it
    again after a minute (board automation may have changed it), with the step call
@@ -572,9 +552,9 @@ report.
 | just before the tester's launch for the test findings of fix round k ("The code review", step 4) | `tester` | `test-finding-<k>` |
 | just before the launch of fix round k ("The code review", step 4; in "The extra review round" `<k>` is `review.maxFixRounds + 1`, in "The granted round" the one `pr-body.sh --findings` prints) | `implementer` | `fix-round-<k>` |
 | the manual check (step 4), when it applies | `session` | `manual-check` |
-| the CHANGELOG entry and the rebase (step 5) | `session` | `changelog` |
+| the CHANGELOG entry, the delivered status line and the rebase (step 5) | `session` | `changelog` |
 | opening the pull request (step 6) | `session` | `pull-request` |
-| the delivered status line (step 6) | `session` | `status-line` |
+| the status line of an open pull request (row N1) | `session` | `status-line` |
 | before each watch call (step 9) (made by the watch call) | `session` | `watch-checks` |
 | just before the producer's launch of check fix round k (step 9) | `implementer` | `check-fix-<k>` |
 | just before the reviewer's launch of check fix round k (step 9) | `codeReviewer` | `check-review-<k>` |
