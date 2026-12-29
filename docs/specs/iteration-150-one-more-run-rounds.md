@@ -1,6 +1,6 @@
 # Iteration 150: a task stopped by its fix rounds or check rounds gets one more run from a button on the page
 
-Status: draft, awaiting approval (#712)
+Status: delivered in iteration 150 (PR #727)
 
 Story #712, epic #518. Iteration 148 gives a task stopped by its cost, time or turn limit a button for one more run. This
 iteration adds the tasks whose fix rounds or check rounds are used up. Such a stop is recorded with a word of its own, the page

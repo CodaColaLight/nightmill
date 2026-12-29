@@ -135,19 +135,26 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh" --issue <n> --stopped <word> [--slo
 NIGHTMILL_STOP_EOF
 ```
 
+The first row that fits counts, but for a run whose claim printed a `Round:` line: there the table of **The granted round** in
+**Findings and fix rounds** comes first.
+
 | `<word>` | When | The reason |
 |---|---|---|
 | `cost`, `minutes`, `turns` | **A breach** of `limits.costPerIssueUsd`, `limits.minutesPerIssue` or `limits.turnsPerRole.<role>`, also with findings open | the gate's reason |
-| `decision` | the run ends in the decision case of **When the rounds are used up** | the findings that need a decision and why |
 | `story` | `/fix` finds that the bug needs a story | the story trigger or the choice |
-| `fix-rounds`, `check-rounds` | only in a run whose claim printed a `Round:` line, as **The granted round** in **Findings and fix rounds** says; every other run whose rounds are used up records `other` or `decision` | the text given there |
-| `other` | every other stop: a `Stopped:` line, the hand-over of a red check, a rebase conflict | that line |
-| `other` | the run ends with a blocking finding open on its pull request, its fix rounds used up or not | `blocking review findings are open on PR #<pr>` |
+| `other` | an extra review round that did not finish | its line |
+| `undone-round` | the stop `shared.producer-changed-tests`: no pull request yet, the last round was undone and no fix round is left | that line |
+| `check-rounds` | the hand-over of a red check with the reason `the rounds are used up` or `the fix of round <k> has blocking review findings: ...` | `check fix rounds used up: <name> is red on PR #<pr>` |
+| `check-rounds` | the hand-over before the watch, when no check fix round is left and only commits that were not pushed keep the run from its watch (**What the hand-over records** in **Watching the checks**) | `check fix rounds used up: <k> <commit \| commits> of <branch> <is \| are> not on PR #<pr>` |
+| `decision` | the run ends in the decision case of **When the rounds are used up**, or with a blocking finding open on its pull request of which one needs a decision | the findings that need a decision and why |
+| `fix-rounds` | the run ends with blocking findings open on its pull request and each is fixable (**What a run with open findings records** in **Findings and fix rounds**) | `fix rounds used up: <b> blocking <finding is \| findings are> open on PR #<pr>` |
+| `other` | every other stop: a `Stopped:` line, also `shared.producer-dispute-open`, any other hand-over, a rebase conflict | that line |
 
 It makes none of the gate's checks, and without the companion's database it writes nothing. A failure is a note and
 never stops the run. A run that ends before its claim records nothing.
 
-A **grant** is one more run for an issue that a limit stopped, given by the maintainer; no skill or script gives one. The
+A **grant** is one more run for an issue that a limit or its used-up rounds stopped, given by the maintainer; no skill or script
+gives one. A stop recorded as `decision`, `story` or `other` cannot get one. The
 claim call of the next run uses it up, however that run ends, and prints `Grant: #<n> runs on one more run, ...`: print
 that line, and repeat it in the final message. While the run lasts the gate counts its cost and minutes from the claim. In a
 run whose claim printed that line:

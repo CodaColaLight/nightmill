@@ -49,4 +49,6 @@ reverts nothing; the status stays Review.
 
 **The stop.** A round that did not finish, or that left a blocking finding open, is a new stop of the run, and so is a stop of its
 watch. Record it as "The end of the run" says, right before the round's last report to the slot, without slots before its final message.
+Findings left open are recorded as `fix-rounds` or `decision` (**What a run with open findings records** in **Findings and fix
+rounds**), a round that did not finish as `other`, or with the limit's own word after a breach.
 Without such a stop nothing is recorded.

@@ -190,6 +190,11 @@ for w in cost minutes turns decision story other; do
   done
   [ "$held" = 1 ] || fail "skills: no file holds 'gate.sh --issue <n> --stopped' with the word $w"
 done
+# iteration 150 (#712): each word of used-up rounds has its row in the table of stop words, the first cell naming it
+for w in fix-rounds check-rounds undone-round; do
+  grep -qE -- "^\|[^|]*\`$w\`[^|]*\|" "$root/skills/workflow/parallel.md" ||
+    fail "skills/workflow/parallel.md: the table of stop words has no row for $w"
+done
 for sk in next spec fix; do
   cat "$root/skills/$sk"/*.md | grep -E -- 'gate\.sh"? --issue <n> --finished' > /dev/null ||
     fail "skills/$sk: does not hold 'gate.sh --issue <n> --finished'"

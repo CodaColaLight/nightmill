@@ -51,6 +51,8 @@ file is first committed to the local branch with
 
 **The stop.** A round that did not finish, or that left a blocking finding open, is a new stop of the run, and so is a stop of its
 watch. Record it as "The end of the run" says, before the slot is freed, without slots before the final message.
+Findings left open are recorded as `fix-rounds` or `decision` (**What a run with open findings records** in **Findings and fix
+rounds**), a round that did not finish as `other`, or with the limit's own word after a breach.
 Without such a stop nothing is recorded.
 
 The reviewer reads the file in the working tree, so the review runs before the commit; the commit then holds the spec

@@ -1,5 +1,6 @@
-"""companion/grant.py - one more run for a task that a limit stopped (iteration 148, #528, decision 3): the check against
-the slots' record itself, not its copy, and the one line it appends there. It changes no limit, no label and no status."""
+"""companion/grant.py - one more run for a task that a limit or its used-up rounds stopped (iteration 148, #528,
+decision 3; iteration 150, #712): the check against the slots' record itself, not its copy, and the one line it
+appends there. It changes no limit, no label and no status."""
 import os
 import re
 
@@ -32,7 +33,7 @@ def give(config, main, issue, stopped_at, open_tasks):
     stop = tasks.read_stops(record, tasks.read_takes(record)).get(issue)
     if stop is None or stop.at != stopped_at:
         raise Refused("#%d has gone on since the page was loaded" % issue)
-    if stop.word not in tasks.LIMIT_WORDS:
+    if stop.word not in tasks.GRANT_WORDS:
         raise Refused("#%d was not stopped by a limit" % issue)
     if issue not in open_tasks:
         raise Refused("#%d is not an open task" % issue)

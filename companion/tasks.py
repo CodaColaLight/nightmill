@@ -18,6 +18,8 @@ GRID = 4  # how many issues without an arrow stand in one row
 STAGES = {"spec": ("spec",), "specReview": ("spec",),  # status -> the skills whose steps are its stage (decision 9)
           "inProgress": ("next", "fix"), "review": ("next", "fix")}
 LIMIT_WORDS = ("cost", "minutes", "turns")  # the words of a stop by a limit (iteration 148, #528, decision 2)
+ROUND_WORDS = ("fix-rounds", "check-rounds", "undone-round")  # those of a stop by used-up rounds (iteration 150, #712)
+GRANT_WORDS = LIMIT_WORDS + ROUND_WORDS  # the stops that one more run can answer
 WAITS_FOR = {"decision": "a decision", "story": "a story"}  # what a stop by another word waits for, else the maintainer
 NOT_KNOWN = "not known: the dependencies were not copied yet"
 
@@ -547,13 +549,11 @@ class State:
             found.append("used up: check rounds, %d of %d (review.maxFixRounds)" % (check, limit))
         return found
 
-    def stopped_by_limit(self, number):
-        return number in self.stops and self.stops[number].word in LIMIT_WORDS
-
     def grantable(self, number):
-        """The stop that one more run can answer: by a limit, and without a grant open or in use (iteration 148, decision
-        3)."""
-        return self.stops[number] if self.stopped_by_limit(number) and not has_run(self.grants.get(number)) else None
+        """The stop that one more run can answer: by a limit or by used-up rounds, and without a grant open or in use
+        (iteration 148, decision 3; iteration 150, decision 2)."""
+        stop = self.stops.get(number)
+        return stop if stop and stop.word in GRANT_WORDS and not has_run(self.grants.get(number)) else None
 
     def marks(self, number, status, minutes):
         """The marks of a task other than those of its rounds, each one line (decision 10)."""
@@ -564,8 +564,10 @@ class State:
         if minutes is not None and self.minutes_limit is not None and minutes >= self.minutes_limit:
             found.append("used up: time, %d of %d minutes (limits.minutesPerIssue)" % (minutes, self.minutes_limit))
         stop = self.stops.get(number)
-        if self.stopped_by_limit(number):
+        if stop and stop.word in LIMIT_WORDS:
             found.append("stopped by its limit: " + stop.text)
+        elif stop and stop.word in ROUND_WORDS:
+            found.append("stopped by its rounds: " + stop.text)
         elif stop:
             found.append("waits for %s: %s" % (WAITS_FOR.get(stop.word, "the maintainer"), stop.text))
         elif "blocked" in self.labels[number]:

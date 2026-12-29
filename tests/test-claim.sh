@@ -106,6 +106,10 @@ has "resume" "$sresume" 'The run ends there without step 6.'
 before "resume order 1" "$sresume" 'line.sh spec.every-step-done' 'and change nothing else: no **The claim** runs'
 before "resume order 2" "$sresume" 'and change nothing else: no **The claim** runs' '--remove-assignee <login>'
 lacks "resume guard" "$sresume" '--add-assignee'
+# iteration 150 (#712, decision 1): with the companion's database, R1 looks for open findings on the pull request, and
+# claims and records them, before it says that every step is done
+has "resume order 3" "$sresume" 'companion.database'
+before "resume order 4" "$sresume" 'pr-body.sh --findings' 'line.sh spec.every-step-done'
 
 echo "== a named issue that waits for another one is refused with the same line (#521, iteration 141, decision 7)"
 # the script's refusal is tests/smoke-pick.sh (held, named); here each skill names it among the lines it prints and stops on
