@@ -1,6 +1,7 @@
 """companion/serve.py - the page's server on the local machine (iteration 145, #525, decisions 1, 3 and 4). A load only
-reads: no GitHub call, no file written. A button of the page changes the driver's queue through queue_command.py, and nothing
-else can be changed (iteration 147, #527, decisions 5 to 7)."""
+reads: no GitHub call, no file written. A button of the page changes one of the two queues through queue_command.py
+(iteration 147, #527, decisions 5 to 7), or opens the pull request of the approval switch through approval.py (iteration
+149, #529, decisions 7 to 9), and nothing else can be changed."""
 import os
 import re
 import socketserver
@@ -10,6 +11,7 @@ import threading
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import approval
 import page
 import queue_command
 import store
@@ -25,9 +27,11 @@ HEADERS = (
 )
 BODY_LIMIT = 1000  # bytes of a form
 RESULTS = 5  # how many results of changes are kept
-# the whole body of a form the page sends; nothing else reaches the queue. An issue cannot move beside itself.
+# the whole body of a form the page sends; nothing else reaches a queue. An issue cannot move beside itself.
 CHANGE = re.compile(rb"change=((?:add|remove)\+%(n)s|move\+(%(n)s)\+(?:before|after)\+(?!\2\Z)%(n)s)"
                     % {b"n": rb"[1-9][0-9]{0,8}"})
+SWITCH = re.compile(rb"approval=(off|on)")
+FORMS = {"/queue": CHANGE, "/spec-queue": CHANGE, "/approval": SWITCH}  # path -> the body it takes
 
 
 class NoDatabase(Exception):
@@ -35,18 +39,18 @@ class NoDatabase(Exception):
 
 
 def open_state():
-    """The configuration and a read-only connection to the database."""
-    config, _, path, _ = sync.start(create=False)
+    """The configuration, where it came from and a read-only connection to the database."""
+    config, _, path, _, source = sync.start(create=False)
     # an empty file is one that a first sync is still filling
     if not os.path.exists(path) or os.path.getsize(path) == 0:
         raise NoDatabase("there is no database yet; run companion sync first")
-    return config, store.open_read_only(path)
+    return config, source, store.open_read_only(path)
 
 
 CANNOT_READ = (sync.Stop, store.CannotOpen, NoDatabase, OSError, sqlite3.Error)
 
 
-def read_state(config, db):
+def read_state(config, source, db):
     """What the page shows, read in one transaction."""
     db.execute("BEGIN")
     items = db.execute("SELECT number, title, status, labels, pr_state FROM items WHERE type = 'Issue' "
@@ -54,25 +58,27 @@ def read_state(config, db):
     record = [row[0] for row in db.execute("SELECT text FROM record ORDER BY line")]
     slots = db.execute("SELECT slot, state, branch, issue, skill, role, step, reported FROM slots ORDER BY slot").fetchall()
     syncs = {row[0]: row[1:] for row in db.execute("SELECT source, ok_at, failed_at, reason, retry_at FROM sync")}
-    # a database an older version wrote last can be without these two
+    # a database an older version wrote last can be without these three
     tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-    issues, queue = [], []
+    issues, queues = [], {"queue": [], "spec_queue": []}
     if "issues" in tables:
         issues = db.execute("SELECT number, title, state, card, status, depends_on, paused_epic FROM issues").fetchall()
-    if "queue" in tables:
-        queue = [row[0] for row in db.execute("SELECT issue FROM queue ORDER BY position")]
-    return tasks.State(config, items, issues, record, slots, queue, syncs)
+    for table in queues.keys() & tables:
+        queues[table] = [row[0] for row in db.execute("SELECT issue FROM %s ORDER BY position" % table)]
+    return tasks.State(config, approval.Setting(config, source), items, issues, record, slots, queues["queue"],
+                       queues["spec_queue"], syncs)
 
 
-def answer(results):
+def answer(path, results):
     """The status and the document of one request, from one read of the configuration and the database."""
+    asks = path == "/approval"
     try:
-        config, db = open_state()
+        config, source, db = open_state()
         with closing(db):
-            state = read_state(config, db)
+            state = read_state(config, source, db)
     except CANNOT_READ as e:
-        return 503, page.failure(str(e))
-    return 200, page.document(config, state, results)
+        return 503, page.failure(str(e), reloads=not asks)
+    return 200, page.question(state) if asks else page.document(config, state, results)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -85,12 +91,13 @@ class Handler(BaseHTTPRequestHandler):
         return host if host in ["%s:%d" % (name, self.server.server_port) for name in (ADDRESS, "localhost")] else None
 
     def do_GET(self):
+        path = self.path.split("?", 1)[0]
         if self.own_host() is None:
             self.send_error(403)
-        elif self.path.split("?", 1)[0] != "/":
+        elif path not in ("/", "/approval"):
             self.send_error(404)
         else:
-            status, text = answer(self.server.results())
+            status, text = answer(path, self.server.results())
             body = text.encode("utf-8", "replace")
             self.send_response(status)
             self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -108,11 +115,11 @@ class Handler(BaseHTTPRequestHandler):
         # read before any answer, so that the browser gets an error instead of a closed connection
         body = self.rfile.read(length) if fits else b""
         host, path = self.own_host(), self.path.split("?", 1)[0]
-        change = CHANGE.fullmatch(body)
+        change = FORMS[path].fullmatch(body) if path in FORMS else None
         # a web site open in the browser can send a form here, but only with its own address as the Origin
         if host is None or self.headers.get_all("Origin", []) != ["http://" + host]:
             self.send_error(403)
-        elif path != "/queue":
+        elif path not in FORMS:
             self.send_error(405 if path == "/" else 404)
         elif not fits:
             self.send_error(413 if lengths else 411)
@@ -120,8 +127,13 @@ class Handler(BaseHTTPRequestHandler):
               or not change):  # a body that was cut short could name another issue
             self.send_error(400)
         else:
-            code, lines = queue_command.call("queue", change.group(1).decode("ascii").split("+"))
-            self.server.keep(lines[0], code != 0)
+            value = change.group(1).decode("ascii")
+            if path == "/approval":
+                with self.server.approval_lock:  # so that a second click finds the pull request of the first
+                    self.server.keep(*approval.change(value))
+            else:
+                code, lines = queue_command.call(path[1:], value.split("+"))
+                self.server.keep(lines[0], code != 0)
             self.send_response(303)  # to the page, so that a reload does not send the change again
             self.send_header("Location", "/")
             self.send_header("Content-Length", "0")
@@ -139,6 +151,7 @@ class Handler(BaseHTTPRequestHandler):
 class Server(ThreadingHTTPServer):
     def __init__(self, *args):
         self.kept, self.kept_lock = [], threading.Lock()  # each request has its own thread
+        self.approval_lock = threading.Lock()
         super().__init__(*args)
 
     def keep(self, line, failed):
@@ -171,7 +184,7 @@ def main():
     sys.stdout.reconfigure(errors="replace")
     sys.stderr.reconfigure(errors="replace")
     try:
-        open_state()[1].close()
+        open_state()[2].close()
     except CANNOT_READ as e:
         return stopped(e)
     try:

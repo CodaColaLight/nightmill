@@ -28,7 +28,7 @@ TABLES = {
 }
 # the tables that came later: a database of version 1 can be without them, and open_database adds them
 ADDED = {
-    # a sync never writes these two
+    # a sync only moves an entry from one of these two to the other (iteration 149, decision 4)
     "queue": ("issue INTEGER PRIMARY KEY", "position INTEGER NOT NULL"),
     "spec_queue": ("issue INTEGER PRIMARY KEY", "position INTEGER NOT NULL"),
     "issues": ("number INTEGER PRIMARY KEY", "title TEXT", "state TEXT", "card TEXT", "status TEXT", "depends_on TEXT",

@@ -10,12 +10,23 @@
 #   GH_RESET   the reset time of the GraphQL limit in ratelimit mode (seconds since 1970)
 #   GH_PAGE    the most items of one page (default 100)
 #   GH_ITEMS   when set, the board holds that many generated issues instead of the items of GH_DATA
+# iteration 149 (#529), the read and the three mutations of the approval switch (createRef, createCommitOnBranch,
+# createPullRequest); it logs 'read approval 1' and 'mutation <name> 1' in GH_LOG:
+#   GH_ORIGIN     the bare repository whose branches and files are what GitHub has
+#   GH_MUTATIONS  one JSON line {"name", "input"} per mutation
+#   GH_MODE_FILE  when the file is there, its word is the mode (a running server's environment cannot change):
+#                 failread, failref, failcommit, failpr (that call fails), hangref (createRef never answers), cut (the
+#                 file's text is truncated)
 code=""
 IFS= read -r -d '' code <<'PY' || true
-import json, os, re, sys, time
+import json, os, re, subprocess, sys, time
 
 argv = sys.argv[1:]
 mode = os.environ.get("GH_MODE") or "ok"
+mode_file = os.environ.get("GH_MODE_FILE")
+if mode_file and os.path.exists(mode_file):
+    with open(mode_file) as f:
+        mode = f.read().strip() or mode
 
 def log(text):
     with open(os.environ["GH_LOG"], "a") as f:
@@ -174,7 +185,7 @@ def selection():
     take("}")
     return out
 
-fragments, operation, defaults = {}, None, {}
+fragments, operation, defaults, kind = {}, None, {}, "query"
 while peek():
     t = peek()
     if t == "fragment":
@@ -185,10 +196,8 @@ while peek():
         directives()
         fragments[name] = (cond, selection())
         continue
-    if t == "mutation":
-        die("fake gh: a mutation is not allowed, the companion only reads")
-    if t == "query":
-        take()
+    if t in ("query", "mutation"):
+        kind = take()
         if peek() not in ("(", "{"):
             take()
         if peek() == "(":
@@ -304,6 +313,91 @@ BASE = "https://github.com/acme/widgets"
 repository = node("Repository", name="widgets", nameWithOwner="acme/widgets", url=BASE,
                   owner=node("Organization", login="acme"))
 
+fork = node("Repository", name="widgets", nameWithOwner="someone/widgets", url="https://github.com/someone/widgets",
+            owner=node("User", login="someone"))
+
+# --- the branches and files of GH_ORIGIN ---
+def origin(*args):
+    done = subprocess.run(["git", "--git-dir", os.environ["GH_ORIGIN"]] + list(args), stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL)
+    return done.stdout if done.returncode == 0 else None
+
+def read_approval():
+    if not getattr(read_approval, "logged", False):
+        read_approval.logged = True
+        log("read approval 1")
+    if mode == "failread":
+        die("gh: boom in the read")
+
+def blob(oid, path):
+    data = origin("show", "%s:%s" % (oid, path))
+    if data is None:
+        return None
+    text = data.decode("utf-8")
+    cut = mode == "cut"
+    return node("Blob", "GitObject", "Node", text=text[:20] if cut else text, isTruncated=cut, isBinary=False,
+                byteSize=len(data), oid="b" * 40)
+
+def commit(oid):
+    def file(args):
+        found = blob(oid, args.get("path"))
+        return found and node("TreeEntry", path=args.get("path"), type="blob", object=found)
+    return node("Commit", "GitObject", "Node", oid=oid, id="C_" + oid, abbreviatedOid=oid[:7], file=file,
+                url="%s/commit/%s" % (BASE, oid))
+
+def head_of(branch):
+    out = origin("rev-parse", "--verify", "-q", "refs/heads/" + branch)
+    return out.decode().strip() if out else None
+
+def ref_node(name, oid):
+    return node("Ref", "Node", id="REF_1", name=name, prefix="refs/heads/", target=commit(oid))
+
+def ref(args):
+    read_approval()
+    name = re.sub(r"^refs/heads/", "", args.get("qualifiedName") or "")
+    oid = head_of(name)
+    return oid and ref_node(name, oid)
+
+def git_object(args):
+    read_approval()
+    expression = args.get("expression") or ""
+    branch, colon, path = expression.partition(":")
+    branch = re.sub(r"^refs/heads/", "", branch)
+    oid = head_of(branch) or branch
+    return blob(oid, path) if colon else commit(oid)
+
+repository["id"] = "R_1"
+repository["ref"] = ref
+repository["object"] = git_object
+
+def mutated(name, args):
+    log("mutation %s 1" % name)
+    with open(os.environ["GH_MUTATIONS"], "a") as f:
+        f.write(json.dumps({"name": name, "input": args.get("input")}) + "\n")
+    if name == "createRef" and mode == "hangref":
+        time.sleep(30)
+        sys.exit(1)
+    if mode == {"createRef": "failref", "createCommitOnBranch": "failcommit", "createPullRequest": "failpr"}[name]:
+        die("gh: boom in " + name)
+
+def create_ref(args):
+    mutated("createRef", args)
+    given = args.get("input") or {}
+    return node("CreateRefPayload", clientMutationId=None,
+                ref=ref_node(re.sub(r"^refs/heads/", "", given.get("name", "")), given.get("oid", "")))
+
+def create_commit(args):
+    mutated("createCommitOnBranch", args)
+    return node("CreateCommitOnBranchPayload", clientMutationId=None, commit=commit("c" * 40), ref=None)
+
+def create_pull(args):
+    mutated("createPullRequest", args)
+    made = pull({"number": 777, "title": "switch", "state": "OPEN", "head": "switch", "at": "2027-01-15T08:00:00Z"})
+    made["id"] = "PR_777"
+    return node("CreatePullRequestPayload", clientMutationId=None, pullRequest=made)
+
+mutation_root = node("Mutation", createRef=create_ref, createCommitOnBranch=create_commit, createPullRequest=create_pull)
+
 def label_list(names):
     return listed([node("Label", name=x) for x in names])
 
@@ -314,7 +408,10 @@ def pull(p):
                 mergedAt=p["at"] if p["state"] == "MERGED" else None,
                 closedAt=p["at"] if p["state"] != "OPEN" else None, repository=repository,
                 labels=label_list([]),
-                closingIssuesReferences=listed([node("Issue", number=n, repository=repository) for n in p.get("closes", [])]))
+                closingIssuesReferences=listed([node("Issue", number=n, repository=repository) for n in p.get("closes", [])]),
+                baseRefName=p.get("base", "main"), isCrossRepository=p.get("cross", False),
+                headRepository=fork if p.get("cross") else repository,
+                headRepositoryOwner=node("User", login="someone") if p.get("cross") else node("Organization", login="acme"))
 
 def pulls(args):
     rows = sorted(data["prs"], key=lambda p: p["at"])
@@ -448,7 +545,7 @@ root = node("Query", repository=lambda a: repository, repositoryOwner=lambda a: 
 
 if operation is None:
     die("gh: A query attribute must be specified and must be a string.")
-answer = {"data": run(root, operation, {})}
+answer = {"data": run(mutation_root if kind == "mutation" else root, operation, {})}
 if errors:
     answer["errors"] = errors
 sys.stdout.write(json.dumps(answer))

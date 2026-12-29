@@ -11,7 +11,9 @@
 # is a note, and the pick goes by priority (docs/specs/iteration-144-driver-queue.md, decisions 4 to 8 and 10).
 # When no queued issue can start, it runs /nightmill:spec <N> for the first story of the spec queue (companion spec-queue, read
 # right after the queue) that is Ready and waits for no other issue, before the work picked by priority; without an entry
-# there it starts no spec. The summary then names the specs written and the stories that wait for approval
+# there it starts no spec. A story whose spec is approved moves on to the end of the queue (companion spec-queue pass;
+# docs/specs/iteration-149-two-queues.md, decision 5), and is implemented from there. The summary then
+# names the specs written and the stories that wait for approval
 # (docs/specs/iteration-146-driver-spec-queue.md, decisions 5 to 8).
 # In its first round, before the pick, it reconciles what an earlier run left (the same spec, decisions 5 to 8): it frees the
 # slots of merged pull requests and labels each stuck item (at In progress, assigned to its login only, no pull request, no
@@ -210,6 +212,7 @@ queue_why=""       # why the last call of companion queue or spec-queue failed
 queue_last=""      # the queue at the last read that worked: what the summary names is still in it
 queue_failed=0     # the rounds in which the queue could not be read
 spec_queue=""      # the stories queued for their spec at the last read, one per line in order (iteration 146)
+passed_on=""       # 1 when a story of the spec queue passed on to the queue since the last read (iteration 149)
 spec_last=""       # the spec queue at the last read that worked, as queue_last
 spec_failed=0      # the rounds in which only the spec queue could not be read
 has_specs=""       # 1 from the first read that found an entry in the spec queue until the end of the run
@@ -1095,7 +1098,7 @@ run_step() {
       now=$(status_of "$run/board-post-$k.tsv" "$n")
       if [ -n "$now" ] && [ "$now" != "$before" ]; then changed="$changed${changed:+,}$n"; started=$((started + 1)); fi
       if [ -n "${6-}" ] && [ "$now" != "$before" ]; then unqueue "$n"; fi
-      if [ "$prompt" = "/nightmill:spec $n" ] && spec_finished "$now"; then unqueue_spec "$n"; fi
+      if [ "$prompt" = "/nightmill:spec $n" ] && spec_finished "$now"; then unqueue_spec "$n" "$now"; fi
     done < "$run/tried.tsv"
   fi
   # progress sets the count to 0, a run without it adds 1; a run that could not be judged leaves it
@@ -1188,26 +1191,35 @@ first_time() {
   if grep -qxF -- "$2" "$1" 2>/dev/null; then return 1; fi
   printf '%s\n' "$2" >> "$1"
 }
+# read_first_queue <file>: the driver's queue in $queue and queue_last; on a failure $queue is empty, and return 1
+read_first_queue() {
+  if ! list_queue queue "$1"; then
+    queue=""
+    queue_failed=$((queue_failed + 1))
+    if first_time "$run/queue-seen.txt" "$queue_why"; then echo "drive: the queue was not read: $queue_why; this pick goes by priority" >&2; fi
+    return 1
+  fi
+  queue=$(cat "$1"); queue_last=$queue
+  [ -z "$queue" ] || has_queue=1
+}
 # read_queue: the queued issues in $queue, one per line in order (decision 4). Empty without the companion's database, and
 # when the queue cannot be read, which is one line on standard error per run for each different reason. Right after a queue
 # that could be read, the spec queue in $spec_queue, by the same rules (iteration 146 decision 5), its finished entries
-# taken out (decision 7)
+# taken out (decision 7); when one of them passed on to the queue, the queue is read once more, so that the story is picked
+# from its place (iteration 149 decision 5)
 read_queue() {
   local f="$run/queue-$round.txt"
   queue=""; spec_queue=""
   if [ ! -f "$companion_db" ]; then queue_last=""; spec_last=""; return 0; fi
-  if ! list_queue queue "$f"; then
-    queue_failed=$((queue_failed + 1))
-    if first_time "$run/queue-seen.txt" "$queue_why"; then echo "drive: the queue was not read: $queue_why; this pick goes by priority" >&2; fi
-    return 0
-  fi
-  queue=$(cat "$f"); queue_last=$queue
-  [ -z "$queue" ] || has_queue=1
+  read_first_queue "$f" || return 0
   f="$run/spec-queue-$round.txt"
   if list_queue spec-queue "$f"; then
     [ ! -s "$f" ] || has_specs=1
+    passed_on=""
     drop_finished_specs "$f"
     spec_last=$spec_queue
+    # as after a first read that failed, this pick then goes by priority alone
+    if [ -n "$passed_on" ]; then read_first_queue "$run/queue-$round-again.txt" || spec_queue=""; fi
   else
     spec_failed=$((spec_failed + 1))
     if first_time "$run/spec-queue-seen.txt" "$queue_why"; then
@@ -1219,10 +1231,16 @@ read_queue() {
 unqueue() {
   companion_queue queue remove "$1" "$run/unqueue-$1.txt" || echo "drive: #$1 was not taken out of the queue: $queue_why" >&2
 }
-# unqueue_spec <n>: take the story out of the spec queue (iteration 146 decision 7); a failure is a note only, once per run
-# for each story, and return 1
+# unqueue_spec <n> <its status>: take the story out of the spec queue (iteration 146 decision 7); one at Approved or a later
+# status but Done passes on to the end of the queue, and passed_on is 1 (iteration 149 decision 5). A failure is a note only,
+# once per run for each story, and return 1
 unqueue_spec() {
-  companion_queue spec-queue remove "$1" "$run/unqueue-spec-$1.txt" && return 0
+  local word=remove
+  case "$2" in "$st_approved"|"$st_progress"|"$st_review") word=pass ;; esac
+  if companion_queue spec-queue "$word" "$1" "$run/unqueue-spec-$1.txt"; then
+    [ "$word" = remove ] || passed_on=1
+    return 0
+  fi
   if first_time "$run/unqueue-spec-seen.txt" "$1"; then echo "drive: #$1 was not taken out of the spec queue: $queue_why" >&2; fi
   return 1
 }
@@ -1230,9 +1248,10 @@ unqueue_spec() {
 # (iteration 146 decision 7): after a step whose board could not be read, a driver that was killed, a spec written by hand.
 # The others, a bug or an epic at any status too, and one that could not be taken out, in $spec_queue, one per line in order
 drop_finished_specs() {
-  local n
+  local n now
   while IFS= read -r n; do
-    if spec_finished "$(story_status_of "$run/board-$round.tsv" "$n")" && unqueue_spec "$n"; then continue; fi
+    now=$(story_status_of "$run/board-$round.tsv" "$n")
+    if spec_finished "$now" && unqueue_spec "$n" "$now"; then continue; fi
     printf '%s\n' "$n"
   done < "$1" > "$1.left"
   spec_queue=$(cat "$1.left")
