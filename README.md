@@ -1126,6 +1126,11 @@ column `One more run` has a button and says what that run may use: `limits.minut
 `limits.costPerIssueUsd` and `limits.turnsPerRole.session`. When one of these values is refused, the column names it instead,
 because no run can start. The button is gone when the work goes on or the task has a grant.
 
+The column also names the last grant of the task, with who granted it and when: `granted by <who> at <time>; not started yet`,
+`runs on a grant by <who> at <time>, since <time>`, or `last grant: by <who> at <time>, used at <time>`, with `not used` when
+the task stopped again before a run used it. An entry of the queue with a grant that is not started is not shown as skipped
+for its cost.
+
 A click appends one `grant` line for that issue to `ledger.tsv`, with the time and the git `user.name` of the main checkout
 (`unknown` without one), and changes no limit, label or status. It is refused when the task already has a grant, has gone on
 since the page was loaded, was not stopped by a limit, or is no longer an open task. The result stands with those of the queues.

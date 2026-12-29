@@ -27,7 +27,7 @@ def give(config, main, issue, stopped_at, open_tasks):
     path = os.path.join(sync.slots_folder(config, main), "ledger.tsv")
     data = sync.read_file(path) or b""
     record = [row[-1] for row in sync.record_rows(data)]
-    if issue in tasks.read_grants(record):
+    if tasks.has_run(tasks.read_grants(record).get(issue)):
         raise Refused("#%d already has one more run" % issue)
     stop = tasks.read_stops(record, tasks.read_takes(record)).get(issue)
     if stop is None or stop.at != stopped_at:

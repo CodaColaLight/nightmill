@@ -218,16 +218,37 @@ def used(value, limit, form="%d"):
     return "-" if value is None else "%s of %s" % (form % value, "?" if limit is None else form % limit)
 
 
+def moment(at):
+    """A time of the record as the page writes its times; what is no time stays as it is."""
+    seconds = tasks.utc_seconds(at)
+    return text(at) if seconds is None else utc(seconds)
+
+
+def grant_text(grant):
+    """Who granted the last one more run of a task, when, and what became of it (iteration 148, decision 4)."""
+    given = "by %s at %s" % (text(grant.who), moment(grant.at))
+    if grant.state == "open":
+        return "granted %s; not started yet" % given
+    if grant.state == "in use":
+        return "runs on a grant %s, since %s" % (given, moment(grant.used_at))
+    return "last grant: %s, %s" % (given, "used at " + moment(grant.used_at) if grant.state == "used" else "not used")
+
+
 def one_more_run(state, task):
-    """The button for one more run and what that run may use, for a task stopped by a limit (iteration 148, decision 3)."""
-    if not task.stop:
-        return ""
-    if state.run_refused:
-        return "no run can start: %s is not usable" % state.run_refused
-    grant = '<button name="grant" value="%d %s" aria-label="Grant #%d one more run">Grant</button>' % (
-        task.number, text(task.stop.at), task.number)
-    return "%s\n<div>One more run: %d minutes; when the driver runs it, also $%.2f and %d turns.</div>" % (
-        form(grant, "/grant"), state.minutes_limit, state.cost_limit, state.turns_limit)
+    """The button for one more run and what that run may use, for a task stopped by a limit (iteration 148, decision 3), and
+    below it the last grant."""
+    parts = []
+    if task.stop and state.run_refused:
+        parts.append("<div>no run can start: %s is not usable</div>" % state.run_refused)
+    elif task.stop:
+        grant = '<button name="grant" value="%d %s" aria-label="Grant #%d one more run">Grant</button>' % (
+            task.number, text(task.stop.at), task.number)
+        parts += [form(grant, "/grant"),
+                  "<div>One more run: %d minutes; when the driver runs it, also $%.2f and %d turns.</div>" % (
+                      state.minutes_limit, state.cost_limit, state.turns_limit)]
+    if task.grant:
+        parts.append("<div>%s</div>" % grant_text(task.grant))
+    return "\n".join(parts)
 
 
 def task_table(state):

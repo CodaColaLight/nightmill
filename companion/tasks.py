@@ -162,30 +162,50 @@ def read_stops(record, takes):
     return stops
 
 
+# the last grant of an issue: its time as the record has it, who granted it, when a run used it (None before that) and its
+# state: open, in use, used, or lapsed when a new stop came before a run used it
+Grant = namedtuple("Grant", "at who used_at state")
+
+
 def read_grants(record):
-    """issue -> "open" or "in use", for the issues that have one more run (iteration 148, decision 1): grant_read of
+    """issue -> its last Grant, for the issues that were ever granted one more run (iteration 148, decision 1): grant_read of
     scripts/lib/grant.sh, the same rule; a change to one is a change to the other."""
     stopped_at, grants = {}, {}
+
+    def end_use(issue):
+        if issue in grants and grants[issue].state == "in use":
+            grants[issue] = grants[issue]._replace(state="used")
+
     for line in record:
         fields, issue = issue_line(line)
         kind = fields[0]
         if kind == "run" and len(fields) == 11:
             for number in {issue_number(n) for n in fields[5].split(",")}:
-                if grants.get(number) == "in use":
-                    del grants[number]
+                end_use(number)
         elif issue is None:
             continue
-        elif kind == "stop":  # it ends a use, and an unused grant lapses
+        elif kind == "stop":
             stopped_at[issue] = fields[1]
-            grants.pop(issue, None)
-        elif kind == "grant" and issue not in grants and fields[3] == stopped_at.get(issue):
-            grants[issue] = "open"
+            end_use(issue)
+            if issue in grants and grants[issue].state == "open":
+                grants[issue] = grants[issue]._replace(state="lapsed")
+        elif kind == "grant":
+            if fields[3] == stopped_at.get(issue) and not has_run(grants.get(issue)):
+                grants[issue] = Grant(fields[1], fields[2] or "unknown", None, "open")
         elif kind == "grant-use":
             stopped_at.pop(issue, None)  # its stop is answered
-            grants[issue] = "in use"
-        elif kind == "grant-end" and grants.get(issue) == "in use":
-            del grants[issue]
+            grant = grants.get(issue)
+            if grant is None or grant.state != "open":  # its grant line is not in the record
+                grant = Grant(fields[3], "unknown", None, "open")
+            grants[issue] = grant._replace(used_at=fields[1], state="in use")
+        elif kind == "grant-end":
+            end_use(issue)
     return grants
+
+
+def has_run(grant):
+    """Whether a Grant, or None, still gives its issue one more run: it is open or in use."""
+    return grant is not None and grant.state in ("open", "in use")
 
 
 def driver_starts(record):
@@ -231,8 +251,8 @@ class Slot:
 
 
 # a row of the task table; slot is a Slot or None, fix, check and minutes are numbers or None for '-'; stop: the Stop that one
-# more run can answer, else None
-Task = namedtuple("Task", "number title status slot fix check cost minutes marks stop")
+# more run can answer, else None; grant: its last Grant, else None
+Task = namedtuple("Task", "number title status slot fix check cost minutes marks stop grant")
 
 
 # a row of a queue; title and status are None when it is not on the board; before: the issues it depends on that stand later;
@@ -385,7 +405,8 @@ class State:
         if epic:
             return "not started: paused: epic #%d has the label paused" % epic
         spent = self.over_budget(number)
-        if spent is not None:
+        grant = self.grants.get(number)
+        if spent is not None and not (grant and grant.state == "open"):  # the gate counts nothing while a grant is open
             return ("blocked: limit: #%d has spent $%.2f in headless runs; the limit is $%.2f (limits.costPerIssueUsd)"
                     % (number, spent, self.cost_limit))
         return None
@@ -531,7 +552,7 @@ class State:
     def grantable(self, number):
         """The stop that one more run can answer: by a limit, and without a grant open or in use (iteration 148, decision
         3)."""
-        return self.stops[number] if self.stopped_by_limit(number) and number not in self.grants else None
+        return self.stops[number] if self.stopped_by_limit(number) and not has_run(self.grants.get(number)) else None
 
     def marks(self, number, status, minutes):
         """The marks of a task other than those of its rounds, each one line (decision 10)."""
@@ -569,7 +590,7 @@ class State:
             marks = [] if pull == "merged" else self.round_marks(fix, check, handed_over)
             marks += self.marks(number, status, minutes)
             found.append(Task(number, title, status, self.working.get(number), fix, check, self.costs.get(number, 0),
-                              minutes, marks, self.grantable(number)))
+                              minutes, marks, self.grantable(number), self.grants.get(number)))
         return sorted(found, key=lambda task: (self.status_place(task.status), task.number))
 
     def other_slots(self, tasks):
