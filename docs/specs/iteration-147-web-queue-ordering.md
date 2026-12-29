@@ -1,6 +1,6 @@
 # Iteration 147: the maintainer adds, moves and removes queued issues on the companion's page
 
-Status: draft, awaiting approval (#527)
+Status: delivered in iteration 147 (PR #716)
 
 Story #527, epic #518. The page of `companion serve` gets buttons: `Up`, `Down` and `Remove` on each queued issue, and `Add`
 on each issue that may be queued; an issue that may not shows why. A button sends one form to the page's server, which

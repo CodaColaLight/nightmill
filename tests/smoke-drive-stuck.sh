@@ -750,6 +750,56 @@ queued_is "" "queue changed"
 unset CLAUDE_HOOK
 audit "queue changed"
 
+# iteration 147 (#527; docs/specs/iteration-147-web-queue-ordering.md): the page is a second way to change the queue
+# the form of the page's button Up, sent as a browser sends it; it prints the status
+IFS= read -r -d '' POST <<'PY' || true
+import http.client, sys, urllib.parse
+port = int(sys.argv[1])
+c = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
+c.request("POST", "/queue", urllib.parse.urlencode({"change": sys.argv[2]}),
+          {"Origin": "http://127.0.0.1:%d" % port, "Content-Type": "application/x-www-form-urlencoded"})
+print(c.getresponse().status)
+PY
+export POST
+echo "== queue changed on the page during a step: the step ends as usual and the next pick follows the new order"
+queue_case
+row 21 Approved story "[Story] One" High; row 22 Approved story "[Story] Two" Medium; row 23 Approved story "[Story] Three" Low
+queue_db 21 22 23
+# shellcheck disable=SC2086
+(cd "$main" && PATH="$tmp/bin:$PATH" exec $PY "$COMPANION" serve) > "$c/serve.out" 2> "$c/serve.err" &
+serve_pid=$!
+trap 'kill "$serve_pid" 2>/dev/null; rm -rf "$tmp"' EXIT
+PAGE_PORT=""
+for _ in $(seq 1 100); do
+  PAGE_PORT=$(sed -n 's|.*http://127\.0\.0\.1:\([0-9]*\)/.*|\1|p' "$c/serve.out")
+  [ -z "$PAGE_PORT" ] || break
+  sleep 0.2
+done
+[ -n "$PAGE_PORT" ] || fail "queue changed on the page: the server did not start: $(head -c 800 "$c/serve.err")"
+export PAGE_PORT CLAUDE_HOOK='$PY -c "$POST" "$PAGE_PORT" "move 23 before 22"'
+script "$(done_step 21)" "$(done_step 23)" "$(done_step 22)"; drive
+kill "$serve_pid" 2>/dev/null; wait "$serve_pid" 2>/dev/null
+trap 'rm -rf "$tmp"' EXIT
+[ "$(tr -d '\r' < "$main/.git/hook.out")" = 303 ] ||
+  fail "queue changed on the page: the click during the first step was answered: $(head -c 800 "$main/.git/hook.out")"
+want_code 0 "queue changed on the page"
+ran "queue changed on the page" "next 21" "next 23" "next 22"
+[ "$(awk -F'\t' '$1 == "run" { print $5 "=" $7; exit }' "$LEDGER")" = "/nightmill:next 21=ok" ] ||
+  fail "queue changed on the page: the first step did not end as usual: $(grep '^run' "$LEDGER" | head -1)"
+queued_is "" "queue changed on the page"
+unset CLAUDE_HOOK PAGE_PORT
+audit "queue changed on the page"
+
+echo "== queue, before its dependency: the driver passes over the entry and takes it once the other one is Done"
+held_case; row 21 Approved story "[Story] Add export" High; row 22 Approved story "[Story] Add import" Low
+printf '21\tOPEN\t-\tboard\tDepends on: #22\t-\n' >> "$DEPS_FIX"
+queue_db 21 22
+script "$(done_step 22)" "$(done_step 21)"; drive
+want_code 0 "queue, before its dependency"
+ran "queue, before its dependency" "next 22" "next 21"
+queued_is "" "queue, before its dependency"
+audit "queue, before its dependency"
+
 echo "== queue skipped: passed over entries stay queued and the summary says why"
 held_case; waits 31
 row 31 Approved story "[Story] Waits" High

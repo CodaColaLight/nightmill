@@ -124,7 +124,7 @@ should wait has no such flag, correct the line before a run starts it.
 | `scripts/render-templates.sh` | Writes the project's issue forms from `areas` and `invariants`; with `--rules <file>` also the workflow rules for other coding agents. |
 | `scripts/template-board.sh` | Read-only check of whether `/init` can copy nightmill's template board for a config; prints one line. |
 | `templates/workflows/nightmill-drive.yml` | A workflow for the project to copy: runs the driver on a schedule and on demand on a self-hosted runner. |
-| `companion/` | Optional, in Python 3: `companion sync [--watch]` copies the board's items with their dependencies, the slots' record and the slot markers into one SQLite file, `companion queue` keeps the order of the driver's queue in it, `companion spec-queue` that of the stories whose spec the driver writes, and `companion serve` shows it as a page on this machine ([The optional companion](#the-optional-companion)). No skill, hook or script needs it. |
+| `companion/` | Optional, in Python 3: `companion sync [--watch]` copies the board's items with their dependencies, the slots' record and the slot markers into one SQLite file, `companion queue` keeps the order of the driver's queue in it, `companion spec-queue` that of the stories whose spec the driver writes, and `companion serve` shows it as a page on this machine, on which the driver's queue can be changed ([The optional companion](#the-optional-companion)). No skill, hook or script needs it. |
 | `schema/nightmill.schema.json` | Every configuration key, described. |
 
 Every script in the table except the two hooks (`guard.sh` and `session-start.sh`) answers `-h` and `--help` with its usage on standard output (exit 0).
@@ -1063,7 +1063,7 @@ python3 "<plugin>/companion" spec-queue add <n>       # also move <n> <p>, remov
 Only a story at Ready can be queued for its spec, also one that waits for another issue. `spec-queue add` reads the board
 first, as `queue add` does, and refuses an epic, a bug and a story at another status with the reason.
 
-`serve` starts a read-only web page on this machine and prints its address, until Ctrl-C:
+`serve` starts a web page on this machine and prints its address, until Ctrl-C:
 
 ```
 python3 "<plugin>/companion" serve   # companion: the page is at http://127.0.0.1:<port>/; stop with Ctrl-C
@@ -1075,6 +1075,18 @@ an account on this one can. The system gives a free port, so the address can dif
 The page lists the queue in its order. Each entry says `can start`, `in work in slot <s>`, or `would be skipped:` with the
 reason the driver would give: it is not on the board, an epic or at another status, it waits for another issue, its epic has
 the label `paused`, or it has used up `limits.costPerIssueUsd`. With `limits.paused` a line says that the driver starts nothing.
+
+The queue can be changed on the page. Each entry has the buttons `Up`, `Down` and `Remove`; `Up` and `Down` move it past the
+entry the page shows next to it. An entry that stands before an issue it depends on gets a warning; the move is not refused, and
+the driver passes over the entry until that issue is done. Below the queue stand the other open issues of the
+board: one that may be queued has the button `Add`, which puts it at the end, and every other one shows why it may not. `Add` follows
+the rules of `queue add`: it reads the board from GitHub again first, so it can take a while, and an issue whose status changed
+since the last sync is refused. The last five results stand above the queue until the server stops. The driver follows the new
+queue at its next pick; a running step is never interrupted. The page changes the driver's queue only, never a status, a label or
+an issue, and not the spec queue.
+
+A change is accepted only from the page's own address on this machine, so a web site open in the same browser cannot send one.
+There is no login: a program or another account on this machine can change the queue through the page.
 
 For each task, an open issue that is not at Backlog or Done or that a busy slot works on, the page shows its status, the step
 its slot reported, the slot and whether the agent is `running`, `stalled` or `unknown`, the fix rounds and check rounds of
@@ -1095,9 +1107,9 @@ At the top the page shows when the board and when the slots and the record were 
 time and the reason, with the time after which GitHub is asked again at a rate limit. The minutes and the agent states are
 those of the last good sync, not of now.
 
-The page reloads itself every 30 seconds. Opening or reloading it reads only the database and the local configuration: it
-never calls GitHub, needs no `gh` and does not wait for a running sync. It starts no sync either; `sync --watch` in another
-terminal keeps it fresh.
+The page reloads itself every 30 seconds. Opening or reloading it reads only the database and the local configuration: that
+never calls GitHub, needs no `gh`, does not wait for a running sync and starts none. Only `Add` reads the board. `sync --watch`
+in another terminal keeps the page fresh.
 
 Everything else in the file is only a copy. The scripts go on writing `ledger.tsv` and the markers, which stay the record; the companion reads
 them and never changes them, and it writes nothing to the board. Of the skills, hooks and scripts only the

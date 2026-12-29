@@ -1,5 +1,6 @@
-"""companion/page.py - the HTML of the page (iteration 145, #525, decision 5): one document without a script, a link or a
-form, and with nothing loaded; and the graph, one SVG (decision 11)."""
+"""companion/page.py - the HTML of the page (iteration 145, #525, decision 5): one document without a script or a link, and
+with nothing loaded; its only forms send a change of the queue (iteration 147, #527, decision 5); and the graph, one SVG
+(iteration 145, decision 11)."""
 import html
 import re
 import time
@@ -77,19 +78,62 @@ def sync_lines(state):
 
 
 def queue_list(state):
-    """The queue in its order, each entry with what would happen to it (decision 7)."""
+    """The queue in its order, each entry with what would happen to it (decision 7), a warning when it stands before one it
+    depends on, and its buttons (iteration 147, decisions 2 and 4)."""
     parts = []
     if state.paused:
         parts.append("<p>The project is paused (limits.paused): the driver starts nothing.</p>")
-    rows = []
+    rows, queue = [], state.queue
     for position, (number, title, status, says) in enumerate(state.queued(), 1):
         name = "#%d %s" % (number, text(title or ""))
         shown = "-" if title is None else text(status or "no status")
-        rows.append((position, name, shown, text(says)))
+        says, later = text(says), state.stands_before(number)
+        if later:
+            says += '<br>\n<span class="error">Warning: it stands before %s, which it depends on.</span>' % (
+                ", ".join("#%d" % n for n in later))
+        buttons = []
+        if position > 1:
+            buttons.append(button("Up", "move %d before %d" % (number, queue[position - 2]), "Move #%d up" % number))
+        if position < len(queue):
+            buttons.append(button("Down", "move %d after %d" % (number, queue[position]), "Move #%d down" % number))
+        buttons.append(button("Remove", "remove %d" % number, "Remove #%d from the queue" % number))
+        rows.append((position, name, shown, says, " ".join(buttons)))
     if not rows:
         return "\n".join(parts + ["<p>The queue is empty; the driver picks by priority.</p>"])
-    parts.append(table(("Position", "Issue", "Status", "What the driver would do"), rows))
+    parts.append(form(table(("Position", "Issue", "Status", "What the driver would do", "Change"), rows)))
     return "\n".join(parts)
+
+
+def not_queued_list(state):
+    """The other open issues, each with its button or with why it cannot be queued (iteration 147, decision 3)."""
+    found = state.not_queued()
+    if found is None:
+        return "<p>No issue is open.</p>"
+    if not found:
+        return "<p>Every open issue on the board is in the queue.</p>"
+    rows = [("#%d %s" % (number, text(title)), text(status or "no status"),
+             text(why) if why else button("Add", "add %d" % number, "Add #%d to the queue" % number))
+            for number, title, status, why in found]
+    return (form(table(("Issue", "Status", "Change"), rows)) +
+            "\n<p>This is as of the last sync of the board. Add reads the board from GitHub again.</p>")
+
+
+def result_list(results):
+    """What the last changes gave, newest first: a time, the line of the command and whether it is an error (iteration 147,
+    decision 6)."""
+    if not results:
+        return []
+    lines = ["<li%s>%s %s</li>" % (' class="error"' if failed else "", utc(at), text(line)) for at, line, failed in results]
+    return ["<h3>Changes made on this page</h3>", "<ul>\n%s\n</ul>" % "\n".join(lines)]
+
+
+def button(label, change, name):
+    """A button that sends this change; name says what it does to a reader who does not see its row."""
+    return '<button name="change" value="%s" aria-label="%s">%s</button>' % (change, name, label)
+
+
+def form(body):
+    return '<form method="post" action="/queue">\n%s\n</form>' % body
 
 
 def table(columns, rows):
@@ -189,6 +233,8 @@ def graph(state):
 WORDS = """<h2>What the words mean</h2>
 <p>The queue is judged as of the last sync. Whether the driver already tried an entry in its current run is not known
 here.</p>
+<p>A button changes the driver's queue and nothing else: no status, no label and no issue. The driver reads the queue at its
+next pick, so a change never interrupts a step.</p>
 <p>The fix and check rounds are those of the stage the task is at, and the minutes are the working time in its current or last
 take of a slot. Only headless runs of the driver report a cost. An agent is stalled when its last report is older than
 worktrees.stalledAfterMinutes, and unknown without a report.</p>
@@ -199,11 +245,12 @@ label blocked tells that it was stopped.</p>
 an arrow of a circle is red, and the circle is named under the graph.</p>"""
 
 
-def document(config, state):
+def document(config, state, results=()):
     github = config["github"]
     said = [] if state.copied else [NOT_COPIED]
     parts = ["<h1>%s/%s</h1>" % (text(github["owner"]), text(github["repo"]))]
-    parts += ["<h2>Last sync</h2>", sync_lines(state), "<h2>Queue</h2>"] + said + [queue_list(state)]
+    parts += ["<h2>Last sync</h2>", sync_lines(state), "<h2>Queue</h2>"] + result_list(results) + said
+    parts += [queue_list(state), "<h2>Not in the queue</h2>", not_queued_list(state)]
     parts += ["<h2>Tasks</h2>"] + said + [task_table(state)]
     parts += ["<h2>Dependencies</h2>"] + (said or [graph(state)]) + [WORDS]
     return shell("\n".join(parts))
