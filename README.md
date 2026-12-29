@@ -1129,9 +1129,17 @@ column `One more run` has a button and says what that run may use: `limits.minut
 `limits.costPerIssueUsd` and `limits.turnsPerRole.session`. When one of these values is refused, the column names it instead,
 because no run can start. The button is gone when the work goes on or the task has a grant.
 
+A task stopped because its rounds are used up is marked `stopped by its rounds:` with the reason and has the same button. The text
+beside it begins with what the run does: one fix round on the open findings and a review of the change; one check fix round on the
+red check and a review of it; or, when the last fix round was undone before there was a pull request, going on from the last commit
+with the fix rounds counted from zero. `review.maxFixRounds` does not change, and a granted round counts in the columns too, so
+they can read `4 of 3`. When the round leaves the check red, or findings open of which none needs a decision, the task has the button
+again.
+
 A task stopped for another reason has no button, and its mark names what it waits for, with the recorded reason:
 `waits for a decision:` when review findings need one, `waits for a story:` when a bug needs a story, and
-`waits for the maintainer:` for every other stop, such as blocking findings that are still open. A task with the label
+`waits for the maintainer:` for every other stop, such as a rebase conflict or a rejected push. A story stopped that way gets the
+button when a later run of it by number ends with its rounds used up; a bug at In progress or Review is finished by hand. A task with the label
 `blocked` and no recorded stop, as after an update, has no button either and is marked
 `stopped: the label blocked is set; the record does not say why, the issue's comments may`.
 
@@ -1142,7 +1150,7 @@ for its cost.
 
 A click appends one `grant` line for that issue to `ledger.tsv`, with the time and the git `user.name` of the main checkout
 (`unknown` without one), and changes no limit, label or status. It is refused when the task already has a grant, has gone on
-since the page was loaded, was not stopped by a limit, or is no longer an open task. The result stands with those of the queues.
+since the page was loaded, was not stopped by a limit or its used-up rounds, or is no longer an open task. The result stands with those of the queues.
 
 The page draws the open issues of the board and what they depend on as a graph, each with its status. An arrow goes from an
 issue to the one that waits for it: solid while the first is open, dashed when it is done, red when it is part of a circle,
@@ -1590,7 +1598,8 @@ run, driver or not ([#165](https://github.com/CodaColaLight/nightmill/issues/165
   or moves the item (the claim of a granted run removes the label itself). A `/fix all` run and a driver run go on with their other items. The issue limit, the time limit,
   the kill switch and a pause label nothing.
 - **The stop record and one more run:** in a project where the file of `companion.database` exists, a run that stops appends
-  a `stop` line to `ledger.tsv` with a word (`cost`, `minutes`, `turns`, `decision`, `fix-rounds`, `check-rounds`, `undone-round`, `story`, `other`) and the reason; the
+  a `stop` line to `ledger.tsv` with a word (`cost`, `minutes`, `turns`, `decision`, `fix-rounds`, `check-rounds`, `undone-round`, `story`, `other`) and the reason (`fix-rounds`: fixable findings are open on its pull request;
+  `check-rounds`: no check fix round is left for a red check; `undone-round`: the last fix round was undone before the pull request); the
   driver does so for a breach, a crashed granted run and a stuck item. A `grant` line that answers the last stop of an issue
   gives it one more run and changes no limit. The claim of its next run appends `grant-use`, removes `blocked` and says
   `Grant: #<n> runs on one more run, ...`; the gate then counts that run's cost and minutes from there. The grant is used up

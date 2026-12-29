@@ -234,9 +234,17 @@ def grant_text(grant):
     return "last grant: %s, %s" % (given, "used at " + moment(grant.used_at) if grant.state == "used" else "not used")
 
 
+# what a run on a grant does, by the word of the stop it answers (iteration 150, #712, decision 2); a limit's word has no text
+ROUND_TEXTS = {
+    "fix-rounds": "one fix round on the open findings and a review of the change; ",
+    "check-rounds": "one check fix round on the red check and a review of it; ",
+    "undone-round": "the work goes on from its last commit, with its fix rounds counted from zero; ",
+}
+
+
 def one_more_run(state, task):
-    """The button for one more run and what that run may use, for a task stopped by a limit (iteration 148, decision 3), and
-    below it the last grant."""
+    """The button for one more run and what that run may use, for a task stopped by a limit (iteration 148, decision 3) or by
+    its used-up rounds (iteration 150, decision 2), and below it the last grant."""
     parts = []
     if task.stop and state.run_refused:
         parts.append("<div>no run can start: %s is not usable</div>" % state.run_refused)
@@ -244,8 +252,8 @@ def one_more_run(state, task):
         grant = '<button name="grant" value="%d %s" aria-label="Grant #%d one more run">Grant</button>' % (
             task.number, text(task.stop.at), task.number)
         parts += [form(grant, "/grant"),
-                  "<div>One more run: %d minutes; when the driver runs it, also $%.2f and %d turns.</div>" % (
-                      state.minutes_limit, state.cost_limit, state.turns_limit)]
+                  "<div>One more run: %s%d minutes; when the driver runs it, also $%.2f and %d turns.</div>" % (
+                      ROUND_TEXTS.get(task.stop.word, ""), state.minutes_limit, state.cost_limit, state.turns_limit)]
     if task.grant:
         parts.append("<div>%s</div>" % grant_text(task.grant))
     return "\n".join(parts)

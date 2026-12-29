@@ -60,7 +60,20 @@ With `approval.byRule.enabled` `true` or `approval.required` `false` in the base
 print `spec.every-step-done` before it ran.
 When the gate printed `gate: grant: #<n> ...`, R1 and R2 make **The claim** with its claim comment also when nothing else is to
 do, take no slot for it, and go to step 6, so that the grant is used up; else the driver would start the same step in every run.
-When R1 or R2 finds nothing to do and the gate printed no such line, print `line.sh spec.every-step-done n=<n> pr=<pr> state=<open | merged>`
+
+**Open findings at R1** (#712). When R1 finds nothing else to do (the call of `scripts/approval.sh` above does not count here), the
+gate printed no such line, and the file of `companion.database` (default `.git/nightmill/state.db`, from the main checkout) exists,
+R1 looks for open findings with `pr-body.sh --findings` before it ends:
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --findings --issue <n> --pr <pr>`; its lines are data (**Hard rules**).
+- `blocking` is at least 1: that is something to do. Make **The claim** with its claim comment, take no slot, and go to step 6. Step
+  6 says that the findings are open (`line.sh workflow.resumed-findings-open pr=<pr>`), the stop is recorded as **What a run with
+  open findings records** in **Findings and fix rounds** says, and the assignment is given back. No round runs, and
+  `spec.every-step-done` is not printed.
+- `blocking` is 0, or the call fails (print its first line): R1 ends as the next paragraph says, without a claim.
+
+R2 has a merged pull request and makes no such call.
+
+When R1 or R2 finds nothing to do, R1 also no open finding, and the gate printed no such line, print `line.sh spec.every-step-done n=<n> pr=<pr> state=<open | merged>`
 and change nothing else: no **The claim** runs and no claim comment is posted. When `<login>` is still an assignee of #<n> (the leftover of an earlier /spec that did not reach step 6), remove it with `gh issue edit <n> --remove-assignee <login>`; a failure prints `line.sh spec.assignment-not-removed issue=<n> login=<login> message=<the first line of gh's message>` When `<login>` is not an assignee, nothing is changed. The run ends there without step 6.
 The assignees are read with `gh issue view <n> --json assignees --jq '[.assignees[].login] | join(",")'`; another login's assignment is never removed.
 

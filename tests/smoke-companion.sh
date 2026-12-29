@@ -3458,6 +3458,114 @@ import os
 need(is_error(os.environ["WANT"]), "a refusal is not marked as an error")
 PY
 }
+# iteration 150 (#712; docs/specs/iteration-150-one-more-run-rounds.md, "Tests"): a stop by used-up rounds
+# rounds_text <word> [minutes] [cost] [turns]: exported as Python, the text beside the button of such a task
+IFS= read -r -d '' RTEXT <<'PY' || true
+def rounds_line(word, minutes=180, cost="25.00", turns=200):
+    may = {"fix-rounds": "one fix round on the open findings and a review of the change",
+           "check-rounds": "one check fix round on the red check and a review of it",
+           "undone-round": "the work goes on from its last commit, with its fix rounds counted from zero"}[word]
+    return "One more run: %s; %d minutes; when the driver runs it, also $%s and %d turns." % (may, minutes, cost, turns)
+
+def rounds_button(n, stopped, text):
+    button_at(n, stopped, text)
+    need(said(n).count("One more run:") == 1, "#%d says more than once what a run may use: %s" % (n, said(n)))
+PY
+rounds_rows() {
+  grant_rows <<'PY'
+item(61, "In progress", labels=("story", "blocked")); item(62, "Review", labels=("story", "blocked"))
+item(63, "In progress", labels=("story", "blocked"))
+stop(-3600, 61, "fix-rounds", "fix rounds used up: 2 blocking findings are open on PR #12")
+stop(-3500, 62, "check-rounds", "check fix rounds used up: lint is red on PR #13")
+stop(-3400, 63, "undone-round", "Stopped: the implementer changed the tester's tests: tests/a.sh.")
+PY
+}
+
+echo "== rounds, button: a task stopped by its fix rounds or check rounds has the button and what that run may use"
+new_server grant150-button
+rounds_rows
+load "rounds, button"
+gpage "rounds, button" <<PY
+$RTEXT
+for n, stopped, word, why in ((61, -3600, "fix-rounds", "fix rounds used up: 2 blocking findings are open on PR #12"),
+                              (62, -3500, "check-rounds", "check fix rounds used up: lint is red on PR #13"),
+                              (63, -3400, "undone-round",
+                               "Stopped: the implementer changed the tester's tests: tests/a.sh.")):
+    rounds_button(n, stopped, rounds_line(word))
+    marks = tasks()[n]["marks"]
+    need("stopped by its rounds: " + why in marks, "#%d: %s" % (n, marks))
+    need(not any(m.startswith(("waits for the maintainer:", "stopped by its limit:")) for m in marks),
+         "#%d: %s" % (n, marks))
+    need(LABEL_WITHOUT_RECORD not in marks, "#%d has a recorded stop: %s" % (n, marks))
+PY
+cfg '"limits": { "minutesPerIssue": 10, "costPerIssueUsd": 7.5, "turnsPerRole": { "session": 50 } }'
+load "rounds, button, changed limits"
+gpage "rounds, button, changed limits" <<PY
+$RTEXT
+for n, stopped, word in ((61, -3600, "fix-rounds"), (62, -3500, "check-rounds"), (63, -3400, "undone-round")):
+    rounds_button(n, stopped, rounds_line(word, 10, "7.50", 50))
+PY
+cfg '"limits": { "minutesPerIssue": 0 }'
+load "rounds, button, a refused limit"
+gpage "rounds, button, a refused limit" <<'PY'
+for n in (61, 62, 63):
+    need(said(n) == "no run can start: limits.minutesPerIssue is not usable", "#%d: %s" % (n, said(n)))
+need(not all_buttons(), "a button although a limit is refused")
+PY
+cfg
+
+echo "== rounds, used up: no button while a grant is open, in use or used; back after a new stop by the rounds"
+new_server grant150-used
+grant_rows <<'PY'
+for n in (61, 62, 63, 64, 65, 66):
+    item(n, "In progress")
+stop(-3600, 61, "fix-rounds"); grant(-3000, 61, -3600, "fix-rounds")
+stop(-3600, 62, "check-rounds"); grant(-3000, 62, -3600, "check-rounds"); use(-1800, 62, -3000)
+stop(-3600, 63, "fix-rounds"); grant(-3000, 63, -3600, "fix-rounds"); use(-1800, 63, -3000); run(-600, "63", "1.00")
+stop(-3600, 64, "fix-rounds"); grant(-3000, 64, -3600, "fix-rounds"); use(-1800, 64, -3000); stop(-600, 64, "check-rounds")
+stop(-3600, 65, "check-rounds"); grant(-3000, 65, -3600, "check-rounds"); use(-1800, 65, -3000)
+stop(-600, 65, "other", "the granted round did not finish: a rejected push")
+stop(-3600, 66, "fix-rounds"); stop_end(-1800, 66, -3600)
+PY
+load "rounds, used up"
+gpage "rounds, used up" <<PY
+$RTEXT
+for n in (61, 62, 63, 65, 66):
+    no_button(n)
+need(re.fullmatch("granted by Alex at %s; not started yet" % when(-3000), said(61)), "#61: " + said(61))
+need(re.fullmatch("runs on a grant by Alex at %s, since %s" % (when(-3000), when(-1800)), said(62)), "#62: " + said(62))
+rounds_button(64, -600, rounds_line("check-rounds"))
+need(re.search("last grant: by Alex at %s, used at %s" % (when(-3000), when(-1800)), said(64)), "#64: " + said(64))
+PY
+
+echo "== rounds, click: one grant line with the word, who and when; no limit changes; a second click is refused"
+new_server grant150-click
+rounds_rows
+value=$(grant_value 61 "rounds, click") || exit 1
+[ "$value" = "61 $(stamp $((T0 - 3600)))" ] || fail "rounds, click: the button's value is '$value'"
+config_sum=$(cksum < "$main/.claude/nightmill.json")
+record=$(cat "$slots/ledger.tsv")
+grant_click "$value" "rounds, click"
+[ "$(tr -d '\r' < "$slots/ledger.tsv")" = "$record
+$(grant_line t "$(stamp $((T0 - 3600)))" fix-rounds 61)" ] || fail "rounds, click: the record is not the old one and one grant line:
+$(cat "$slots/ledger.tsv")"
+[ "$(cksum < "$main/.claude/nightmill.json")" = "$config_sum" ] || fail "rounds, click: the configuration changed"
+newest "grant: #61 gets one more run" "rounds, click"
+gpage "rounds, click: the page at once" <<PY
+$RTEXT
+no_button(61)
+rounds_button(62, -3500, rounds_line("check-rounds"))
+need(re.fullmatch("granted by t at %s; not started yet" % when(0), said(61)), "#61: " + said(61))
+PY
+refused_click "$value" "grant: refused: #61 already has one more run" "rounds, the same click twice"
+grant_click "62 $(stamp $((T0 - 3500)))" "rounds, click, check rounds"
+grant_click "63 $(stamp $((T0 - 3400)))" "rounds, click, an undone round"
+[ "$(grant_lines)" = "$(grant_line t "$(stamp $((T0 - 3600)))" fix-rounds 61)
+$(grant_line t "$(stamp $((T0 - 3500)))" check-rounds 62)
+$(grant_line t "$(stamp $((T0 - 3400)))" undone-round 63)" ] || fail "rounds, click: the grant lines: $(grant_lines)"
+[ "$(grant_list "$slots/ledger.tsv" | tr '\n' ' ' | sed 's/ $//')" = "61 62 63" ] ||
+  fail "rounds, click: the scripts see the open grants '$(grant_list "$slots/ledger.tsv")', 61 62 63 expected"
+
 # the cases of criteria 2, 3 and 6 of iteration 148, one file each: tests/companion-grant-<criterion>.part.sh
 for part in "$here"/tests/companion-grant-*.part.sh; do
   [ -f "$part" ] || continue

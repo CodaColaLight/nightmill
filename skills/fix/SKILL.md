@@ -322,7 +322,8 @@ Right before the report `stopped`, `handed-over` or `done`, without slots before
 run that stops after its claim calls `gate.sh --issue <n> --stopped <word>` with the reason on standard input, and a run on a
 grant that ends without a stop calls `bash "${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh" --issue <n> --finished`
 (**The stop record and the grant** in **Parallel work** of the `workflow` skill: the words, and what a grant is).
-A bug that needs a story is recorded with the word `story`; `/fix all` makes the call for each bug.
+A bug that needs a story is recorded with the word `story`; `/fix all` makes the call for each bug, also for one whose pull
+request was opened with a blocking finding open (`fix-rounds` or `decision`), before its slot is freed.
 
 ## Reporting the steps
 

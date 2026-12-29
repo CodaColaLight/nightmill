@@ -242,6 +242,19 @@ The pull request stays at Review the whole time; the watch sets no status.
   work as it is, auto-merge is left as it is, nothing is reverted or deleted. A `blocked` label already on the issue
   does not stop a run and is not removed, except by the claim of a granted run (**The stop record and the grant** in
   **Parallel work**).
+- **What the hand-over records** (#712), right before its report `handed-over`, in the form of **The stop record and the grant** in
+  **Parallel work**:
+  - `check-rounds`, `check fix rounds used up: <name> is red on PR #<pr>`: the reason is `the rounds are used up` or
+    `the fix of round <k> has blocking review findings: <the lines>`.
+  - `check-rounds`, `check fix rounds used up: <k> <commit | commits> of <branch> <is | are> not on PR #<pr>`: the reason is
+    `the branch on origin is not this run's last commit` (before the watch), the pull request's head is an ancestor of the local
+    branch (`git -C <slot path> merge-base --is-ancestor <the pull request's head> refs/heads/<branch>` exits 0), and `<done>`
+    is at least `review.maxFixRounds`. `<k>` is the output of
+    `git -C <slot path> rev-list --count <the pull request's head>..refs/heads/<branch>`. The comment, the label and the end
+    without a watch are those of every hand-over.
+  - `other`, with the reason: every other hand-over, also that one with a round left.
+
+  In a run whose claim printed a `Round:` line the table of **The granted round** in **Findings and fix rounds** comes first.
 - **Never forced.** The skill never runs `gh pr merge` other than `gh pr merge <pr> <git.mergeFlags>`, never with
   `--admin`, never retries or re-runs a CI job (`gh run rerun`), and never disables a check.
 - **The commands** all have a rule `/init` writes: `gh pr checks`, `gh pr view`, `gh pr comment`, `gh issue comment`,

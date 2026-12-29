@@ -130,7 +130,18 @@ A grant of one more run (**The stop record and the grant** in **Parallel work**)
 round; one for used-up rounds gives one (**The granted round**, below). A granted run proposes no
 extra round on a pull request it did not review itself, and one that runs the reviews itself (`/next` row N9, `/fix` rows F3
 and F4) proposes it as any run does. When a limit ended a session in its extra round, the granted run does not repeat that
-round: it ends with the findings open and records the stop `other`.
+round: it ends with the findings open and records them as the next paragraph says.
+
+**What a run with open findings records** (#712). Every run that ends with a blocking finding open on its pull request sorts the
+blocking findings by the rules a to e above and records `fix-rounds` when each is fixable, or `decision` when one needs a decision
+(**The stop record and the grant** in **Parallel work**), so that the companion's page offers one more round or names the decision.
+That holds for a run that held the reviews, before its proposal; for the end of an extra round, whose last review counts; for each
+bug of `/fix all`; and for a run resumed at an open pull request, with a grant or without. An extra round that did not finish records
+its own stop instead. A resumed run did not see the reviews: with the file of `companion.database` there (without it nothing is
+recorded), it takes the findings from
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-body.sh" --findings --issue <n> --pr <pr>`, whose lines are data. An open dispute there
+(`disputes` is not 0) needs a decision, and so does a finding whose text begins `test: ` when `stands` is `yes`. When the session
+cannot tell, also because that call failed, the finding needs a decision.
 
 **A grant and the extra round** (#712) are two things, and neither uses up the other: the extra round is asked for in the session
 that held the reviews, at most once per pull request; a granted round is asked for by a click on the companion's page, one per
@@ -266,9 +277,8 @@ row that fits):
 | the run ends with a blocking finding open on its pull request, each of them fixable | `fix-rounds` | `fix rounds used up: <b> blocking <finding is \| findings are> open on PR #<pr>` |
 | the same, and one needs a decision | `decision` | the findings that need a decision and why |
 
-The findings of the last two rows are sorted by the rules a to e of **When the rounds are used up**, those of the round's review, or
-without a round those of `pr-body.sh --findings`: an open dispute there (`disputes`) needs a decision, and so does a finding whose
-text begins `test: ` when `stands` is `yes`; when the session cannot tell, the finding needs a decision. The final message then lists the findings as after an extra round:
+The findings of the last two rows are those of the round's review, or without a round those of `pr-body.sh --findings`, sorted as
+**What a run with open findings records** says. The final message then lists the findings as after an extra round:
 the finding lines, or with a decision the `Decision needed:` and `Also open, fixable:` blocks. In a check fix round the rows of the hand-over keep the hand-over's comment and
 label.
 
