@@ -692,7 +692,7 @@ arg issue=12
 want Stopped: the push of feat/120-widgets was rejected: ! [rejected] feat/120-widgets -> feat/120-widgets (fetch first). Nothing was opened; the status of #12 is In progress and the slot is taken.
 
 key next.status-line-check-red
-from skills/next/SKILL.md
+from skills/next/resume.md
 text Stopped: the check before the delivered status line of #<issue> is red: <its last line>. PR #<pr> is open without auto-merge; the status of #<issue> is In progress and the slot is taken.
 arg issue=12
 arg last=check: FAILED (lint)
@@ -700,7 +700,7 @@ arg pr=34
 want Stopped: the check before the delivered status line of #12 is red: check: FAILED (lint). PR #34 is open without auto-merge; the status of #12 is In progress and the slot is taken.
 
 key next.status-line-push-rejected
-from skills/next/SKILL.md
+from skills/next/resume.md
 text Stopped: the push of <branch> was rejected: <first line of git's message>. PR #<pr> is open without auto-merge; the status of #<issue> is In progress and the slot is taken.
 arg branch=feat/120-widgets
 arg message=! [rejected] feat/120-widgets -> feat/120-widgets (fetch first)

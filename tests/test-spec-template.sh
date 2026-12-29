@@ -133,6 +133,12 @@ a\
   out=$(runlint "$d" --specs)
   case "$out" in *"missing heading '## Not done'"*) ;; *) fail "the lint counts a heading inside a fence: $out" ;; esac
 
+  # iteration 151 (#719): both forms of the delivered status line stay valid, the old one with a pull request number
+  d=$(mk delivered 's/^Status: .*/Status: delivered in iteration 99 (#7)/')
+  sed -e 's/<N>/98/' -e 's/^Status: .*/Status: delivered in iteration 98 (PR #7)/' "$tpl" >"$d/docs/specs/iteration-98-case.md"
+  out=$(runlint "$d" --specs)
+  case "$out" in *'FAIL: '*) fail "the lint rejects a delivered status line: $out" ;; esac
+
   # a spec below iteration 40 is exempt, whatever its headings
   d="$tmp/exempt"; copy "$d"
   printf '# Iteration 3: old\n\nStatus: delivered\n\n## Goal\n' >"$d/docs/specs/iteration-3-old.md"
