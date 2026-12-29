@@ -1595,7 +1595,7 @@ for fixed in ("The driver takes the first issue of the implementation queue that
 need("can start" not in rest, "the page says 'can start'")
 need("waits for" not in rest, "the page says 'waits for'")
 need(marks(61) == ["used up: budget, $30.00 of $25.00 (limits.costPerIssueUsd)"], "#61: %s" % tasks()[61]["marks"])
-need(any(m in tasks()[57]["marks"] for m in ("stopped: the label blocked is set", "stopped: the label blocked is set; the record does not say why, the issue's comments may")), "#57: %s" % tasks()[57]["marks"])
+need("stopped: the label blocked is set; the record does not say why, the issue's comments may" in tasks()[57]["marks"], "#57: %s" % tasks()[57]["marks"])
 PY
 done
 sync_run; want_code 0 "copied again: the sync"
@@ -1777,7 +1777,7 @@ for n, wanted in ((71, []), (72, [FIX, CHECK]), (73, []), (74, ["used up: budget
     got = sorted(marks(n))
     need(got == sorted(wanted), "#%d: %s, %s expected" % (n, got, wanted))
 for n in (77, 81):
-    need(any(m in tasks()[n]["marks"] for m in ("stopped: the label blocked is set", "stopped: the label blocked is set; the record does not say why, the issue's comments may")), "#%d: %s" % (n, tasks()[n]["marks"]))
+    need("stopped: the label blocked is set; the record does not say why, the issue's comments may" in tasks()[n]["marks"], "#%d: %s" % (n, tasks()[n]["marks"]))
 need(not marks(72, "stopped:"), "#72 has no label blocked: %s" % tasks()[72]["marks"])
 want(72, "fix", "3 of 3"); want(78, "fix", "3 of 3"); want(75, "minutes", "179 of 180")
 PY
