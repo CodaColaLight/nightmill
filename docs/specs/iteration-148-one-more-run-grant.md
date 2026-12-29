@@ -1,6 +1,6 @@
 # Iteration 148: a task stopped by a limit gets one more run from a button on the page
 
-Status: draft, awaiting approval (#528)
+Status: delivered in iteration 148 (PR #722)
 
 Story #528, epic #518. In a project with the companion, a run that stops now writes why into the slots' record. The
 companion's page shows a button for a task stopped by its cost, time or turn limit; a click writes one grant for that issue
