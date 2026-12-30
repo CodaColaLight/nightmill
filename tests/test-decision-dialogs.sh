@@ -185,12 +185,13 @@ need_sec "$WA" "$SEC" 'Question: <the question>' '1. <label>: <description>' \
 
 echo "== every question of decision 12 is a dialog, the recommendation is where the spec puts it"
 need "$INIT" 'Dialog `Setting`: Keep <the proposed value> for <key>?'
+need "$INIT" 'Dialog `Standards`: Draft a standards file for each area from the code?'
 need "$STORY" 'Dialog `Epic`: Which epic does this story belong to?' 'Dialog `New epic`: Create the epic' \
   'Dialog `Story draft`: File this story as drafted?'
 gone "$STORY" 'Show the draft to the maintainer and adjust'
 # the first option line after a Dialog line: first_opt <file> <header>
 first_opt() { awk -v h="Dialog \`$2\`" 'index($0, h) { on = 1; next } on && /^[[:space:]]*- option `/ { print; exit }' "$1"; }
-for pair in "$INIT:Setting:Keep (Recommended)" "$INIT:Plan:Apply all (Recommended)" "$WF:Extra round:Extra round (Recommended)"; do
+for pair in "$INIT:Setting:Keep (Recommended)" "$INIT:Plan:Apply all (Recommended)" "$INIT:Standards:Draft them (Recommended)" "$WF:Extra round:Extra round (Recommended)"; do
   f=${pair%%:*}; rest=${pair#*:}; hdr=${rest%%:*}; want=${rest#*:}
   case "$(first_opt "$f" "$hdr")" in
     *"- option \`${want}\`"*) ;;

@@ -88,7 +88,7 @@ should wait has no such flag, correct the line before a run starts it.
 | `/nightmill:control` | One pass of the opt-in load controller: measures the load and, in `apply` mode, raises or lowers the agent limit within the configured bounds; `/loop 5m /nightmill:control` runs it in a session. |
 | `/nightmill:retro [code\|ci\|both]` | A retrospective, started only by the maintainer: asks for the scope unless it is given (a full code review, the CI time, or both), launches the read-only `retrospective` agent under the gate and the kill switch, and files its new, concrete findings as stories under one epic, in Backlog, with `scripts/retro.sh --file` ([Retrospectives](#retrospectives)). |
 | `/nightmill:check` | Runs the project's check command and fixes the cause of a failure. |
-| `/nightmill:init` | The install chat: detects what `gh` and the repository can tell, asks the rest one question at a time, shows one plan and, after one confirmation, creates the board with its columns view, the labels, the config, the issue forms, the CLAUDE.md snippet and the permission rules. |
+| `/nightmill:init` | The install chat: detects what `gh` and the repository can tell, asks the rest one question at a time, shows one plan and, after one confirmation, creates the board with its columns view, the labels, the config, the issue forms, the CLAUDE.md snippet and the permission rules, and, when you want them, a draft of the standards file of each area. |
 | `workflow` skill | The process rules. Claude loads it when it touches an issue, a spec, a slot or a PR. |
 | `worker` agent | A cheap subagent for mechanical, fully specified jobs. |
 | `retrospective` agent | Reviews the code or the CI time for `/nightmill:retro` and reports findings in a fixed form; it can only read. |
@@ -167,6 +167,9 @@ default, shows one plan table and, after one confirmation, creates or completes 
 Status options, Priority and Area, four saved views with filters, the repository link), the
 labels, `.claude/nightmill.json`, `.github/ISSUE_TEMPLATE/`, the CLAUDE.md snippet, the permission
 rules in `.claude/settings.json`, and the edit permission and the run permissions in `.claude/settings.local.json`.
+When the configuration has no `iterations.standardsDir` yet, it also asks whether to draft the standards file of each
+area from the code: it reads up to 20 files per area, shows each draft in the plan and writes it with the rest. Edit the
+drafts, then commit and merge them; an existing file is never changed.
 Re-running it on a
 configured project changes nothing. The board's
 workflows (ten, among them item added > Backlog, item closed and pull request merged > Done, pull request
