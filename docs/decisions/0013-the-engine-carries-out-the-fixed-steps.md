@@ -27,6 +27,10 @@ judgment?
 - A later factory project takes over the engine's core unchanged and replaces only its local implementations, while
   the skills, agents, hooks, scripts, templates, schema, companion and configuration stay the plugin's, as **What a
   factory takes over** says.
+- The engine's code lives in the folder `engine/`, its local implementations in `engine/local/`, and the rules of
+  **Where the code lives** keep the core separable from the plugin.
+- The fixed steps go to code because a program carries them out the same way every time, at no model's cost, and the
+  judgment stays with the roles, as **Why** says.
 
 ## The steps
 
@@ -222,3 +226,28 @@ A later factory project takes the engine and puts its own tools behind the four 
   `prompt.sh` renders behind the Launcher), `schema/`, `companion/`, the configuration and its keys.
 
 A factory follows the flow and the rules of **What does not change** as they are.
+
+## Where the code lives
+
+The engine is the folder `engine/` at the top of the repository, a package with a `__main__.py`. `engine/local/` holds
+the local implementations of **The interfaces**. The tests are Python under `engine/tests/`, run by a step of
+`tests/check.sh` that the first story with engine code adds, and listed as skipped where Python 3.9 is missing.
+
+What keeps it separable from the plugin:
+
+- The core imports only the standard library and `engine/` itself, never `engine/local/`: the entry point passes the
+  implementations in.
+- Nothing under `engine/` but `engine/local/` names a path of `skills/`, `agents/`, `hooks/`, `scripts/`, `templates/`
+  or `companion/`, nor `gh`, `git` or `claude`.
+- Nothing under `engine/` imports from `companion/`, nor the reverse; the companion reads the engine's state only from
+  the files the Store writes.
+- The first story that adds engine code adds a lint section that checks these rules.
+
+## Why
+
+The fixed steps are already one command each, and a session that strings them together spends a model's turns on
+order and bookkeeping and can skip or reorder a step. A program carries them out the same way every time, its runs can
+be tested, and each role gets one bounded call for the judgment that is its own. The guard, the gate and the limits
+stay one set of rules for a session and the engine. Python, the runtime the companion already uses, holds the state,
+the JSON results and the rounds more simply than bash, and the four interfaces let a factory reuse the core with its
+own tools.
