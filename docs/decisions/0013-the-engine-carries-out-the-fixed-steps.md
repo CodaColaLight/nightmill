@@ -17,6 +17,8 @@ judgment?
   engine, with no model) or by one bounded call of a role.
 - An interactive session and the driver start the engine with one and the same command, one engine per issue and per
   run, as **How the engine is started** says.
+- The guard, the gate and the limits hold for the engine's calls as for a session's, as **What the guard, the gate and
+  the limits protect** says.
 
 ## The steps
 
@@ -118,3 +120,28 @@ One command for both: `python3 "<plugin>/engine" <path> [<n>] [--answer <point>=
   the engine asks nothing and applies the rule for no person ("going on without asking", or the stop that changes
   nothing), as the skills do.
 - Both start one engine per issue and per run; whether the driver or the engine holds several issues at once is #558's.
+
+## What the guard, the gate and the limits protect
+
+- *The guard* keeps judging every tool call of every Claude Code session: the interactive session, which only starts
+  the engine and asks its questions, and each role's session, which the Launcher starts with the plugin's hooks in
+  force. Before its first launch in a run the engine runs `guard.sh --self-test` and launches nothing unless it prints
+  `guard: works`.
+- *The engine's own commands* are not tool calls, so the guard hook never sees them. The local implementations of the
+  Tracker and the Runner therefore hand every command they start to `scripts/guard.sh` first, as the event of a Bash
+  tool call whose command is the argument list quoted for the shell, and run it only on exit 0. A refusal is final: the
+  run stops with the guard's line and never tries another form. So Ready and Approved, a merge without `--auto` or with
+  `--admin`, an auto-merge of a pull request whose verdict is not full, a force push, a push to the base branch, the
+  deletes and the unknown GraphQL mutations stay refused for the engine too.
+- *What the deny rules refuse* and the guard does not (deleting an issue, a board or the repository, a REST `DELETE`)
+  the interfaces cannot express: none of them has an operation that deletes an issue, a board, a repository, a label, a
+  release or a remote branch, or that sets Ready or Approved; the only way to Approved stays `approval.sh --by-rule`
+  (row 46).
+- *The gate* runs at its seven points, as rows of the table: point 4 takes the turns, tokens, duration, model and cost
+  of each launch from the Launcher's result. `limits.paused`, the label `paused` on an epic, the kill switch and the
+  lock of the driver stop the engine as they stop a skill.
+- *The limits*: each launch gets `limits.turnsPerRole.<role>` as its turn limit and what is left of
+  `limits.costPerIssueUsd` as its budget, and the cost of every launch counts toward that limit (#555 names how the
+  record holds it). `limits.minutesPerIssue` and `limits.issuesPerRun` hold as they do for a skill.
+  `limits.turnsPerRole.session` and `unattended.session` apply only to runs without the engine, because an engine run
+  has no session.
