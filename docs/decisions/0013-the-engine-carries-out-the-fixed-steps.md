@@ -19,6 +19,7 @@ judgment?
   run, as **How the engine is started** says.
 - The guard, the gate and the limits hold for the engine's calls as for a session's, as **What the guard, the gate and
   the limits protect** says.
+- The flow, its gates and who sets Ready and Approved stay as they are, as **What does not change** lists.
 
 ## The steps
 
@@ -145,3 +146,20 @@ One command for both: `python3 "<plugin>/engine" <path> [<n>] [--answer <point>=
   record holds it). `limits.minutesPerIssue` and `limits.issuesPerRun` hold as they do for a skill.
   `limits.turnsPerRole.session` and `unattended.session` apply only to runs without the engine, because an engine run
   has no session.
+
+## What does not change
+
+The engine carries out the steps; it does not change the rules they follow. These stay as they are:
+
+- The eight statuses, their order and who sets them: **Ready** only the maintainer; **Approved** the maintainer, or
+  `approval.sh --by-rule` under 0009 and 0012.
+- The spec gate, and the approval check of 0006 and 0007.
+- The review rounds, the pairing of a reviewer with the role it reviews, and the conditions that withhold auto-merge.
+- The data rule and the hard rules of the workflow skill.
+- The configuration, read from the base branch.
+- The story triggers.
+- The labels and what they mean.
+- The slot markers and the ledger.
+
+0001 stands: the repository runs on the workflow it ships, the engine included once its switch is on. 0010 stands: the
+plugin launches Claude Code only.
