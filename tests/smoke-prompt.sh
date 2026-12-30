@@ -585,6 +585,237 @@ T "--check" --check
 [ "$code" = 0 ] && [ -z "$out" ] && [ -z "$err" ] || fail_ "--check: exit $code, stdout [$out], stderr [$err]"
 
 # ---------------------------------------------------------------------------------------------------------------
+echo "== 3b: the standards of the area"
+# iteration 152 (#173): a project of its own, whose base branch has areas core, src/ui and docs and a standards file
+# for core and for src/ui; its issue carries labels and a body that each case sets.
+keep_main=$main; keep_slot=$slot; keep_maingit=$maingit; keep_nmd=$NMD; keep_ghdir=$GH_DIR
+ISSUE=12
+std="$tmp/std"
+mkdir -p "$std/gh"
+export GH_DIR="$std/gh"
+STD_AREAS='"areas": ["core", "src/ui", "docs"], "labels": { "areaPrefix": "area:" }'
+std_cfg() { # std_cfg [<iterations.standardsDir as a JSON string>]: the configuration of this project
+  local pre=${CFG%%'"specDir"'*} post=${CFG#*'"specDir"'}
+  if [ $# -gt 0 ]; then pre="$pre\"standardsDir\": $1, "; fi
+  pre=${pre#\{}
+  printf '{ %s, %s"specDir"%s\n' "$STD_AREAS" "$pre" "$post"
+}
+std_base() { # everything in the main checkout becomes the base branch
+  g -C "$main" add -A
+  g -C "$main" commit -q --allow-empty -m std
+  g -C "$main" update-ref refs/remotes/origin/main HEAD
+}
+std_issue() { # std_issue <labels, space separated> [<body as a JSON string>]
+  local l nodes=""
+  for l in $1; do nodes="$nodes${nodes:+, }{\"name\": \"$l\"}"; done
+  printf '{"data": {"repository": {"issue": {"title": "Widgets can be exported", "body": "%s", "lastEditedAt": "%s", "parent": null, "labels": {"nodes": [%s]}}}}}\n' \
+    "${2:-$BODY_NOEPIC_JSON}" "$EDITED" "$nodes" > "$std/gh/graphql.json"
+}
+std_run() { # std_run <label>: a next-tester prompt, which has to be written
+  rm -f "${NMD:?}"/prompt-*
+  IN="$V_TESTER${NL}"
+  setargs next
+  T "$1" --template next-tester "${A[@]}" --criteria all
+  ck_ok next-tester
+  if [ ! -f "$PFILE" ]; then : > "$std/none"; PFILE="$std/none"; fi
+}
+block_is() { # block_is <label> <path of the standards file> <expected text>: the lines between begin and end
+  local label=$1 p=$2
+  printf -- '--- %s: begin\n%s\n--- %s: end\n' "$p" "$3" "$p" > "$std/exp"
+  P="$p" awk 'BEGIN { p = ENVIRON["P"] } $0 == "--- " p ": begin" { on = 1 } on { print } $0 == "--- " p ": end" { on = 0 }' "$PFILE" > "$std/got"
+  cmp -s "$std/got" "$std/exp" || fail_ "$label: the standards of $p are not in the prompt as expected: got [$(head -c 200 "$std/got")], expected [$(head -c 200 "$std/exp")]"
+}
+
+main="$std/main"; slot="$std/slot-1"; maingit="$main/.git"
+g init -q -b main "$main"
+mkdir -p "$main/.claude" "$main/docs/standards"
+std_cfg > "$main/.claude/nightmill.json"
+CORE_TEXT='## Naming
+- CORE-RULE: functions are snake_case (src/export.sh)
+$(touch x) & \1 {branch} café'
+UI_TEXT='## Naming
+- UI-RULE: components are PascalCase (src/ui/button.sh)'
+printf '%s\n' "$CORE_TEXT" > "$main/docs/standards/core.md"
+printf '%s\n' "$UI_TEXT" > "$main/docs/standards/src-ui.md"
+printf 'README-MARKER\n' > "$main/README.md"
+g -C "$main" add -A
+g -C "$main" commit -q -m base
+g -C "$main" update-ref refs/remotes/origin/main HEAD
+g -C "$main" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+g -C "$main" worktree add -q -b feat/121-x "$slot" main
+NMD=$(g -C "$slot" rev-parse --path-format=absolute --git-path nightmill)
+CORE=docs/standards/core.md
+UI=docs/standards/src-ui.md
+
+# the label
+std_issue "story area:core"
+std_run "standards: the label's area gives its file"
+block_is "standards: the label's area gives its file" "$CORE" "$CORE_TEXT"
+has "standards: the block is introduced" "standards for the area"
+lacks "standards: another area's file stays out" "UI-RULE"
+[ "$(grep -c 'api graphql' "$GHLOG")" = 1 ] && [ "$(grep -c '^api ' "$GHLOG")" = 1 ] || fail_ "standards: expected one gh call, a GraphQL call: $(cut -c1-80 "$GHLOG")"
+grep -qF 'labels(first: 100)' "$GHLOG" || fail_ "standards: the GraphQL call does not ask for the issue's labels"
+
+# every main template
+T "--list, the main templates" --list
+mains=$(printf '%s\n' "$out" | awk -F'\t' '$2 == "main" { print $1 }')
+[ "$(printf '%s\n' "$mains" | grep -c .)" = 13 ] || fail_ "standards: --list calls $(printf '%s\n' "$mains" | grep -c .) templates main, expected 13"
+for t in $mains; do
+  IN="$(grep '^value ' "$here/tests/fixtures/prompts/$t.case" | sed 's/^value //' | grep -v '^standards ')${NL}standards STD-LINE-ONE${NL}standards STD-LINE-TWO${NL}"
+  T "standards: $t has them before its End line" --render "$t"
+  if [ "$code" != 0 ]; then fail_ "$LABEL: exit $code (stdout: ${out:0:200}; stderr: $err)"; continue; fi
+  n1=$(grep -nxF 'STD-LINE-ONE' "$tmp/o" | head -n 1 | cut -d: -f1)
+  n2=$(grep -nxF 'STD-LINE-TWO' "$tmp/o" | head -n 1 | cut -d: -f1)
+  ne=$(grep -nE '^(End your last message with|End with the)' "$tmp/o" | tail -n 1 | cut -d: -f1)
+  { [ -n "$n1" ] && [ -n "$n2" ] && [ -n "$ne" ] && [ "$n1" -lt "$n2" ] && [ "$n2" -lt "$ne" ]; } || fail_ "$LABEL: the two lines of standards are not printed before it (lines ${n1:-none}, ${n2:-none}; End ${ne:-none})"
+done
+
+# several areas, in the order of areas
+std_issue "area:src/ui area:core"
+std_run "standards: several areas give all their files in the order of areas"
+block_is "standards: several areas, core" "$CORE" "$CORE_TEXT"
+block_is "standards: several areas, src/ui" "$UI" "$UI_TEXT"
+nc=$(grep -nxF -- "--- $CORE: begin" "$PFILE" | cut -d: -f1); nu=$(grep -nxF -- "--- $UI: begin" "$PFILE" | cut -d: -f1)
+{ [ -n "$nc" ] && [ -n "$nu" ] && [ "$nc" -lt "$nu" ]; } || fail_ "standards: several areas: core does not stand before src/ui"
+
+# the body, only when no label gives an area
+BODY_AREA="### Area\r\n\r\ncore, src/ui\r\n\r\n### Context\r\ndocs\r\n\r\n$BODY_NOEPIC_JSON"
+std_issue "story" "$BODY_AREA"
+std_run "standards: without an area label the body's Area gives the files"
+block_is "standards: the body's Area, core" "$CORE" "$CORE_TEXT"
+block_is "standards: the body's Area, src/ui" "$UI" "$UI_TEXT"
+std_issue "area:core" "### Area\r\n\r\nsrc/ui\r\n\r\n$BODY_NOEPIC_JSON"
+std_run "standards: an area label wins over the body"
+block_is "standards: an area label wins over the body" "$CORE" "$CORE_TEXT"
+lacks "standards: an area label wins over the body" "UI-RULE"
+
+# a name that is not in areas is no path
+std_issue "area:../../README"
+std_run "standards: a label that names no configured area gives nothing"
+lacks "standards: an unknown area" "README-MARKER"
+lacks "standards: an unknown area" "standards for the area"
+std_issue "area:../../README" "### Area\r\n\r\nsrc/ui\r\n\r\n$BODY_NOEPIC_JSON"
+std_run "standards: an unknown label leaves the body's Area in force"
+block_is "standards: an unknown label leaves the body's Area in force" "$UI" "$UI_TEXT"
+lacks "standards: an unknown label" "README-MARKER"
+
+# the base branch, not the slot's branch or its working tree
+printf 'BRANCH-RULE\n' > "$slot/$CORE"
+g -C "$slot" commit -q -am "the branch changes its own standards"
+printf 'UNCOMMITTED-RULE\n' > "$slot/$CORE"
+std_issue "area:core"
+std_run "standards: the files are those of the base branch"
+block_is "standards: the files are those of the base branch" "$CORE" "$CORE_TEXT"
+lacks "standards: the branch's text" "BRANCH-RULE"
+lacks "standards: the working tree's text" "UNCOMMITTED-RULE"
+g -C "$slot" reset -q --hard main
+
+# the limit: 100 lines and 8000 bytes of each file
+lines_of() { awk -v n="$1" 'BEGIN { for (i = 1; i <= n; i++) print "rule " i }'; }
+long_of() { awk -v n="$1" -v w="$2" 'BEGIN { s = "x"; while (length(s) < w) s = s s; s = substr(s, 1, w); for (i = 1; i <= n; i++) print s }'; }
+lines_of 100 > "$main/$CORE"; std_base
+std_run "standards: 100 lines are given whole"
+block_is "standards: 100 lines are given whole" "$CORE" "$(lines_of 100)"
+lines_of 101 > "$main/$CORE"; std_base
+std_run "standards: 101 lines are cut at 100"
+block_is "standards: 101 lines are cut at 100" "$CORE" "$(lines_of 100)${NL}(cut: this file has 101 lines, and only its first 100 are given)"
+long_of 2 3999 > "$main/$CORE"; std_base
+std_run "standards: 8000 bytes are given whole"
+block_is "standards: 8000 bytes are given whole" "$CORE" "$(long_of 2 3999)"
+long_of 3 4000 > "$main/$CORE"; std_base
+std_run "standards: over 8000 bytes only whole lines are given"
+block_is "standards: over 8000 bytes only whole lines are given" "$CORE" "$(long_of 1 4000)${NL}(cut: this file has 3 lines, and only its first 1 are given)"
+printf 'one\r\ntwo\001\033\ttab\r\n' > "$main/$CORE"; std_base
+std_run "standards: carriage returns and control characters are removed"
+block_is "standards: carriage returns and control characters are removed" "$CORE" "one${NL}two${TAB}tab"
+
+# the key
+mkdir -p "$main/team/rules"
+printf 'TEAM-RULE\n' > "$main/team/rules/core.md"
+printf '%s\n' "$CORE_TEXT" > "$main/$CORE"
+std_cfg '"team/rules"' > "$main/.claude/nightmill.json"; std_base
+std_run "standards: iterations.standardsDir names the folder"
+block_is "standards: iterations.standardsDir names the folder" team/rules/core.md "TEAM-RULE"
+lacks "standards: the default folder is not read beside the key's" "CORE-RULE"
+for bad in '"../x"' '"docs/../x"' '"/x"' '"a\\b"' '"c:x"'; do
+  std_cfg "$bad" > "$main/.claude/nightmill.json"; std_base
+  rm -f "${NMD:?}"/prompt-*
+  IN="$V_TESTER${NL}"
+  T "standards: the folder $bad is not inside the repository" --template next-tester "${A[@]}" --criteria all
+  ck_stop 6 "Stopped: prompt.sh: iterations.standardsDir could not be read: it is not a folder inside the repository. Nothing was written."
+done
+std_cfg > "$main/.claude/nightmill.json"; std_base
+IN="$V_TESTER${NL}standards x${NL}"
+T "standards: an entry for the fact standards is refused" --template next-tester "${A[@]}" --criteria all
+ck_stop 4 "Stopped: prompt.sh: standards is read by the command, not passed. Nothing was written."
+
+# a file that is there and cannot be read: the tree names a blob that does not exist
+GIT_INDEX_FILE="$std/idx" g -C "$main" read-tree HEAD
+GIT_INDEX_FILE="$std/idx" g -C "$main" update-index --cacheinfo "100644,1111111111111111111111111111111111111111,$CORE"
+tree=$(GIT_INDEX_FILE="$std/idx" g -C "$main" write-tree --missing-ok)
+g -C "$main" update-ref refs/remotes/origin/main "$(g -C "$main" commit-tree "$tree" -p HEAD -m gone)"
+rm -f "${NMD:?}"/prompt-*
+IN="$V_TESTER${NL}"
+T "standards: a file that cannot be read stops the call" --template next-tester "${A[@]}" --criteria all
+ck_stop_like 6 "Stopped: prompt.sh: the standards $CORE could not be read: " ". Nothing was written."
+
+# a missing file is not an error: one area with a file, one without
+std_base
+std_issue "area:core area:docs"
+std_run "standards: an area without a file does not stop the others"
+block_is "standards: an area without a file does not stop the others" "$CORE" "$CORE_TEXT"
+lacks "standards: the area without a file" "docs/standards/docs.md"
+
+# no standards at all: the same prompt in each case
+std_issue "area:core"
+same_prompt() { # same_prompt <label>: the call writes the bytes of the prompt without a folder
+  std_run "$1"
+  cmp -s "$PFILE" "$std/plain.md" || fail_ "$1: the prompt differs from the one without a standards folder"
+  lacks "$1" "standards for the area"
+}
+g -C "$main" rm -q -r docs/standards; std_base
+std_run "standards: no folder on the base branch is not an error"
+cp "$PFILE" "$std/plain.md"
+lacks "standards: no folder on the base branch" "standards for the area"
+mkdir -p "$main/docs/standards"
+printf '%s\n' "$UI_TEXT" > "$main/$UI"; std_base
+same_prompt "standards: a folder without the area's file is not an error"
+printf '  \n\t\r\n\n' > "$main/$CORE"; std_base
+same_prompt "standards: a file with only blanks counts as none"
+g -C "$main" rm -q "$CORE"
+mkdir -p "$main/$CORE"
+printf 'INSIDE\n' > "$main/$CORE/x"; std_base
+same_prompt "standards: a folder in the file's place counts as none"
+g -C "$main" rm -q -r "$CORE"
+blob=$(printf '../../README.md' | g -C "$main" hash-object -w --stdin)
+g -C "$main" update-index --add --cacheinfo "120000,$blob,$CORE"
+g -C "$main" commit -q -m link
+g -C "$main" update-ref refs/remotes/origin/main HEAD
+same_prompt "standards: a symbolic link in the file's place counts as none"
+g -C "$main" rm -q --cached "$CORE"
+mkdir -p "$main/docs/standards"
+printf '%s\n' "$CORE_TEXT" > "$main/$CORE"
+std_cfg '""' > "$main/.claude/nightmill.json"; std_base
+same_prompt "standards: an empty key switches the standards off"
+
+# without a remote the configuration and the files are those of the working tree
+main="$std/local/main"; slot="$std/local/slot-1"; maingit="$main/.git"
+g init -q -b main "$main"
+mkdir -p "$main/.claude" "$main/docs/standards"
+std_cfg > "$main/.claude/nightmill.json"
+printf 'COMMITTED-RULE\n' > "$main/$CORE"
+g -C "$main" add -A
+g -C "$main" commit -q -m base
+g -C "$main" worktree add -q -b feat/121-x "$slot" main
+NMD=$(g -C "$slot" rev-parse --path-format=absolute --git-path nightmill)
+printf 'WORKTREE-RULE\n' > "$slot/$CORE"
+std_issue "area:core"
+std_run "standards: without a remote the working tree's files are read"
+block_is "standards: without a remote the working tree's files are read" "$CORE" "WORKTREE-RULE"
+
+main=$keep_main; slot=$keep_slot; maingit=$keep_maingit; NMD=$keep_nmd; export GH_DIR=$keep_ghdir
+
+# ---------------------------------------------------------------------------------------------------------------
 echo "== 4: the tails"
 reset_state
 setargs next

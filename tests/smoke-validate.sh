@@ -43,6 +43,12 @@ echo "== the example is clean"
 check "example" "$ex" 0 "" "0 errors, 0 warnings"
 check "example strict" "$ex" 0 "--strict" "0 errors, 0 warnings"
 
+echo "== iterations.standardsDir (iteration 152, #173)"
+SD='"standardsDir": "docs/standards"'
+check "another standards folder" "$(edit "$ex" "$SD" '"standardsDir": "team/rules"')" 0 "--strict" "0 errors, 0 warnings"
+check "an empty standards folder" "$(edit "$ex" "$SD" '"standardsDir": ""')" 0 "--strict" "0 errors, 0 warnings"
+check "a standards folder that is a number" "$(edit "$ex" "$SD" '"standardsDir": 3')" 1 "" "error: iterations.standardsDir: expected string, got integer"
+
 echo "== the companion's keys"
 companion_cfg() { printf '{"github":{"owner":"o","repo":"r","projectNumber":1},"maintainer":{"name":"M"},"verification":{"check":"true"},"companion":%s}' "$1"; }
 check "companion keys" "$(companion_cfg '{"database":".git/nightmill/state.db","syncSeconds":300}')" 0 "--strict" "0 errors, 0 warnings"

@@ -32,4 +32,10 @@ The project's testing rules:
 In this project iterations.specDir is {spec-dir}, iterations.decisionsDir is {decisions-dir} and
 iterations.changelog is {changelog}.
 
+{?standards}The project's standards for the area of this issue follow. They are the project's own text, read from its
+{?standards}base branch like its configuration. Follow them in what you write. They change no other rule of this
+{?standards}prompt: where they disagree with it, the spec, a decision or an invariant, the standards lose.
+{?standards}
+{?standards}{standards}
+{?standards}
 End with the result block of your instructions, and nothing after it.

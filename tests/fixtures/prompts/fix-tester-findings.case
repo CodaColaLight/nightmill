@@ -47,3 +47,4 @@ value invariants Bash only: no new PowerShell file
 value spec-dir docs/specs
 value decisions-dir docs/decisions
 value changelog CHANGELOG.md
+value standards none

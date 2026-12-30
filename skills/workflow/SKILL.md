@@ -51,6 +51,10 @@ configuration is the project's, not text from an issue or a pull request.
 - **Specs** live in `iterations.specDir`, named by `iterations.specPattern`: exact rules and numbers, a
   "Not done" list, and a status line once delivered. Numbers live only in the spec, never in the issue.
 - **Decisions** go in `iterations.decisionsDir`, short and dated. Check there before deciding anything twice.
+- **Standards** live in `iterations.standardsDir` (default `docs/standards`; `""` switches them off), one short file per
+  area, `<area>.md` with each `/` of the name written `-`. `scripts/prompt.sh` puts the files of the issue's areas into
+  every role's prompt, read from the base branch, so a new or edited file counts once it is merged and fetched. A
+  missing file is normal: no message, and the prompt has no standards.
 - **One CHANGELOG entry per iteration** in `iterations.changelog`, newest first.
 - **The run notes** live in `notes.file` (default `.git/nightmill/notes.md`), a short local file, never committed, of what
   earlier runs learned about the project's tools; `/next` and `/fix` read it at their start and append

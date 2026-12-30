@@ -23,8 +23,14 @@
 # group) and iteration; the command reads them into the facts group-ks and group-criteria (a <k> above the issue's
 # criteria exits 6). tail-criterion and tail-criteria in one call are a usage error. Every line but the usage error goes to standard output; on a failure
 # nothing but its one line is printed and nothing is written. --render, --check and --list read only the templates: no
-# git, no gh, no configuration, and they write no file. The only git commands are symbolic-ref, rev-parse and diff (and
-# those of lib/baseconfig.sh and of tester-files.sh --list); every gh call reads. The rendering is in lib/prompt.awk.
+# git, no gh, no configuration, and they write no file. The only git commands are symbolic-ref, rev-parse, diff, ls-tree
+# and show (and those of lib/baseconfig.sh and of tester-files.sh --list); every gh call reads. The rendering is in
+# lib/prompt.awk.
+# The fact standards (iteration 152, #173; docs/specs/iteration-152-area-standards.md) is the text of
+# <iterations.standardsDir>/<area>.md, each / of the area written -, for every configured area of the issue: its area
+# labels, else the ### Area section of its body. The files are read from the ref the configuration came from, the working
+# tree's only when the configuration was read there; at most 100 lines and 8000 bytes of each. No file, or one with only
+# blanks, is no standards; with none at all the fact is none.
 # Portability: bash 3.2 and Git Bash; no associative arrays, no mapfile, no ${x,,}; regular expressions in variables.
 set -uo pipefail
 LC_ALL=C
@@ -50,7 +56,7 @@ re_num='^[0-9]{1,9}$'
 # the order the tails are written in (decision 1), whatever the order of the call
 TAIL_ORDER="tail-part tail-findings-answered tail-findings tail-dispute-answered tail-undone tail-criterion tail-criteria tail-round tail-lane-attempt tail-check-fix tail-spec-findings tail-spec-check-fix tail-check-fix-findings tail-nothing-to-change tail-change"
 # the names the command reads itself (decision 4); an entry for one of them is refused
-FACTS="issue slot root dir branch owner repo base check max-rounds bench invariants spec-dir decisions-dir changelog specs-path decisions-path triggers triggers-lines manual-paths max-spec-lines budget title title-plain body criteria c criterion epic epic-body comments tester-files tester-part change group-ks group-criteria"
+FACTS="issue slot root dir branch owner repo base check max-rounds bench invariants spec-dir decisions-dir changelog specs-path decisions-path triggers triggers-lines manual-paths max-spec-lines budget title title-plain body criteria c criterion epic epic-body comments tester-files tester-part change group-ks group-criteria standards"
 
 # --- the words: a usage error is decided from them alone
 mode=""; main=""; tails=" "; seen=" "
@@ -284,7 +290,7 @@ fi
 # --- the configuration of the base branch
 if needs_any owner repo base check max-rounds bench invariants spec-dir decisions-dir changelog specs-path \
   decisions-path triggers triggers-lines manual-paths max-spec-lines budget title title-plain body criteria c criterion \
-  epic epic-body comments group-ks group-criteria; then
+  epic epic-body comments group-ks group-criteria standards; then
   # shellcheck source=scripts/lib/json.sh
   . "$here/lib/json.sh"
   # shellcheck source=scripts/lib/baseconfig.sh
@@ -341,6 +347,24 @@ if needs_any owner repo base check max-rounds bench invariants spec-dir decision
     if [[ $v =~ $re_num ]] && [ "$((10#$v))" -ge 1 ] && [ "$((10#$v))" -le 86400 ]; then b=yes; fi
   done
   fact budget "$b"
+  # what the standards need of the configuration, read now: the issue replaces it in JSON_FLAT
+  if needs standards; then
+    std_dir=$(json_get iterations.standardsDir docs/standards)
+    case "/$std_dir/" in
+      //?*|*/../*|*\\*|*:*) cant_read iterations.standardsDir "it is not a folder inside the repository" ;;
+    esac
+    while [ "$std_dir" != "${std_dir%/}" ]; do std_dir=${std_dir%/}; done
+    std_ref=""
+    [ -z "$base_cfg_tmp" ] || std_ref=${base_cfg_from%%:*}
+    area_prefix=$(json_get labels.areaPrefix area:)
+    areas=()
+    n=$(json_len areas); i=0
+    while [ "$i" -lt "$n" ]; do
+      v=$(json_get "areas[$i]")
+      [ -z "$v" ] || areas+=("$v")
+      i=$((i + 1))
+    done
+  fi
 fi
 
 # --- the issue: one GraphQL call
@@ -359,10 +383,10 @@ ghc() {
     cant_read "$what" "$e"
   fi
 }
-if needs_any title title-plain body criteria c criterion epic epic-body group-ks group-criteria; then
+if needs_any title title-plain body criteria c criterion epic epic-body group-ks group-criteria standards; then
   [ -n "$owner" ] || cant_read github.owner "it is not set"
   [ -n "$repo" ] || cant_read github.repo "it is not set"
-  q='query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { title body lastEditedAt parent { number body } } } }'
+  q='query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { title body lastEditedAt parent { number body } labels(first: 100) { nodes { name } } } } }'
   ghc "the issue #$issue" "$work/gql" api graphql -f query="$q" -f owner="$owner" -f repo="$repo" -F number="$issue"
   if ! err=$(json_load "$work/gql" 2>&1); then cant_read "the issue #$issue" "$(printf '%s\n' "$err" | sed -n '1p')"; fi
   json_load "$work/gql"
@@ -370,6 +394,14 @@ if needs_any title title-plain body criteria c criterion epic epic-body group-ks
   json_get data.repository.issue.title | clean > "$work/title"
   title=$(cat "$work/title")
   json_get data.repository.issue.body | clean > "$work/f.body"
+  labels=$LF
+  if needs standards; then
+    n=$(json_len data.repository.issue.labels.nodes); i=0
+    while [ "$i" -lt "$n" ]; do
+      labels="$labels$(json_get "data.repository.issue.labels.nodes[$i].name")$LF"
+      i=$((i + 1))
+    done
+  fi
   edited=$(json_get data.repository.issue.lastEditedAt)
   pkind=$(json_kind data.repository.issue.parent)
   pnum=""
@@ -454,6 +486,58 @@ if needs_any title title-plain body criteria c criterion epic epic-body group-ks
       fi
     fi
   fi
+fi
+
+# --- the standards of the issue's areas (iteration 152)
+# std_read <path>: the file's text into $work/std; 1 when there is no such regular file. A symbolic link is none, so a
+# file outside the folder is never read. The path conversion of Git Bash is off for <ref>:<path>, as in lib/baseconfig.sh.
+std_read() {
+  local p=$1 e
+  if [ -z "$std_ref" ]; then
+    [ -f "$dir/$p" ] && [ ! -L "$dir/$p" ] || return 1
+    cat "$dir/$p" > "$work/std" 2> "$work/e" && return 0
+  else
+    (cd "$dir" && MSYS_NO_PATHCONV=1 git rev-parse -q --verify "$std_ref:$p") > /dev/null 2>&1 < /dev/null || return 1
+    if (cd "$dir" && MSYS_NO_PATHCONV=1 git ls-tree --full-tree "$std_ref" -- "$p") > "$work/o" 2> "$work/e" < /dev/null; then
+      case "$(cat "$work/o")" in 100*) ;; *) return 1 ;; esac
+      (cd "$dir" && MSYS_NO_PATHCONV=1 git show "$std_ref:$p") > "$work/std" 2> "$work/e" < /dev/null && return 0
+    fi
+  fi
+  e=$(sed -n '1p' "$work/e"); e=${e//$'\r'/}
+  cant_read "the standards $p" "${e:-it cannot be read}"
+}
+if needs standards; then
+  found=()
+  if [ -n "$std_dir" ] && [ "${#areas[@]}" -gt 0 ]; then
+    for a in "${areas[@]}"; do
+      case "$labels" in *"$LF$area_prefix$a$LF"*) found+=("$a") ;; esac
+    done
+    if [ "${#found[@]}" = 0 ]; then
+      line=$(awk '!on { if ($0 == "### Area") on = 1; next }
+        substr($0, 1, 4) == "### " { exit }
+        $0 ~ /[^ \t]/ { print; exit }' "$work/f.body")
+      for a in "${areas[@]}"; do
+        case ", $line, " in *", $a, "*) found+=("$a") ;; esac
+      done
+    fi
+  fi
+  : > "$work/f.standards"
+  if [ "${#found[@]}" -gt 0 ]; then
+    for a in "${found[@]}"; do
+      p="$std_dir/${a//\//-}.md"
+      std_read "$p" || continue
+      clean < "$work/std" | NM_P=$p awk '
+        { n++; if ($0 ~ /[^ \t]/) text = 1
+          if (!full && n <= 100 && bytes + length($0) + 1 <= 8000) { bytes += length($0) + 1; out = out $0 "\n"; k = n }
+          else full = 1 }
+        END {
+          if (!text) exit
+          if (full) out = out "(cut: this file has " n " lines, and only its first " (k + 0) " are given)\n"
+          printf "--- %s: begin\n%s--- %s: end\n", ENVIRON["NM_P"], out, ENVIRON["NM_P"]
+        }' >> "$work/f.standards"
+    done
+  fi
+  [ -s "$work/f.standards" ] || fact standards none
 fi
 
 # --- the maintainer's comments (as /spec step 1 reads them)

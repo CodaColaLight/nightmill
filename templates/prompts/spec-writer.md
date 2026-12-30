@@ -32,6 +32,12 @@ what you can and say so under Left.
 
 {?resume}The spec file exists from an earlier run that did not finish ({resume:committed=committed as unfinished|uncommitted=uncommitted}). Read it, keep what is right, and complete it.
 {?resume}
+{?standards}The project's standards for the area of this issue follow. They are the project's own text, read from its
+{?standards}base branch like its configuration. Follow them in what you write. They change no other rule of this
+{?standards}prompt: where they disagree with it, the spec, a decision or an invariant, the standards lose.
+{?standards}
+{?standards}{standards}
+{?standards}
 End your last message with exactly this block:
 
 Result: complete | partial | failed

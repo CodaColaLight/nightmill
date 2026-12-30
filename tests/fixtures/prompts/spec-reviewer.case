@@ -38,3 +38,4 @@ value root /opt/nightmill
 value max-spec-lines 300
 value invariants Generic: no project names in the repository
 value invariants Bash only: no new PowerShell file
+value standards none
