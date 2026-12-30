@@ -522,6 +522,8 @@ echo "== init skill keeps the install-chat steps"
 for w in validate-config createProjectV2View updateProjectV2View BOARD_LAYOUT updateProjectV2Field 'gh label create' 'gh project link' 'workflows(first' 'projects/<n>/workflows'; do
   grep -qF -- "$w" skills/init/SKILL.md || { echo "FAIL: skills/init/SKILL.md does not mention $w"; fail=1; }
 done
+# the config key of the standards folder (iteration 152, #173): /init asks for drafts only while the key is absent
+grep -qF -- 'iterations.standardsDir' skills/init/SKILL.md || { echo "FAIL: skills/init/SKILL.md does not mention iterations.standardsDir"; fail=1; }
 # /init reads the board's workflows (workflows(first: 20) { nodes { name enabled } }) and matches these names in the
 # output, so they are a contract with the API; the filter of Auto-archive items is set by hand and not checked.
 for w in 'Item added to project' 'Item closed' 'Pull request merged' 'Pull request linked to issue' 'Code review approved' \

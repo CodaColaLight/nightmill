@@ -44,3 +44,4 @@ value triggers a new config key; a change to the status flow
 value manual-paths skills, hooks
 value max-spec-lines 300
 value resume uncommitted
+value standards none

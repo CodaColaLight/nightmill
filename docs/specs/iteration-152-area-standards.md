@@ -1,6 +1,6 @@
 # Iteration 152: the standards of an issue's area go into the role prompts
 
-Status: draft, awaiting approval (#173)
+Status: delivered in iteration 152 (#173)
 
 Story #173, epic #163. A project can keep one short standards file per area in the folder `iterations.standardsDir` (new
 key, default `docs/standards`). `scripts/prompt.sh`, which `/spec`, `/next` and `/fix` call before every launch of a

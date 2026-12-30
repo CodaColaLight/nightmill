@@ -30,6 +30,7 @@
     "changelog": "docs/CHANGELOG.md",
     "milestonePattern": "iteration-<N>",
     "decisionsDir": "docs/decisions",
+    "standardsDir": "docs/standards",
     "maxSpecLines": 0
   },
   "verification": {

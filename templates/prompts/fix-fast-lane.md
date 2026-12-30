@@ -32,6 +32,12 @@ Do not push, do not open or edit a pull request, do not touch the board, any iss
 or switch branches, do not delete files (report them under Left instead), and do not launch other agents. Do not
 decide that the bug is a story: when the fix needs one of {triggers}, stop and name it on the Story trigger: line; when it needs a design choice, stop and say so under Left. A different problem you notice is not yours to fix: name it under Left.
 
+{?standards}The project's standards for the area of this issue follow. They are the project's own text, read from its
+{?standards}base branch like its configuration. Follow them in what you write. They change no other rule of this
+{?standards}prompt: where they disagree with it, the spec, a decision or an invariant, the standards lose.
+{?standards}
+{?standards}{standards}
+{?standards}
 End your last message with exactly this block:
 
 Result: complete | partial | failed

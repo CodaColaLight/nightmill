@@ -88,6 +88,7 @@
         "changelog": { "type": "string", "default": "docs/CHANGELOG.md", "description": "The changelog file, relative to the repository root: one entry per iteration, newest first." },
         "milestonePattern": { "type": "string", "default": "iteration-<N>", "description": "Title of an iteration's milestone: <N> is the iteration number. /spec takes an issue's iteration number from a milestone whose title matches it." },
         "decisionsDir": { "type": "string", "default": "docs/decisions", "description": "Directory of the decision records, relative to the repository root." },
+        "standardsDir": { "type": "string", "default": "docs/standards", "description": "Folder of the standards files, relative to the repository root: one Markdown file per area, <area>.md, each / of the area's name written - (src/ui gives src-ui.md), so a renamed area needs its file renamed. /spec, /next and /fix put the files of the issue's areas, read from the base branch, into every role's prompt, at most 100 lines and 8000 bytes of each. A missing file is not an error. Not a path that starts with / or holds a .. segment, a backslash or a colon. Empty: no standards." },
         "maxSpecLines": {
           "type": "integer",
           "minimum": 0,

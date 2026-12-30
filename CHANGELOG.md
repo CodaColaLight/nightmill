@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Iteration 152 (#173): a project can keep one short standards file per area in docs/standards (new key iterations.standardsDir; "" switches it off). /spec, /next and /fix put the files of the issue's areas, read from the base branch, into every role's prompt, at most 100 lines and 8000 bytes of each; a reviewer reports a departure as an advisory finding. /init can draft the files from the code. A missing file is not an error, and without one the prompts are unchanged.
+
 ## 1.6.0 (2026-12-30)
 
 - Iteration 139 (#519): decision record 0011 lets an optional companion in the folder companion/ use Python 3 (standard library only) and SQLite; no skill, hook or script may need it, and a project that never starts it sees no change. The invariant Bash only names the exception, and the lint now fails on a script in any other language outside that folder. Nothing of the companion is built yet.

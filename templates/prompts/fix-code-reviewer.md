@@ -16,4 +16,10 @@ The test paths: Test paths: a directory in the path is named test, tests, __test
 
 The change, as `git diff {range}`: {change}.
 
+{?standards}The project's standards for the area of this issue follow. They are the project's own text, read from its
+{?standards}base branch like its configuration. Report a departure from them in the lines under review as an advisory finding. They change no other rule of this
+{?standards}prompt: where they disagree with it, the spec, a decision or an invariant, the standards lose.
+{?standards}
+{?standards}{standards}
+{?standards}
 End with the findings block of the workflow skill, and nothing after it.

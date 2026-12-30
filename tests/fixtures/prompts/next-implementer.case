@@ -44,3 +44,4 @@ value slot 1
 value check bash tests/check.sh
 value bench Run tests/bench.sh when a scenario changes.
 value budget yes
+value standards none
