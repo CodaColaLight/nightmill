@@ -22,6 +22,8 @@ judgment?
 - The flow, its gates and who sets Ready and Approved stay as they are, as **What does not change** lists.
 - The engine is written in Python 3.9 with its standard library, which amends 0004 and 0011 for `engine/`, as **The
   language** says.
+- The engine reaches GitHub, the slots and Claude Code only through four interfaces, Tracker, Runner, Store and
+  Launcher, as **The interfaces** says.
 
 ## The steps
 
@@ -186,3 +188,22 @@ for the companion.
   ```
 
   and lets `engine/` through rule 4 of `tests/test-no-powershell.sh`. Until then the text stays as it is.
+
+## The interfaces
+
+The engine reaches the tracker, the place a command runs, its state and events, and the start of a role through four
+interfaces, each with a local implementation that is the tools the plugin has:
+
+| Interface | What it does | Its local implementation |
+|---|---|---|
+| `Tracker` | read an issue, its comments by login, its epic, labels and board status; file an issue from a form with its labels, attach it to its epic as a sub-issue, put it on the board at Backlog and set its area and priority fields, as `/story` step 5 does (row 47); set one of the five statuses an agent sets and read it back; comment; add and remove a label; assign; the milestone; open, edit and read a pull request; enable auto-merge with `git.mergeFlags`; read its checks and a job's log | GitHub, through `gh` and the scripts that call it (`pick.sh`, `step.sh`, `approval.sh`, `watch-checks.sh`, `pr-body.sh`) |
+| `Runner` | take, report to and free a slot; the room on the machine; run a command (git, the check, the warm-up) in a slot and return its exit code and output | `slot.sh`, `room.sh`, `git -C <slot>`; the runner of #734 once built |
+| `Store` | the run's state (the step reached, the answers, the rounds, the launches and their cost), its events, the claim of an issue, the gate, the run notes | the slot markers, `ledger.tsv`, the results file, `pick.sh --claim`, `gate.sh`, `notes.sh`; the event record of #735 and the lease of #736 once built |
+| `Launcher` | start one role with its prompt file, model, effort, turn limit and budget in a slot, or in the project's checkout with no slot for row 21, and return its result block, turns, tokens, duration, cost and model | `claude -p` in the slot, with `--output-format json` and the permission mode the driver passes; never `--fallback-model` |
+
+- Only the implementations start `gh`, `git`, `claude`, a script of `scripts/` or any other process, and only they read
+  the network. The engine's core reaches GitHub, the slots and Claude Code through these four interfaces alone.
+- The configuration reaches the core as data, read by the local implementation by the base-branch rule of the workflow
+  skill.
+- An implementation keeps the refusals of **What the guard, the gate and the limits protect**: every command it starts
+  goes to `scripts/guard.sh` first, and no interface has an operation the deny rules refuse.
