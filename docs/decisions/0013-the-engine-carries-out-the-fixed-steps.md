@@ -15,6 +15,8 @@ judgment?
 
 - The steps of a story, a bug and a spec are split row by row in **The steps**: each row is carried out by code (the
   engine, with no model) or by one bounded call of a role.
+- An interactive session and the driver start the engine with one and the same command, one engine per issue and per
+  run, as **How the engine is started** says.
 
 ## The steps
 
@@ -99,3 +101,20 @@ When its answer is that the bug is a bug, the engine goes on with rows 10 and 11
 follows in the slot. A claim that fails after the decision (another run claimed the bug in between) stops as
 `pick.sh --claim` stops, with nothing changed. Two runs can both make the decision launch for one bug, since the engine
 reads the bug and launches a role before it owns it; only one of them claims it.
+
+## How the engine is started
+
+One command for both: `python3 "<plugin>/engine" <path> [<n>] [--answer <point>=<value>]...`, on Windows
+`py -3 "<plugin>/engine" ...`, with `<path>` one of `next`, `fix`, `spec`.
+
+- *Interactively*: `/next`, `/fix` and `/spec` (#559) run the command in the background of the shell tool, because a
+  run is longer than the tool's limit of 10 minutes, and read its end when it exits. The session launches no role and
+  makes no step of the table. At a question (rows 3, 4, 29) the engine stops, keeps the step it reached in its state,
+  and ends with the question in the form of **Asking the maintainer**; the session asks it and starts the engine again
+  with `--answer`, which goes on from that step and posts the record of the question. No answer is the answer that
+  changes nothing.
+- *By the driver*: `scripts/drive.sh` starts the same command instead of `claude -p "/nightmill:<path> <n>"` for a path
+  whose switch is on, with `NIGHTMILL_RUN_STARTED` and `NIGHTMILL_ISSUES_LEFT` set. With `NIGHTMILL_RUN_STARTED` set
+  the engine asks nothing and applies the rule for no person ("going on without asking", or the stop that changes
+  nothing), as the skills do.
+- Both start one engine per issue and per run; whether the driver or the engine holds several issues at once is #558's.
