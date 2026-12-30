@@ -24,6 +24,9 @@ judgment?
   language** says.
 - The engine reaches GitHub, the slots and Claude Code only through four interfaces, Tracker, Runner, Store and
   Launcher, as **The interfaces** says.
+- A later factory project takes over the engine's core unchanged and replaces only its local implementations, while
+  the skills, agents, hooks, scripts, templates, schema, companion and configuration stay the plugin's, as **What a
+  factory takes over** says.
 
 ## The steps
 
@@ -207,3 +210,15 @@ interfaces, each with a local implementation that is the tools the plugin has:
   skill.
 - An implementation keeps the refusals of **What the guard, the gate and the limits protect**: every command it starts
   goes to `scripts/guard.sh` first, and no interface has an operation the deny rules refuse.
+
+## What a factory takes over
+
+A later factory project takes the engine and puts its own tools behind the four interfaces.
+
+- *Unchanged:* everything under `engine/` but `engine/local/`: the core, the four interface definitions, the step table
+  of #553, the parsing of the roles' result blocks, and their tests.
+- *Replaced:* `engine/local/`, the local implementations of **The interfaces**.
+- *The plugin's own:* `skills/`, `agents/`, `hooks/`, `scripts/`, `templates/` (the prompt templates included, which
+  `prompt.sh` renders behind the Launcher), `schema/`, `companion/`, the configuration and its keys.
+
+A factory follows the flow and the rules of **What does not change** as they are.
