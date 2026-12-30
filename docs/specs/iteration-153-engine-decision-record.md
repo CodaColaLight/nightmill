@@ -99,7 +99,7 @@ Read on this branch at e5c6f32 on 2026-12-30.
    | 18 | Write the spec | spec | role: specWriter |
    | 19 | Review the spec | spec | role: specReviewer |
    | 20 | Write the failing tests, or the regression test that reproduces the bug | story, bug | role: tester |
-   | 21 | Whether the fix needs a story trigger or a design choice | bug | role: tester, in the result of its launch |
+   | 21 | Whether the fix needs a story trigger or a design choice, before the claim (row 11) | bug | role: tester, in a launch of its own before the claim (decision 10) |
    | 22 | Write the code, one checkpoint commit per criterion of its group | story | role: implementer |
    | 23 | Fix the cause with the smallest diff | bug | role: fixer |
    | 24 | Push after each launch of a producer | story, bug | code |
@@ -199,10 +199,10 @@ Read on this branch at e5c6f32 on 2026-12-30.
 
    | Interface | What it does | Its local implementation |
    |---|---|---|
-   | `Tracker` | read an issue, its comments by login, its epic, labels and board status; set one of the five statuses an agent sets and read it back; comment; add and remove a label; assign; the milestone; open, edit and read a pull request; enable auto-merge with `git.mergeFlags`; read its checks and a job's log | GitHub, through `gh` and the scripts that call it (`pick.sh`, `step.sh`, `approval.sh`, `watch-checks.sh`, `pr-body.sh`) |
+   | `Tracker` | read an issue, its comments by login, its epic, labels and board status; file an issue from a form with its labels, attach it to its epic as a sub-issue, put it on the board at Backlog and set its area and priority fields, as `/story` step 5 does (row 47); set one of the five statuses an agent sets and read it back; comment; add and remove a label; assign; the milestone; open, edit and read a pull request; enable auto-merge with `git.mergeFlags`; read its checks and a job's log | GitHub, through `gh` and the scripts that call it (`pick.sh`, `step.sh`, `approval.sh`, `watch-checks.sh`, `pr-body.sh`) |
    | `Runner` | take, report to and free a slot; the room on the machine; run a command (git, the check, the warm-up) in a slot and return its exit code and output | `slot.sh`, `room.sh`, `git -C <slot>`; the runner of #734 once built |
    | `Store` | the run's state (the step reached, the answers, the rounds, the launches and their cost), its events, the claim of an issue, the gate, the run notes | the slot markers, `ledger.tsv`, the results file, `pick.sh --claim`, `gate.sh`, `notes.sh`; the event record of #735 and the lease of #736 once built |
-   | `Launcher` | start one role with its prompt file, model, effort, turn limit and budget in a slot, and return its result block, turns, tokens, duration, cost and model | `claude -p` in the slot, with `--output-format json` and the permission mode the driver passes today; never `--fallback-model` |
+   | `Launcher` | start one role with its prompt file, model, effort, turn limit and budget in a slot, or in the project's checkout with no slot for row 21, and return its result block, turns, tokens, duration, cost and model | `claude -p` in the slot, with `--output-format json` and the permission mode the driver passes today; never `--fallback-model` |
 
    The rule: only the implementations start `gh`, `git`, `claude`, a script of `scripts/` or any other process, and
    only they read the network; the engine's core reaches GitHub, the slots and Claude Code through these four alone.
@@ -225,10 +225,27 @@ Read on this branch at e5c6f32 on 2026-12-30.
    the Store writes. The first story that adds engine code adds a lint section that checks these rules.
 
 10. **Steps no role takes yet.** Three things the session decides today get a carrier here: whether a bug needs a story
-    (row 21) goes to the tester, which then comes after the claim, so a bug refused there is claimed and given back;
-    the CHANGELOG bullet (row 34) to the implementer; what a run learned (row 50) to each role. The manual check
-    (row 31) has no role: the engine records it not done, which withholds auto-merge by today's rule, until a story
-    gives it to one (see Left).
+    (row 21) goes to the tester; the CHANGELOG bullet (row 34) to the implementer; what a run learned (row 50) to each
+    role. The manual check (row 31) has no role: the engine records it not done, which withholds auto-merge by today's
+    rule, until a story gives it to one (see Left).
+
+    **The bug decision comes before the claim**, as step 2 of `/fix` does today (the maintainer's choice). Row 21 is a
+    launch of the tester of its own, after rows 1 to 9 and before rows 10 and 11: the Launcher starts it in the
+    project's checkout (`--slot none`, as `prompt.sh` names a launch without a slot), with no slot taken, no branch made
+    and no status set; its prompt asks only whether the fix needs one of `escalation.storyTriggers` or a design choice,
+    and it writes no file. Its turn limit is `limits.turnsPerRole.tester` and its cost counts toward
+    `limits.costPerIssueUsd` like any launch. When its answer is that the bug needs a story:
+    - the bug stays at Ready: no status is set and none is read back;
+    - nobody is assigned, no claim comment is posted and no slot is taken, reported to or freed;
+    - the engine records the stop with the word `story` (`gate.sh --issue <n> --stopped story`, the reason on standard
+      input), as a bug that needs a story is recorded today;
+    - it ends with the stop of step 2 of `/fix`, which says so and suggests the maintainer files it as a story
+      (`/story`), followed by the lane line when `review.fastLane` is set, and carries no verdict line, as a run that
+      ends before the tester's regression launch does today.
+    When its answer is that the bug is a bug, the engine goes on with rows 10 and 11, and the tester's launch of row 20
+    follows in the slot as today. A claim that fails after the decision (another run claimed the bug in between) stops
+    as `pick.sh --claim` stops today, with nothing changed. The cost: the engine reads the bug and launches a role
+    before it owns the bug, so two runs can both make the decision launch for one bug; only one of them claims it.
 
 ## Criteria and rules
 
@@ -333,5 +350,3 @@ M: about 250 lines: about 230 in the record, 15 in `tests/lint.sh`, and 3 in 000
 - **The manual check** (row 31) has no carrier: with no session, an engine run under `verification.manualCheckPaths`
   always withholds auto-merge. Whether a role, the interactive session after the engine ends, or the maintainer does
   it is left to a story of the epic.
-- **Row 21 moves the bug decision after the claim**, because a role launch needs a slot; the alternative is a launch
-  before the claim, which two runs could both make.
