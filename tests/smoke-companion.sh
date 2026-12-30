@@ -2933,10 +2933,9 @@ cfg '"approval": { "required": false, "byRule": { "enabled": true } }'
 setting_is "by rule with approval off" "$OFF" "$(from_base main 'approval.required is false.')"
 # a change on the remote that was not fetched does not show
 other="$tmp/other149"
-git clone -q "$w/origin.git" "$other" 2>/dev/null
+git clone -q -c core.autocrlf=false "$w/origin.git" "$other" 2>/dev/null
 git -C "$other" config user.email t@example.com
 git -C "$other" config user.name t
-git -C "$other" config core.autocrlf false
 # push_base <file or ''> [branch]: that file as the configuration on the branch of origin, without this checkout knowing
 push_base() {
   local branch=${2:-main}
