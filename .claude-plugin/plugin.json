@@ -6,5 +6,5 @@
   "author": { "name": "David Kunz", "url": "https://github.com/CodaColaLight" },
   "repository": "https://github.com/CodaColaLight/nightmill",
   "license": "Apache-2.0",
-  "keywords": ["workflow", "github-projects", "worktrees", "spec-first", "agents"]
+  "keywords": ["workflow", "github-projects", "spec-first", "agents", "test-first", "code-review", "worktrees", "auto-merge", "guardrails", "unattended", "retrospectives", "sqlite"]
 }
