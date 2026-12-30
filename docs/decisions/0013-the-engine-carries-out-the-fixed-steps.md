@@ -20,6 +20,8 @@ judgment?
 - The guard, the gate and the limits hold for the engine's calls as for a session's, as **What the guard, the gate and
   the limits protect** says.
 - The flow, its gates and who sets Ready and Approved stay as they are, as **What does not change** lists.
+- The engine is written in Python 3.9 with its standard library, which amends 0004 and 0011 for `engine/`, as **The
+  language** says.
 
 ## The steps
 
@@ -163,3 +165,24 @@ The engine carries out the steps; it does not change the rules they follow. Thes
 
 0001 stands: the repository runs on the workflow it ships, the engine included once its switch is on. 0010 stands: the
 plugin launches Claude Code only.
+
+## The language
+
+The engine is Python 3, version 3.9 or later, with its standard library only and no package: the runtime 0011 chose
+for the companion.
+
+- *0004 is amended for `engine/`.* 0004 turned down a second runtime because every user would have to install it. Every
+  user whose engine is on now needs Python 3.9; until a path's switch is on nobody does, and from #560 on, which removes
+  the steps from the skills, Python 3.9 is a requirement of the plugin (#560 makes `/init` check for it). Every other
+  rule of 0004 stands: every file in `scripts/` stays bash, the engine calls the scripts and does not rewrite them, and
+  no PowerShell file is added, in `engine/` either.
+- *0011 is amended.* Its rule that no skill, hook or script needs Python no longer holds once the engine is on. Its
+  other rules stand: the companion stays optional, and the engine never needs the companion, its database or SQLite.
+- *The invariant Bash only.* The first story that adds a file under `engine/` changes its text, in
+  `.claude/nightmill.json`, the issue forms, `CONTRIBUTING.md`, `.claude/CLAUDE.md` and `tests/lint.sh`, to
+
+  ```
+  Bash only — every script is bash and behaves the same in bash on Linux and macOS and in Git Bash on Windows; the PowerShell files are frozen, and no new one is added; only the optional companion in companion/ may use Python 3 and SQLite (docs/decisions/0011), and the engine in engine/ Python 3 (docs/decisions/0013)
+  ```
+
+  and lets `engine/` through rule 4 of `tests/test-no-powershell.sh`. Until then the text stays as it is.

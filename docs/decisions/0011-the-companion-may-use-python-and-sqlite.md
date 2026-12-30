@@ -6,6 +6,8 @@ Status: accepted by the maintainer's approval of the spec of iteration 139 (#519
 
 Amends: 0004, for the folder companion/ only
 
+Amended by: 0013, for the engine in engine/, which needs Python 3.9 once it is on; the companion stays optional
+
 ## Decision
 
 - **The runtime** is Python 3, version 3.9 or later, with its standard library only. The web server is its
