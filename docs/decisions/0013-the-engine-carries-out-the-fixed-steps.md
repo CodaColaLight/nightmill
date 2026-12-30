@@ -1,0 +1,101 @@
+# 0013: an engine carries out the fixed steps of a story, a bug and a spec; the roles keep the judgment
+
+Date: 2026-12-30
+
+Status: accepted by the maintainer's approval of the spec of iteration 153 (#552)
+
+Amends: 0004 and 0011, for the folder engine/
+
+## Question
+
+Which steps of a story, a bug and a spec does a program (the engine) carry out with no model, and which stay a role's
+judgment?
+
+## Decision
+
+- The steps of a story, a bug and a spec are split row by row in **The steps**: each row is carried out by code (the
+  engine, with no model) or by one bounded call of a role.
+
+## The steps
+
+The table is the rule until #553 makes it the file the engine reads; moving a step between code and a role amends this
+record. A cell of `Carried out by` starts with `code` or with `role: `. `code` means the engine runs the step with no
+model, through the command named where one exists. `role: <role>` means one bounded call of that role decides it
+(#554). A question to the maintainer is `code`: the engine asks it and applies the answer, which is the maintainer's.
+
+| # | Step | Paths | Carried out by |
+|---|---|---|---|
+| 1 | The gate at the start, before any change (point 1) | story, bug, spec | code: `gate.sh` |
+| 2 | Read the run notes | story, bug, spec | code: `notes.sh --read`; they go into the roles' prompts as data |
+| 3 | The time budget of the check, and the `Budget` question for a story outside `verification.budgetEpic` | story, spec | code: `status.sh --budget`; the answer is the maintainer's |
+| 4 | The pick, the dependencies, the `Tie` question between bugs, and the gate once the issue is known (point 2) | story, bug, spec | code: `pick.sh`; the answer is the maintainer's |
+| 5 | Read the issue, its epic, the specs and decisions it names and the maintainer's own comments | story, bug, spec | code |
+| 6 | The check for a body edited after the spec comment | story | code |
+| 7 | The approval: the board's status change, then the label and the review | story | code: `approval.sh` |
+| 8 | The resume row of an issue named at a later status, and a granted run | story, bug, spec | code: `resume.sh`, `pick.sh` |
+| 9 | The fast lane | bug | code: from `review.fastLane` |
+| 10 | A free slot and the room on the machine | story, bug, spec | code: `slot.sh --reap`, `slot.sh --status`, `room.sh` |
+| 11 | The claim and the claim comment | story, bug, spec | code: `pick.sh --claim` |
+| 12 | The label `approval-off` removed when a person approved | story | code |
+| 13 | Every status change and its read-back (Spec, Spec review, In progress, Review, the read after a minute) | story, bug, spec | code: `step.sh` |
+| 14 | The iteration number and its milestone | spec | code |
+| 15 | The spec's pull requests and the part this run makes | story | code: `parts.sh` |
+| 16 | The branch name, the slot's take and the results file | story, bug, spec | code: `slot.sh --take`, `pr-body.sh --start` |
+| 17 | Every role's prompt | story, bug, spec | code: `prompt.sh` |
+| 18 | Write the spec | spec | role: specWriter |
+| 19 | Review the spec | spec | role: specReviewer |
+| 20 | Write the failing tests, or the regression test that reproduces the bug | story, bug | role: tester |
+| 21 | Whether the fix needs a story trigger or a design choice, before the claim (row 11) | bug | role: tester, in a launch of its own before the claim |
+| 22 | Write the code, one checkpoint commit per criterion of its group | story | role: implementer |
+| 23 | Fix the cause with the smallest diff | bug | role: fixer |
+| 24 | Push after each launch of a producer | story, bug | code |
+| 25 | Guard the tester's files and undo a change to them | story, bug | code: `tester-files.sh` |
+| 26 | A dispute over a test: the producer's reason and the tester's answer | story, bug | role: the producer and the tester; code sends it and counts it |
+| 27 | Review the code | story, bug | role: codeReviewer |
+| 28 | The pairing, sending blocking findings back and counting the fix rounds | story, bug, spec | code |
+| 29 | When the rounds are used up: whether a finding is fixable or a decision, and the proposal | story, bug, spec | role: the reviewer, in its findings; code asks the question and the answer is the maintainer's |
+| 30 | The extra review round and the granted round | story, bug, spec | code; the rounds' roles as in rows 18 to 27 |
+| 31 | The manual check of `verification.manualCheckPaths` | story, bug | role: none yet; code records it not done, which withholds auto-merge |
+| 32 | Set aside the tests of unmet criteria and record them | story | code |
+| 33 | Rebase or merge the base; a conflict only in the CHANGELOG keeps both entries; any other conflict is the draft and `blocked` | story, bug | code |
+| 34 | The CHANGELOG bullet | story | role: implementer, in the result of its last launch |
+| 35 | The delivered status line of the spec | story | code |
+| 36 | The check before the pull request | story, bug | code: `slot.sh --run-check` |
+| 37 | Commit and push | story, bug, spec | code |
+| 38 | The two checks of the merge step and the scan of an earlier part | story, bug, spec | code: `parts.sh --scan` for the scan |
+| 39 | The criteria line or the verdict line | story, bug | code: `verdict.sh` |
+| 40 | The pull request's title and body, from the roles' result blocks | story, bug, spec | code: `pr-body.sh` |
+| 41 | Whether the change touches a story trigger: the spec's `Story trigger:` line | story | code |
+| 42 | Open the pull request, and enable or withhold auto-merge | story, bug, spec | code |
+| 43 | The spec comment and the label `labels.needsSpec` removed | spec | code |
+| 44 | Watch the checks | story, bug, spec | code: `watch-checks.sh` |
+| 45 | A check fix round | story, bug, spec | role: the path's producer and, for a story and a bug, the codeReviewer; code counts the rounds and makes the hand-over |
+| 46 | Approved by rule, or with approval off | spec | code: `approval.sh --by-rule` |
+| 47 | The rest of a partly done story filed as a new story, its body built from the unmet criteria and the set-aside tests word for word | story | code |
+| 48 | A breached limit: the comment, the label `blocked`, the stop record | story, bug, spec | code: `gate.sh --stopped` |
+| 49 | The assignment given back (spec), the slot freed, the slot released after the merge | story, bug, spec | code |
+| 50 | What the run learned for the run notes | story, bug, spec | role: each role, in its result (#554); code adds them with `notes.sh --add` |
+| 51 | The final report | story, bug, spec | code: from the run's state and events |
+
+Three things no role decides before this record get a carrier: whether a bug needs a story (row 21) goes to the tester;
+the CHANGELOG bullet (row 34) to the implementer; what a run learned (row 50) to each role. The manual check (row 31)
+has no role: the engine records it not done, which withholds auto-merge by the rule that already holds, until a story
+gives it to one.
+
+The bug decision comes before the claim. Row 21 is a launch of the tester of its own, after rows 1 to 9 and before rows
+10 and 11: it is started in the project's checkout (`--slot none`, as `prompt.sh` names a launch without a slot), with
+no slot taken, no branch made and no status set; its prompt asks only whether the fix needs one of
+`escalation.storyTriggers` or a design choice, and it writes no file. Its turn limit is `limits.turnsPerRole.tester`
+and its cost counts toward `limits.costPerIssueUsd` like any launch. When its answer is that the bug needs a story:
+
+- the bug stays at Ready: no status is set and none is read back;
+- nobody is assigned, no claim comment is posted and no slot is taken, reported to or freed;
+- the engine records the stop with the word `story` (`gate.sh --issue <n> --stopped story`, the reason on standard
+  input);
+- it ends with the stop of step 2 of `/fix`, which says so and suggests the maintainer files it as a story (`/story`),
+  followed by the lane line when `review.fastLane` is set, and carries no verdict line.
+
+When its answer is that the bug is a bug, the engine goes on with rows 10 and 11, and the tester's launch of row 20
+follows in the slot. A claim that fails after the decision (another run claimed the bug in between) stops as
+`pick.sh --claim` stops, with nothing changed. Two runs can both make the decision launch for one bug, since the engine
+reads the bug and launches a role before it owns it; only one of them claims it.
