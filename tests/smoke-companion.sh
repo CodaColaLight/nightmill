@@ -3172,7 +3172,7 @@ config_text '"approval": {}' > "$tmp/base.json"; edit_case member off "approval 
 config_text > "$tmp/base.json"; edit_case line off "no approval"
 config_text | awk '{ printf "%s\r\n", $0 }' > "$tmp/base.json"; edit_case line off "no approval, CRLF"
 config_text "$APPROVAL_ON" | awk '{ printf "%s\r\n", $0 }' > "$tmp/base.json"; edit_case replace off "the key, CRLF"
-cp "$here/.claude/nightmill.json" "$tmp/base.json"; edit_case line off "this repository's own configuration"
+grep -v '^  "approval": ' "$here/.claude/nightmill.json" > "$tmp/base.json"; edit_case line off "this repository's own configuration"
 config_text '"x": { "required": true }, "note": "\"approval\": {", "approval": { "required": true }' > "$tmp/base.json"
 edit_case replace off "a nested required and a text that looks like the key"
 
