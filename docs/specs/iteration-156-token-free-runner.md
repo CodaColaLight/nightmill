@@ -81,8 +81,10 @@ Read on commit c441496. Each finding still holds.
 
 2. **The interface.** `scripts/run.sh --dir <checkout> [--cd <relative dir>] [--env <NAME>=<value>]...
    [--in <NAME>=<file>]... [--out <NAME>=<file>]... -- <word>...`. The words after `--`, joined with single spaces, are
-   the command line, run with `bash -c` in `<checkout>`, or in `<checkout>/<relative dir>` with `--cd`. `<checkout>` is
-   an absolute path inside a git checkout. Every `NAME` must match `^NIGHTMILL_[A-Z0-9_]+$`, so no credential's name
+   the command line, run with `bash -c` in `<checkout>`, or in `<checkout>/<relative dir>` with `--cd`. `<checkout>` must be
+   an absolute path (starting with `/`; in Git Bash also `C:/` or `C:\`); a relative one is a usage error (below). An
+   absolute path that is missing or not inside a git checkout is a runner that cannot start, for every kind (decision
+   8). Every `NAME` must match `^NIGHTMILL_[A-Z0-9_]+$`, so no credential's name
    passes. `--env` sets the variable to the value. `--in` hands the command the content of one file: the variable
    `NAME` names a file holding a copy of it, which the command may read; a change to the copy does not reach `<file>`.
    `--out` lets the command write one file: the variable `NAME` names a file that starts as a copy of `<file>` (absent
@@ -192,7 +194,8 @@ Read on commit c441496. Each finding still holds.
    - `<tool> does not answer (<the first line of its message>)` (`<tool> version` fails)
    - `runner.image is not set`
    - `runner.hosts entry <entry> is not a host name` (the pattern of decision 1, checked again at run time)
-   - `<checkout> is not a checkout` (not absolute, missing, or `git rev-parse` fails)
+   - `<checkout> is not a checkout` (the absolute folder is missing, or `git -C <checkout> rev-parse --show-toplevel`
+     fails; a relative `--dir` never gets here, it is the usage error of decision 2 with exit 2)
    - `the git data could not be copied (<first line>)` (a step of `<T>` on the host fails, or `<tool> cp` into the
      container fails)
    - `the git data could not be placed (<first line>)` (the prelude, from inside the container)
@@ -203,7 +206,9 @@ Read on commit c441496. Each finding still holds.
      `bash`).
 
    A command that itself exits 125 prints no such line; the callers tell the two apart by the line, never by the code
-   alone. With `runner.kind` `none` this decision does not apply.
+   alone. `run.sh` checks the checkout before it reads `runner.kind`, because it reads the configuration from the
+   checkout's repository; so `<checkout> is not a checkout` applies to every kind, `none` and an unknown kind included,
+   with the same line and exit 125. With `runner.kind` `none` no other reason applies.
 
 9. **`slot.sh`.** It reads `runner.kind` once with the configuration. With `none` every path is the one of today, byte
    for byte, and `run.sh` is not called. With `container`:
@@ -361,7 +366,10 @@ starting with `/nightmill-run` pointed at that folder), in its working directory
   - `tests/smoke-run.sh`: each reason of decision 8 that the fake can bring about (the tool missing from `PATH`, `version`
     failing, no image, a failed pull, a failed build, a failed network, a failed create) prints exactly one line on
     standard error, nothing on standard output, exits 125, starts no command, and leaves no container in the fake's
-    state; a command that exits 125 itself prints no `runner:` line.
+    state; a command that exits 125 itself prints no `runner:` line. A `--dir` that is absolute but missing, and one
+    that is a folder outside any git repository, each print `runner: cannot start: <dir> is not a checkout`, exit 125
+    and start nothing (no configuration is read, so the kind does not matter; the fake's log stays empty), while a relative
+    `--dir` stays the usage error with exit 2 (criterion 1).
   - `tests/smoke-slot.sh`: with the tool missing, `--run-check --quiet` prints the one line and exits 125; a take with a
     warm-up prints the line, `warm-up 1 failed (exit 125)`, and the slot is free again.
   - `tests/lint.sh`: `skills/check/SKILL.md` holds `runner: cannot start:` as an environmental failure.
