@@ -77,13 +77,13 @@ agents           worker.md, code-reviewer.md, spec-reviewer.md, tester.md, retro
 scripts          slot, new-worktree, render-templates, status, models, validate-config, stages, history, load,
                  room, control, panel, dashboard, drive, gate, template-board, guard, session-start, release, parts,
                  strays, retro, approval, step, pick, watch-checks, resume, tester-files, verdict, pr-body, line,
-                 prompt, notes, run;
+                 prompt, notes, run, event;
                  each as .sh; lib/ holds what they share (awk and sh helpers)
 companion        the optional companion in Python 3: __main__.py (the command), sync.py, store.py (the SQLite file),
                  serve.py (the page's server), tasks.py (what the page shows), page.py (its HTML),
-                 approval.py (the approval setting and the pull request that changes it)
+                 approval.py (the approval setting and the pull request that changes it), events.py (the event record)
 hooks            hooks.json (SessionStart hint, PreToolUse guard), panel.tsx (the slots pane), panel.test.tsx
-schema           nightmill.schema.json, every config key described
+schema           nightmill.schema.json, every config key described; events.json, every kind of event of a run
 templates        nightmill.example.json, ISSUE_TEMPLATE/*.yml with {{placeholders}}, CLAUDE.snippet.md, prompts/*.md
 tests            lint.sh, smoke-*.sh, test-*.sh, check.sh and check.ps1 (its wrapper for a PowerShell prompt), fixtures/ (canned inputs for the tests)
 tools            make-icon.ps1, make-social-preview.ps1, fonts/ (Creepster, SIL OFL, licence beside it)
