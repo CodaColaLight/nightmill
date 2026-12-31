@@ -144,6 +144,7 @@ add bash smoke-control.sh
 add bash smoke-dashboard.sh
 add bash smoke-drive-stuck.sh alone
 add bash smoke-drive.sh alone
+add bash smoke-event.sh
 add bash smoke-flow.sh
 add bash smoke-gate.sh
 add bash smoke-guard.sh
@@ -324,6 +325,9 @@ map scripts/approval.* smoke-approval.sh,test-approval.sh,test-lint-pipefail.sh,
 map scripts/control.* smoke-control.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
 map scripts/dashboard.* smoke-dashboard.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
 map scripts/drive.* test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,smoke-drive-stuck.sh,smoke-drive.sh,test-script-help.sh,test-gh-bounded.sh,test-pick-calls.sh
+map scripts/event.* smoke-event.sh,smoke-slot.sh,smoke-gate.sh,smoke-drive.sh,smoke-retro.sh,smoke-pick.sh,smoke-stages.sh,smoke-history.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh
+map schema/events.json smoke-event.sh,smoke-slot.sh,smoke-gate.sh,smoke-drive.sh,smoke-retro.sh,smoke-pick.sh,smoke-stages.sh,smoke-history.sh,smoke-companion.sh
+map tests/fixtures/events/* smoke-event.sh,smoke-stages.sh,smoke-history.sh,smoke-companion.sh
 map scripts/gate.* test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,smoke-gate.sh,test-script-help.sh,test-gh-bounded.sh,smoke-flow.sh,smoke-step.sh,smoke-pick.sh,smoke-watch-checks.sh
 map scripts/guard.* smoke-pr-body.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,smoke-guard.sh,smoke-verdict.sh,test-guard-rules.sh,test-gh-timeout.sh,test-gh-bounded.sh,smoke-flow.sh
 map scripts/history.* test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,smoke-drive.sh,smoke-history.sh,test-script-help.sh,test-gh-bounded.sh

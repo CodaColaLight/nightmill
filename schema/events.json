@@ -1,0 +1,202 @@
+{
+  "title": "nightmill event record",
+  "description": "Every kind of event of a run that the slots' record holds (iteration 157, #735): each event is a line of <worktrees.root>/.slots/events.tsv (14 tab-separated fields: the five common ones, then the kind's nine) and, in its ledger form (kind, stamp, the kind's nine), a line of <worktrees.root>/.slots/ledger.tsv. scripts/event.sh and companion/events.py append and read it by this file.",
+  "version": 2,
+  "previous": "Version 1 is the line of ledger.tsv as iterations 41 to 150 define it: 11 tab-separated fields, the kind, the UTC stamp, then the kind's positions 3 to 11, with no run and no issue of its own.",
+  "types": {
+    "whole": "Empty, or 1 to 15 digits.",
+    "list": "Empty, or whole numbers of 1 to 15 digits joined by a comma.",
+    "stamp": "Empty, or a UTC time YYYY-MM-DDTHH:MM:SSZ.",
+    "word": "Empty, or one of the entry's words.",
+    "text": "Any value. No value of any type holds a tab, a carriage return, a line feed, another C0 control character or DEL."
+  },
+  "common": [
+    { "name": "version", "description": "The version of this schema the event was written in: 2 (an event read from a line of the previous version is 1)." },
+    { "name": "kind", "description": "The kind of the event, one member of kinds." },
+    { "name": "stamp", "description": "When the event was written, UTC, YYYY-MM-DDTHH:MM:SSZ." },
+    { "name": "run", "description": "The run the event belongs to: drive-<the driver run's start stamp>-<step> for a driver step, page for the maintainer's act on the companion's page, interactive for any other session, v1-<line number> for a line of the previous version." },
+    { "name": "issue", "description": "The issue the event is about, 1 to 999999999, or empty: the one given, else the kind's issue field when it holds exactly one number." }
+  ],
+  "kinds": {
+    "take": {
+      "description": "A slot was taken for a branch (slot.sh --take; iterations 41 and 53).",
+      "issue": null,
+      "fields": [
+        { "name": "slot", "type": "whole", "description": "The slot number." },
+        { "name": "branch", "type": "text", "description": "The branch the slot was taken for." },
+        { "name": "name", "type": "word", "words": ["take"], "description": "The name of the step: take." },
+        null,
+        null,
+        null,
+        { "name": "from", "type": "stamp", "description": "When the claim of the take was made." },
+        { "name": "to", "type": "stamp", "description": "When the take was done." },
+        null
+      ]
+    },
+    "step": {
+      "description": "An agent reported a step of its work in a slot (slot.sh --report; iterations 41 and 143).",
+      "issue": "issue",
+      "fields": [
+        { "name": "slot", "type": "whole", "description": "The slot number." },
+        { "name": "branch", "type": "text", "description": "The branch of the slot." },
+        { "name": "step", "type": "text", "description": "The step reported (tests, code, check, commit, stopped, handed-over, done and the others of slot.sh --report)." },
+        { "name": "skill", "type": "text", "description": "The skill that reported it (next, fix, spec, ...)." },
+        { "name": "role", "type": "text", "description": "The role that reported it (implementer, tester, reviewer, ...)." },
+        { "name": "criterion", "type": "text", "description": "The acceptance criteria the step works on, numbers joined by a comma, or empty." },
+        { "name": "round", "type": "text", "description": "The round of the step: <k> or check-<k>, or empty." },
+        null,
+        { "name": "issue", "type": "whole", "description": "The issue of the report (--issue, else the marker's issue), or empty." }
+      ]
+    },
+    "free": {
+      "description": "A slot was freed (slot.sh --release, the reap or --abandon; iteration 41).",
+      "issue": "issues",
+      "fields": [
+        { "name": "slot", "type": "whole", "description": "The slot number." },
+        { "name": "branch", "type": "text", "description": "The branch of the slot." },
+        { "name": "name", "type": "word", "words": ["released", "reaped", "abandoned"], "description": "How the slot was freed." },
+        null,
+        null,
+        { "name": "pr", "type": "whole", "description": "The pull request of the branch, or empty." },
+        { "name": "from", "type": "text", "description": "When the pull request was created, as gh gives it, or empty." },
+        { "name": "to", "type": "text", "description": "When the pull request was merged, as gh gives it, or empty." },
+        { "name": "issues", "type": "list", "description": "The issues the pull request closes, or empty." }
+      ]
+    },
+    "run": {
+      "description": "One step of the driver ended (drive.sh; iterations 100 and 107).",
+      "issue": "issues",
+      "fields": [
+        { "name": "driver", "type": "stamp", "description": "When the driver run started." },
+        { "name": "step", "type": "whole", "description": "The number of the step in the driver run." },
+        { "name": "prompt", "type": "text", "description": "The prompt the step ran." },
+        { "name": "issues", "type": "list", "description": "The issues the step worked on, or empty." },
+        { "name": "ended", "type": "text", "description": "How the step ended." },
+        { "name": "from", "type": "stamp", "description": "When the step started." },
+        { "name": "duration", "type": "text", "description": "How long the step took, as ledger_duration writes it." },
+        { "name": "cost", "type": "text", "description": "The cost the step's session reports, or empty." },
+        { "name": "turns", "type": "text", "description": "The turns the step's session reports, or empty." }
+      ]
+    },
+    "tokens": {
+      "description": "The tokens one driver step used, in all or for one model (drive.sh; iteration 107).",
+      "issue": "issues",
+      "fields": [
+        { "name": "driver", "type": "stamp", "description": "When the driver run started." },
+        { "name": "step", "type": "whole", "description": "The number of the step in the driver run." },
+        { "name": "issues", "type": "list", "description": "The issues the step worked on, or empty." },
+        { "name": "source", "type": "word", "words": ["usage", "model"], "description": "usage for the step's total, model for one model's share." },
+        { "name": "model", "type": "text", "description": "The model of a model line, empty for the usage line." },
+        { "name": "input", "type": "whole", "description": "The input tokens, or empty." },
+        { "name": "output", "type": "whole", "description": "The output tokens, or empty." },
+        { "name": "cacheRead", "type": "whole", "description": "The tokens read from the cache, or empty." },
+        { "name": "cacheWrite", "type": "whole", "description": "The tokens written to the cache, or empty." }
+      ]
+    },
+    "launch": {
+      "description": "An agent of a role was launched (gate.sh --role; iterations 53 and 143).",
+      "issue": "issue",
+      "fields": [
+        { "name": "stepStart", "type": "stamp", "description": "When the driver step started (NIGHTMILL_RUN_STARTED), or empty." },
+        { "name": "slot", "type": "text", "description": "The slot the agent works in, or empty." },
+        { "name": "role", "type": "text", "description": "The role of the agent." },
+        { "name": "model", "type": "text", "description": "The model of the agent, or empty." },
+        { "name": "turns", "type": "whole", "description": "The turns the agent used, or empty." },
+        { "name": "tokens", "type": "whole", "description": "The tokens the agent used, or empty." },
+        { "name": "ms", "type": "whole", "description": "How long the agent ran, in milliseconds, or empty." },
+        { "name": "issue", "type": "whole", "description": "The issue the agent works on, or empty." },
+        { "name": "cost", "type": "text", "description": "The cost of the agent, or empty." }
+      ]
+    },
+    "retro": {
+      "description": "A retrospective was run (retro.sh --record; iteration 100).",
+      "issue": null,
+      "fields": [
+        { "name": "started", "type": "stamp", "description": "When the retrospective started." },
+        { "name": "scope", "type": "word", "words": ["code", "ci", "both"], "description": "What the retrospective reviewed." },
+        { "name": "epic", "type": "whole", "description": "The epic its findings were filed under, or empty." },
+        { "name": "filed", "type": "whole", "description": "The number of stories it filed." },
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "stop": {
+      "description": "Work on an issue was stopped (gate.sh --stopped, pick.sh, drive.sh; iteration 148).",
+      "issue": "issue",
+      "fields": [
+        { "name": "stepStart", "type": "stamp", "description": "When the driver step started, or empty." },
+        { "name": "slot", "type": "text", "description": "The slot of the stopped work, or empty." },
+        { "name": "word", "type": "word", "words": ["cost", "minutes", "turns", "decision", "fix-rounds", "check-rounds", "undone-round", "story", "other"], "description": "Why the work was stopped (the words of gate.sh --stopped)." },
+        null,
+        { "name": "text", "type": "text", "description": "The reason in words, or empty." },
+        null,
+        null,
+        null,
+        { "name": "issue", "type": "whole", "description": "The stopped issue." }
+      ]
+    },
+    "stop-end": {
+      "description": "A stop no longer holds (pick.sh; iteration 148).",
+      "issue": "issue",
+      "fields": [
+        null,
+        { "name": "stopAt", "type": "stamp", "description": "The stamp of the stop that ended." },
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        { "name": "issue", "type": "whole", "description": "The issue of the stop." }
+      ]
+    },
+    "grant": {
+      "description": "The maintainer granted one more run to a stopped issue on the companion's page (companion/grant.py; iterations 148 and 150).",
+      "issue": "issue",
+      "fields": [
+        { "name": "who", "type": "text", "description": "The git user.name of the main checkout." },
+        { "name": "stopAt", "type": "stamp", "description": "The stamp of the stop the grant answers." },
+        { "name": "word", "type": "word", "words": ["cost", "minutes", "turns", "decision", "fix-rounds", "check-rounds", "undone-round", "story", "other"], "description": "The word of that stop." },
+        null,
+        null,
+        null,
+        null,
+        null,
+        { "name": "issue", "type": "whole", "description": "The issue granted one more run." }
+      ]
+    },
+    "grant-use": {
+      "description": "A driver step started on a granted run (pick.sh; iteration 148).",
+      "issue": "issue",
+      "fields": [
+        { "name": "stepStart", "type": "stamp", "description": "When the driver step started, or empty." },
+        { "name": "grantAt", "type": "stamp", "description": "The stamp of the grant used." },
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        { "name": "issue", "type": "whole", "description": "The issue of the grant." }
+      ]
+    },
+    "grant-end": {
+      "description": "A grant no longer holds (gate.sh, pick.sh; iteration 148).",
+      "issue": "issue",
+      "fields": [
+        null,
+        { "name": "grantAt", "type": "stamp", "description": "The stamp of the grant that ended." },
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        { "name": "issue", "type": "whole", "description": "The issue of the grant." }
+      ]
+    }
+  }
+}
