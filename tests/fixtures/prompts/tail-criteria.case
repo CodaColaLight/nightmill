@@ -18,4 +18,4 @@ value title Widgets can be exported
 value dir /work/widgets/slot-1
 value slot 1
 value root /opt/nightmill
-value check bash tests/check.sh
+value check-here cd /work/widgets/slot-1 && bash tests/check.sh

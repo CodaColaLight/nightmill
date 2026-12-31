@@ -3260,4 +3260,164 @@ in_repo bh --take feat/new --skip-warmup
 [ "$(bh_count)" = 0 ] || fail "new branch: a Behind line: $out"
 in_repo bh --abandon 1
 
+echo "== the runner (iteration 156, #734): with runner.kind container the check and the warm-up go through scripts/run.sh"
+# The fake container tool of tests/fixtures/runner (docker and podman) is first on the PATH of each call; it logs every
+# call and runs the created command without a container. The runner is read from the base branch's configuration. A
+# project whose check is a script that prints what it was given (its arguments, the paths file of the docs pass), appends
+# to the time record NIGHTMILL_CHECK_RECORD when it is set, and exits 3.
+RNFIX="$here/tests/fixtures/runner"
+mkdir -p "$tmp/rnbin" "$tmp/rntools"
+cp "$RNFIX/docker" "$RNFIX/podman" "$tmp/rnbin/"
+chmod +x "$tmp/rnbin/docker" "$tmp/rnbin/podman"
+for c in bash git awk sed grep cat mktemp rm mkdir cp mv date printf env id uname dirname basename sort tr head tail cut \
+  kill sleep tee wc ls ln chmod touch find xargs readlink od cksum sha1sum shasum expr test true false tar pwd stat \
+  uniq seq ps rmdir cmp diff comm paste dd tac hostname whoami nohup flock; do
+  p=$(command -v "$c" 2>/dev/null || true)
+  case $p in /*) ln -sf "$p" "$tmp/rntools/$c" ;; esac
+done
+RNBASH=$(command -v bash)
+export FAKE_DOCKER_STATE="$tmp/rnstate" FAKE_DOCKER_LOG="$tmp/rnlog"
+rn_reset() { rm -rf "$FAKE_DOCKER_STATE" "$FAKE_DOCKER_LOG"; : > "$FAKE_DOCKER_LOG"; unset FAKE_DOCKER_FAIL FAKE_DOCKER_MSG || true; }
+rn_creates() { grep -cx 'create' "$FAKE_DOCKER_LOG" || true; }
+# mkrn <name> <runner json, or empty>: a repository $tmp/<name>/work with a bare origin, the slot root $tmp/<name>/wt
+mkrn() {
+  local d="$tmp/$1" body=${2:-}
+  mkdir -p "$d"
+  git init -q --bare "$d/origin.git"
+  git init -q -b main "$d/work"
+  mkdir -p "$d/work/.claude" "$d/work/client"
+  {
+    printf '{ "github": { "owner": "acme", "repo": "widgets", "projectNumber": 1 }, "maintainer": { "name": "Alex" }, '
+    printf '"verification": { "check": "bash fake-check.sh" }, "git": { "baseBranch": "main" }, '
+    printf '"worktrees": { "root": "../wt", "slots": 2, "warmup": [ { "dir": "client", "command": "echo warm > warmed.txt", "lockfile": "client/lock.txt" } ] }'
+    if [ -n "$body" ]; then printf ', "runner": %s' "$body"; fi
+    printf ' }\n'
+  } > "$d/work/.claude/nightmill.json"
+  cat > "$d/work/fake-check.sh" <<'RNEOF'
+echo "CHECK-RAN $*"
+if [ -n "${NIGHTMILL_CHECK_PATHS:-}" ]; then echo "PATHS:"; cat "$NIGHTMILL_CHECK_PATHS"; fi
+if [ -n "${NIGHTMILL_CHECK_RECORD:-}" ]; then echo rec >> "$NIGHTMILL_CHECK_RECORD"; fi
+echo "check err" >&2
+exit 3
+RNEOF
+  echo v1 > "$d/work/client/lock.txt"
+  echo readme > "$d/work/README.md"
+  echo warmed.txt > "$d/work/.gitignore"
+  git -C "$d/work" config core.autocrlf false
+  git -C "$d/work" add -A
+  git -C "$d/work" -c user.name=t -c user.email=t@example.invalid commit -qm init
+  git -C "$d/work" remote add origin "$d/origin.git"
+  git -C "$d/work" push -q origin main
+  git -C "$d/work" remote set-head origin main
+}
+# rn_run <name> <arguments>: slot.sh from that repository, the fake first on the PATH; $out (both streams), $rc
+rn_run() {
+  local n=$1; shift
+  set +e
+  out=$(cd "$tmp/$n/work" && env -u NIGHTMILL_CLOCK_FILE PATH="$tmp/rnbin:$PATH" bash "$S" "$@" 2>&1)
+  rc=$?
+  set -e
+}
+# rn_run_notool <name> <arguments>: the same with a PATH that holds no container tool
+rn_run_notool() {
+  local n=$1; shift
+  set +e
+  out=$(cd "$tmp/$n/work" && env -u NIGHTMILL_CLOCK_FILE PATH="$tmp/rntools" "$RNBASH" "$S" "$@" 2>&1)
+  rc=$?
+  set -e
+}
+
+echo "-- a take: the warm-up goes through the runner, in its folder"
+mkrn rnc '{ "kind": "container", "tool": "docker", "image": "img:1", "hosts": [] }'
+RS="$tmp/rnc/wt/slot-1"
+rn_reset
+rn_run rnc --take feat/a
+[ "$rc" = 0 ] || fail "runner take: exit $rc: $out"
+case "$out" in *"Slot 1 is yours"*) ;; *) fail "runner take: no 'Slot 1 is yours': $out" ;; esac
+[ -f "$RS/client/warmed.txt" ] || fail "runner take: the warm-up did not run"
+[ "$(rn_creates)" = 1 ] || fail "runner take: the container tool created $(rn_creates) containers, expected one for the one warm-up"
+grep -qxF 'echo warm > warmed.txt' "$FAKE_DOCKER_LOG" || fail "runner take: the warm-up command is not in the container tool's calls"
+grep -qxF 'img:1' "$FAKE_DOCKER_LOG" || fail "runner take: runner.image is not in the container tool's calls"
+grep -qxF "$RS/client" "$FAKE_DOCKER_LOG" || fail "runner take: the warm-up's folder $RS/client is not in the container tool's calls"
+
+echo "-- --run-check: the check goes through the runner, exit code and both streams kept"
+rn_reset
+rn_run rnc --run-check --slot 1
+[ "$rc" = 3 ] || fail "runner run-check: exit $rc, expected the check's 3: $out"
+case "$out" in *"CHECK-RAN "*) ;; *) fail "runner run-check: the check's output is missing: $out" ;; esac
+case "$out" in *"check err"*) ;; *) fail "runner run-check: the check's standard error is missing: $out" ;; esac
+[ "$(rn_creates)" = 1 ] || fail "runner run-check: $(rn_creates) containers, expected one"
+grep -qxF 'bash fake-check.sh' "$FAKE_DOCKER_LOG" || fail "runner run-check: the check command is not in the container tool's calls"
+grep -qxF "$RS" "$FAKE_DOCKER_LOG" || fail "runner run-check: the checkout $RS is not in the container tool's calls"
+
+echo "-- --run-check --affected"
+rn_reset
+rn_run rnc --run-check --slot 1 --affected
+[ "$rc" = 3 ] || fail "runner affected: exit $rc: $out"
+case "$out" in *"CHECK-RAN --affected"*) ;; *) fail "runner affected: the check did not get --affected: $out" ;; esac
+[ "$(rn_creates)" = 1 ] || fail "runner affected: $(rn_creates) containers, expected one"
+grep -qxF 'bash fake-check.sh --affected' "$FAKE_DOCKER_LOG" || fail "runner affected: the command with --affected is not in the container tool's calls"
+
+echo "-- --run-check --quiet: the whole output is in the file, and the time record is moved back"
+RECORD="$tmp/rnc/work/.git/nightmill-check.tsv"
+printf 'old\n' > "$RECORD"
+rn_reset
+rn_run rnc --run-check --slot 1 --quiet
+[ "$rc" = 3 ] || fail "runner quiet: exit $rc: $out"
+[ "$(rn_creates)" = 1 ] || fail "runner quiet: $(rn_creates) containers, expected one"
+grep -q 'CHECK-RAN' "$tmp/rnc/wt/.slots/slot-1.check.log" || fail "runner quiet: the quiet file lacks the check's output"
+[ "$(cat "$RECORD")" = "$(printf 'old\nrec')" ] || fail "runner quiet: the time record the check appended did not replace $RECORD: $(tr '\n' ' ' < "$RECORD")"
+grep -q 'NIGHTMILL_CHECK_RECORD=' "$FAKE_DOCKER_LOG" || fail "runner quiet: the container was not given NIGHTMILL_CHECK_RECORD"
+! grep -qF "$RECORD" "$FAKE_DOCKER_LOG" || fail "runner quiet: the host path of the time record is in the container tool's calls"
+
+echo "-- --run-check --quiet --docs-since: the paths file goes in as a copy"
+echo more >> "$RS/README.md"
+rn_reset
+rn_run rnc --run-check --slot 1 --quiet --docs-since HEAD
+[ "$rc" = 3 ] || fail "runner docs: exit $rc: $out"
+[ "$(rn_creates)" = 1 ] || fail "runner docs: $(rn_creates) containers, expected one"
+grep -q 'NIGHTMILL_CHECK_PATHS=' "$FAKE_DOCKER_LOG" || fail "runner docs: the container was not given NIGHTMILL_CHECK_PATHS"
+grep -q '^README.md$' "$tmp/rnc/wt/.slots/slot-1.check.log" || fail "runner docs: the check did not read the paths file (README.md): $(cat "$tmp/rnc/wt/.slots/slot-1.check.log")"
+! grep -qF "$tmp/rnc/wt/.slots" "$FAKE_DOCKER_LOG" || fail "runner docs: the host path of the paths file is in the container tool's calls"
+git -C "$RS" checkout -q -- README.md
+
+echo "-- a runner that cannot start: one line, exit 125, the check not run"
+rn_reset
+rn_run_notool rnc --run-check --slot 1 --quiet
+[ "$rc" = 125 ] || fail "runner missing tool, quiet: exit $rc, expected 125: $out"
+[ "$out" = "runner: cannot start: runner.tool docker is not installed" ] || fail "runner missing tool, quiet: expected only the runner's line, got: $out"
+rn_run_notool rnc --run-check --slot 1
+[ "$rc" = 125 ] || fail "runner missing tool: exit $rc, expected 125: $out"
+[ "$out" = "runner: cannot start: runner.tool docker is not installed" ] || fail "runner missing tool: expected only the runner's line, got: $out"
+rn_reset
+FAKE_DOCKER_FAIL=version FAKE_DOCKER_MSG=daemon-down rn_run rnc --run-check --slot 1 --quiet
+[ "$rc" = 125 ] || fail "runner daemon down, quiet: exit $rc: $out"
+[ "$(printf '%s\n' "$out" | grep -c .)" = 1 ] && case "$out" in "runner: cannot start: "*) true ;; *) false ;; esac || fail "runner daemon down, quiet: expected one runner line, got: $out"
+
+echo "-- a take whose warm-up cannot start puts the slot back"
+rn_run rnc --abandon 1
+rm -f "$tmp"/rnc/wt/.slots/slot-1.warmup-*   # the stamp stays on the host after --abandon
+rn_reset
+rn_run_notool rnc --take feat/b
+[ "$rc" != 0 ] || fail "runner take, no tool: the take succeeded: $out"
+case "$out" in *"runner: cannot start: runner.tool docker is not installed"*) ;; *) fail "runner take, no tool: the runner's line is missing: $out" ;; esac
+case "$out" in *"warm-up 1 failed (exit 125)"*) ;; *) fail "runner take, no tool: no 'warm-up 1 failed (exit 125)': $out" ;; esac
+[ ! -e "$tmp/rnc/wt/.slots/slot-1.json" ] || fail "runner take, no tool: the slot is still taken"
+
+for body in "" '{ "kind": "none" }'; do
+  echo "-- runner ${body:-absent}: every command runs on the host and the tool is not called"
+  nm=rn-none-$(printf '%s' "$body" | wc -c | tr -d ' ')
+  mkrn "$nm" "$body"
+  rn_reset
+  rn_run "$nm" --take feat/a
+  [ "$rc" = 0 ] || fail "runner ${body:-absent} take: exit $rc: $out"
+  [ -f "$tmp/$nm/wt/slot-1/client/warmed.txt" ] || fail "runner ${body:-absent}: the warm-up did not run"
+  rn_run "$nm" --run-check --slot 1
+  [ "$rc" = 3 ] || fail "runner ${body:-absent} run-check: exit $rc: $out"
+  case "$out" in *"CHECK-RAN"*) ;; *) fail "runner ${body:-absent} run-check: no check output: $out" ;; esac
+  rn_run "$nm" --run-check --slot 1 --quiet
+  [ "$rc" = 3 ] || fail "runner ${body:-absent} quiet: exit $rc: $out"
+  [ ! -s "$FAKE_DOCKER_LOG" ] || fail "runner ${body:-absent}: the container tool was called: $(tr '\n' ' ' < "$FAKE_DOCKER_LOG")"
+done
+
 echo "SMOKE OK"

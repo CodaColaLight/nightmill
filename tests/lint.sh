@@ -848,7 +848,7 @@ for f in skills/next/SKILL.md skills/fix/SKILL.md; do
 done
 # iteration 121 (#548): the check line of the implementer's and the fixer's prompt is in its template (without slots)
 for w in 'templates/prompts/next-implementer.md' 'templates/prompts/fix-fixer.md'; do
-  grep -qF -- 'cd {dir} && {check}' "$w" || { echo "FAIL: $w does not write the command in one form: cd {dir} && {check}"; fail=1; }
+  grep -qF -- '{check-here}' "$w" || { echo "FAIL: $w does not write the command in one form: {check-here}"; fail=1; }
 done
 # iteration 79 (#203): a take of /next passes its story and a take of /fix its bug, so that the slot's marker holds the
 # issue (kind (b), the command form; the wording around it is the manual check's)

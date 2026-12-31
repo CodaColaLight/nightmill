@@ -28,11 +28,13 @@ entry without looking. Report `partial`. The session passes the dispute to the t
 
 Do this:
 1. Run the tester's test and watch it fail for the reason in the issue.
-2. Fix the cause, not the symptom, with the smallest diff that does it. While you work you may run the quick check, `cd {dir} && {check} --quick` (only when its first line starts with
+2. Fix the cause, not the symptom, with the smallest diff that does it. While you work you may run the quick check, `{quick-check}` (only when its first line starts with
    "check: QUICK"; else run the check), to see where you stand; it is not the check of step 4 and you do not report it as
    `check`. {bench:none=|*={*}}
+{?runner}- every other command that runs the project's code or tests (one test, a script, a build): `{runner} <the command>`; never run one directly
+{?runner}- when a command run through the runner, the check and the quick check included, prints a line that starts with `runner: cannot start:`: stop; do not run it again, change nothing for it, commit nothing, and end with `Result: failed` and that line under Left
 3. If the fix changes a rule or number that a spec states, correct that spec's text. Do not add a CHANGELOG entry.
-4. Run the check: `{slot:none=cd {dir} && {check}|*=bash "{root}/scripts/slot.sh" --run-check --slot {*} --quiet}`. When it is green, commit the work on the branch
+4. Run the check: `{slot:none={check-here}|*=bash "{root}/scripts/slot.sh" --run-check --slot {*} --quiet}`. When it is green, commit the work on the branch
    with `git -C {dir} add ...` and `git -C {dir} commit -m "<message>"`, a message that names the bug.
    Never commit red.
 

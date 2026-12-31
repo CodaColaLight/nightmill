@@ -30,7 +30,9 @@ value body Steps: press Export & wait; \1 is not a group, $(date) stays, {branch
 value spec none
 value root /opt/nightmill
 value slot 1
-value check bash tests/check.sh
+value check-here cd /work/widgets/slot-1 && bash tests/check.sh
+value quick-check cd /work/widgets/slot-1 && bash tests/check.sh --quick
+value runner none
 value bench Run tests/bench.sh when a scenario changes.
 value invariants Generic: no project names in the repository
 value invariants Bash only: no new PowerShell file
