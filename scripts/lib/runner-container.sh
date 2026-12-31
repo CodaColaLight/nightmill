@@ -226,14 +226,19 @@ runner_container_run() {
   fi
 
   # the command's container (decision 4)
+  # Podman copies what lies under a tmpfs into it (tmpcopyup) unless told not to: over .git that would hand the
+  # container the host's git directory, its configuration and credentials included. Docker never copies up and does
+  # not know the option.
+  local tmpfs_opt=""
+  [ "$rk_tool" != podman ] || tmpfs_opt=",notmpcopyup"
   mounts=(--mount "type=bind,src=$(rc_host "$dir"),dst=$cpath")
   if [ -f "$dir/.git" ]; then
     printf 'gitdir: /nightmill-run/git\n' > "$rc_tmp/dotgit/git" && chmod 644 "$rc_tmp/dotgit/git"
     mounts+=(--mount "type=bind,src=$(rc_host "$rc_tmp/dotgit/git"),dst=$cpath/.git,readonly")
   elif [ -d "$dir/.git" ]; then
-    mounts+=(--mount "type=tmpfs,dst=$cpath/.git,tmpfs-mode=1777")
+    mounts+=(--mount "type=tmpfs,dst=$cpath/.git,tmpfs-mode=1777$tmpfs_opt")
   fi
-  mounts+=(--mount "type=tmpfs,dst=/tmp,tmpfs-mode=1777")
+  mounts+=(--mount "type=tmpfs,dst=/tmp,tmpfs-mode=1777$tmpfs_opt")
   envs=(--env HOME=/tmp/home --env GIT_CONFIG_COUNT=1 --env GIT_CONFIG_KEY_0=safe.directory --env 'GIT_CONFIG_VALUE_0=*')
   [ -z "${LANG+x}" ] || envs+=(--env "LANG=$LANG")
   [ -z "${LC_ALL+x}" ] || envs+=(--env "LC_ALL=$LC_ALL")
