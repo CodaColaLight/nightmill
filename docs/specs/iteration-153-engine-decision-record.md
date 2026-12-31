@@ -1,6 +1,6 @@
 # Iteration 153: a decision record splits the steps of a run between an engine and the roles, and names the engine's language and interfaces
 
-Status: draft, awaiting approval (#552)
+Status: delivered in iteration 153 (#552)
 
 Story #552, epic #551. Decision record 0013 settles, before any of it is built, which steps of a story, a bug and a spec
 a program (the engine) carries out and which stay a role's judgment, how an interactive session and the driver start
