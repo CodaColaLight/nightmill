@@ -1,6 +1,6 @@
 # Iteration 154: plugin.json and the marketplace entry describe what the plugin ships today
 
-Status: draft, awaiting approval (#271)
+Status: delivered in iteration 154 (#271)
 
 Story #271, no epic (release preparation). The `description` of `.claude-plugin/plugin.json` and the two `description`
 fields of `.claude-plugin/marketplace.json` still describe the first versions (a worker agent, the slot scripts). They
