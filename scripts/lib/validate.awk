@@ -4,7 +4,8 @@
 # no particular order; the caller sorts them with LC_ALL=C sort. The checks, in order:
 # type, enum, pattern, not (only { "pattern": ... }), minimum, minItems, items, required,
 # properties, additionalProperties (a schema, true or false); an unknown key is a warning, with a hint when it looks like a typo. After the
-# walk, vpairs() checks that a reviewer role is not ranked below the role it reviews (iteration 15).
+# walk, vpairs() checks that a reviewer role is not ranked below the role it reviews (iteration 15), and vhosts() that every
+# entry of runner.hosts is a host name (iteration 156).
 # Exit code 2 (message on standard error) when the schema or the config cannot be read, or the schema is
 # not valid JSON. A config that is not valid JSON is a finding.
 
@@ -207,6 +208,29 @@ function vpairs(   rk, i, item, n, j, parts, role, roles, nroles, pair, rev, pro
   }
 }
 
+# vhosts (iteration 156): every string entry of runner.hosts is a host name of at least two labels (letters, digits and
+# inner hyphens, each at most 63 characters), or one with a leading "*."; scripts/run.sh checks the same at run time.
+# The schema cannot say it: its patterns hold no backslash and no class (tests/lint.sh). An entry that is not a string
+# is the items check's finding.
+function vhosts(   h, i, item, v, n, parts, j, ok) {
+  if (jk[croot] != "object") return
+  if (!vch(vch(sroot, "properties"), "runner")) return
+  h = vch(vch(croot, "runner"), "hosts")
+  if (!h || jk[h] != "array") return
+  for (i = 1; i <= jn[h]; i++) {
+    item = jc[h, i]
+    if (jk[item] != "string") continue
+    v = jv[item]
+    ok = (v ~ /^(\*\.)?[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$/)
+    if (ok) {
+      sub(/^\*\./, "", v)
+      n = split(v, parts, ".")
+      for (j = 1; j <= n; j++) if (length(parts[j]) > 63) ok = 0
+    }
+    if (!ok) vfinding("runner.hosts[" (i - 1) "]", "error", "must be a host name of at least two labels, or *. and such a name, got " vtext(item))
+  }
+}
+
 BEGIN {
   if (ENVIRON["VAL_CONFIG"] == "") exit 0
   sfile = ENVIRON["VAL_SCHEMA"]
@@ -221,5 +245,6 @@ BEGIN {
   if (!croot) { vfinding("", "error", "not valid JSON"); exit 0 }
   vnode(croot, sroot, "")
   vpairs()
+  vhosts()
   exit 0
 }
