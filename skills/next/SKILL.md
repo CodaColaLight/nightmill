@@ -239,8 +239,8 @@ written below.
      `approval.sh --issue <n> --landed`:
      `bash "${CLAUDE_PLUGIN_ROOT}/scripts/approval.sh" --issue <n> --landed` (no `--pr`: the script reads the pull
      request from the spec comment), with the shell tool's timeout at 600000 ms. Exit 0: go on. Exit 5: print its line
-     and stop with `line.sh next.spec-not-landed n=<n>` Exit 4, another failure, a denied call or no line: stop with
-     `line.sh next.landed-not-checked n=<n> answer=<the first line of the answer>` Who sets Approved does not change;
+     and stop with `line.sh next.spec-not-landed n=<n>`. Exit 4, another failure, a denied call or no line: stop with
+     `line.sh next.landed-not-checked n=<n> answer=<the first line of the answer>`. Who sets Approved does not change;
      `/next` only refuses to implement an approval of a spec that has not landed, as `approval.sh --by-rule` refuses to
      set one.
   A stop changes nothing: no status, label, assignment, comment, milestone, branch or slot (the claim comes after
