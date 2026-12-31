@@ -12,7 +12,8 @@
 # line "runner: cannot start: <reason>" and returns 125 (it exits 125 itself, through the EXIT trap's clean-up).
 #
 # Every container and network carries the labels nightmill.runner=1 and nightmill.pid=<pid of run.sh>, and a name
-# nightmill-run-<pid>-<hex>, nightmill-proxy-<pid>-<hex> or nightmill-net-<pid>-<hex>; a run removes those of a pid
+# nightmill-run-<pid>-<hex>, nightmill-proxy-<pid>-<hex>, nightmill-net-<pid>-<hex> or (podman)
+# nightmill-out-<pid>-<hex>; a run removes those of a pid
 # that is no longer alive before it makes anything (decision 7).
 # Portability: bash 3.2 and Git Bash (MSYS_NO_PATHCONV=1 on every tool call, cygpath -w for every host side).
 
@@ -24,7 +25,7 @@ RC_HOST_RE='^(\*\.)?[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A
 # shellcheck disable=SC2016
 RC_PRELUDE='printf "%s\n" "nightmill-run: the command starts" >&2; if [ -d .git ] && [ -z "$(ls -A .git 2>/dev/null)" ]; then if ! m=$(cp -a /nightmill-run/git/. .git/ 2>&1); then printf "runner: cannot start: the git data could not be placed (%s)\n" "$(printf "%s\n" "$m" | head -n 1)" >&2; exit 125; fi; fi; cd "$1" && exec bash -c "$2"'
 
-rc_gb=0; rc_name=""; rc_proxy=""; rc_net=""; rc_tmp=""; rc_running=0
+rc_gb=0; rc_name=""; rc_proxy=""; rc_net=""; rc_out=""; rc_tmp=""; rc_running=0
 
 rc_tool() { if [ "$rc_gb" = 1 ]; then MSYS_NO_PATHCONV=1 "$rk_tool" "$@"; else "$rk_tool" "$@"; fi; }
 # rc_host <path>: the host side of a mount or a copy
@@ -37,8 +38,9 @@ rc_cleanup() {
   [ -z "$rc_name" ] || rc_tool rm -f "$rc_name" >/dev/null 2>&1 || true
   [ -z "$rc_proxy" ] || rc_tool rm -f "$rc_proxy" >/dev/null 2>&1 || true
   [ -z "$rc_net" ] || rc_tool network rm "$rc_net" >/dev/null 2>&1 || true
+  [ -z "$rc_out" ] || rc_tool network rm "$rc_out" >/dev/null 2>&1 || true
   [ -z "$rc_tmp" ] || rm -rf "$rc_tmp"
-  rc_name=""; rc_proxy=""; rc_net=""; rc_tmp=""
+  rc_name=""; rc_proxy=""; rc_net=""; rc_out=""; rc_tmp=""
 }
 rc_signal() {
   if [ "$rc_running" = 1 ] && [ -n "$rc_name" ]; then rc_tool kill "$rc_name" >/dev/null 2>&1 || true; fi
@@ -209,8 +211,17 @@ runner_container_run() {
     [ "$rc" = 0 ] || { rc_name=""; rc_cannot "the network could not be made ($(rc_first "$msg" "$rc"))"; }
     rc_net="nightmill-net-$$-$hex"
     rc_proxy="nightmill-proxy-$$-$hex"
+    # The proxy's way out. Docker: its default network, bridge. Podman: its default network, podman, has no DNS, and
+    # once the proxy joins the internal network its only resolver is that network's aardvark-dns, which answers no
+    # name outside it unless the container is also on a network with DNS that is not internal; so the proxy gets such
+    # a network of its own, which reaches out like the default one.
     local defnet=bridge
-    [ "$rk_tool" != podman ] || defnet=podman
+    if [ "$rk_tool" = podman ]; then
+      rc=0; msg=$(rc_tool network create --label nightmill.runner=1 --label "nightmill.pid=$$" "nightmill-out-$$-$hex" 2>&1 >/dev/null </dev/null) || rc=$?
+      [ "$rc" = 0 ] || { rc_name=""; rc_cannot "the network could not be made ($(rc_first "$msg" "$rc"))"; }
+      rc_out="nightmill-out-$$-$hex"
+      defnet=$rc_out
+    fi
     rc=0
     msg=$(rc_tool create --name "$rc_proxy" --label nightmill.runner=1 --label "nightmill.pid=$$" \
       --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 --network "$defnet" \
