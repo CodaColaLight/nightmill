@@ -290,6 +290,16 @@
         "file": { "type": "string", "default": ".git/nightmill/notes.md", "description": "The path of the notes file, relative to the main checkout, so all slots share one file. The file is optional and never committed: the path is under .git/nightmill, in the checkout and ignored by git, or in an existing folder outside the checkout; an absolute path, a symbolic link and any other path in the checkout or the git folder are refused. An empty string switches the notes off. Read from the base branch only." }
       }
     },
+    "runner": {
+      "type": "object",
+      "description": "The runner the check, the warm-up and the roles' test commands run through (scripts/run.sh, iteration 156): where a command of the project runs so that it cannot read the agent's credentials or reach a host it does not need. Read from the base branch only. A plugin version without scripts/run.sh ignores these keys and runs every command on the host.",
+      "properties": {
+        "kind": { "type": "string", "enum": ["none", "container"], "default": "none", "description": "Which runner runs the commands. none: no runner, every command runs on the host as before. container: scripts/lib/runner-container.sh runs each one in a Docker or Podman container that sees only the checkout (with a throwaway copy of its git data), gets no token, no gh configuration and no other variable of the machine, and reaches only the hosts of runner.hosts. A runner that cannot start prints one line, runner: cannot start: <reason>, and the step stops; nothing falls back to the host." },
+        "tool": { "type": "string", "enum": ["docker", "podman"], "default": "docker", "description": "The container tool of the container runner: docker or podman. It must be on PATH and answer (docker version); otherwise the runner cannot start." },
+        "image": { "type": "string", "default": "", "description": "The image the command runs in with the container runner; it must hold bash and every tool the check and the warm-up need. Pulled by the tool when missing. Empty with kind container: the runner cannot start." },
+        "hosts": { "type": "array", "default": [], "items": { "type": "string" }, "description": "The hosts a command of the container runner may reach, through a filtering proxy (HTTP on any port, HTTPS on 443): a host name of at least two labels of letters, digits and inner hyphens, each at most 63 characters (registry.npmjs.org), or one with a leading *., which means every name below it and not the name itself. Empty: no network at all. The form is checked by scripts/validate-config.* and again by scripts/run.sh (a schema pattern here cannot hold a backslash or a class); an entry of another form is a runner that cannot start." }
+      }
+    },
     "companion": {
       "type": "object",
       "description": "The optional companion (the folder companion/, iteration 140): a local copy of the board's items, the slots' record and the slot markers in one SQLite file, which also holds the driver's queue (companion queue, iteration 144) and the queue of the stories whose spec it writes (companion spec-queue, iteration 146). It is started by hand and needs Python 3.9 or later; no script needs it. Read from the base branch only.",

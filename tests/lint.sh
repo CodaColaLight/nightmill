@@ -1481,7 +1481,8 @@ if [ -z "$chk_block" ]; then
 else
   # Iteration 62, decision 8 rule 2: exactly the slow steps of decision 4 carry the mark 'slow' (a lint line never)
   chk_slows=$(printf '%s\n' "$chk_block" | awk '{ for (i = 4; i <= NF; i++) if ($i == "slow") print $2 " " $3 }' | tr '\n' '|')
-  want_slows="bash test-lintcopy-output.sh|"
+  # iteration 156 (#734): the real-container runner step is slow too
+  want_slows="bash smoke-runner-container.sh|bash test-lintcopy-output.sh|"
   if [ "$chk_slows" != "$want_slows" ]; then
     echo "FAIL: tests/check.sh: the steps marked slow are not exactly the slow steps (docs/specs/iteration-62-slow-tests-out-of-check.md, decision 4): $chk_slows"; fail=1
   fi
@@ -2359,6 +2360,26 @@ bash tests/test-run-notes.sh "$PWD" || fail=1
 echo "== the engine decision record (#552)"
 # Iteration 153 (#552): the record of what the engine carries out is a file other stories name by number.
 [ -f docs/decisions/0013-the-engine-carries-out-the-fixed-steps.md ] || { echo "FAIL: docs/decisions/0013-the-engine-carries-out-the-fixed-steps.md does not exist"; fail=1; }
+
+echo "== the README says what a second runner has to implement (#734)"
+# Iteration 156 (#734), criterion 7: the section "The runner", its part "What a second runner has to implement" with the
+# runner's stop line and exit code, the row runner of the configuration table, and the row of "What is enforced".
+grep -qx '### The runner' README.md || { echo "FAIL: README.md has no section '### The runner'"; fail=1; }
+rn_part=$(awk '/^#### What a second runner has to implement$/ { on = 1; next } on && /^#{1,4} / { exit } on' README.md)
+if [ -z "$rn_part" ]; then
+  echo "FAIL: README.md has no part '#### What a second runner has to implement'"; fail=1
+else
+  for w in 'runner: cannot start:' 'exit 125' '*In:*' '*Out:*' '*Must:*' '*When it cannot:*' '*How it is chosen:*' \
+    'runner.kind' 'scripts/lib/runner-<kind>.sh' 'bash -c' '--in' '--out' 'runner.hosts'; do
+    grep -qF -- "$w" <<<"$rn_part" || { echo "FAIL: README.md: 'What a second runner has to implement' does not name: $w"; fail=1; }
+  done
+fi
+grep -qF '| `runner` |' README.md || { echo "FAIL: README.md: the configuration table has no row runner"; fail=1; }
+rn_row=$(grep -F '| The check, warm-ups and tests run in a sandbox without the token and with a network allowlist |' README.md || true)
+for w in 'enforced by `scripts/run.sh` when `runner.kind` is `container`' 'no mechanism stops a command run directly' \
+  'issues/734' 'issues/169'; do
+  grep -qF -- "$w" <<<"$rn_row" || { echo "FAIL: README.md: the row of 'What is enforced' for the sandbox does not name: $w"; fail=1; }
+done
 
 echo "== shell"
 for f in scripts/*.sh scripts/lib/*.sh tests/*.sh; do

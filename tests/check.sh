@@ -165,6 +165,8 @@ add bash smoke-render.sh
 add bash smoke-resume.sh
 add bash smoke-retro.sh
 add bash smoke-room.sh
+add bash smoke-run.sh
+add bash smoke-runner-container.sh slow
 add bash smoke-slot.sh first alone
 add bash smoke-stages.sh
 add bash smoke-status.sh first alone
@@ -266,6 +268,13 @@ add bash test-worker-merge.sh
       [ "${k_name[i]}" != smoke-companion.sh ] || k_skip[i]="smoke-companion.sh (no Python 3.9 or later with sqlite3)"
     done
   fi
+  # iteration 156 (#734): the container runner's step needs a container tool that answers; CI runs it on Ubuntu
+  if [ -z "${CI:-}" ] && ! docker version >/dev/null 2>&1 </dev/null; then
+    local j
+    for ((j = 0; j < n; j++)); do
+      [ "${k_name[j]}" != smoke-runner-container.sh ] || k_skip[j]="smoke-runner-container.sh (docker does not answer)"
+    done
+  fi
   add claude "claude plugin validate"
   add claude "claude plugin test"
   if command -v claude >/dev/null 2>&1; then
@@ -345,6 +354,8 @@ map scripts/render-templates.* smoke-render.sh,test-lint-pipefail.sh,test-render
 map scripts/resume.* smoke-resume.sh,test-resume-calls.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh,test-smoke-resume-slot-spelling.sh
 map scripts/retro.* smoke-retro.sh,smoke-status.sh,smoke-drive.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
 map scripts/room.* smoke-room.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,smoke-drive.sh,test-script-help.sh,test-gh-bounded.sh
+map scripts/run.* smoke-run.sh,smoke-runner-container.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh
+map scripts/lib/runner-container.sh smoke-run.sh,smoke-runner-container.sh
 map scripts/session-start.* smoke-hook.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-gh-bounded.sh
 map scripts/slot.* smoke-slot.sh,smoke-control.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-skill-config-fallback.sh,test-slot-number.sh,smoke-drive-stuck.sh,smoke-drive.sh,test-slot-low-defects.sh,test-slot-issue-claim.sh,test-script-help.sh,test-gh-bounded.sh,smoke-flow.sh,test-smoke-slot-tmp-spelling.sh,test-smoke-slot-private-var-spelling.sh,smoke-step.sh,smoke-watch-checks.sh,smoke-resume.sh
 map scripts/stages.* smoke-slot.sh,smoke-stages.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
@@ -389,6 +400,7 @@ map tests/fixtures/flow/* smoke-flow.sh
 map tests/fixtures/gate/* smoke-gate.sh,smoke-history.sh
 map tests/fixtures/history/* smoke-history.sh
 map tests/fixtures/lines/* test-lines-today.sh,test-fixed-lines.sh
+map tests/fixtures/runner/* smoke-run.sh,smoke-runner-container.sh
 map tests/fixtures/no-jq/* smoke-check.sh
 map tests/fixtures/panel/* smoke-panel.sh
 map tests/fixtures/models/* smoke-models.sh,test-role-defaults-lint.sh

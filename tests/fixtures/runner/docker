@@ -1,0 +1,180 @@
+#!/usr/bin/env bash
+# tests/fixtures/runner/docker - a fake container tool for the runner's smoke tests (iteration 156, #734); also called
+# as podman (the file podman here calls this one). Bash only. It appends every call to $FAKE_DOCKER_LOG (a line
+# "CALL msys=<value of MSYS_NO_PATHCONV>", then the arguments, one per line), keeps its state in $FAKE_DOCKER_STATE
+# (c/<container>, n/<network>, gone/<removed container>, staged = the last folder copied in, images) and answers
+# version, image inspect/pull, build, network, ps/ls, create, run, cp, start, inspect, kill, rm as the real tool would.
+# For "start --attach" it runs the created command with env -i and only the --env entries; every /nightmill-run in the
+# command and in the values stands for the container's own folder of the state. Switches:
+#   FAKE_DOCKER_FAIL      comma separated: version, pull, build, create, start, inspect, cp-in, cp-out, "network create",
+#                         network, rm; the call prints $FAKE_DOCKER_MSG (default "fake failure") and exits 1
+#   FAKE_DOCKER_NO_IMAGES 1: no image is present until pulled or built
+# A path of the form C:\fake\<p> (what the fake cygpath prints) is read as /<p>.
+set -u
+S=${FAKE_DOCKER_STATE:?FAKE_DOCKER_STATE is not set}
+mkdir -p "$S/c" "$S/n" "$S/gone"
+{ printf 'CALL msys=%s\n' "${MSYS_NO_PATHCONV-unset}"; printf '%s\n' "$@"; } >> "${FAKE_DOCKER_LOG:-/dev/null}"
+
+die() { printf '%s\n' "${FAKE_DOCKER_MSG:-fake failure}" >&2; exit 1; }
+failing() { case ",${FAKE_DOCKER_FAIL:-}," in *",$1,"*) return 0 ;; esac; return 1; }
+unwin() { case $1 in C:\\fake\\*) local r=${1#C:\\fake}; printf '%s' "${r//\\//}" ;; *) printf '%s' "$1" ;; esac; }
+has_image() { grep -qxF -- "$1" "$S/images" 2>/dev/null || { [ "${FAKE_DOCKER_NO_IMAGES:-}" != 1 ] && ! grep -qxF -- "!$1" "$S/images" 2>/dev/null; }; }
+
+fmt() { # fmt <template> <kind dir>: a few Go template pieces
+  local t=$1 d=$2 n id labels k v out
+  n=${d##*/}; id=$n
+  labels=$(tr '\n' ',' < "$d/labels" 2>/dev/null); labels=${labels%,}
+  t=${t//\{\{.Names\}\}/$n}; t=${t//\{\{.Name\}\}/$n}; t=${t//\{\{.ID\}\}/$id}; t=${t//\{\{.Labels\}\}/$labels}
+  while [[ $t =~ \{\{\ *\.Label\ +\"([^\"]*)\"\ *\}\} ]] || [[ $t =~ \{\{\ *index\ +\.Labels\ +\"([^\"]*)\"\ *\}\} ]]; do
+    k=${BASH_REMATCH[1]}; v=$(sed -n "s/^$k=//p" "$d/labels" 2>/dev/null | head -1)
+    t=${t//"${BASH_REMATCH[0]}"/$v}
+  done
+  out=${t//\\t/$'\t'}; printf '%s\n' "${out//\\n/$'\n'}"
+}
+
+list() { # list <dir of objects> <args...>: ps / ls with --filter label= and --format
+  local root=$1 f="" filters=() d lab; shift
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --filter|-f) filters+=("$2"); shift 2 ;;
+      --filter=*) filters+=("${1#*=}"); shift ;;
+      --format) f=$2; shift 2 ;;
+      --format=*) f=${1#*=}; shift ;;
+      *) shift ;;
+    esac
+  done
+  for d in "$root"/*; do
+    [ -d "$d" ] || continue
+    local ok=1
+    for lab in ${filters[@]+"${filters[@]}"}; do
+      case $lab in label=*) grep -qxF -- "${lab#label=}" "$d/labels" 2>/dev/null || {
+        # a filter on the key alone
+        grep -q "^${lab#label=}=" "$d/labels" 2>/dev/null || ok=0; } ;; esac
+    done
+    [ $ok = 1 ] || continue
+    if [ -n "$f" ]; then fmt "$f" "$d"; else printf '%s\n' "${d##*/}"; fi
+  done
+}
+
+# the subcommand, without the "container" / "image" noun
+cmd=${1:-}; shift || true
+case $cmd in
+  container) cmd=${1:-}; shift || true; [ "$cmd" != ls ] || cmd=listing ;;
+  image) sub=${1:-}; shift || true
+    case $sub in ls|inspect) cmd=imginspect ;; pull) cmd=pull ;; build) cmd=build ;; *) cmd=$sub ;; esac ;;
+esac
+
+case $cmd in
+  version|info) failing version && die; echo "Client: fake"; exit 0 ;;
+  imginspect) has_image "${*: -1}" && exit 0; echo "Error: No such image: ${*: -1}" >&2; exit 1 ;;
+  pull) failing pull && die; echo "${*: -1}" >> "$S/images"; exit 0 ;;
+  build|buildx) failing build && die
+    t=""; while [ $# -gt 0 ]; do case $1 in -t|--tag) t=$2; shift 2 ;; --tag=*) t=${1#*=}; shift ;; *) shift ;; esac; done
+    [ -z "$t" ] || echo "$t" >> "$S/images"; exit 0 ;;
+  network)
+    sub=${1:-}; shift || true
+    failing network && die
+    case $sub in
+      create) failing "network create" && die
+        name=${*: -1}; mkdir -p "$S/n/$name"; : > "$S/n/$name/labels"
+        while [ $# -gt 0 ]; do case $1 in --label) echo "$2" >> "$S/n/$name/labels"; shift 2 ;; --label=*) echo "${1#*=}" >> "$S/n/$name/labels"; shift ;; *) shift ;; esac; done
+        echo "$name"; exit 0 ;;
+      ls) list "$S/n" "$@"; exit 0 ;;
+      rm) for a in "$@"; do case $a in -*) ;; *) rm -rf "$S/n/$a" ;; esac; done; exit 0 ;;
+      *) exit 0 ;;
+    esac ;;
+  listing|ps) list "$S/c" "$@"; exit 0 ;;
+  create|run)
+    failing create && die
+    name=""; labels=""; envs=""; net=""; workdir=/; mounts=""; args=("$@")
+    while [ $# -gt 0 ]; do
+      case $1 in
+        --name) name=$2; shift 2 ;;
+        --name=*) name=${1#*=}; shift ;;
+        --label|-l) labels="$labels$2"$'\n'; shift 2 ;;
+        --label=*) labels="$labels${1#*=}"$'\n'; shift ;;
+        --env|-e) envs="$envs$2"$'\n'; shift 2 ;;
+        --env=*) envs="$envs${1#*=}"$'\n'; shift ;;
+        --network|--net) net=$2; shift 2 ;;
+        --network=*) net=${1#*=}; shift ;;
+        --workdir|-w) workdir=$2; shift 2 ;;
+        --workdir=*) workdir=${1#*=}; shift ;;
+        --mount)
+          v=$2; shift 2; t=""; s=""; d=""; o=rw
+          IFS=, read -ra kv <<< "$v"
+          for p in "${kv[@]}"; do case $p in type=*) t=${p#type=} ;; src=*|source=*) s=${p#*=} ;; dst=*|destination=*|target=*) d=${p#*=} ;; readonly|ro|readonly=true|ro=true) o=ro ;; esac; done
+          mounts="$mounts$t|$s|$d|$o"$'\n' ;;
+        -v|--volume)
+          v=$2; shift 2; IFS=: read -r s d o <<< "$v"; case $o in *ro*) o=ro ;; *) o=rw ;; esac
+          mounts="${mounts}bind|$s|$d|$o"$'\n' ;;
+        --tmpfs) v=$2; shift 2; mounts="${mounts}tmpfs||${v%%:*}|rw"$'\n' ;;
+        -d|--detach) shift ;;
+        --user|-u|--userns|--cap-drop|--cap-add|--security-opt|--entrypoint|--hostname|-h|--publish|-p|--pid|--ipc|--platform|--restart|--memory|--cpus|--pull|--ulimit|--env-file)
+          case $1 in --env-file) :;; esac
+          shift 2 ;;
+        -*) shift ;;
+        *) break ;;
+      esac
+    done
+    image=${1:-}; shift || true
+    [ -n "$name" ] || name="fake-$RANDOM"
+    c=$S/c/$name; mkdir -p "$c/run"
+    printf '%s' "$labels" > "$c/labels"; printf '%s' "$envs" > "$c/env"; printf '%s' "$mounts" > "$c/mounts"
+    printf '%s\n' "$image" > "$c/image"; printf '%s\n' "$net" > "$c/network"; printf '%s\n' "$workdir" > "$c/workdir"
+    printf '%s\n' "${args[@]}" > "$c/args"; printf '%s\n' "$@" > "$c/cmd"
+    : > "$c/started"; echo 0 > "$c/exit"; rm -f "$c/started"
+    # snapshot what the tool would read at create time: bind sources of a file; folders for a proxy
+    i=0
+    while IFS='|' read -r t s d o; do
+      [ "$t" = bind ] || continue
+      i=$((i + 1)); s=$(unwin "$s")
+      if [ -f "$s" ]; then mkdir -p "$c/mnt/$i"; cp "$s" "$c/mnt/$i/"; printf '%s\n' "$d" > "$c/mnt/$i.dst"
+      elif [ -d "$s" ] && case $name in *proxy*) true ;; *) false ;; esac; then mkdir -p "$c/mnt/$i"; cp -R "$s/." "$c/mnt/$i/"; fi
+    done <<< "$mounts"
+    if [ "$cmd" = run ]; then date +%s > "$c/started"; fi
+    printf '%s\n' "$name"; exit 0 ;;
+  cp)
+    src=${*: -2:1}; dst=${*: -1}
+    case $src in
+      *:/nightmill-run/*) failing cp-out && die
+        cname=${src%%:*}; f=${src#*:/nightmill-run/}; [ -e "$S/c/$cname/run/$f" ] || { echo "no such file: $f" >&2; exit 1; }
+        cp "$S/c/$cname/run/$f" "$(unwin "$dst")"; exit 0 ;;
+    esac
+    case $dst in
+      *:/nightmill-run) failing cp-in && die
+        cname=${dst%%:*}; [ -d "$S/c/$cname" ] || { echo "No such container: $cname" >&2; exit 1; }
+        src=$(unwin "$src"); cp -a "$src" "$S/c/$cname/run/" 2>/dev/null || cp -a "${src%/.}/." "$S/c/$cname/run/" || die
+        rm -rf "$S/staged"; mkdir -p "$S/staged"; cp -a "$S/c/$cname/run/." "$S/staged/"; exit 0 ;;
+    esac
+    exit 0 ;;
+  start)
+    failing start && die
+    attach=0; for a in "$@"; do case $a in -a|--attach) attach=1 ;; esac; done
+    name=${*: -1}; c=$S/c/$name; [ -d "$c" ] || { echo "No such container: $name" >&2; exit 1; }
+    date +%s > "$c/started"
+    case $name in *proxy*) exit 0 ;; esac
+    [ $attach = 1 ] || exit 0
+    run=$c/run
+    mapfile -t cmdl < "$c/cmd"; cmdl=("${cmdl[@]//\/nightmill-run/$run}")
+    mapfile -t envl < "$c/env"; envl=("${envl[@]//\/nightmill-run/$run}")
+    envl=(${envl[@]+"${envl[@]}"})
+    wd=$(cat "$c/workdir"); [ -d "$wd" ] || wd=/
+    set +e
+    ( cd "$wd" && env -i PATH=/usr/local/bin:/usr/bin:/bin ${envl[@]+"${envl[@]}"} "${cmdl[@]}" )
+    echo $? > "$c/exit"
+    exit 0 ;;
+  inspect)
+    failing inspect && die
+    name=${*: -1}; f=""; while [ $# -gt 1 ]; do case $1 in --format|-f) f=$2; shift 2 ;; *) shift ;; esac; done
+    c=$S/c/$name; [ -d "$c" ] || { echo "Error: No such object: $name" >&2; exit 1; }
+    code=$(cat "$c/exit"); started=0001-01-01T00:00:00Z; [ ! -e "$c/started" ] || started=2026-01-01T00:00:00Z
+    f=${f//\{\{.State.ExitCode\}\}/$code}; f=${f//\{\{.State.StartedAt\}\}/$started}
+    printf '%s\n' "${f:-{\}}"; exit 0 ;;
+  kill|stop) exit 0 ;;
+  wait) cat "$S/c/${1:-}/exit"; exit 0 ;;
+  logs) exit 0 ;;
+  rm)
+    failing rm && die
+    for a in "$@"; do case $a in -*) ;; *) if [ -d "$S/c/$a" ]; then rm -rf "$S/gone/$a"; mv "$S/c/$a" "$S/gone/$a"; fi ;; esac; done; exit 0 ;;
+  *) exit 0 ;;
+esac

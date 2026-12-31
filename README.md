@@ -114,6 +114,7 @@ should wait has no such flag, correct the line before a run starts it.
 | `scripts/prompt.sh` | The prompt of each launch of /next, /fix and /spec, from a template of templates/prompts/: --template <name> [--tail <name>]... writes it to a file in the checkout's git folder with the facts it reads (the configuration, the issue, the standards files of its areas, git, the tester's record) and the values on standard input, and prints the path and the line the launch passes; a missing value stops with one line. --render, --check and --list for the tests. Changes nothing else. |
 | `scripts/line.sh` | The fixed lines of /next, /fix, /spec and the workflow rules, from one file: line.sh <key> <name>=<value>... prints the line of each key of scripts/lib/lines.txt with its values, or stops with one line naming the unknown key or the missing value; --check checks the file, --list prints it. Changes nothing. |
 | `scripts/notes.sh` | The run notes, one short local file (`notes.file`): --read prints them, --add --issue N appends 1 to 5 texts of standard input as dated bullets, --check is the lint of the limit (60 lines of at most 240 bytes). A path that would leave the checkout dirty, a link and a path elsewhere in the git folder are refused. Writes only that file. |
+| `scripts/run.sh` | Runs one command line in one checkout through the runner of `runner.kind` (`--dir <checkout> [--cd <dir>] [--in NAME=<file>]... [--out NAME=<file>]... -- <command>`) and returns its output and exit code: with `none` on the host, with `container` in a Docker or Podman container that sees only the checkout, gets no credential and reaches only the hosts of `runner.hosts`. A runner that cannot start prints one line, `runner: cannot start: <reason>`, and exits 125. |
 | `scripts/status.sh` | Read-only: the table behind `/nightmill:status`, also as `--porcelain` or `--json`. |
 | `scripts/models.sh` | Read-only: the table behind `/nightmill:models`; `--compare <file> [--check]` gives each role's default from the recorded comparison `docs/comparisons/role-defaults.tsv`. |
 | `scripts/parts.sh` | Read-only: `--spec <file>` lists the pull requests of a story delivered in several (the spec's `## Pull requests`); `--scan --issue N` finds a closing keyword next to #N in a pull request's title, body and commit messages. No network, no file written. |
@@ -514,7 +515,7 @@ The guard script's refusals are shown by its smoke test (`tests/smoke-guard.sh`)
 | An agent claims an issue before it changes anything | not enforced yet: the skills' text assigns, reads back and refuses; no mechanism refuses a second run, and two runs under one login are told apart only by the status read back | [#176](https://github.com/CodaColaLight/nightmill/issues/176) |
 | The agent runs as its own identity, so a required review and code owners can gate its merges | enforced by the base branch's ruleset (a required review from code owners) where the agent runs as a separate login that is not an admin and the project sets the rule; /init reports the login | [#178](https://github.com/CodaColaLight/nightmill/issues/178), [#162](https://github.com/CodaColaLight/nightmill/issues/162) |
 | An unattended run is bounded by limits and a kill switch | enforced by scripts/gate.* (the pause flag and the limits, before every step of the skills that change anything and of the driver) and by Claude Code (--max-turns, --max-budget-usd on the driver's runs); a launch of a role is checked after it returns | [#165](https://github.com/CodaColaLight/nightmill/issues/165) |
-| The check, warm-ups and tests run in a sandbox without the token and with a network allowlist | not enforced yet | [#169](https://github.com/CodaColaLight/nightmill/issues/169) |
+| The check, warm-ups and tests run in a sandbox without the token and with a network allowlist | enforced by `scripts/run.sh` when `runner.kind` is `container`: the check, the affected, quiet and docs check and the warm-up through `slot.sh`; the quick check and the roles' other test commands only by the prompts' and the skills' text; no mechanism stops a command run directly ([The runner](#the-runner)) | [#734](https://github.com/CodaColaLight/nightmill/issues/734), [#169](https://github.com/CodaColaLight/nightmill/issues/169) |
 | The plugin's own CI runs with least privilege | enforced by `.github/workflows/ci.yml`, pinned by `tests/lint.sh` | [#154](https://github.com/CodaColaLight/nightmill/issues/154) |
 
 How to run without a person is in [Running unattended](#running-unattended) ([#160](https://github.com/CodaColaLight/nightmill/issues/160)), the
@@ -522,6 +523,70 @@ driver and the workflow template that start runs are in [Running on a schedule](
 ([#164](https://github.com/CodaColaLight/nightmill/issues/164)), and an upgrade that
 changes the script rules of the run permissions needs `/init` again until
 [#213](https://github.com/CodaColaLight/nightmill/issues/213).
+
+### The runner
+
+The check, the warm-up commands and the tests an agent writes run the project's code, and a test can be written from
+issue text. Run on the host, such a command has the environment of the login the agent runs as: it can read the `gh`
+token and send it anywhere. A runner runs the command somewhere it cannot. `scripts/run.sh` runs one command line in
+one checkout through the runner that `runner.kind` of the base branch's configuration names, and returns the command's
+standard output, standard error and exit code:
+
+```sh
+bash scripts/run.sh --dir <checkout> [--cd <relative dir>] [--in NIGHTMILL_<NAME>=<file>]... [--out NIGHTMILL_<NAME>=<file>]... -- <command>
+```
+
+- `none` (the default): no runner. The command runs on the host with `bash -c`, as every command did before, and
+  nothing has to be installed.
+- `container`: the local container runner. The command runs in a Docker or Podman container (`runner.tool`, default
+  `docker`) from `runner.image`, an image of the project's choice that holds `bash` and every tool the check and the
+  warm-up need. The container sees the checkout (mounted read-write at its own path) and a throwaway copy of the
+  checkout's git data, whose configuration keeps only what reads the working tree and the remotes without any
+  credential; it sees no other host folder: no git common directory, no home folder, no `gh` configuration, no SSH or
+  Docker socket. Its environment holds `HOME` (an empty folder), the locale, the time zone and the variables of
+  `--in` and `--out`, and nothing else of the host: no `GH_TOKEN`, `GITHUB_TOKEN`, `SSH_AUTH_SOCK` or API key. A commit,
+  a ref or a hook written in the container never reaches the host's repository. With `runner.hosts` empty it has no
+  network at all; with hosts listed it reaches only those, through a filtering proxy (tinyproxy in an image built from
+  `templates/runner/proxy.Dockerfile` the first time it is missing): a listed host over HTTP and over HTTPS on port
+  443, every other host and protocol refused. `*.example.com` stands for every name below `example.com`, not the name
+  itself.
+
+A machine without the tool needs nothing with `none`. With `container`, a runner that cannot start (the tool missing,
+its daemon not answering, no image, a refused mount) prints one line, `runner: cannot start: <reason>`, starts no
+command and exits 125, and the step stops as for a check that could not run; it never falls back to the host. A
+command that itself exits 125 prints no such line, so a caller tells the two apart by the line. The keys need this
+version of the plugin: an older one warns about the unknown key `runner` and runs every command on the host.
+
+#### What a second runner has to implement
+
+A runner elsewhere (a virtual machine, a remote worker) keeps the same contract, so the callers do not change. Nothing
+in it names a slot, an issue, a skill or Claude Code: a folder and a command line go in, the output and an exit code
+come back.
+
+- *In:* an absolute checkout path (`--dir`), a relative folder in it (`--cd`), a command line (the words after `--`,
+  joined with single spaces), the hosts of `runner.hosts`, and the contents of files the command may read (`--in
+  NAME=<file>`) and write back (`--out NAME=<file>`). Every `NAME` matches `^NIGHTMILL_[A-Z0-9_]+$`. A call that does
+  not keep these forms is a usage error: the usage line on standard error, exit 2, nothing started.
+- *Out:* the command's standard output on standard output and its standard error on standard error, apart and
+  unchanged, with no line of the runner's own added; its exit code as the exit code; and each `--out` file the command
+  left, moved over `<file>` on the host after the run (a copy back that fails prints
+  `runner: <NAME> could not be copied back (<reason>)` and changes no exit code).
+- *Must:* run the command line with `bash -c` in that folder; give it no credential of the machine or of the login:
+  no token, no `gh` or git credential, no SSH agent, no variable of the host but those named above; give it no file
+  but the checkout: its working tree and a throwaway copy of its own git data (its commits, branches, remote-tracking
+  branches, tags, index and `HEAD`), with the configuration reduced to the core settings that read the working tree,
+  the repository's extensions and each remote's URL (without `user:password@`) and fetch lines, never the host's git
+  directory or `.git` file; hand the `--in` and `--out` contents in as copies, the variable `NAME` naming a path of the
+  runner's, never a path of the host; let the command reach only the listed hosts, and nothing at all with none
+  listed; leave nothing running after it ends, on success, on failure and when interrupted (exit 130 on `INT`, 143 on
+  `TERM`).
+- *When it cannot:* print exactly one line `runner: cannot start: <reason>` on standard error, start no command, and
+  exit 125. A checkout path that is missing or not inside a git checkout is such a runner, for every kind.
+- *How it is chosen:* a value of `runner.kind` (added to the schema's enum and to the dispatch of `scripts/run.sh`)
+  and a file `scripts/lib/runner-<kind>.sh`, which `run.sh` sources after it has checked the arguments and the
+  checkout and read the configuration, and whose function `runner_<kind>_run` returns the exit code (see the header of
+  `scripts/lib/runner-container.sh` for the variables it is handed). A runner on another machine may copy the checkout
+  there and back instead of mounting it.
 
 ## Running as a separate login
 
@@ -642,6 +707,7 @@ The schema documents every key; the short version:
 | `parallel` | Agent cap, hot files, task pairs to avoid, and for `scripts/load.*` the ceiling of its suggestion (`maxSuggestedAgents`, default 4), the memory one agent needs (`memoryPerAgentGB`, default 8) and the measurement window (`loadWindowSeconds`, default 10); and for the room check before each start (`scripts/room.*`) whether it runs (`roomCheck`, default true), the free memory it needs (`roomMinFreeMB`, default 2000), the highest CPU load (`roomMaxCpuPercent`, default 90), the pause between checks (`roomPauseSeconds`, default 60) and the longest wait (`roomMaxWaitMinutes`, default 30); and for the load controller (`scripts/control.*`, `/nightmill:control`) its mode (`controlMode`: `off` by default, `report`, `apply`), its bounds (`controlMinAgents`, default 1; `controlMaxAgents`, default 4), its cooldown (`controlCooldownMinutes`, default 15) and how often it runs (`controlIntervalMinutes`, default 5); and for `/fix all` the most bugs one run starts (`fixAllMaxBugs`, default 0: no limit) |
 | `worktrees` | Slot root, count, port bases, warm-up commands (bash syntax: both `slot.*` and `new-worktree.*` run each in bash), run hints, and `stalledAfterMinutes` (default 30): the minutes without a report after which a busy slot's agent counts as stalled, and `reportRefreshMinutes` (default 5): the minutes between the refreshes of a busy slot's report time while `slot.sh --run-check` runs the check in it, and `dashboardRefreshSeconds` (default 300): how often `scripts/dashboard.*` rewrites the page in the browser, and `panelRefreshSeconds` (default 15): how often the slots pane beside the chat reads the slots again, and specWarmup (default false): run the warm-up when /spec takes a slot, which it otherwise skips |
 | `notes.file` | The run notes: a short local file of what earlier runs learned about the project's tools, which `/next` and `/fix` read at their start and append dated bullets to when they end (`scripts/notes.sh`). Relative to the main checkout, default `.git/nightmill/notes.md`; optional and never committed; a path in the checkout must be ignored by git; `""` switches the notes off. Read from the base branch only |
+| `runner` | The runner the commands of the project run through (`scripts/run.sh`): which one (`kind`: `none`, the default, runs every command on the host as before; `container` runs it in a container that sees only the checkout and gets no credential), the container tool (`tool`: `docker`, the default, or `podman`), the image the command runs in (`image`, default empty; it must hold `bash` and the project's tools) and the hosts the command may reach (`hosts`, default empty: no network; a name of at least two labels, or `*.` and one for every name below it). A runner that cannot start prints `runner: cannot start: <reason>` and the step stops. Read from the base branch only |
 | `companion` | The optional companion ([The optional companion](#the-optional-companion)): the path of its SQLite file, relative to the main checkout (`database`, default `.git/nightmill/state.db`; a path in the checkout must be ignored by git), and the seconds between two syncs of `sync --watch` (`syncSeconds`, default 300, 60 to 3600). Read from the base branch only |
 | `unattended` | For `scripts/drive.*`: the most minutes one driver run starts steps for (`maxMinutes`, default 240), the headless runs in a row without a commit or a status change after which it stops (`maxRunsWithoutProgress`, default 3, 1 to 100) and the issue its summary is posted on (`summaryIssue`, no default: printed only), and the model and effort of the session it starts for every step (`session.model`: an alias or a full model name starting with `claude-`; `session.effort`: `low` to `max`; default not set: no `--model` or `--effort` is passed and the step runs on Claude Code's default) |
 | `retro` | When a retrospective is due (`scripts/retro.*`): after this many stories have merged since the last one (`afterStories`, default 10, 0 to 1000; 0: never by count), and when the median CI time of the last 10 merged code pull requests is above this many minutes (`ciMinutes`, default 15, 0 to 1440; 0: never by CI time). Read from the base branch only |
@@ -1766,6 +1832,8 @@ bash tests/smoke-history.sh # history.sh: metrics from a fixture ledger and a fa
 bash tests/smoke-retro.sh  # retro.sh against fixtures, a fixture ledger and a fake gh
 bash tests/smoke-flow.sh   # one pass through the eight statuses: the skills' gh commands, the guard, gate, slot and status against a fake board
 bash tests/smoke-approval.sh # approval.sh: who last set Approved on the board, against a fake gh
+bash tests/smoke-run.sh    # run.sh: the none and the container runner against a fake docker, usage, what the container gets, the hosts, a runner that cannot start
+bash tests/smoke-runner-container.sh # the container runner with a real Docker: no token, no host file, the git copy, the hosts (slow; skipped where docker does not answer)
 claude plugin validate . --strict
 claude plugin test .        # the pane's module (hooks/panel.test.tsx)
 claude plugin eval . --no-publish --ablation none --output-dir "$(mktemp -d)"   # the eval suite of /status, /story and /spec (costs tokens)

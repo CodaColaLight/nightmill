@@ -405,4 +405,21 @@ $out
 FAIL: skills/workflow/roles.md does not name the role fixer
 "*) ;; *) fail "the lint did not name the role: $out" ;; esac
 
+echo "== the runner keys (iteration 156, #734)"
+grep -q '"runner"' <<<"$ex" || fail "the example config has no \"runner\" object"
+check "example with the runner keys" "$ex" 0 "--strict" "0 errors, 0 warnings"
+runner_cfg() { printf '{"github":{"owner":"o","repo":"r","projectNumber":1},"maintainer":{"name":"M"},"verification":{"check":"true"},"runner":%s}' "$1"; }
+check "runner keys" "$(runner_cfg '{"kind":"container","tool":"podman","image":"alpine:3.20.3","hosts":["registry.npmjs.org","*.example.com"]}')" 0 "--strict" "0 errors, 0 warnings"
+check "runner none, nothing else" "$(runner_cfg '{"kind":"none"}')" 0 "--strict" "0 errors, 0 warnings"
+check "runner kind vm" "$(runner_cfg '{"kind":"vm"}')" 1 "" 'error: runner.kind: must be one of: none, container, got "vm"' "1 error, 0 warnings"
+check "runner tool lxc" "$(runner_cfg '{"tool":"lxc"}')" 1 "" 'error: runner.tool: must be one of: docker, podman, got "lxc"' "1 error, 0 warnings"
+check "runner image a number" "$(runner_cfg '{"image":3}')" 1 "" "error: runner.image: expected string, got integer"
+check "runner hosts a string" "$(runner_cfg '{"hosts":"a.example.com"}')" 1 "" "error: runner.hosts: expected array, got string"
+for h in '-x.com' 'a b' 'localhost' 'a..com' '*.com.' '**.example.com' 'x.com/path' ''; do
+  printf '%s\n' "$(runner_cfg "{\"hosts\":[\"$h\"]}")" > "$tmp/runner-host.json"
+  set +e; out=$(bash "$V" "$tmp/runner-host.json" 2>&1); rc=$?; set -e
+  [ "$rc" = 1 ] || fail "runner host '$h': expected exit code 1, got $rc: $out"
+  case $out in *"error: runner.hosts[0]"*) ;; *) fail "runner host '$h': no error names runner.hosts[0]: $out" ;; esac
+done
+
 echo "VALIDATE OK"

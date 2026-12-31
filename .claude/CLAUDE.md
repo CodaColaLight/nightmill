@@ -77,7 +77,7 @@ agents           worker.md, code-reviewer.md, spec-reviewer.md, tester.md, retro
 scripts          slot, new-worktree, render-templates, status, models, validate-config, stages, history, load,
                  room, control, panel, dashboard, drive, gate, template-board, guard, session-start, release, parts,
                  strays, retro, approval, step, pick, watch-checks, resume, tester-files, verdict, pr-body, line,
-                 prompt, notes;
+                 prompt, notes, run;
                  each as .sh; lib/ holds what they share (awk and sh helpers)
 companion        the optional companion in Python 3: __main__.py (the command), sync.py, store.py (the SQLite file),
                  serve.py (the page's server), tasks.py (what the page shows), page.py (its HTML),
