@@ -3,7 +3,7 @@
 # report, the board status change and its read-back, in that order. The rules and the texts are in
 # docs/specs/iteration-113-one-command-per-step.md (decisions 1 to 5 and 11).
 #
-#   step.sh --issue <n> [--slot <s> [--skill <skill> --role <role> --step <step> [--criterion <list>] [--round <r>]]] [--status <status> [--keep <status> | --again-after <seconds>]]
+#   step.sh --issue <n> [--slot <s> [--skill <skill> --role <role> --step <step> [--criterion <list>] [--round <r>]]] [--status <status> [--keep <status> | --again-after <seconds>] [--pr <pr>]]
 #   step.sh -h | --help        # print the usage line on standard output and exit 0, in any position
 #
 # Run it from inside any checkout of the project. In this order, each part only when its flags are given:
@@ -17,24 +17,30 @@
 #      call through scripts/lib/gh.sh); a status already at <status> or at the --keep status is not set again; one read
 #      back as anything else is set once more (board automation); with --again-after <w> it is read once more after
 #      <w> seconds and set once more when it moved.
+#      With --status board.statuses.specReview (iteration 155, #275; docs/specs/iteration-155-spec-review-landed.md,
+#      decision 3, docs/decisions/0014), --pr <pr> is required (and allowed with no other status): before any board call
+#      it runs approval.sh --issue <n> --landed --pr <pr> from its own folder, and sets Spec review only when that exits
+#      0, when the spec pull request is merged into the base branch and its checks passed. Otherwise nothing is set, its
+#      line is approval.sh's line, and it exits 7.
 # It stops at the first that fails. Every line goes to standard output, exactly one, but the usage error (standard
 # error). Exit codes: 0 all went well, 1 and 4 the gate's pause, 2 the gate could not check (also the configuration, a
 # status it does not set, a usage error), 3 the gate's limit (its line unchanged), 5 the status could not be set or
-# read back, 6 Ready or Approved refused.
+# read back, 6 Ready or Approved refused, 7 the spec has not landed (or the landed check could not run), Spec review
+# not set.
 # Portability: bash 3.2 and Git Bash; no associative arrays, no mapfile, no ${x,,}; awk without GNU extensions.
 set -uo pipefail
-usage_text="usage: step.sh --issue <n> [--slot <s> [--skill <skill> --role <role> --step <step> [--criterion <list>] [--round <r>]]] [--status <status> [--keep <status> | --again-after <seconds>]]"
+usage_text="usage: step.sh --issue <n> [--slot <s> [--skill <skill> --role <role> --step <step> [--criterion <list>] [--round <r>]]] [--status <status> [--keep <status> | --again-after <seconds>] [--pr <pr>]]"
 for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
 
 usage() { echo "$usage_text" >&2; exit 2; }
 
-issue=""; slot=""; skill=""; role=""; step=""; status=""; keep=""; again=""
+issue=""; slot=""; skill=""; role=""; step=""; status=""; keep=""; again=""; pr=""
 has_status=""; has_keep=""
 event_args=() # --criterion and --round as given, each with its value or bare
 name_re='^[A-Za-z0-9][A-Za-z0-9-]{0,39}$'
 while [ $# -gt 0 ]; do
   case "$1" in
-    --issue|--slot|--skill|--role|--step|--status|--keep|--again-after)
+    --issue|--slot|--skill|--role|--step|--status|--keep|--again-after|--pr)
       [ $# -ge 2 ] || usage
       case "$2" in --*) usage ;; esac
       v=$2
@@ -51,6 +57,7 @@ while [ $# -gt 0 ]; do
           [[ "$v" =~ ^[1-9][0-9]{0,2}$ ]] || usage
           [ "$v" -le 120 ] || usage
           again=$v ;;
+        --pr) [ -z "$pr" ] || usage; [[ "$v" =~ ^[1-9][0-9]{0,8}$ ]] || usage; pr=$v ;;
       esac
       shift ;;
     --criterion|--round)
@@ -67,6 +74,7 @@ if [ -n "$skill$role$step" ]; then
 fi
 if [ -z "$has_status" ] && { [ -n "$has_keep" ] || [ -n "$again" ]; }; then usage; fi
 if [ -n "$has_keep" ] && [ -n "$again" ]; then usage; fi
+if [ -z "$has_status" ] && [ -n "$pr" ]; then usage; fi
 
 here=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=scripts/lib/json.sh
@@ -160,6 +168,8 @@ if [ -n "$has_status" ]; then
         exit 2 ;;
     esac
   done
+  # iteration 155, decision 3: --pr goes with Spec review and with no other status
+  if [ "$status" = "$st_specreview" ]; then [ -n "$pr" ] || usage; else [ -z "$pr" ] || usage; fi
 fi
 
 # --- 2. the gate ---
@@ -216,6 +226,24 @@ fi
 if [ -z "$has_status" ]; then
   echo "$line$notes"
   exit 0
+fi
+
+# --- iteration 155, decision 3: Spec review only once the spec has landed (approval.sh --landed), before any board call ---
+if [ "$status" = "$st_specreview" ]; then
+  lout=""; lerr=""
+  newtmp lout || { echo "Stopped: the landed check of #$issue could not run: cannot make a temporary file."; exit 7; }
+  newtmp lerr || { echo "Stopped: the landed check of #$issue could not run: cannot make a temporary file."; exit 7; }
+  lc=0
+  bash "$here/approval.sh" --issue "$issue" --landed --pr "$pr" > "$lout" 2> "$lerr" || lc=$?
+  if [ "$lc" != 0 ]; then
+    l=$(first_line "$lout")
+    if [ -z "$l" ]; then
+      o=$(first_line "$lerr"); [ -n "$o" ] || o="exit $lc"
+      l="Stopped: the landed check of #$issue could not run: $o."
+    fi
+    echo "$l"
+    exit 7
+  fi
 fi
 
 # --- 4. the status change and its read-back ---

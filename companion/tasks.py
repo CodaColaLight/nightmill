@@ -302,6 +302,7 @@ class State:
         self.epics = {number for number, labels in self.labels.items() if epic in labels}
         self.bug = sync.text_of(config, "labels.bug", "bug")
         self.items = items
+        self.pulls = {number: pull for number, _, _, _, pull in items}  # the state of the linked pull request, or None
         self.issues = {row[0]: Issue(row, self.statuses["done"], row[0] in self.epics) for row in issues}
         self.copied = bool(self.issues) or not items
         self.paused = sync.get(config, "limits.paused") is True
@@ -464,9 +465,15 @@ class State:
         return [number for number in numbers if self.passed_without_approval(number)]
 
     def waits_for_approval(self, number):
-        """What a story at Spec review waits for (iteration 149, decision 4)."""
+        """What a story at Spec review waits for (iteration 149, decision 4; iteration 155, decision 9)."""
         if number in self.working:
             return "in work in slot %d" % self.working[number].number
+        # iteration 155, decision 9 (docs/decisions/0014): it waits for approval only once its spec pull request is merged
+        pull = self.pulls.get(number)
+        if not pull:
+            return "not ready for approval: no spec pull request was found"
+        if pull != "merged":
+            return "not ready for approval: its spec pull request is %s, not merged" % pull
         if self.setting.off:
             return "your approval, or /spec %d run again, which lets it pass when every condition holds" % number
         return "your approval"

@@ -85,13 +85,13 @@ local	skills/spec/SKILL.md	git -C <slot path> push -u origin <branch>	slot1	git 
 skill	skills/spec/SKILL.md	Spec for #<issue>.	main	gh pr create --title "docs: iteration 1 spec (#7)" --body "Spec for #7." --head spec/1-flow --base main	https://github.com/acme/widgets/pull/20
 refused	main	gh pr merge 20 --squash	a merge without --auto
 skill	skills/spec/SKILL.md	gh pr merge <pr> <git.mergeFlags>	main	gh pr merge 20 --auto --squash	-
-script	skills/spec/SKILL.md	scripts/step.sh" --issue <n> --slot <s> --status "<board.statuses.specReview>"	main	bash "$PLUGIN/scripts/step.sh" --issue 7 --slot 1 --status "Spec review"
+github	merge	20
+script	skills/spec/SKILL.md	scripts/step.sh" --issue <n> --slot <s> --status "<board.statuses.specReview>" --pr <pr>	main	bash "$PLUGIN/scripts/step.sh" --issue 7 --slot 1 --status "Spec review" --pr 20
 skill	skills/workflow/SKILL.md	gh project item-list	main	gh project item-list 1 --owner acme --limit 200 --format json --jq '.items[] | select(.content.number == 7) | .["status"]'	Spec review
 skill	skills/spec/SKILL.md	line.sh spec.comment-waiting path=<path> pr=<pr>	main	gh issue comment 7 --body "Spec: docs/specs/iteration-1-flow.md (PR #20). Waiting for approval."	-
 skill	skills/spec/SKILL.md	gh issue edit <issue> --remove-label <labels.needsSpec>	main	gh issue edit 7 --remove-label needs-spec	-
 skill	skills/spec/SKILL.md	gh issue edit <issue> --remove-assignee @me	main	gh issue edit 7 --remove-assignee @me	-
 script	skills/spec/SKILL.md	--abandon <n>	main	bash "$PLUGIN/scripts/slot.sh" --abandon 1
-github	merge	20
 status	7	Spec review	-
 
 # Approved: only the maintainer

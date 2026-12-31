@@ -175,7 +175,7 @@ written below.
    spec file, so the second never applies to a normal run; it runs all the same. Without slots, switch back to the
    branch you came from (`git switch <branch>`); in a slot nothing switches back.
 5. Set the status to **Spec review** and read it back (a status already at Spec review is not set again; it is read
-   back) with the step call: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/step.sh" --issue <n> --slot <s> --status "<board.statuses.specReview>"` (without
+   back) with the step call: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/step.sh" --issue <n> --slot <s> --status "<board.statuses.specReview>" --pr <pr>` (without
    slots no `--slot`). Comment on the issue, only when no comment of the maintainer's login on it starts with
    `Spec: <path> (PR #<pr>).`: `line.sh spec.comment-waiting path=<path> pr=<pr>` (its line ends `Waiting for approval.`,
    which `/next` reads). When a blocking review finding is still open, the comment ends
