@@ -79,13 +79,13 @@ Read on commit c441496. Each finding still holds.
 
    No key names a slot, a skill or Claude Code. `/init` proposes none of them (Not done).
 
-2. **The interface.** `scripts/run.sh --dir <checkout> [--cd <relative dir>] [--env <NAME>=<value>]...
+2. **The interface.** `scripts/run.sh --dir <checkout> [--cd <relative dir>]
    [--in <NAME>=<file>]... [--out <NAME>=<file>]... -- <word>...`. The words after `--`, joined with single spaces, are
    the command line, run with `bash -c` in `<checkout>`, or in `<checkout>/<relative dir>` with `--cd`. `<checkout>` must be
    an absolute path (starting with `/`; in Git Bash also `C:/` or `C:\`); a relative one is a usage error (below). An
    absolute path that is missing or not inside a git checkout is a runner that cannot start, for every kind (decision
    8). Every `NAME` must match `^NIGHTMILL_[A-Z0-9_]+$`, so no credential's name
-   passes. `--env` sets the variable to the value. `--in` hands the command the content of one file: the variable
+   passes. `--in` hands the command the content of one file: the variable
    `NAME` names a file holding a copy of it, which the command may read; a change to the copy does not reach `<file>`.
    `--out` lets the command write one file: the variable `NAME` names a file that starts as a copy of `<file>` (absent
    when `<file>` does not exist), and when the command leaves a file there, the runner copies it to a temporary file in
@@ -143,10 +143,10 @@ Read on commit c441496. Each finding still holds.
 
    The environment is only: `HOME`, `GIT_CONFIG_COUNT=1`, `GIT_CONFIG_KEY_0=safe.directory`, `GIT_CONFIG_VALUE_0=*` (the
    mounted checkout's owner differs from the container's user on macOS and Windows), `LANG`, `LC_ALL`, `TZ` and `TERM`
-   when they are set on the host, the `--env`, `--in` and `--out` variables, and the proxy variables of decision 5.
+   when they are set on the host, the `--in` and `--out` variables, and the proxy variables of decision 5.
    `PATH` is the image's. Every other variable of the host, `GH_TOKEN`, `GITHUB_TOKEN`, `GH_CONFIG_DIR`,
-   `SSH_AUTH_SOCK`, `ANTHROPIC_API_KEY` among them, is absent because only those named are passed (`--env NAME=value` on
-   the tool's command line, never `--env-file` and never a bare `--env NAME`).
+   `SSH_AUTH_SOCK`, `ANTHROPIC_API_KEY` among them, is absent because only those named are passed (the tool's own `--env NAME=value` on
+   its command line, never `--env-file` and never a bare `--env NAME`).
 
    Further flags: `--cap-drop ALL`, `--security-opt no-new-privileges`, `--init`, the labels of decision 7. On Linux and
    macOS with `docker`, `--user <id -u>:<id -g>`; with `podman`, `--userns keep-id`; in Git Bash neither (the tool's VM
@@ -237,13 +237,14 @@ Read on commit c441496. Each finding still holds.
     In the six tester templates, `next-implementer`, `fix-fixer` and `fix-fast-lane`, the text `cd {dir} && {check} --quick`
     becomes `{quick-check}`; in those templates and in `tail-criteria` and `tail-criterion` the `slot:none` alternative
     `cd {dir} && {check}` becomes `{check-here}`. Those nine main templates get, as the last item of the project's testing
-    rules (or, where a template has no such list, directly after its quick check sentence), one line:
+    rules (or, where a template has no such list, directly after its quick check sentence), two lines:
 
     ```
     {?runner}- every other command that runs the project's code or tests (one test, a script, a build): `{runner} <the command>`; never run one directly
+    {?runner}- when a command run through the runner, the check and the quick check included, prints a line that starts with `runner: cannot start:`: stop; do not run it again, change nothing for it, commit nothing, and end with `Result: failed` and that line under Left
     ```
 
-    With `none` the line is dropped and the other two facts equal the text they replace, so every prompt is byte for byte
+    With `none` the two lines are dropped and the other two facts equal the text they replace, so every prompt is byte for byte
     the one of today. With slots the check itself stays `slot.sh --run-check`, which sends it through the runner
     (decision 9).
 
@@ -251,16 +252,22 @@ Read on commit c441496. Each finding still holds.
     one sentence: with `runner.kind` `container` in the configuration, every run of the check, the quick check or the
     affected check that is not `slot.sh --run-check`, and every other command of a session that runs the project's code
     or tests, is written `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" --dir <the absolute path of the checkout> -- <the command>`.
-    This covers `/nightmill:check` at the root and the steps of `/next`, `/fix` and their resume rows without slots, so
-    those files do not change. `skills/check/SKILL.md` names the form for its quick check in a slot and at the root, and
+    A second sentence there says how a step stops on the runner's line: when a check or command the session runs itself
+    (at the root, or `/next`, `/fix` and their resume rows without slots) prints a line that starts with
+    `runner: cannot start:`, the step is not attempted again, nothing is changed, and the skill stops with that line, as
+    for a check that could not run; when a role's result (tester, implementer, fixer, fast lane) holds such a line, the
+    session reads it as that role's `Result: failed`, whatever its `Result:` says: no pull request is opened, the role's
+    failed line of today is printed with that `Left` (`next.implementer-failed`, `fix.fixer-failed` and the tester's
+    failed launch), the status stays In progress, the slot stays taken, and no other agent is started on the issue in
+    this run. These two sentences cover `/nightmill:check` at the root and the steps of `/next`, `/fix` and their resume
+    rows, with and without slots, so those files do not change. `skills/check/SKILL.md` names the form for its quick check in a slot and at the root, and
     adds to its environmental failures: a line that starts with `runner: cannot start:` is an environmental failure; the
     check is not attempted again, nothing is changed, and the skill stops and reports that line, as for a check that
     could not run. `skills/init/SKILL.md` adds `run` to the scripts of `D` (18 rules; the count `38 + 20 × worktrees.slots`,
     78 for 2 slots, 118 for 4; "the eighteen scripts"), so a run through the runner does not prompt.
 
 13. **The contract of a runner**, in the README section "The runner" under "What a second runner has to implement":
-    - *In:* an absolute checkout path, a relative folder in it, a command line, the hosts of `runner.hosts`, a list of
-      `NIGHTMILL_*` variables, and the contents of files to read (`--in`) and to write back (`--out`), by the arguments
+    - *In:* an absolute checkout path, a relative folder in it, a command line, the hosts of `runner.hosts`, and the contents of files to read (`--in`) and to write back (`--out`), by the arguments
       of decision 2.
     - *Out:* the command's standard output and standard error, apart and unchanged, its exit code, and each `--out`
       file the command left.
@@ -286,7 +293,7 @@ Read on commit c441496. Each finding still holds.
 | 3 | The command reaches only the hosts the configuration lists | Decisions 1 and 5 |
 | 4 | The full, the affected and the quick check, the warm-up and the test commands of the roles go through it when a runner is configured | Decisions 9, 10, 11, 12 |
 | 5 | Without a configured runner every command runs as it does today | Decisions 3, 9, 10, 11 (`none` paths) |
-| 6 | A runner that cannot start says so in one line, and the step stops as for a check that could not run | Decisions 8, 9, 12 |
+| 6 | A runner that cannot start says so in one line, and the step stops as for a check that could not run | Decisions 8, 9, 11 (the roles' stop line), 12 (the sessions' stop) |
 | 7 | The README says what a second runner has to implement | Decision 13 |
 
 ## Tests
@@ -302,7 +309,8 @@ starting with `/nightmill-run` pointed at that folder), in its working directory
     error, exits 7, and the fake's log is empty; `--cd sub` runs in `<repo>/sub`.
   - *container*: the same call through the fake gives the same streams and exit 7; the log shows `create`, then
     `start --attach`, then `inspect`, then the removals, and the image of `runner.image`.
-  - *usage*: no `--`, a relative `--dir`, `--env GH_TOKEN=x` and `--env lower=x` each exit 2 with the usage line, and the
+  - *usage*: no `--`, a relative `--dir`, `--in GH_TOKEN=<file>`, `--in lower=<file>` and
+    `--env NIGHTMILL_X=1` (no such option) each exit 2 with the usage line, and the
     log is empty.
   - *base branch*: `runner.kind` `container` committed on a branch but `none` on the base: the run does not call the
     fake.
@@ -372,10 +380,14 @@ starting with `/nightmill-run` pointed at that folder), in its working directory
     `--dir` stays the usage error with exit 2 (criterion 1).
   - `tests/smoke-slot.sh`: with the tool missing, `--run-check --quiet` prints the one line and exits 125; a take with a
     warm-up prints the line, `warm-up 1 failed (exit 125)`, and the slot is free again.
-  - `tests/lint.sh`: `skills/check/SKILL.md` holds `runner: cannot start:` as an environmental failure.
+  - `tests/smoke-prompt.sh`: with `container`, each of the nine main templates of decision 11 renders the stop line
+    (`runner: cannot start:`, `Result: failed`); with `none` no rendered prompt holds `runner: cannot start:`.
+  - `tests/lint.sh`: `skills/check/SKILL.md` holds `runner: cannot start:` as an environmental failure;
+    `skills/workflow/SKILL.md` holds the second sentence of decision 12, with `runner: cannot start:` and `Result: failed`.
+  - The manual check, steps 3 and 4: the stop of `/nightmill:check` at the root and of `/next` with a role in a slot.
 - Criterion 7: `tests/lint.sh` finds in the README the section "The runner", its part "What a second runner has to
   implement" naming `runner: cannot start:` and exit 125, the row `runner` of the configuration table, and the new text of the row of
-  "What is enforced" that "Files touched" gives, with #734. Whether the text says enough only the manual check shows.
+  "What is enforced" that "Files touched" gives, with #734. The manual check, step 6, reads the part against decision 13.
 
 **The manual check**, in a scratch project on a machine with Docker, with `claude --plugin-dir <this checkout>`:
 
@@ -387,7 +399,15 @@ starting with `/nightmill-run` pointed at that folder), in its working directory
    first passes, the second is refused.
 3. Stop the Docker daemon and run `/nightmill:check`: one `runner: cannot start:` line, no fix attempt, and the skill
    stops and reports it.
-4. Read the tester's and the implementer's prompt files: the quick check and the test command line name `run.sh`.
+4. With the daemon still stopped, run `/next` on an Approved story with slots: the tester's check (or, when it got
+   past, the implementer's) prints the runner's line; the role ends with `Result: failed` and that line under Left, and
+   the session opens no pull request, prints the role's failed line with that line, leaves the status at In progress
+   and starts no other agent on the story.
+5. Read the tester's and the implementer's prompt files: the quick check and the test command line name `run.sh`, and
+   the stop line of decision 11 is there.
+6. Read the README section "The runner" and its part "What a second runner has to implement" as someone who would
+   write a second runner: it names every point of decision 13 (in, out, must, when it cannot, how it is chosen), and
+   nothing in it needs a slot, a skill or Claude Code.
 
 ## Files touched
 
@@ -448,8 +468,8 @@ starting with `/nightmill-run` pointed at that folder), in its working directory
 
 ## Size estimate
 
-L: about 1250 changed lines: 140 in `scripts/run.sh`, 320 in `scripts/lib/runner-container.sh`, 6 in the Dockerfile, 55
-in `scripts/slot.sh`, 15 in `scripts/new-worktree.sh`, 25 in `scripts/prompt.sh`, 25 in the templates, 20 in the three
+L: about 1265 changed lines: 140 in `scripts/run.sh`, 320 in `scripts/lib/runner-container.sh`, 6 in the Dockerfile, 55
+in `scripts/slot.sh`, 15 in `scripts/new-worktree.sh`, 25 in `scripts/prompt.sh`, 35 in the templates, 25 in the three
 skills, 25 in the schema and the example, 90 in the README, 340 in `tests/smoke-run.sh` and the fake, 100 in
 `tests/smoke-runner-container.sh`, and about 110 in the other tests.
 
