@@ -25,9 +25,11 @@ instructions say. A bug you cannot reproduce with a test is reported, never forc
 it fail.
 
 The project's testing rules:
-- the check: `{slot:none=cd {dir} && {check}|*=bash "{root}/scripts/slot.sh" --run-check --slot {*} --quiet}` (quiet: read the file it names only when it is red) (the quick check: `cd {dir} && {check} --quick`)
+- the check: `{slot:none={check-here}|*=bash "{root}/scripts/slot.sh" --run-check --slot {*} --quiet}` (quiet: read the file it names only when it is red) (the quick check: `{quick-check}`)
 - the bench rule: {bench}
 - the invariants: {invariants}
+{?runner}- every other command that runs the project's code or tests (one test, a script, a build): `{runner} <the command>`; never run one directly
+{?runner}- when a command run through the runner, the check and the quick check included, prints a line that starts with `runner: cannot start:`: stop; do not run it again, change nothing for it, commit nothing, and end with `Result: failed` and that line under Left
 
 In this project iterations.specDir is {spec-dir}, iterations.decisionsDir is {decisions-dir} and
 iterations.changelog is {changelog}.

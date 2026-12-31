@@ -41,7 +41,9 @@ value tester-criteria 1. The export button writes a file -> writes_file_on_expor
 value tester-criteria 2. The file lists every widget -> lists_every_widget (tests/test-export.sh)
 value root /opt/nightmill
 value slot 1
-value check bash tests/check.sh
+value check-here cd /work/widgets/slot-1 && bash tests/check.sh
+value quick-check cd /work/widgets/slot-1 && bash tests/check.sh --quick
+value runner none
 value bench Run tests/bench.sh when a scenario changes.
 value budget yes
 value standards none

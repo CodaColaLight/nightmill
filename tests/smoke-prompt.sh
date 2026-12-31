@@ -1074,6 +1074,84 @@ ck_ok spec-writer
 [ -s "$GHLOG" ] || fail_ "spec-writer: no gh call was made, but the comments and the epic are read through gh"
 rm -f "$NMD"/prompt-*
 
+# ---------------------------------------------------------------------------------------------------------------
+echo "== 7: the runner (iteration 156, #734)"
+# With runner.kind container the facts check-here, quick-check and runner name scripts/run.sh; with none, or no key, every
+# prompt is the one of today. An entry for any of the three is refused like an entry for any fact.
+RUNNER_MAINS="next-tester next-tester-dispute next-tester-findings fix-tester fix-tester-dispute fix-tester-findings next-implementer fix-fixer fix-fast-lane"
+RUNFORM="bash \"$here/scripts/run.sh\" --dir $slot --"
+CFG_RUNNER="${CFG%\}}, \"runner\": { \"kind\": \"container\", \"tool\": \"docker\", \"image\": \"img:1\", \"hosts\": [] } }"
+CFG_RUNNER_NONE="${CFG%\}}, \"runner\": { \"kind\": \"none\" } }"
+
+reset_state
+set_origin_cfg "$CFG_RUNNER"
+ISSUE=12
+setargs next none
+IN="$V_TESTER${NL}"
+T "runner container: next-tester without slots" --template next-tester "${A[@]}" --criteria all
+ck_ok next-tester
+has "runner container, no slot" "the check: \`$RUNFORM bash tests/check.sh\`"
+has "runner container, no slot" "the quick check: \`$RUNFORM bash tests/check.sh --quick\`"
+lacks "runner container, no slot" "cd $slot && bash tests/check.sh"
+hasflat "runner container, no slot" "every other command that runs the project's code or tests"
+hasflat "runner container, no slot" "\`$RUNFORM <the command>\`"
+has "runner container, no slot" "runner: cannot start:"
+has "runner container, no slot" "Result: failed"
+
+setargs next 1
+IN="$V_TESTER${NL}"
+T "runner container: next-tester in a slot" --template next-tester "${A[@]}" --criteria all
+ck_ok next-tester
+has "runner container, slot 1" "the check: \`bash \"$here/scripts/slot.sh\" --run-check --slot 1 --quiet\`"
+has "runner container, slot 1" "the quick check: \`$RUNFORM bash tests/check.sh --quick\`"
+has "runner container, slot 1" "runner: cannot start:"
+
+echo "-- every main template of the runner carries the stop line"
+RF='bash "/opt/nightmill/scripts/run.sh" --dir /work/widgets/slot-1 --'
+for t in $RUNNER_MAINS; do
+  IN="$(grep '^value ' "$here/tests/fixtures/prompts/$t.case" | sed 's/^value //' | grep -vE '^(check-here|quick-check|runner) ')${NL}runner $RF${NL}quick-check $RF bash tests/check.sh --quick${NL}check-here $RF bash tests/check.sh${NL}"
+  T "runner render: $t" --render "$t"
+  [ "$code" = 0 ] || { fail_ "$LABEL: exit $code (stdout: ${out:0:200}; stderr: $err)"; continue; }
+  PFILE="$tmp/o"
+  has "$LABEL" "$RF bash tests/check.sh --quick"
+  has "$LABEL" "runner: cannot start:"
+  has "$LABEL" "Result: failed"
+  hasflat "$LABEL" "never run one directly"
+done
+echo "-- with none, no prompt holds the stop line"
+for t in $RUNNER_MAINS; do
+  IN="$(grep '^value ' "$here/tests/fixtures/prompts/$t.case" | sed 's/^value //')${NL}"
+  T "runner none render: $t" --render "$t"
+  [ "$code" = 0 ] || { fail_ "$LABEL: exit $code (stdout: ${out:0:200}; stderr: $err)"; continue; }
+  PFILE="$tmp/o"
+  lacks "$LABEL" "runner: cannot start:"
+  lacks "$LABEL" "run.sh"
+done
+
+for cfg in "$CFG" "$CFG_RUNNER_NONE"; do
+  reset_state
+  set_origin_cfg "$cfg"
+  setargs next none
+  IN="$V_TESTER${NL}"
+  T "runner none (config): next-tester" --template next-tester "${A[@]}" --criteria all
+  ck_ok next-tester
+  has "runner none" "the check: \`cd $slot && bash tests/check.sh\`"
+  has "runner none" "the quick check: \`cd $slot && bash tests/check.sh --quick\`"
+  lacks "runner none" "runner: cannot start:"
+  lacks "runner none" "run.sh"
+done
+
+echo "-- an entry for check-here, quick-check or runner is refused"
+reset_state
+set_origin_cfg "$CFG_RUNNER"
+setargs next none
+for f in check-here quick-check runner; do
+  IN="$V_TESTER${NL}$f something${NL}"
+  T "an entry for the fact $f" --template next-tester "${A[@]}" --criteria all
+  ck_stop 4 "Stopped: prompt.sh: $f is read by the command, not passed. Nothing was written."
+done
+reset_state
+
 if [ "$fails" = 0 ]; then
   echo "smoke-prompt: ok"
   exit 0

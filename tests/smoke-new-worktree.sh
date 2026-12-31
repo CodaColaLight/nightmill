@@ -130,4 +130,79 @@ check_path feat/both feat-both
 [ ! -e "$tmp/wt/feat-both/client/warmed.txt" ] || fail "the warm-up ran with --skip-warmup"
 if grep -q '^warm-up in ' <<<"$out"; then fail "a warm-up line was printed with --skip-warmup: $out"; fi
 
+# ---------------------------------------------------------------------------------------------------------------
+# Iteration 156 (#734): with runner.kind container the warm-up goes through scripts/run.sh, with the fake container tool
+# of tests/fixtures/runner first on the PATH; with kind none, or no runner key, it runs on the host and the tool is never
+# called. The runner comes from the base branch's configuration, like every key the scripts read.
+FIXR="$here/tests/fixtures/runner"
+mkdir -p "$tmp/fakebin"
+cp "$FIXR/docker" "$FIXR/podman" "$tmp/fakebin/"
+chmod +x "$tmp/fakebin/docker" "$tmp/fakebin/podman"
+export FAKE_DOCKER_STATE="$tmp/fstate" FAKE_DOCKER_LOG="$tmp/flog"
+export GIT_CONFIG_NOSYSTEM=1
+fake_reset() { rm -rf "$FAKE_DOCKER_STATE" "$FAKE_DOCKER_LOG"; : > "$FAKE_DOCKER_LOG"; }
+
+# mkrunner_repo <name> <runner json, or empty>: a repository with a bare origin whose base branch holds the configuration
+mkrunner_repo() {
+  local d="$tmp/$1" body=${2:-}
+  git init -q --bare "$d.origin.git"
+  git init -q -b main "$d"
+  mkdir -p "$d/.claude" "$d/client"
+  {
+    printf '{ "github": { "owner": "acme", "repo": "widgets", "projectNumber": 1 }, "maintainer": { "name": "Alex" }, '
+    printf '"verification": { "check": "true" }, "git": { "baseBranch": "main" }, '
+    printf '"worktrees": { "root": "../%s-wt", "warmup": [ { "dir": "client", "command": "echo warm > warmed.txt" } ] }' "$1"
+    if [ -n "$body" ]; then printf ', "runner": %s' "$body"; fi
+    printf ' }\n'
+  } > "$d/.claude/nightmill.json"
+  echo x > "$d/client/keep.txt"
+  git -C "$d" config core.autocrlf false
+  git -C "$d" add -A
+  git -C "$d" -c user.name=t -c user.email=t@example.invalid commit -q -m first
+  git -C "$d" remote add origin "$d.origin.git"
+  git -C "$d" push -q origin main
+  git -C "$d" remote set-head origin main
+}
+# nw <name> <branch>: new-worktree.sh in that repository, the fake first on the PATH; $out, $rc
+nw() {
+  set +e
+  out=$(cd "$tmp/$1" && PATH="$tmp/fakebin:$PATH" bash "$N" "$2" 2>&1)
+  rc=$?
+  set -e
+}
+
+echo "== runner container: the warm-up goes through the runner"
+mkrunner_repo rw '{ "kind": "container", "tool": "docker", "image": "img:1", "hosts": [] }'
+fake_reset
+nw rw feat/r
+[ "$rc" = 0 ] || fail "runner container: new-worktree.sh exited $rc: $out"
+[ -f "$tmp/rw-wt/feat-r/client/warmed.txt" ] || fail "runner container: the warm-up did not run (through the fake): $out"
+grep -qxF 'echo warm > warmed.txt' "$FAKE_DOCKER_LOG" || fail "runner container: the container tool never got the warm-up command: $(tr '\n' ' ' < "$FAKE_DOCKER_LOG")"
+grep -qxF 'img:1' "$FAKE_DOCKER_LOG" || fail "runner container: the container tool was not given runner.image"
+grep -qF "$tmp/rw-wt/feat-r/client" "$FAKE_DOCKER_LOG" || fail "runner container: the warm-up's dir is not the folder of the command (client)"
+[ ! -s "$tmp/gh.log" ] || fail "runner container: gh was called"
+
+echo "== runner container: a runner that cannot start stops the warm-up with one line"
+mkrunner_repo rx '{ "kind": "container", "tool": "docker", "image": "img:1", "hosts": [] }'
+fake_reset
+set +e
+out=$(cd "$tmp/rx" && FAKE_DOCKER_FAIL=version FAKE_DOCKER_MSG=daemon-down PATH="$tmp/fakebin:$PATH" bash "$N" feat/r 2>&1)
+rc=$?
+set -e
+[ "$rc" != 0 ] || fail "runner cannot start: new-worktree.sh exited 0: $out"
+[ "$(printf '%s\n' "$out" | grep -c '^runner: cannot start:')" = 1 ] || fail "runner cannot start: not exactly one runner line: $out"
+[ ! -e "$tmp/rx-wt/feat-r/client/warmed.txt" ] || fail "runner cannot start: the warm-up ran on the host"
+
+for body in "" '{ "kind": "none" }'; do
+  echo "== runner ${body:-absent}: the warm-up runs on the host as before"
+  rm -rf "$tmp/rn" "$tmp/rn.origin.git" "$tmp/rn-wt"
+  mkrunner_repo rn "$body"
+  fake_reset
+  nw rn feat/n
+  [ "$rc" = 0 ] || fail "runner ${body:-absent}: new-worktree.sh exited $rc: $out"
+  [ -f "$tmp/rn-wt/feat-n/client/warmed.txt" ] || fail "runner ${body:-absent}: the warm-up did not run"
+  [ ! -s "$FAKE_DOCKER_LOG" ] || fail "runner ${body:-absent}: the container tool was called: $(tr '\n' ' ' < "$FAKE_DOCKER_LOG")"
+  grep -q 'warm-up in .*/client: echo warm > warmed.txt' <<<"$out" || fail "runner ${body:-absent}: no warm-up line: $out"
+done
+
 echo "smoke-new-worktree: ok"

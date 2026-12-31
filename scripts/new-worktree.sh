@@ -4,7 +4,8 @@
 #   new-worktree.sh feat/foo --base main --skip-warmup
 #   new-worktree.sh -h | --help   print the usage line on standard output and exit 0
 # Creates <worktrees.root>/<branch with / as -> as a new branch from the base branch (or the branch
-# itself if it already exists) and runs the configured warm-up commands. For day-to-day tasks use
+# itself if it already exists) and runs the configured warm-up commands (through scripts/run.sh when runner.kind is not
+# none; iteration 156). For day-to-day tasks use
 # slot.sh instead. Remove this one when done:  git worktree remove <dir>  (then git branch -d <branch>)
 set -euo pipefail
 usage_text="usage: new-worktree.sh <branch> [--base <ref>] [--skip-warmup]"
@@ -54,6 +55,29 @@ else
   git worktree add --no-track -b "$branch" "$dir" "$base"
 fi
 
+# the runner (iteration 156): with runner.kind none the warm-up runs with bash -c as before; with any other kind each
+# command goes through scripts/run.sh, which reads the base branch's configuration and runs it or says in one line why
+# it cannot start. runner.kind itself comes from the base branch's configuration (decision 1): the file on
+# origin/<git.baseBranch>, fetched just above, not the working tree's file, so a branch without the runner does not
+# send the warm-up to the host. Only when that branch has no configuration is the working tree's file read.
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# base_kind: sets runner_kind from the base branch's configuration; JSON_FLAT is the working tree's file again afterwards
+base_kind() {
+  local t k
+  runner_kind=$(json_text runner.kind none)
+  t=$(mktemp "${TMPDIR:-/tmp}/nightmill-new-worktree.XXXXXX") || { echo "cannot make a temporary file" >&2; return 1; }
+  if git -C "$main" show "origin/$base_branch:.claude/nightmill.json" > "$t" 2>/dev/null; then
+    if ! json_load "$t"; then
+      rm -f "$t"; echo "origin/$base_branch:.claude/nightmill.json is not valid JSON" >&2; return 1
+    fi
+    k=$(json_text runner.kind none)
+    json_load "$cfg" || { rm -f "$t"; return 1; }
+    runner_kind=${k:-none}
+  fi
+  rm -f "$t"
+}
+runner_kind=none
+if [ "$skip" = 0 ] && [ "$(json_len worktrees.warmup)" -gt 0 ]; then base_kind || exit 1; fi
 if [ "$skip" = 0 ]; then
   count=$(json_len worktrees.warmup)
   for ((idx = 0; idx < count; idx++)); do
@@ -62,7 +86,13 @@ if [ "$skip" = 0 ]; then
     if [ -n "$d" ]; then where="$dir/$d"; fi
     cmd=$(json_get "worktrees.warmup[$idx].command")
     echo "warm-up in $where: $cmd"
-    (cd "$where" && bash -c "$cmd")
+    if [ "$runner_kind" = none ]; then
+      (cd "$where" && bash -c "$cmd")
+    elif [ -n "$d" ]; then
+      bash "$here/run.sh" --dir "$dir" --cd "$d" -- "$cmd"
+    else
+      bash "$here/run.sh" --dir "$dir" -- "$cmd"
+    fi
   done
 fi
 

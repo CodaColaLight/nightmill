@@ -382,4 +382,31 @@ run --dir "$M" -- 'exit 125'
 [ "$rc" = 125 ] || fail "exit 125 of the command gave $rc"
 [ -z "$err" ] || fail "a command that exits 125 itself got a line: $err"
 
+# new-worktree.sh takes runner.kind from the base branch's configuration (decision 1), not from the working tree's
+# file: the base branch says container, the main checkout's uncommitted file says none, and the warm-up still goes
+# through the container tool
+echo "== new-worktree.sh: runner.kind of the base branch, not of the working tree"
+NW="$tmp/nw"
+git init -q --bare "$NW.origin.git"
+git init -q -b main "$NW"
+git -C "$NW" config core.autocrlf false
+mkdir -p "$NW/.claude" "$NW/client"; echo x > "$NW/client/keep.txt"
+nwcfg() { # nwcfg <runner kind>
+  printf '{"github":{"owner":"acme","repo":"widgets","projectNumber":1},"maintainer":{"name":"Alex"},"verification":{"check":"true"},"git":{"baseBranch":"main"},"worktrees":{"root":"../nw-wt","warmup":[{"dir":"client","command":"echo warm > warmed.txt"}]},"runner":{"kind":"%s","tool":"docker","image":"img:1","hosts":[]}}\n' "$1" > "$NW/.claude/nightmill.json"
+}
+nwcfg container
+git -C "$NW" add -A; git -C "$NW" -c user.name=t -c user.email=t@example.invalid commit -q -m first
+git -C "$NW" remote add origin "$NW.origin.git"
+git -C "$NW" push -q origin main
+git -C "$NW" remote set-head origin main
+nwcfg none
+reset_fake
+set +e
+out=$(cd "$NW" && PATH="$tmp/bin:$REALPATH" bash "$here/scripts/new-worktree.sh" feat/base 2>&1)
+rc=$?
+set -e
+[ "$rc" = 0 ] || fail "new-worktree base branch: exited $rc: $out"
+grep -qxF 'echo warm > warmed.txt' "$FAKE_DOCKER_LOG" || fail "new-worktree base branch: the warm-up did not go through the container tool (the working tree's kind none was read): $out"
+[ -f "$tmp/nw-wt/feat-base/client/warmed.txt" ] || fail "new-worktree base branch: the warm-up did not run: $out"
+
 echo "run.sh ok"

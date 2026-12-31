@@ -30,6 +30,8 @@ value body Steps: press Export & wait; \1 is not a group, $(date) stays, {branch
 value triggers a new config key; a change to the status flow
 value root /opt/nightmill
 value slot 1
-value check bash tests/check.sh
+value check-here cd /work/widgets/slot-1 && bash tests/check.sh
+value quick-check cd /work/widgets/slot-1 && bash tests/check.sh --quick
+value runner none
 value bench Run tests/bench.sh when a scenario changes.
 value standards none

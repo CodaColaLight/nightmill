@@ -102,6 +102,13 @@
 # that exits 0: "Behind: <branch> is <k> commits behind <base> (more than 20); it was reused as it is, not rebased."
 # A count that fails prints "slot: could not count the commits <branch> is behind <base> (<git's first line>)" on
 # standard error and changes nothing else. Nothing is stored: the marker, the claim and the ledger are as before.
+# The runner (iteration 156, decision 9): with runner.kind none of the base branch's configuration every path is as
+# above. With any other kind --run-check (with --affected, --quiet and --docs-since) runs
+# bash scripts/run.sh --dir <slot> --out NIGHTMILL_CHECK_RECORD=<git common dir>/nightmill-check.tsv -- <the check>
+# (the docs pass adds --in NIGHTMILL_CHECK_PATHS=<the paths file>), so the time record the check appends to its copy is
+# moved over the host's; with --quiet a run that exits 125 with the first line "runner: cannot start: ..." prints only
+# that line. The take's warm-up runs each command as bash scripts/run.sh --dir <slot> [--cd <dir>] -- <command>; the
+# lockfile hash and the stamp stay on the host, and a failure is a failed warm-up.
 # Keep fresh (iteration 115): --keep-fresh --slot N runs the refresher of --run-check (rc_refresher, unchanged) in the
 # foreground, for scripts/watch-checks.sh while it waits for a pull request's checks. It reads the marker of the start
 # as --run-check does: a marker that is missing, a claim or unusable gives exit 0 at once with nothing written.
@@ -230,6 +237,10 @@ main=$(dirname "$gitdir")
 }
 
 q() { json_get "$1"; }
+# the runner (iteration 156): none runs the check and the warm-up with bash -c as before; any other kind sends them
+# through scripts/run.sh, which runs them or says in one line why it cannot start
+runner_kind=$(json_text runner.kind none)
+run_sh="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/run.sh"
 
 base_branch=$(q git.baseBranch); base_branch=${base_branch:-main}
 [ -n "$base" ] || base="origin/$base_branch"
@@ -512,7 +523,14 @@ warmup() {
       if [ "$have" = "$hash" ]; then continue; fi
     fi
     echo "warm-up $i in $where: $cmd"
-    c=0; (cd "$where" && bash -c "$cmd") || c=$?
+    c=0
+    if [ "$runner_kind" = none ]; then
+      (cd "$where" && bash -c "$cmd") || c=$?
+    elif [ -n "$d" ]; then
+      bash "$run_sh" --dir "$dir" --cd "$d" -- "$cmd" || c=$?
+    else
+      bash "$run_sh" --dir "$dir" -- "$cmd" || c=$?
+    fi
     if [ "$c" != 0 ]; then warm_idx=$i; warm_code=$c; return 1; fi
     if [ -n "$hash" ]; then
       c=0; echo "$hash" > "$stamp" || c=1
@@ -708,13 +726,27 @@ if [ "$run_check" = 1 ]; then
     rc_pid=$!
   fi
   cd "$dir" || exit 1
+  # the check, with bash -c in the slot, or through the runner (iteration 156, decision 9): the paths file of the docs
+  # pass and the time record go in as copies, and the record the check leaves is moved back (a command, not a function:
+  # the EXIT trap's line of an interrupted quiet run must not go into the file)
+  rc_cmd=(bash -c "$check_cmd")
+  if [ "$runner_kind" != none ]; then
+    rc_cmd=(bash "$run_sh" --dir "$dir" --out "NIGHTMILL_CHECK_RECORD=$gitdir/nightmill-check.tsv")
+    [ -z "$rc_docs" ] || rc_cmd+=(--in "NIGHTMILL_CHECK_PATHS=$rc_docs")
+    rc_cmd+=(-- "$check_cmd")
+  fi
   c=0
   if [ -n "$rc_log" ]; then
-    bash -c "$check_cmd" > "$rc_log" 2>&1 || c=$?
-    awk -v file="$rc_log" -v code="$c" -f "$rc_awk" "$rc_log" ||
-      echo "slot: the output could not be read; it is in $rc_log" >&2
+    "${rc_cmd[@]}" > "$rc_log" 2>&1 || c=$?
+    rc_first=""
+    [ "$c" != 125 ] || [ "$runner_kind" = none ] || IFS= read -r rc_first < "$rc_log" || true
+    case $rc_first in
+      "runner: cannot start:"*) printf '%s\n' "$rc_first" ;;
+      *) awk -v file="$rc_log" -v code="$c" -f "$rc_awk" "$rc_log" ||
+           echo "slot: the output could not be read; it is in $rc_log" >&2 ;;
+    esac
   else
-    bash -c "$check_cmd" || c=$?
+    "${rc_cmd[@]}" || c=$?
   fi
   exit "$c"
 fi

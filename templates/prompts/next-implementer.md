@@ -31,10 +31,12 @@ passes the dispute to the tester.
 Do this:
 1. Run the tester's tests and watch them fail. For each criterion the tester marked `not tested`, write a test named
    for the behaviour it protects and watch it fail.
-2. Implement until the tests pass. While you work you may run the quick check, `cd {dir} && {check} --quick` (only when its first line starts with
+2. Implement until the tests pass. While you work you may run the quick check, `{quick-check}` (only when its first line starts with
    "check: QUICK"; else run the check), to see where you stand; it is not the check of step 3 and you do not report it as
    `check`. {bench:none=|*={*}}
-3. Run the check: `{slot:none=cd {dir} && {check}|*=bash "{root}/scripts/slot.sh" --run-check --slot {*} --quiet}`. When it is green, commit the work on the branch
+{?runner}- every other command that runs the project's code or tests (one test, a script, a build): `{runner} <the command>`; never run one directly
+{?runner}- when a command run through the runner, the check and the quick check included, prints a line that starts with `runner: cannot start:`: stop; do not run it again, change nothing for it, commit nothing, and end with `Result: failed` and that line under Left
+3. Run the check: `{slot:none={check-here}|*=bash "{root}/scripts/slot.sh" --run-check --slot {*} --quiet}`. When it is green, commit the work on the branch
    with `git -C {dir} add ...` and `git -C {dir} commit -m "<message>"`, a message that names the story.
    Never commit red.
 
