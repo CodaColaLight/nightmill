@@ -71,7 +71,7 @@ Backlog > Ready > Spec > Spec review > Approved > In progress > Review > Done
 | Backlog | Filed, not reviewed | /story, /nightmill:bug, the maintainer |
 | Ready | Acceptance criteria reviewed; an agent may start the spec (or, for a bug, the fix) | **only the maintainer** |
 | Spec | An agent is writing the spec | the agent, the moment it picks the story up |
-| Spec review | The spec is written and merged; waiting for the maintainer | the agent, when the spec PR is open |
+| Spec review | The spec pull request is merged into the base branch and its checks passed; waiting for the maintainer | the agent, through step.sh, only once that holds |
 | Approved | The maintainer approved the spec by setting Approved as an admin (**The approval** below); **any** worker may implement it | **only the maintainer**, or scripts/approval.sh --by-rule when approval.byRule is on and every condition holds (**Approved by rule** below), or for every story that meets the conditions when approval.required is false (**Approval off** below) |
 | In progress | Being implemented (stories) or fixed (bugs); a story in several pull requests stays here until its last one opens | the agent, when it starts, and again when board automation moved a story in several pull requests on while an earlier part is open or merged |
 | Review | The PR that closes the issue is open (for a story in several pull requests, its last one) | the agent, when that PR opens |
@@ -80,7 +80,10 @@ Backlog > Ready > Spec > Spec review > Approved > In progress > Review > Done
 Bugs skip the spec: Ready > In progress > Review > Done.
 
 **The approval.** The maintainer approves a spec by setting Approved on the board as an admin of the repository.
-`/next` reads that change first (`scripts/approval.sh`): the last status change of the issue's item on the configured
+The maintainer approves a story at Spec review, whose spec pull request is merged into the base branch and its checks
+passed, and `/next` checks that state for every approval it finds (`approval.sh --landed`, step 4 of **The approval**
+in `/next`) and stops, changing nothing, when it does not hold: the same state `--by-rule` reads. Why:
+`docs/decisions/0014-spec-review-means-the-spec-landed.md`. `/next` reads that change first (`scripts/approval.sh`): the last status change of the issue's item on the configured
 project must be to Approved and made by an admin; anyone else's change (a bot, a board automation, an unknown actor,
 any other login) stops `/next`, even when the label below is there. Only when that change cannot be used (the status
 field is not named `Status`, no status change of the project is on the issue's timeline, the last one is to another
@@ -101,7 +104,9 @@ label are on `priorities`; it has an area label and every area label and its boa
 comment is exact, with no blocking tail, and the body was not edited after it; it has not passed by rule since; the
 spec pull request merged into the base branch, opened and last edited by the script's login, with a `## Review` of the
 specReviewer role at 0 blocking findings and checks `SUCCESS`; and the merged spec is the draft of the issue and says
-`Story trigger: none.`. Then it reads the status back and comments `Approved by rule: ...`, naming each condition.
+`Story trigger: none.`. Its merged and checks conditions are the state of Spec review: the spec pull request is merged
+into the base branch and its checks passed, the check `approval.sh --landed` shares, which `/next` makes for every
+approval. Then it reads the status back and comments `Approved by rule: ...`, naming each condition.
 `/next` re-checks the conditions for an Approved no admin set. Ready and every other status are never set by it. Why:
 `docs/decisions/0009-approved-can-be-set-by-a-rule.md`.
 

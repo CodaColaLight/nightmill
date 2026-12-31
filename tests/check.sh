@@ -246,6 +246,7 @@ add bash test-smoke-slot-private-var-spelling.sh
 add bash test-smoke-slot-tmp-spelling.sh
 add bash test-smoke-tester-files-spelling.sh alone
 add bash test-spec-114-status.sh
+add bash test-spec-review-meaning.sh
 add bash test-spec-size-bash32.sh
 add bash test-spec-template.sh first
 add bash test-status-controls.sh
@@ -309,11 +310,11 @@ lintonly .claude/CLAUDE.md
 map .github/workflows/ci.yml smoke-check.sh,test-evals.sh
 map CHANGELOG.md smoke-release.sh,test-release-resume.sh,test-release-low-defects.sh,test-changelog-refs.sh
 map CONTRIBUTING.md smoke-check.sh
-map README.md smoke-release.sh,smoke-check.sh,test-release-resume.sh,test-release-low-defects.sh,test-resume-stuck.sh,test-story-dedup.sh,test-spec-template.sh,test-watch-checks.sh,test-guard-rules.sh,test-rebase-conflict.sh,test-claim.sh,test-schema-described.sh,test-approval.sh,test-checkpoints.sh,test-verdict-lines.sh,test-bug-skill.sh,test-triage-skill.sh
+map README.md smoke-release.sh,smoke-check.sh,test-release-resume.sh,test-release-low-defects.sh,test-resume-stuck.sh,test-story-dedup.sh,test-spec-template.sh,test-watch-checks.sh,test-guard-rules.sh,test-rebase-conflict.sh,test-claim.sh,test-schema-described.sh,test-approval.sh,test-checkpoints.sh,test-verdict-lines.sh,test-bug-skill.sh,test-triage-skill.sh,test-spec-review-meaning.sh
 map agents/* test-script-modes.sh,test-guard-rules.sh,claude plugin validate,claude plugin test
 map agents/spec-reviewer.md test-spec-template.sh,test-approval.sh
 map agents/worker.md test-worker-merge.sh
-map companion/* smoke-companion.sh,smoke-drive-stuck.sh
+map companion/* smoke-companion.sh,smoke-drive-stuck.sh,test-spec-review-meaning.sh
 map evals/* test-evals.sh
 map hooks/* claude plugin validate,claude plugin test
 map hooks/hooks.json smoke-hook.sh,smoke-guard.sh,test-guard-rules.sh
@@ -374,11 +375,11 @@ map skills/init/* smoke-check.sh,test-skill-config-fallback.sh,test-guard-rules.
 map skills/next/* test-resume-stuck.sh,test-watch-checks.sh,test-next-status-line.sh,test-manual-check-line.sh,test-rebase-conflict.sh,test-claim.sh,test-slot-behind.sh,test-approval.sh,test-checkpoints.sh,test-verdict-lines.sh,test-decision-dialogs.sh,test-step-calls.sh,smoke-flow.sh,test-pick-calls.sh,test-resume-calls.sh,test-tester-files-calls.sh,test-pr-body-calls.sh
 map skills/shared/* test-resume-stuck.sh,test-watch-checks.sh,test-next-status-line.sh,test-manual-check-line.sh,test-rebase-conflict.sh,test-claim.sh,test-slot-behind.sh,test-approval.sh,test-checkpoints.sh,test-verdict-lines.sh,test-decision-dialogs.sh,test-fix-pick.sh,test-step-calls.sh,smoke-flow.sh,test-tester-files-calls.sh,test-pr-body-calls.sh
 map skills/retro/* test-decision-dialogs.sh
-map skills/spec/* test-resume-stuck.sh,test-spec-template.sh,test-watch-checks.sh,test-guard-rules.sh,test-claim.sh,test-slot-behind.sh,test-approval.sh,test-decision-dialogs.sh,test-step-calls.sh,smoke-flow.sh,test-pick-calls.sh,test-resume-calls.sh
+map skills/spec/* test-resume-stuck.sh,test-spec-template.sh,test-watch-checks.sh,test-guard-rules.sh,test-claim.sh,test-slot-behind.sh,test-approval.sh,test-decision-dialogs.sh,test-step-calls.sh,smoke-flow.sh,test-pick-calls.sh,test-resume-calls.sh,test-spec-review-meaning.sh
 map skills/status/* test-resume-stuck.sh
 map skills/triage/* test-triage-skill.sh,test-skill-config-fallback.sh,test-board-listing.sh
 map skills/story/* test-story-dedup.sh,smoke-retro.sh,test-triage-skill.sh,test-decision-dialogs.sh
-map skills/workflow/* smoke-validate.sh,test-board-listing.sh,test-resume-stuck.sh,test-watch-checks.sh,test-guard-rules.sh,test-manual-check-line.sh,test-rebase-conflict.sh,test-claim.sh,test-slot-behind.sh,test-approval.sh,test-checkpoints.sh,test-verdict-lines.sh,test-bug-skill.sh,test-triage-skill.sh,test-decision-dialogs.sh,test-step-calls.sh,smoke-flow.sh,test-pick-calls.sh,test-resume-calls.sh,test-pr-body-calls.sh,test-next-status-line.sh
+map skills/workflow/* smoke-validate.sh,test-board-listing.sh,test-resume-stuck.sh,test-watch-checks.sh,test-guard-rules.sh,test-manual-check-line.sh,test-rebase-conflict.sh,test-claim.sh,test-slot-behind.sh,test-approval.sh,test-checkpoints.sh,test-verdict-lines.sh,test-bug-skill.sh,test-triage-skill.sh,test-decision-dialogs.sh,test-step-calls.sh,smoke-flow.sh,test-pick-calls.sh,test-resume-calls.sh,test-pr-body-calls.sh,test-next-status-line.sh,test-spec-review-meaning.sh
 map templates/agent-rules.md smoke-render.sh
 map templates/ISSUE_TEMPLATE/* smoke-render.sh,test-render-quoting.sh
 map templates/board-template.json smoke-template-board.sh

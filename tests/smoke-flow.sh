@@ -147,6 +147,14 @@ case "${1:-} ${2:-}" in
     case "$q" in
       *ProjectV2ItemStatusChangedEvent*) cat "$FLOW_FIX/ages.json" ;;
       *"parent {"*) echo '{"data":{"repository":{"issue":{"parent":null}}}}' ;;
+      *"pullRequest("*)  # iteration 155 (#275): approval.sh --landed in the step call of Spec review, as its --jq filter prints it
+        k=$(flag -F "$@") || bad "$@"; k=${k#p=}
+        [ -f "$S/pr.$k.state" ] || die "no pull request #$k"
+        st=$(cat "$S/pr.$k.state"); m=""; au=""
+        [ "$st" != MERGED ] || m=2026-11-05T11:00:00Z
+        [ "$(cat "$S/pr.$k.auto")" != 1 ] || au=2026-11-05T10:00:00Z
+        printf 'ok\nstate\t%s\nmerged\t%s\nbase\tmain\nauthor\tagent\neditor\t\nauto\t%s\nrollup\tSUCCESS\n' "$st" "$m" "$au"
+        awk '{ print "body\t" $0 }' "$S/pr.$k.body" ;;
       *) bad "$@" ;;
     esac
     ;;

@@ -874,4 +874,71 @@ for a in "--issue 5 --by-rule --marked" "--issue 5 --marked --marked" "--marked"
   [ ! -s "$GH_LOG" ] || fail "usage [$a]: gh was called"
 done
 
+# ======================================================================================================================
+# iteration 155 (#275): approval.sh --landed (docs/specs/iteration-155-spec-review-landed.md, decision 2, "Tests"): the
+# state of the spec pull request that --by-rule reads, without the author and editor checks; it changes nothing.
+# ======================================================================================================================
+echo "== landed: merged into the base with the checks passed"
+rule_cfg "$ON"
+rr; mk; rule --issue 5 --landed --pr 7
+want_code 0 "landed"
+want_line "landed" "Landed: the spec pull request #7 of #5 is merged into main and its checks passed."
+[ "$(edits)" = 0 ] || fail "landed: an item-edit was made"
+[ ! -e "$POSTED" ] || fail "landed: a comment was posted"
+rr; mk; rule --issue 5 --landed
+want_code 0 "landed, the pull request from the spec comment"
+want_line "landed, from the comment" "Landed: the spec pull request #7 of #5 is merged into main and its checks passed."
+
+echo "== landed: the same reasons as --by-rule for the same pull request"
+# landed5 <label> <reason>: the line is exit 5 with this reason, and --by-rule names the same text
+landed5() {
+  mk; rule --issue 5 --landed --pr 7
+  want_code 5 "landed: $1"
+  want_line "landed: $1" "The spec of #5 has not landed: $2."
+  [ "$(edits)" = 0 ] || fail "landed: $1: an item-edit was made"
+  [ ! -e "$POSTED" ] || fail "landed: $1: a comment was posted"
+  mk; rule --issue 5 --by-rule
+  case "$out" in *"$2"*) ;; *) fail "landed: $1: --by-rule does not name [$2]: $out" ;; esac
+}
+rr; R_ROLLUP=FAILURE; landed5 "checks failed" "the checks of PR #7 are FAILURE, not SUCCESS"
+rr; R_ROLLUP=PENDING; landed5 "checks pending" "the checks of PR #7 are PENDING, not SUCCESS"
+rr; R_PRSTATE=OPEN; R_AUTO=""; landed5 "open, no auto-merge" "PR #7 is OPEN, not merged"
+[ "$(calls 'pr view')" = 0 ] || fail "landed: open without auto-merge: waited"
+rr; R_BASE=trunk; landed5 "merged into another branch" "PR #7 was merged into trunk, not main"
+
+echo "== landed: the author and the editor are not its business"
+rr; R_AUTHOR=someone; mk; rule --issue 5 --landed --pr 7
+want_code 0 "landed, another author"
+rr; R_EDITOR=someone; mk; rule --issue 5 --landed --pr 7
+want_code 0 "landed, another editor"
+
+echo "== landed: the wait for an auto-merge that is on"
+rr; R_PRSTATE=OPEN; R_AUTO=2026-12-10T10:20:00Z; R_STATES=$'OPEN\nMERGED\n'; mk; rule --issue 5 --landed --pr 7
+want_code 0 "landed, wait then merged"
+[ "$(calls 'pr view')" = 2 ] || fail "landed, wait then merged: two pr view calls expected: $(cat "$GH_LOG")"
+rr; R_PRSTATE=OPEN; R_AUTO=2026-12-10T10:20:00Z; R_STATES=$(printf 'OPEN\n%.0s' $(seq 1 30)); mk; rule --issue 5 --landed --pr 7
+want_code 5 "landed, never merges"
+[ "$(calls 'pr view')" = 18 ] || fail "landed, never merges: 18 pr view calls expected, got $(calls 'pr view')"
+
+echo "== landed: no spec comment, and a call that cannot run"
+rr; R_CMT="agent${TAB}2026-12-10T10:00:00Z${TAB}Nothing to see."; mk; rule --issue 5 --landed
+want_code 5 "landed, no comment"
+want_line "landed, no comment" "The spec of #5 has not landed: no comment of agent names its spec pull request."
+rr; export GH_FAIL=pr; mk; rule --issue 5 --landed --pr 7
+want_code 4 "landed, the query fails"
+case "$out" in "Stopped: approval.sh could not check whether the spec of #5 landed: "*": fake gh: boom.") ;; *) fail "landed, the query fails: $out" ;; esac
+unset GH_FAIL
+
+echo "== landed: usage"
+rr; mk
+for a in "--issue 5 --landed --by-rule" "--issue 5 --landed --marked" "--issue 5 --pr 7" "--issue 5 --by-rule --pr 7" "--issue 5 --landed --pr x" "--issue 5 --landed --pr 0" "--issue 5 --landed --landed" "--landed"; do
+  # shellcheck disable=SC2086
+  rule $a
+  want_code 2 "landed usage [$a]"
+  [ -z "$out" ] || fail "landed usage [$a]: standard output is not empty: $out"
+  [ -n "$err" ] || fail "landed usage [$a]: no message on standard error"
+  [ ! -s "$GH_LOG" ] || fail "landed usage [$a]: gh was called"
+done
+
+
 echo OK

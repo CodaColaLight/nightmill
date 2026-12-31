@@ -130,6 +130,11 @@ def queue_table(state, for_spec, empty):
     return form(table(QUEUE_COLUMNS, rows), "/spec-queue" if for_spec else "/queue")
 
 
+# iteration 155, decision 9: the meaning of Spec review (docs/decisions/0014), under the heading Waiting for approval
+SPEC_REVIEW_MEANS = ("A story waits here for your approval once its "
+                     "spec pull request is merged into the base branch and its checks passed (decision 0014).")
+
+
 def waiting_list(state):
     """The stories at Spec review (iteration 149, decision 4)."""
     if not state.waiting:
@@ -145,7 +150,7 @@ def queue_parts(state):
     parts = []
     if state.paused:
         parts.append("<p>The project is paused (limits.paused): the driver starts nothing.</p>")
-    waiting = ["<h2>Waiting for approval</h2>", waiting_list(state)]
+    waiting = ["<h2>Waiting for approval</h2>", waiting_list(state), "<p>%s</p>" % text(SPEC_REVIEW_MEANS)]
     if not state.setting.off:
         return parts + ["<h2>Spec queue</h2>",
                         queue_table(state, True, "The spec queue is empty; the driver writes no spec.")] + waiting + [

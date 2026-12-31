@@ -59,6 +59,10 @@ checks() {
   has "$r" skills/fix/SKILL.md 'scripts/step.sh" --issue <n> --status "<board.statuses.inProgress>"'
   has "$r" skills/fix/SKILL.md '--slot <s> --status "<board.statuses.review>"'
   has "$r" skills/fix/batch.md '--skill fix --role session --step slot-taken --status "<board.statuses.inProgress>"'
+  # (2b) iteration 155 (#275): Spec review is set with the landed check, and a story an earlier version left there goes back
+  has "$r" skills/spec/SKILL.md '--status "<board.statuses.specReview>" --pr <pr>'
+  has "$r" skills/spec/resume.md 'approval.sh --issue <n> --landed --pr <pr>'
+  has "$r" skills/spec/resume.md '--status "<board.statuses.spec>"'
   # (3) "Reporting the steps": the step call for a launch, the manual check, the pull request and the watch calls, and the
   # plain report for every other step
   for f in skills/spec/SKILL.md skills/shared/reporting.md; do
@@ -149,6 +153,8 @@ broke implement-without-criterion 'skills/next/SKILL.md: missing: report `implem
 broke relaunch-without-round 'reporting.md as implementer: missing: both flags, `--criterion <list> --round <k>`' skills/shared/reporting.md 's/`--criterion <list> --round <k>`/`--criterion <list>`/'
 broke code-review-without-zero 'reporting.md as fixer: missing: a `code-review`' skills/shared/reporting.md 's/, `0` when none//'
 broke tail-round-without-slot 'skills/shared/code-review.md: missing: only with a slot, `--tail tail-round`' skills/shared/code-review.md 's/only with a slot, `--tail tail-round`/`--tail tail-round`/'
+broke spec-review-without-pr 'skills/spec/SKILL.md: missing: --status "<board.statuses.specReview>" --pr <pr>' skills/spec/SKILL.md 's/ --pr <pr>//g'
+broke resume-without-landed-call 'skills/spec/resume.md: missing: approval.sh --issue <n> --landed --pr <pr>' skills/spec/resume.md 's/--landed --pr <pr>/--by-rule/g'
 
 if [ "$real" = 0 ]; then
   echo "test-step-calls: ok"

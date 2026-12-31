@@ -43,6 +43,7 @@ case "$sub" in
     q=""
     for a in "$@"; do case "$a" in query=*) q=${a#query=} ;; esac; done
     case "$q" in
+      *"pullRequest("*) cat "$FAKE_PR" ;;
       *"parent {"*) if [ -n "${FAKE_EPIC:-}" ]; then cat "$FAKE_EPIC"; else echo '{"data":{"repository":{"issue":{"parent":null}}}}'; fi ;;
       *) bad "$@" ;;
     esac
@@ -428,5 +429,68 @@ n0=$(step_lines)
 run --issue 7 --criterion x --round
 want_code 0 "without --step the flags are ignored"; want_out "without --step the flags are ignored" "step: #7: gate go"; want_quiet "without --step"
 [ "$(step_lines)" = "$n0" ] || fail "without --step: a step line was written"
+
+echo "== iteration 155 (#275): Spec review is set only once the spec pull request landed (approval.sh --landed)"
+export FAKE_PR="$c/pr.tsv"
+# pr <state> <merged at> <base> <rollup>: what the fake gh answers to the pull request query
+pr() {
+  printf 'ok\nstate\t%s\nmerged\t%s\nbase\t%s\nauthor\tagent\neditor\t\nauto\t\nrollup\t%s\nbody\tSummary.\n' "$1" "$2" "$3" "$4" > "$FAKE_PR"
+}
+board Spec
+run --issue 7 --status "Spec review"
+want_code 2 "Spec review without --pr"
+[ ! -s "$c/out.txt" ] || fail "Spec review without --pr: standard output is not empty: $out"
+[ "$err" = "$usage_line" ] || fail "Spec review without --pr: standard error is [$err], the usage line expected"
+log_empty "Spec review without --pr"
+[ "$(cat "$tmp/state/status")" = Spec ] || fail "Spec review without --pr: the board changed"
+case "$usage_line" in *"--pr <pr>"*) ;; *) fail "the usage line does not name --pr: $usage_line" ;; esac
+for bad in "--status Spec --pr 7" "--status Review --pr 7" "--pr 7"; do
+  # shellcheck disable=SC2086
+  run --issue 7 $bad
+  want_code 2 "--pr with another status [$bad]"
+  log_empty "--pr with another status [$bad]"
+done
+for bad in 0 x 1000000000 -3 ""; do
+  run --issue 7 --status "Spec review" --pr "$bad"
+  want_code 2 "bad --pr [$bad]"
+  log_empty "bad --pr [$bad]"
+done
+run --issue 7 --status "Spec review" --pr 7 --pr 8
+want_code 2 "--pr twice"; log_empty "--pr twice"
+
+board Spec
+pr OPEN "" main none
+run --issue 7 --status "Spec review" --pr 7
+want_code 7 "an open spec pull request"
+want_out "an open spec pull request" "The spec of #7 has not landed: PR #7 is OPEN, not merged."
+want_quiet "an open spec pull request"; no_edit "an open spec pull request"
+[ "$(cat "$tmp/state/status")" = Spec ] || fail "an open spec pull request: the board holds '$(cat "$tmp/state/status")'"
+
+board Spec
+pr MERGED 2026-12-10T10:30:00Z main FAILURE
+run --issue 7 --status "Spec review" --pr 7
+want_code 7 "merged, checks failed"
+want_out "merged, checks failed" "The spec of #7 has not landed: the checks of PR #7 are FAILURE, not SUCCESS."
+want_quiet "merged, checks failed"; no_edit "merged, checks failed"
+[ "$(cat "$tmp/state/status")" = Spec ] || fail "merged, checks failed: the board holds '$(cat "$tmp/state/status")'"
+
+board Spec
+pr MERGED 2026-12-10T10:30:00Z main SUCCESS
+run --issue 7 --status "Spec review" --pr 7
+want_code 0 "merged, checks passed"
+want_out "merged, checks passed" "step: #7: gate go; Spec review set and read back"
+want_quiet "merged, checks passed"
+[ "$(grep -c 'item-edit' "$GH_LOG")" = 1 ] || fail "merged, checks passed: not exactly one item-edit: $(cat "$GH_LOG")"
+[ "$(cat "$tmp/state/status")" = "Spec review" ] || fail "merged, checks passed: the board holds '$(cat "$tmp/state/status")'"
+
+echo "== the other statuses need no spec pull request, and Spec review with a slot report"
+board Approved
+run --issue 7 --status Spec
+want_code 0 "Spec without --pr"
+board Spec
+pr OPEN "" main none
+run --issue 7 --slot 1 --skill spec --role specWriter --step spec --status "Spec review" --pr 7
+want_code 7 "a report and an unlanded spec"
+no_edit "a report and an unlanded spec"
 
 echo "STEP OK"
