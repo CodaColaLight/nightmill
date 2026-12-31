@@ -1,6 +1,6 @@
 # Iteration 155: Spec review is set only once the spec pull request is merged with its checks passed, and every document says so
 
-Status: draft, awaiting approval (#275)
+Status: delivered in iteration 155 (#275)
 
 Story #275, epic #107. Today `/spec` sets Spec review right after it opens the spec pull request and enables auto-merge,
 so a story whose spec pull request is red, still open or held back by a blocking finding stands at Spec review, the
