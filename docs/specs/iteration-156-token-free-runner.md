@@ -1,6 +1,6 @@
 # Iteration 156: the check, the warm-up and the tests run through a runner that holds no token
 
-Status: draft, awaiting approval (#734)
+Status: delivered in iteration 156 (#734)
 
 Story #734, epic #733. A new script, `scripts/run.sh`, runs one command line in one checkout through the runner the
 configuration names (new keys under `runner`) and returns the command's output and exit code. The first runner, the
