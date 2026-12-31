@@ -1481,7 +1481,8 @@ if [ -z "$chk_block" ]; then
 else
   # Iteration 62, decision 8 rule 2: exactly the slow steps of decision 4 carry the mark 'slow' (a lint line never)
   chk_slows=$(printf '%s\n' "$chk_block" | awk '{ for (i = 4; i <= NF; i++) if ($i == "slow") print $2 " " $3 }' | tr '\n' '|')
-  want_slows="bash test-lintcopy-output.sh|"
+  # iteration 156 (#734): the real-container runner step is slow too
+  want_slows="bash smoke-runner-container.sh|bash test-lintcopy-output.sh|"
   if [ "$chk_slows" != "$want_slows" ]; then
     echo "FAIL: tests/check.sh: the steps marked slow are not exactly the slow steps (docs/specs/iteration-62-slow-tests-out-of-check.md, decision 4): $chk_slows"; fail=1
   fi

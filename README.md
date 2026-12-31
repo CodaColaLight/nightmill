@@ -114,6 +114,7 @@ should wait has no such flag, correct the line before a run starts it.
 | `scripts/prompt.sh` | The prompt of each launch of /next, /fix and /spec, from a template of templates/prompts/: --template <name> [--tail <name>]... writes it to a file in the checkout's git folder with the facts it reads (the configuration, the issue, the standards files of its areas, git, the tester's record) and the values on standard input, and prints the path and the line the launch passes; a missing value stops with one line. --render, --check and --list for the tests. Changes nothing else. |
 | `scripts/line.sh` | The fixed lines of /next, /fix, /spec and the workflow rules, from one file: line.sh <key> <name>=<value>... prints the line of each key of scripts/lib/lines.txt with its values, or stops with one line naming the unknown key or the missing value; --check checks the file, --list prints it. Changes nothing. |
 | `scripts/notes.sh` | The run notes, one short local file (`notes.file`): --read prints them, --add --issue N appends 1 to 5 texts of standard input as dated bullets, --check is the lint of the limit (60 lines of at most 240 bytes). A path that would leave the checkout dirty, a link and a path elsewhere in the git folder are refused. Writes only that file. |
+| `scripts/run.sh` | Runs one command line in one checkout through the runner of `runner.kind` (`--dir <checkout> [--cd <dir>] [--in NAME=<file>]... [--out NAME=<file>]... -- <command>`) and returns its output and exit code: with `none` on the host, with `container` in a Docker or Podman container that sees only the checkout, gets no credential and reaches only the hosts of `runner.hosts`. A runner that cannot start prints one line, `runner: cannot start: <reason>`, and exits 125. |
 | `scripts/status.sh` | Read-only: the table behind `/nightmill:status`, also as `--porcelain` or `--json`. |
 | `scripts/models.sh` | Read-only: the table behind `/nightmill:models`; `--compare <file> [--check]` gives each role's default from the recorded comparison `docs/comparisons/role-defaults.tsv`. |
 | `scripts/parts.sh` | Read-only: `--spec <file>` lists the pull requests of a story delivered in several (the spec's `## Pull requests`); `--scan --issue N` finds a closing keyword next to #N in a pull request's title, body and commit messages. No network, no file written. |
@@ -1767,6 +1768,8 @@ bash tests/smoke-history.sh # history.sh: metrics from a fixture ledger and a fa
 bash tests/smoke-retro.sh  # retro.sh against fixtures, a fixture ledger and a fake gh
 bash tests/smoke-flow.sh   # one pass through the eight statuses: the skills' gh commands, the guard, gate, slot and status against a fake board
 bash tests/smoke-approval.sh # approval.sh: who last set Approved on the board, against a fake gh
+bash tests/smoke-run.sh    # run.sh: the none and the container runner against a fake docker, usage, what the container gets, the hosts, a runner that cannot start
+bash tests/smoke-runner-container.sh # the container runner with a real Docker: no token, no host file, the git copy, the hosts (slow; skipped where docker does not answer)
 claude plugin validate . --strict
 claude plugin test .        # the pane's module (hooks/panel.test.tsx)
 claude plugin eval . --no-publish --ablation none --output-dir "$(mktemp -d)"   # the eval suite of /status, /story and /spec (costs tokens)
