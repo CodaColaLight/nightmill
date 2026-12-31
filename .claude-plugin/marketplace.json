@@ -1,12 +1,12 @@
 {
   "name": "nightmill",
   "owner": { "name": "CodaColaLight", "url": "https://github.com/CodaColaLight" },
-  "description": "The nightmill workflow plugin: board-driven stories and bugs, a spec gate, worker slots.",
+  "description": "The nightmill plugin: a lights-out development workflow for Claude Code, from a GitHub project board of stories and bugs through specs, role agents and reviews to auto-merged pull requests.",
   "plugins": [
     {
       "name": "nightmill",
       "source": "./",
-      "description": "Lights-out development workflow: /spec, /next, /fix, /story, /nightmill:bug (bare /bug is Claude Code's own), /triage, /check, /init, /status, /models, /control, /retro, the worker agent and the slot scripts.",
+      "description": "Lights-out development workflow for Claude Code: a GitHub project board takes stories and bugs from a spec through tests, code and reviews by role agents in permanent worktree slots to an auto-merged pull request, held by a guard hook and deny rules, run unattended by a driver within time and cost limits, with history, retrospectives and an optional companion, and every project value in one config file. Skills: /spec, /next, /fix, /story, /nightmill:bug (bare /bug is Claude Code's own), /triage, /check, /init, /status, /models, /control, /retro.",
       "category": "workflow"
     }
   ]

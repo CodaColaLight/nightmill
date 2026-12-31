@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Iteration 154 (#271): the description in plugin.json and the two descriptions in marketplace.json name what the plugin ships today (the board flow, the role agents, the slots, the guard, the driver, the history, the optional companion), and the keywords of plugin.json cover it; name, version and every other key are unchanged.
 - Iteration 153 (#552): decision record 0013 splits the steps of a story, a bug and a spec between an engine (code) and the roles (one bounded call each), says how /next, /fix, /spec and the driver start it and what the guard, the gate and the limits protect then, and names its language (Python 3.9, standard library; amends 0004 and 0011), its four interfaces (Tracker, Runner, Store, Launcher) and its folder engine/. The flow, the gates and who sets Ready and Approved do not change. Nothing of the engine is built yet.
 - Iteration 152 (#173): a project can keep one short standards file per area in docs/standards (new key iterations.standardsDir; "" switches it off). /spec, /next and /fix put the files of the issue's areas, read from the base branch, into every role's prompt, at most 100 lines and 8000 bytes of each; a reviewer reports a departure as an advisory finding. /init can draft the files from the code. A missing file is not an error, and without one the prompts are unchanged.
 
