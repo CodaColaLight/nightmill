@@ -18,7 +18,7 @@ Backlog > Ready > Spec > Spec review > Approved > In progress > Review > Done
 | Backlog | Filed, not reviewed | `/story`, `/nightmill:bug`, the maintainer |
 | Ready | Acceptance criteria reviewed; an agent may start the spec (or, for a bug, the fix) | **only the maintainer** |
 | Spec | An agent is writing the spec | the agent |
-| Spec review | The spec is merged as a docs PR; waiting for the maintainer | the agent |
+| Spec review | The spec pull request is merged into the base branch and its checks passed; waiting for the maintainer | the agent, only once that holds |
 | Approved | The maintainer approved the spec by setting Approved as an admin (see below); **any** worker may implement it | **only the maintainer**, or scripts/approval.sh --by-rule when approval.byRule is on and every condition holds (see below), or for every story that meets the conditions when approval.required is false (see below) |
 | In progress | Being implemented or fixed | the agent |
 | Review | A PR is open | the agent |
@@ -76,7 +76,7 @@ should wait has no such flag, correct the line before a run starts it.
 
 | Piece | What it does |
 |---|---|
-| `/nightmill:spec [N]` | Takes a Ready story and writes its spec from `templates/spec.md` as its own PR, in a slot (or, without slots, in a branch of the checkout), sets Spec review and stops. With a number it also continues a story that a run left at Spec or Spec review, from the first step that left nothing behind. |
+| `/nightmill:spec [N]` | Takes a Ready story and writes its spec from `templates/spec.md` as its own PR, in a slot (or, without slots, in a branch of the checkout), sets Spec review once the spec pull request is merged into the base branch and its checks passed (else the story stays at Spec) and stops. With a number it also continues a story that a run left at Spec or Spec review, from the first step that left nothing behind. |
 | `/nightmill:next [N]` | Takes an Approved story and implements it: slot, tests, code, check, PR, auto-merge. With nothing Approved it lists the Ready stories and points to `/spec`. With a number it also continues a story that a run left at In progress or Review, from the first step that left nothing behind. |
 | `/nightmill:fix [N\|all]` | Fixes a bug: failing test first, smallest fix, one PR. `all` fixes every Ready bug, several at once (one per free slot, within the agent limit and the room), and ends with one table. |
 | `/nightmill:story <idea>` | Turns a one-line idea into a story issue under the right epic, in Backlog, after it has shown any open or closed issue with a similar title and asked. |

@@ -71,7 +71,7 @@ Backlog > Ready > Spec > Spec review > Approved > In progress > Review > Done
 | Backlog | Filed, not reviewed | /story, /nightmill:bug, the maintainer |
 | Ready | Acceptance criteria reviewed; an agent may start the spec (or, for a bug, the fix) | **only the maintainer** |
 | Spec | An agent is writing the spec | the agent, the moment it picks the story up |
-| Spec review | The spec is written and merged; waiting for the maintainer | the agent, when the spec PR is open |
+| Spec review | The spec pull request is merged into the base branch and its checks passed; waiting for the maintainer | the agent, through step.sh, only once that holds |
 | Approved | The maintainer approved the spec by setting Approved as an admin (**The approval** below); **any** worker may implement it | **only the maintainer**, or scripts/approval.sh --by-rule when approval.byRule is on and every condition holds (**Approved by rule** below), or for every story that meets the conditions when approval.required is false (**Approval off** below) |
 | In progress | Being implemented (stories) or fixed (bugs); a story in several pull requests stays here until its last one opens | the agent, when it starts, and again when board automation moved a story in several pull requests on while an earlier part is open or merged |
 | Review | The PR that closes the issue is open (for a story in several pull requests, its last one) | the agent, when that PR opens |

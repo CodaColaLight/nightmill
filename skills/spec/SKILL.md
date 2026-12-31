@@ -186,8 +186,8 @@ written below.
       set again; it is read back) with the step call:
       `bash "${CLAUDE_PLUGIN_ROOT}/scripts/step.sh" --issue <n> --slot <s> --status "<board.statuses.specReview>" --pr <pr>`
       (without slots no `--slot`), with the shell tool's timeout at 600000 ms (the step runs `approval.sh --landed`,
-      which waits for an auto-merge that is on and green). The step sets Spec review only when the spec pull request
-      is merged into the base branch and its checks passed; otherwise it sets nothing and exits 7.
+      which waits for an auto-merge that is on and green). The step sets Spec review only when the
+      spec pull request is merged into the base branch and its checks passed; otherwise it sets nothing and exits 7.
    c. **Exit 0**: comment on the issue, only when no comment of the maintainer's login on it starts with
       `Spec: <path> (PR #<pr>).`: `line.sh spec.comment-waiting path=<path> pr=<pr>` (its line ends `Waiting for approval.`,
       which `/next` reads). When a blocking review finding is still open, the comment ends
@@ -382,8 +382,9 @@ rule are in **Findings and fix rounds** in the `workflow` skill.
    `Spec for #<issue>.` and `Written by the specWriter role on <model>.`, which stay. When the last review has a
    blocking finding, do **not** run `gh pr merge` and put, in the body,
    `Auto-merge is not enabled: blocking review findings are still open (see Review).`; the story stays at Spec: the
-   landed call of step 5 sets Spec review only once the spec pull request is merged into the base branch and its
-   checks passed, which a pull request without auto-merge reaches only when the maintainer merges it by hand. With only advisory findings, or none, enable
+   landed call of step 5 sets Spec review only once the
+   spec pull request is merged into the base branch and its checks passed, which a pull request without auto-merge
+   reaches only when the maintainer merges it by hand. With only advisory findings, or none, enable
    auto-merge as before: the section is there all the same (a missing section would mean no review ran). After an
    extra review round the section also has `- Extra rounds used: 1 of 1, accepted by the maintainer` and the
    `fixed in the extra round:` lines, as the `workflow` skill gives them.
