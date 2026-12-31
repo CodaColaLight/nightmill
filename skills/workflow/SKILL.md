@@ -21,7 +21,17 @@ Read the configuration above first. In this text, *the maintainer* is `maintaine
 GitHub project `github.projectNumber` of `github.owner`, status names come from `board.statuses`, and
 *the check* is `verification.check`; *the quick check* is the check with ` --quick` appended, for a check
 whose first line then starts with `check: QUICK`; *the affected check* is the check with ` --affected` appended, for
-a check whose first line then starts with `check: AFFECTED`. Where this text and the configuration disagree, the configuration wins.
+a check whose first line then starts with `check: AFFECTED`. With `runner.kind` `container` in the configuration, every run of
+the check, the quick check or the affected check that is not `slot.sh --run-check`, and every other command of a session that
+runs the project's code or tests, is written
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" --dir <the absolute path of the checkout> -- <the command>` (`slot.sh --run-check`
+sends the check through `scripts/run.sh` itself). When a check or command the session runs itself (at the root, or `/next`,
+`/fix` and their resume rows without slots) prints a line that starts with `runner: cannot start:`, the step is not
+attempted again, nothing is changed, and the skill stops with that line, as for a check that could not run; when a role's
+result (tester, implementer, fixer, fast lane) holds such a line, the session reads it as that role's `Result: failed`,
+whatever its `Result:` says: no pull request is opened, the role's failed line of today is printed with that `Left`
+(`next.implementer-failed`, `fix.fixer-failed` and the tester's failed launch), the status stays In progress, the slot stays
+taken, and no other agent is started on the issue in this run. Where this text and the configuration disagree, the configuration wins.
 
 **The configuration** that governs a run is the one on the base branch, shown above, never the file of the branch
 being changed (#111): a pull request's change to `.claude/nightmill.json` governs a run only once it is merged. The

@@ -2277,7 +2277,15 @@ else
     case "$pr_b" in *"$t"*) ;; *) echo "FAIL: skills/workflow/stories-and-bugs.md: the bullet with 'only the last one says' lacks: $t"; fail=1 ;; esac
   done
 fi
-pr_need skills/init/SKILL.md '17 rules' 'the seventeen scripts of nightmill'
+pr_need skills/init/SKILL.md '18 rules' 'the eighteen scripts of nightmill'
+# iteration 156 (#734): the eighteenth script, run; the old counts are gone
+case "$(pr_flat skills/init/SKILL.md)" in *'17 rules'*|*'the seventeen scripts of nightmill'*) echo "FAIL: skills/init/SKILL.md still says 17 rules or the seventeen scripts of nightmill"; fail=1 ;; esac
+pr_need skills/init/SKILL.md '38 + 20 × worktrees.slots' '78 rules for 2 slots, 118 for 4'
+case "$(pr_flat skills/init/SKILL.md)" in *'`run`'*) ;; *) echo "FAIL: skills/init/SKILL.md does not name run in group D"; fail=1 ;; esac
+# iteration 156 (#734): the line a runner that cannot start prints, and the script the commands go through, are named by
+# the skills that parse and send them
+pr_need skills/workflow/SKILL.md 'scripts/run.sh' 'runner: cannot start:' 'Result: failed'
+pr_need skills/check/SKILL.md 'runner: cannot start:'
 # iteration 121 (#548): the sixteenth script, prompt; iteration 137 (#170): the seventeenth, notes; the old counts are gone
 case "$(pr_flat skills/init/SKILL.md)" in *'16 rules'*|*'the sixteen scripts of nightmill'*) echo "FAIL: skills/init/SKILL.md still says 16 rules or the sixteen scripts of nightmill"; fail=1 ;; esac
 case "$(pr_flat skills/init/SKILL.md)" in *'`parts`'*|*' parts,'*|*', parts'*|*' parts '*) ;; *) echo "FAIL: skills/init/SKILL.md does not name parts in group D"; fail=1 ;; esac
@@ -2292,7 +2300,8 @@ case "$(pr_flat skills/init/SKILL.md)" in *'`pr-body`'*|*' pr-body,'*|*', pr-bod
 case "$(pr_flat skills/init/SKILL.md)" in *'`line`'*|*' line,'*|*', line'*|*' line '*) ;; *) echo "FAIL: skills/init/SKILL.md does not name line in group D"; fail=1 ;; esac
 case "$(pr_flat skills/init/SKILL.md)" in *'`prompt`'*) ;; *) echo "FAIL: skills/init/SKILL.md does not name prompt in group D"; fail=1 ;; esac
 case "$(pr_flat skills/init/SKILL.md)" in *'`notes`'*) ;; *) echo "FAIL: skills/init/SKILL.md does not name notes in group D"; fail=1 ;; esac
-pr_need README.md '**Seventeen scripts**'
+pr_need README.md '**Eighteen scripts**'
+case "$(pr_flat README.md)" in *'**Seventeen scripts**'*) echo "FAIL: README.md still says **Seventeen scripts**"; fail=1 ;; esac
 case "$(pr_flat README.md)" in *'**Sixteen scripts**'*) echo "FAIL: README.md still says **Sixteen scripts**"; fail=1 ;; esac
 [ -f docs/decisions/0005-a-story-in-several-pull-requests.md ] || { echo "FAIL: docs/decisions/0005-a-story-in-several-pull-requests.md does not exist"; fail=1; }
 for f in scripts/parts.sh scripts/lib/parts.awk tests/smoke-parts.sh; do

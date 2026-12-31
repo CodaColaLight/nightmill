@@ -220,14 +220,16 @@ pull request. So `/init` has a second plan line, **Run permissions**, that adds 
   subcommands `/next`, `/fix` and their agents run there (status, diff, log, add, commit, stash, the
   `reset --mixed` form of the fast lane, the rebase and its abort, the merge of the base and its abort, and a push
   with the spec, feature or fix prefix).
-- **Seventeen scripts** at the plugin's folder, `slot`, `room`, `gate`, `validate-config`, `status`, `parts`, `approval`, `step`, `pick`, `watch-checks`, `resume`, `tester-files`, `verdict`, `pr-body`, `line`, `prompt` and `notes`, in the bash form, and the
+- **Eighteen scripts** at the plugin's folder, `slot`, `room`, `gate`, `validate-config`, `status`, `parts`, `approval`, `step`, `pick`, `watch-checks`, `resume`, `tester-files`, `verdict`, `pr-body`, `line`, `prompt`, `notes` and `run`, in the bash form, and the
   quick check (`<verification.check> --quick`). The full and the affected check in a slot are written as
   `bash "<plugin>/scripts/slot.sh" --run-check --slot <n> [--affected] --quiet` and so fall under the slot script's rule.
 
-That makes `37 + 20 × worktrees.slots` rules (77 for 2 slots) and one directory. The skills write each of those
+That makes `38 + 20 × worktrees.slots` rules (78 for 2 slots) and one directory. The skills write each of those
 commands in exactly one form, because a rule matches only the text that is typed: in a slot always
 `git -C <absolute slot path> ...`, the quick check as `cd <absolute slot path> && <verification.check> --quick`, the
-full and the affected check as `bash "<plugin>/scripts/slot.sh" --run-check --slot <n> [--affected] --quiet`.
+full and the affected check as `bash "<plugin>/scripts/slot.sh" --run-check --slot <n> [--affected] --quiet`. With
+`runner.kind` `container` the quick check and every other test command are written
+`bash "<plugin>/scripts/run.sh" --dir <absolute checkout path> -- <command>` and fall under the run script's rule.
 
 - **Why the personal file:** the paths are absolute and differ per machine, and letting an unattended run commit and
   push is the choice of whoever runs it.

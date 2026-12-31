@@ -31,6 +31,10 @@
 # labels, else the ### Area section of its body. The files are read from the ref the configuration came from, the working
 # tree's only when the configuration was read there; at most 100 lines and 8000 bytes of each. No file, or one with only
 # blanks, is no standards; with none at all the fact is none.
+# The facts check-here, quick-check and runner (iteration 156, #734; docs/specs/iteration-156-token-free-runner.md,
+# decision 11): with runner.kind none of the configuration `cd <dir> && <check>`, the same with ` --quick`, and none;
+# with any other kind `bash "<root>/scripts/run.sh" --dir <dir> -- <check>`, the same with ` --quick`, and
+# `bash "<root>/scripts/run.sh" --dir <dir> --`.
 # Portability: bash 3.2 and Git Bash; no associative arrays, no mapfile, no ${x,,}; regular expressions in variables.
 set -uo pipefail
 LC_ALL=C
@@ -56,7 +60,7 @@ re_num='^[0-9]{1,9}$'
 # the order the tails are written in (decision 1), whatever the order of the call
 TAIL_ORDER="tail-part tail-findings-answered tail-findings tail-dispute-answered tail-undone tail-criterion tail-criteria tail-round tail-lane-attempt tail-check-fix tail-spec-findings tail-spec-check-fix tail-check-fix-findings tail-nothing-to-change tail-change"
 # the names the command reads itself (decision 4); an entry for one of them is refused
-FACTS="issue slot root dir branch owner repo base check max-rounds bench invariants spec-dir decisions-dir changelog specs-path decisions-path triggers triggers-lines manual-paths max-spec-lines budget title title-plain body criteria c criterion epic epic-body comments tester-files tester-part change group-ks group-criteria standards"
+FACTS="issue slot root dir branch owner repo base check max-rounds bench invariants spec-dir decisions-dir changelog specs-path decisions-path triggers triggers-lines manual-paths max-spec-lines budget title title-plain body criteria c criterion epic epic-body comments tester-files tester-part change group-ks group-criteria standards check-here quick-check runner"
 
 # --- the words: a usage error is decided from them alone
 mode=""; main=""; tails=" "; seen=" "
@@ -288,7 +292,7 @@ if needs branch; then
 fi
 
 # --- the configuration of the base branch
-if needs_any owner repo base check max-rounds bench invariants spec-dir decisions-dir changelog specs-path \
+if needs_any owner repo base check check-here quick-check runner max-rounds bench invariants spec-dir decisions-dir changelog specs-path \
   decisions-path triggers triggers-lines manual-paths max-spec-lines budget title title-plain body criteria c criterion \
   epic epic-body comments group-ks group-criteria standards; then
   # shellcheck source=scripts/lib/json.sh
@@ -320,10 +324,27 @@ if needs_any owner repo base check max-rounds bench invariants spec-dir decision
   if needs owner; then [ -n "$owner" ] || cant_read github.owner "it is not set"; fact owner "$owner"; fi
   if needs repo; then [ -n "$repo" ] || cant_read github.repo "it is not set"; fact repo "$repo"; fi
   fact base "$(json_text git.baseBranch main)"
-  if needs check; then
+  if needs_any check check-here quick-check; then
     v=$(json_text verification.check)
     [ -n "$v" ] || cant_read verification.check "it is not set"
     fact check "$v"
+  fi
+  # the runner (iteration 156): with runner.kind none the check is run in the folder, as before; with any other kind
+  # through scripts/run.sh, which runs it or says in one line why it cannot start
+  rk=$(json_text runner.kind none)
+  if [ "$rk" = none ]; then
+    fact runner none
+    if needs_any check-here quick-check; then
+      fact check-here "cd $dir && $v"
+      fact quick-check "cd $dir && $v --quick"
+    fi
+  else
+    rform="bash \"$root/scripts/run.sh\" --dir $dir --"
+    fact runner "$rform"
+    if needs_any check-here quick-check; then
+      fact check-here "$rform $v"
+      fact quick-check "$rform $v --quick"
+    fi
   fi
   v=$(json_get review.maxFixRounds); [[ $v =~ $re_num ]] && v=$((10#$v)) || v=3
   fact max-rounds "$v"

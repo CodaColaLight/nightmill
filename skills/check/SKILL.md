@@ -30,7 +30,11 @@ Run `verification.check` from the repository root (in a slot worktree:
 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --quiet` for the check and
 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/slot.sh" --run-check --slot <n> --affected --quiet` for the affected check, `<n>` the slot number, which runs
 it in the slot and keeps the slot's report time fresh while it runs; `cd <absolute slot path> && <verification.check> --quick`
-for the quick check), as one command, and wait for it to finish.
+for the quick check), as one command, and wait for it to finish. With `runner.kind` `container` in the configuration, the
+quick check in a slot is `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" --dir <absolute slot path> -- <verification.check> --quick`,
+and the check, the quick check and the affected check at the repository root are
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" --dir <absolute repository root> -- <verification.check> [--quick | --affected]`
+(`slot.sh --run-check` sends the check through the runner itself).
 
 In a slot the check runs quiet: it prints the check's first line, the lines of the failing steps, the line
 `check: the whole output is in <file> (<n> lines)` and the check's summary line. Read that file only when the check
@@ -40,7 +44,9 @@ an offset and a limit, or a search for its name); never after a green check. The
 
 If anything fails, first tell an environmental failure from a code failure. An environmental failure is not caused by
 the code: no network, a missing tool, a service that is down. Do not change code for it; stop and report what is
-missing. A code failure is a cause in the code: fix that cause, not a test that is right; a test written in this task
+missing. A line that starts with `runner: cannot start:` is an environmental failure: the runner of
+`runner.kind` could not start; the check is not attempted again, nothing is changed, and the skill stops and reports that
+line, as for a check that could not run. A code failure is a cause in the code: fix that cause, not a test that is right; a test written in this task
 may be fixed when the test itself is wrong. Re-run the check after each fix, at most three attempts in all; when the
 third attempt still fails, stop and report the failing step and what was tried. Report the final summary line. Never
 commit red.
