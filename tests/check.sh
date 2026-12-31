@@ -339,7 +339,7 @@ map scripts/lib/strays.awk smoke-strays.sh,smoke-room.sh,smoke-status.sh,test-li
 map scripts/line.* smoke-line.sh,test-lines-today.sh,test-fixed-lines.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh
 map scripts/load.* smoke-load.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
 map scripts/models.* smoke-models.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-script-help.sh,test-gh-bounded.sh
-map scripts/new-worktree.* test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-slot-low-defects.sh,smoke-new-worktree.sh,test-script-help.sh,test-gh-bounded.sh
+map scripts/new-worktree.* test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,test-slot-low-defects.sh,smoke-new-worktree.sh,test-script-help.sh,test-gh-bounded.sh,smoke-run.sh
 map scripts/lib/parts.awk smoke-parts.sh,test-lint-pipefail.sh,test-script-modes.sh,test-mktemp-template.sh,smoke-resume.sh
 map scripts/lib/prbody.awk smoke-pr-body.sh
 map scripts/lib/prompt.* smoke-prompt.sh,test-prompts-today.sh,test-prompt-templates.sh

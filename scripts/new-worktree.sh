@@ -57,9 +57,27 @@ fi
 
 # the runner (iteration 156): with runner.kind none the warm-up runs with bash -c as before; with any other kind each
 # command goes through scripts/run.sh, which reads the base branch's configuration and runs it or says in one line why
-# it cannot start
+# it cannot start. runner.kind itself comes from the base branch's configuration (decision 1): the file on
+# origin/<git.baseBranch>, fetched just above, not the working tree's file, so a branch without the runner does not
+# send the warm-up to the host. Only when that branch has no configuration is the working tree's file read.
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-runner_kind=$(json_text runner.kind none)
+# base_kind: sets runner_kind from the base branch's configuration; JSON_FLAT is the working tree's file again afterwards
+base_kind() {
+  local t k
+  runner_kind=$(json_text runner.kind none)
+  t=$(mktemp "${TMPDIR:-/tmp}/nightmill-new-worktree.XXXXXX") || { echo "cannot make a temporary file" >&2; return 1; }
+  if git -C "$main" show "origin/$base_branch:.claude/nightmill.json" > "$t" 2>/dev/null; then
+    if ! json_load "$t"; then
+      rm -f "$t"; echo "origin/$base_branch:.claude/nightmill.json is not valid JSON" >&2; return 1
+    fi
+    k=$(json_text runner.kind none)
+    json_load "$cfg" || { rm -f "$t"; return 1; }
+    runner_kind=${k:-none}
+  fi
+  rm -f "$t"
+}
+runner_kind=none
+if [ "$skip" = 0 ] && [ "$(json_len worktrees.warmup)" -gt 0 ]; then base_kind || exit 1; fi
 if [ "$skip" = 0 ]; then
   count=$(json_len worktrees.warmup)
   for ((idx = 0; idx < count; idx++)); do
