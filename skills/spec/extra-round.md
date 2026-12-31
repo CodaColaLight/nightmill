@@ -35,19 +35,20 @@ and end; the pull request, the status and the record stay as the granted run lef
 5. **The body and the merge step.** Build the body again as step 4 and "The spec review" step 5 build it, now with the
    extra round in `## Review`, and set it with `gh pr edit <pr> --body-file <file>`. Then the merge step of step 4 runs
    again: with no blocking finding left, its two checks, then `gh pr merge <pr> <git.mergeFlags>`; with auto-merge on,
-   the watch of step 5. With a blocking finding the body has the blocking-findings line and no merge runs.
+   step 5 (the watch and the landed call). With a blocking finding the body has the blocking-findings line and no merge
+   runs.
 6. **The comment.** One comment on the issue, only when no comment of the maintainer's login on it starts with
    `Extra review round on PR #<pr>:`:
    `line.sh spec.extra-round-comment-clean pr=<pr>` with no blocking finding left,
    `line.sh spec.extra-round-comment-open pr=<pr> b=<b> count=<one | many>` with one or more
    (an auto-merge withheld by another line: `line.sh spec.extra-round-comment-withheld pr=<pr> withheld=<the line>`). The
-   status stays Spec review.
+   status is set only by the landed call of step 5; otherwise it stays Spec.
 7. **The final message**: one of the after-the-extra-round messages of the `workflow` skill; no new proposal.
 
 A round that does not finish prints the does-not-finish line of the `workflow` skill. An uncommitted change of the spec
 file is first committed to the local branch with
 `-m "docs: iteration <N> spec (#<issue>), extra review round, unfinished"`, not pushed, and the session switches back
-(in a slot: frees the slot, "Freeing the slot" below). Nothing is reverted; the status stays Spec review.
+(in a slot: frees the slot, "Freeing the slot" below). Nothing is reverted; the status is set only by the landed call of step 5; otherwise it stays Spec.
 
 **The stop.** A round that did not finish, or that left a blocking finding open, is a new stop of the run, and so is a stop of its
 watch. Record it as "The end of the run" says, before the slot is freed, without slots before the final message.
@@ -56,6 +57,6 @@ rounds**), a round that did not finish as `other`, or with the limit's own word 
 Without such a stop nothing is recorded.
 
 The reviewer reads the file in the working tree, so the review runs before the commit; the commit then holds the spec
-as the last round left it. The statuses, the comment on the issue, the stop at Spec review and every hard rule stay with
+as the last round left it. The statuses, the comment on the issue, the stop (at Spec, or at Spec review once the landed call of step 5 set it) and every hard rule stay with
 the session as before.
 

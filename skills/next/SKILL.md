@@ -234,6 +234,15 @@ written below.
     `line.sh next.approval-missing n=<n> owner=<o> repo=<r> where=<pr | none>` (with `pr=<pr>` for `pr`)
   - cannot be read (a command fails, or answers what this rule cannot read):
     `line.sh next.approval-unreadable n=<n> message=<the first line of gh's message>`
+  4. The spec has landed (`docs/decisions/0014-spec-review-means-the-spec-landed.md`): after an approval is found by
+     any route (the board, the label, the review, by rule, with approval off) and before the claim, the landed check
+     `approval.sh --issue <n> --landed`:
+     `bash "${CLAUDE_PLUGIN_ROOT}/scripts/approval.sh" --issue <n> --landed` (no `--pr`: the script reads the pull
+     request from the spec comment), with the shell tool's timeout at 600000 ms. Exit 0: go on. Exit 5: print its line
+     and stop with `line.sh next.spec-not-landed n=<n>` Exit 4, another failure, a denied call or no line: stop with
+     `line.sh next.landed-not-checked n=<n> answer=<the first line of the answer>` Who sets Approved does not change;
+     `/next` only refuses to implement an approval of a spec that has not landed, as `approval.sh --by-rule` refuses to
+     set one.
   A stop changes nothing: no status, label, assignment, comment, milestone, branch or slot (the claim comes after
   it), and it reports no step. A stop of a story picked from the board ends the run; `/next` does not go on to the
   next Approved story.

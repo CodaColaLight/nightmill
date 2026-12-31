@@ -174,23 +174,38 @@ written below.
    `git -C <slot path> diff --name-only --no-renames origin/<git.baseBranch>...<branch>` (without slots without `-C <slot path>`) lists no path that starts with `.claude/` or `.github/`, else `line.sh workflow.changes-protected-path path=<the first such path>` (a `git diff` that fails: `line.sh workflow.paths-not-listed message=<the first line of git's message>`). When one applies, `gh pr merge` is not run and the line goes into the body. A spec pull request changes only its
    spec file, so the second never applies to a normal run; it runs all the same. Without slots, switch back to the
    branch you came from (`git switch <branch>`); in a slot nothing switches back.
-5. Set the status to **Spec review** and read it back (a status already at Spec review is not set again; it is read
-   back) with the step call: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/step.sh" --issue <n> --slot <s> --status "<board.statuses.specReview>" --pr <pr>` (without
-   slots no `--slot`). Comment on the issue, only when no comment of the maintainer's login on it starts with
-   `Spec: <path> (PR #<pr>).`: `line.sh spec.comment-waiting path=<path> pr=<pr>` (its line ends `Waiting for approval.`,
-   which `/next` reads). When a blocking review finding is still open, the comment ends
-   with a fixed tail after that sentence (the text before it, which `/next` reads, is the same):
-   `line.sh spec.comment-blocking-tail b=<b> a=<a>`
-   Remove the label `labels.needsSpec` that `/story` set, when the issue has it
-   (`gh issue edit <issue> --remove-label <labels.needsSpec>`): the spec is written.
-   Then watch the checks (**Watching the checks** in the `workflow` skill; "The checks of the spec pull request" below)
-   with watch calls,
-   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/watch-checks.sh" --pr <pr> --issue <issue> --skill spec [--slot <s>]`.
+5. **Spec review, once the spec has landed** (`docs/decisions/0014-spec-review-means-the-spec-landed.md`). Spec
+   review means: the spec pull request is merged into the base branch and its checks passed; waiting for the
+   maintainer's approval (or for `approval.sh --by-rule`). The status is set at that point and at no other, in this
+   order:
+   a. **The watch.** When the spec pull request has auto-merge on, watch the checks (**Watching the checks** in the
+      `workflow` skill; "The checks of the spec pull request" below) with watch calls,
+      `bash "${CLAUDE_PLUGIN_ROOT}/scripts/watch-checks.sh" --pr <pr> --issue <issue> --skill spec [--slot <s>]`.
+      A withheld auto-merge (a blocking review finding open, or a line of the two checks of step 4) skips the watch.
+   b. **The landed call.** Set the status to **Spec review** and read it back (a status already at Spec review is not
+      set again; it is read back) with the step call:
+      `bash "${CLAUDE_PLUGIN_ROOT}/scripts/step.sh" --issue <n> --slot <s> --status "<board.statuses.specReview>" --pr <pr>`
+      (without slots no `--slot`), with the shell tool's timeout at 600000 ms (the step runs `approval.sh --landed`,
+      which waits for an auto-merge that is on and green). The step sets Spec review only when the spec pull request
+      is merged into the base branch and its checks passed; otherwise it sets nothing and exits 7.
+   c. **Exit 0**: comment on the issue, only when no comment of the maintainer's login on it starts with
+      `Spec: <path> (PR #<pr>).`: `line.sh spec.comment-waiting path=<path> pr=<pr>` (its line ends `Waiting for approval.`,
+      which `/next` reads). When a blocking review finding is still open, the comment ends
+      with a fixed tail after that sentence (the text before it, which `/next` reads, is the same):
+      `line.sh spec.comment-blocking-tail b=<b> a=<a>`
+      Remove the label `labels.needsSpec` that `/story` set, when the issue has it
+      (`gh issue edit <issue> --remove-label <labels.needsSpec>`): the spec is written. Then step 6.
+      **Exit 7**: the story stays at Spec; no comment is posted and the label stays. Print the step's line and
+      `line.sh spec.not-landed n=<n> spec=<board.statuses.spec>`, then step 6.
+      Another exit stops as a failed step call does (**The step call** in **Parallel work**).
 6. **Stop.** **Approved by rule** and **Approval off** (the `workflow` skill): before showing the spec, only when the
    base configuration's `approval.byRule.enabled` is `true` or its `approval.required` is `false`, run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/approval.sh" --issue <n> --by-rule`
    once, with the shell tool's timeout at 600000 ms (as for **The watch call**; the script waits for the auto-merge of
-   the spec pull request itself), after the watch (green or out of time) and after a stop with a blocking finding open
-   alike, and print its line. Exit 0: the stop message says the spec passed Approved by rule (with
+   the spec pull request itself), only when the status is Spec review (after exit 0 of the landed call of step 5),
+   and print its line. When the landed call exited 7 the call is not made and nothing is printed for it: the stop
+   message does not show the spec as waiting for approval; it carries the `Decisions` and `Left` lines, the not-landed
+   lines of step 5 and, with a blocking finding open, the message of **When the rounds are used up** as below, and the
+   sentences on the maintainer's approval below are said only after exit 0. Exit 0: the stop message says the spec passed Approved by rule (with
    `approval.required` `false`: that it passed with approval off) and `/next` implements it, instead of the sentences on the maintainer's approval below. Exit 5: go on as below after the line. Exit 4, 2,
    another failure or a denied call: print the line (or `approval.sh failed: <the first line of the tool's answer>`)
    and go on as for exit 5. Never call it a second time in the run, never wait for the merge yourself, and never set
@@ -296,7 +311,7 @@ rule. The spec file is the writer's.
      unfinished, not pushed). No status is set and no story is filed. A `Result: split` with fewer than two stories is
      a wrong form (`partial`). **Later rounds:** a writer of a fix round of the spec review (status Spec, no pull
      request yet) gets the same comment, `Stopped:` line and clean-up. In the extra round or a check fix round (status
-     Spec review, the spec pull request open) the comment's last line is instead
+     Spec, the spec pull request open) the comment's last line is instead
      `line.sh spec.split-comment-closing-review issue=<issue> pr=<pr>`,
      nothing is pushed, the pull request and its auto-merge stay as they are (off after the extra round's proposal; in
      a check fix round on, and the red check keeps it from merging), and the round ends as a round that does not
@@ -366,8 +381,9 @@ rule are in **Findings and fix rounds** in the `workflow` skill.
    with the same file and text. Put the section in the body of the spec pull request under the two lines
    `Spec for #<issue>.` and `Written by the specWriter role on <model>.`, which stay. When the last review has a
    blocking finding, do **not** run `gh pr merge` and put, in the body,
-   `Auto-merge is not enabled: blocking review findings are still open (see Review).`; the story still goes to
-   Spec review, with the comment of the numbered step 5 above. With only advisory findings, or none, enable
+   `Auto-merge is not enabled: blocking review findings are still open (see Review).`; the story stays at Spec: the
+   landed call of step 5 sets Spec review only once the spec pull request is merged into the base branch and its
+   checks passed, which a pull request without auto-merge reaches only when the maintainer merges it by hand. With only advisory findings, or none, enable
    auto-merge as before: the section is there all the same (a missing section would mean no review ran). After an
    extra review round the section also has `- Extra rounds used: 1 of 1, accepted by the maintainer` and the
    `fixed in the extra round:` lines, as the `workflow` skill gives them.
@@ -380,7 +396,8 @@ Step 5 watches the checks (**Watching the checks** in the `workflow` skill) with
 auto-merge on (`gh pr view <pr> --json autoMergeRequest` is not empty); one whose auto-merge step 4 withheld (a
 blocking review finding still open) is not watched. With slots the run holds its slot through the watch, so a check
 fix round has its checkout and the slot shows `watch-checks` while the run waits (the watch call reports it).
-Green or out of time: step 6. The round's roles are the `specWriter` and the `specReviewer`. A check fix
+A check fix round runs at Spec: the spec pull request is open, so the story has not reached Spec review. Green or out
+of time: the landed call of step 5, then step 6. The round's roles are the `specWriter` and the `specReviewer`. A check fix
 round k:
 
 1. **The checkout.** With slots: the slot the run holds through the watch, or in a resumed S1 or R1 the slot of
@@ -423,7 +440,7 @@ round k:
 A hand-over after the switch of step 1 first commits an uncommitted change of the spec file to the local branch with
 `-m "docs: iteration <N> spec (#<issue>), check fix round <k>, unfinished"` (no commit when it has none), does not push
 it, and switches back to the branch you came from; when that switch fails, the printed text of the hand-over ends with
-`line.sh spec.checkout-stays branch=<branch>` The status stays Spec review. In a slot the hand-over reports `handed-over` and is
+`line.sh spec.checkout-stays branch=<branch>` The status stays Spec. In a slot the hand-over reports `handed-over` and is
 an end of the run: the commit is made in the slot and the slot is freed ("Freeing the slot" below), with no switch.
 
 ## Reporting the steps

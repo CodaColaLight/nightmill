@@ -1107,10 +1107,10 @@ want The maintainer decides. #12 stays at Spec; no spec pull request was opened.
 
 key spec.split-comment-closing-review
 from skills/spec/SKILL.md
-text The maintainer decides. #<issue> stays at Spec review; the spec pull request #<pr> is not changed by this proposal.
+text The maintainer decides. #<issue> stays at Spec; the spec pull request #<pr> is not changed by this proposal.
 arg issue=12
 arg pr=34
-want The maintainer decides. #12 stays at Spec review; the spec pull request #34 is not changed by this proposal.
+want The maintainer decides. #12 stays at Spec; the spec pull request #34 is not changed by this proposal.
 
 key spec.split-stop
 from skills/spec/SKILL.md
@@ -1404,3 +1404,24 @@ arg g=1
 arg pr=34
 arg withheld=Auto-merge is not enabled: the manual check is not done (see How verified).
 want Granted review round 1 on PR #34: no blocking review finding is open; auto-merge is off: Auto-merge is not enabled: the manual check is not done (see How verified).
+
+# iteration 155 (#275)
+key spec.not-landed
+from skills/spec/SKILL.md
+text Stopped: #<n> stays at <spec>: it waits for approval only once its spec pull request is merged into the base branch and its checks passed.
+arg n=12
+arg spec=Spec
+want Stopped: #12 stays at Spec: it waits for approval only once its spec pull request is merged into the base branch and its checks passed.
+
+key next.spec-not-landed
+from skills/next/SKILL.md
+text Stopped: #<n> is at Approved, but its spec has not landed. Nothing was changed; once the spec pull request is merged into the base branch and its checks passed (a failed check can be run again), run /next <n> again.
+arg n=12
+want Stopped: #12 is at Approved, but its spec has not landed. Nothing was changed; once the spec pull request is merged into the base branch and its checks passed (a failed check can be run again), run /next 12 again.
+
+key next.landed-not-checked
+from skills/next/SKILL.md
+text Stopped: whether the spec of #<n> landed could not be checked: <the first line of the answer>. Nothing was changed.
+arg n=12
+arg answer=approval.sh: gh: command not found
+want Stopped: whether the spec of #12 landed could not be checked: approval.sh: gh: command not found. Nothing was changed.
