@@ -2361,6 +2361,26 @@ echo "== the engine decision record (#552)"
 # Iteration 153 (#552): the record of what the engine carries out is a file other stories name by number.
 [ -f docs/decisions/0013-the-engine-carries-out-the-fixed-steps.md ] || { echo "FAIL: docs/decisions/0013-the-engine-carries-out-the-fixed-steps.md does not exist"; fail=1; }
 
+echo "== the README says what a second runner has to implement (#734)"
+# Iteration 156 (#734), criterion 7: the section "The runner", its part "What a second runner has to implement" with the
+# runner's stop line and exit code, the row runner of the configuration table, and the row of "What is enforced".
+grep -qx '### The runner' README.md || { echo "FAIL: README.md has no section '### The runner'"; fail=1; }
+rn_part=$(awk '/^#### What a second runner has to implement$/ { on = 1; next } on && /^#{1,4} / { exit } on' README.md)
+if [ -z "$rn_part" ]; then
+  echo "FAIL: README.md has no part '#### What a second runner has to implement'"; fail=1
+else
+  for w in 'runner: cannot start:' 'exit 125' '*In:*' '*Out:*' '*Must:*' '*When it cannot:*' '*How it is chosen:*' \
+    'runner.kind' 'scripts/lib/runner-<kind>.sh' 'bash -c' '--in' '--out' 'runner.hosts'; do
+    grep -qF -- "$w" <<<"$rn_part" || { echo "FAIL: README.md: 'What a second runner has to implement' does not name: $w"; fail=1; }
+  done
+fi
+grep -qF '| `runner` |' README.md || { echo "FAIL: README.md: the configuration table has no row runner"; fail=1; }
+rn_row=$(grep -F '| The check, warm-ups and tests run in a sandbox without the token and with a network allowlist |' README.md || true)
+for w in 'enforced by `scripts/run.sh` when `runner.kind` is `container`' 'no mechanism stops a command run directly' \
+  'issues/734' 'issues/169'; do
+  grep -qF -- "$w" <<<"$rn_row" || { echo "FAIL: README.md: the row of 'What is enforced' for the sandbox does not name: $w"; fail=1; }
+done
+
 echo "== shell"
 for f in scripts/*.sh scripts/lib/*.sh tests/*.sh; do
   bash -n "$f" || { echo "FAIL: $f does not parse"; fail=1; }

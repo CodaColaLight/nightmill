@@ -515,7 +515,7 @@ The guard script's refusals are shown by its smoke test (`tests/smoke-guard.sh`)
 | An agent claims an issue before it changes anything | not enforced yet: the skills' text assigns, reads back and refuses; no mechanism refuses a second run, and two runs under one login are told apart only by the status read back | [#176](https://github.com/CodaColaLight/nightmill/issues/176) |
 | The agent runs as its own identity, so a required review and code owners can gate its merges | enforced by the base branch's ruleset (a required review from code owners) where the agent runs as a separate login that is not an admin and the project sets the rule; /init reports the login | [#178](https://github.com/CodaColaLight/nightmill/issues/178), [#162](https://github.com/CodaColaLight/nightmill/issues/162) |
 | An unattended run is bounded by limits and a kill switch | enforced by scripts/gate.* (the pause flag and the limits, before every step of the skills that change anything and of the driver) and by Claude Code (--max-turns, --max-budget-usd on the driver's runs); a launch of a role is checked after it returns | [#165](https://github.com/CodaColaLight/nightmill/issues/165) |
-| The check, warm-ups and tests run in a sandbox without the token and with a network allowlist | not enforced yet | [#169](https://github.com/CodaColaLight/nightmill/issues/169) |
+| The check, warm-ups and tests run in a sandbox without the token and with a network allowlist | enforced by `scripts/run.sh` when `runner.kind` is `container`: the check, the affected, quiet and docs check and the warm-up through `slot.sh`; the quick check and the roles' other test commands only by the prompts' and the skills' text; no mechanism stops a command run directly ([The runner](#the-runner)) | [#734](https://github.com/CodaColaLight/nightmill/issues/734), [#169](https://github.com/CodaColaLight/nightmill/issues/169) |
 | The plugin's own CI runs with least privilege | enforced by `.github/workflows/ci.yml`, pinned by `tests/lint.sh` | [#154](https://github.com/CodaColaLight/nightmill/issues/154) |
 
 How to run without a person is in [Running unattended](#running-unattended) ([#160](https://github.com/CodaColaLight/nightmill/issues/160)), the
@@ -523,6 +523,70 @@ driver and the workflow template that start runs are in [Running on a schedule](
 ([#164](https://github.com/CodaColaLight/nightmill/issues/164)), and an upgrade that
 changes the script rules of the run permissions needs `/init` again until
 [#213](https://github.com/CodaColaLight/nightmill/issues/213).
+
+### The runner
+
+The check, the warm-up commands and the tests an agent writes run the project's code, and a test can be written from
+issue text. Run on the host, such a command has the environment of the login the agent runs as: it can read the `gh`
+token and send it anywhere. A runner runs the command somewhere it cannot. `scripts/run.sh` runs one command line in
+one checkout through the runner that `runner.kind` of the base branch's configuration names, and returns the command's
+standard output, standard error and exit code:
+
+```sh
+bash scripts/run.sh --dir <checkout> [--cd <relative dir>] [--in NIGHTMILL_<NAME>=<file>]... [--out NIGHTMILL_<NAME>=<file>]... -- <command>
+```
+
+- `none` (the default): no runner. The command runs on the host with `bash -c`, as every command did before, and
+  nothing has to be installed.
+- `container`: the local container runner. The command runs in a Docker or Podman container (`runner.tool`, default
+  `docker`) from `runner.image`, an image of the project's choice that holds `bash` and every tool the check and the
+  warm-up need. The container sees the checkout (mounted read-write at its own path) and a throwaway copy of the
+  checkout's git data, whose configuration keeps only what reads the working tree and the remotes without any
+  credential; it sees no other host folder: no git common directory, no home folder, no `gh` configuration, no SSH or
+  Docker socket. Its environment holds `HOME` (an empty folder), the locale, the time zone and the variables of
+  `--in` and `--out`, and nothing else of the host: no `GH_TOKEN`, `GITHUB_TOKEN`, `SSH_AUTH_SOCK` or API key. A commit,
+  a ref or a hook written in the container never reaches the host's repository. With `runner.hosts` empty it has no
+  network at all; with hosts listed it reaches only those, through a filtering proxy (tinyproxy in an image built from
+  `templates/runner/proxy.Dockerfile` the first time it is missing): a listed host over HTTP and over HTTPS on port
+  443, every other host and protocol refused. `*.example.com` stands for every name below `example.com`, not the name
+  itself.
+
+A machine without the tool needs nothing with `none`. With `container`, a runner that cannot start (the tool missing,
+its daemon not answering, no image, a refused mount) prints one line, `runner: cannot start: <reason>`, starts no
+command and exits 125, and the step stops as for a check that could not run; it never falls back to the host. A
+command that itself exits 125 prints no such line, so a caller tells the two apart by the line. The keys need this
+version of the plugin: an older one warns about the unknown key `runner` and runs every command on the host.
+
+#### What a second runner has to implement
+
+A runner elsewhere (a virtual machine, a remote worker) keeps the same contract, so the callers do not change. Nothing
+in it names a slot, an issue, a skill or Claude Code: a folder and a command line go in, the output and an exit code
+come back.
+
+- *In:* an absolute checkout path (`--dir`), a relative folder in it (`--cd`), a command line (the words after `--`,
+  joined with single spaces), the hosts of `runner.hosts`, and the contents of files the command may read (`--in
+  NAME=<file>`) and write back (`--out NAME=<file>`). Every `NAME` matches `^NIGHTMILL_[A-Z0-9_]+$`. A call that does
+  not keep these forms is a usage error: the usage line on standard error, exit 2, nothing started.
+- *Out:* the command's standard output on standard output and its standard error on standard error, apart and
+  unchanged, with no line of the runner's own added; its exit code as the exit code; and each `--out` file the command
+  left, moved over `<file>` on the host after the run (a copy back that fails prints
+  `runner: <NAME> could not be copied back (<reason>)` and changes no exit code).
+- *Must:* run the command line with `bash -c` in that folder; give it no credential of the machine or of the login:
+  no token, no `gh` or git credential, no SSH agent, no variable of the host but those named above; give it no file
+  but the checkout: its working tree and a throwaway copy of its own git data (its commits, branches, remote-tracking
+  branches, tags, index and `HEAD`), with the configuration reduced to the core settings that read the working tree,
+  the repository's extensions and each remote's URL (without `user:password@`) and fetch lines, never the host's git
+  directory or `.git` file; hand the `--in` and `--out` contents in as copies, the variable `NAME` naming a path of the
+  runner's, never a path of the host; let the command reach only the listed hosts, and nothing at all with none
+  listed; leave nothing running after it ends, on success, on failure and when interrupted (exit 130 on `INT`, 143 on
+  `TERM`).
+- *When it cannot:* print exactly one line `runner: cannot start: <reason>` on standard error, start no command, and
+  exit 125. A checkout path that is missing or not inside a git checkout is such a runner, for every kind.
+- *How it is chosen:* a value of `runner.kind` (added to the schema's enum and to the dispatch of `scripts/run.sh`)
+  and a file `scripts/lib/runner-<kind>.sh`, which `run.sh` sources after it has checked the arguments and the
+  checkout and read the configuration, and whose function `runner_<kind>_run` returns the exit code (see the header of
+  `scripts/lib/runner-container.sh` for the variables it is handed). A runner on another machine may copy the checkout
+  there and back instead of mounting it.
 
 ## Running as a separate login
 
