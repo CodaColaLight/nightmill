@@ -36,7 +36,7 @@ test-role-defaults-lint.sh test-schema-described.sh test-script-help.sh test-scr
 test-shared-steps-sentences.sh test-skill-config-fallback.sh test-slot-behind.sh test-slot-issue-claim.sh
 test-slot-low-defects.sh test-slot-number.sh test-smoke-release-locale.sh test-smoke-resume-slot-spelling.sh
 test-smoke-slot-locale.sh test-smoke-slot-private-var-spelling.sh test-smoke-slot-tmp-spelling.sh
-test-spec-114-status.sh test-spec-size-bash32.sh test-spec-template.sh test-status-controls.sh
+test-spec-114-status.sh test-spec-review-meaning.sh test-spec-size-bash32.sh test-spec-template.sh test-status-controls.sh
 test-status-tmp-slash.sh test-step-calls.sh test-story-dedup.sh test-strays-no-ps-env.sh test-tester-files-calls.sh
 test-triage-skill.sh test-verdict-lines.sh test-watch-checks.sh test-wc-padding.sh test-worker-merge.sh'
 inlist() { # inlist <name> <list>: the name is a word of the list

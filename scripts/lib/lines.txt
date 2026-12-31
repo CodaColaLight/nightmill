@@ -73,6 +73,8 @@ next.approval-found-record	Approval of #{n}: {record}, an admin of {owner}/{repo
 next.approval-not-admin	Stopped: the approval of #{n} was not made by an admin of {owner}/{repo}: {found}. Nothing was changed; the status stays Approved. The maintainer adds the label approved as an admin.
 next.approval-missing	Stopped: #{n} is at Approved, but no approval is recorded: no label approved added by an admin of {owner}/{repo} and no approving review by one on {where:pr=PR #{pr}|none=the spec pull request (the spec comment names none)}. Nothing was changed; the status stays Approved. The maintainer adds the label approved as an admin.
 next.approval-unreadable	Stopped: the approval of #{n} could not be read: {message}. Nothing was changed; the status stays Approved.
+next.spec-not-landed	Stopped: #{n} is at Approved, but its spec has not landed. Nothing was changed; once the spec pull request is merged into the base branch and its checks passed (a failed check can be run again), run /next {n} again.
+next.landed-not-checked	Stopped: whether the spec of #{n} landed could not be checked: {answer}. Nothing was changed.
 next.approval-label-not-removed	The label approval-off could not be removed from #{n}: {message}. A person approved this spec.
 next.part-line	Part {k} of {m} of #{issue}: {what}.
 next.spec-pull-requests-unreadable	Stopped: the spec {path} has a "## Pull requests" section /next cannot read: {error}. The status of #{issue} is In progress; no slot was taken.
@@ -116,6 +118,7 @@ spec.no-slot-free	Stopped: no slot is free for the spec of #{n}: all {k} slots a
 spec.no-iteration-number	Stopped: no free iteration number for #{issue} after 3 tries (last {last}). The status of #{issue} is Spec.
 spec.push-rejected	Stopped: the push of {branch} was rejected: {message}. Nothing was opened; the status of #{issue} is Spec.
 spec.comment-waiting	Spec: {path} (PR #{pr}). Waiting for approval.
+spec.not-landed	Stopped: #{n} stays at {spec}: it waits for approval only once its spec pull request is merged into the base branch and its checks passed.
 spec.comment-blocking-tail	Blocking review findings are still open ({b} blocking, {a} advisory): auto-merge is off, see the Review section of the pull request.
 spec.assignment-not-removed	The assignment of #{issue} to {login} could not be removed: {message}.
 spec.warmup-invalid	worktrees.specWarmup must be true or false; skipping the warm-up
@@ -125,7 +128,7 @@ spec.writer-effort-refused	Stopped: the specWriter role cannot run at effort {ef
 spec.writer-in-main-checkout	Stopped: the specWriter returned partial: the spec file was written in the main checkout, not in slot {s}
 spec.split-comment-opening	Split proposed for #{issue}: the story does not fit in a spec of {limit} lines (iterations.maxSpecLines).
 spec.split-comment-closing	The maintainer decides. #{issue} stays at Spec; no spec pull request was opened.
-spec.split-comment-closing-review	The maintainer decides. #{issue} stays at Spec review; the spec pull request #{pr} is not changed by this proposal.
+spec.split-comment-closing-review	The maintainer decides. #{issue} stays at Spec; the spec pull request #{pr} is not changed by this proposal.
 spec.split-stop	Stopped: #{issue} does not fit the spec size limit of {limit} lines; a split is proposed on the issue. The status of #{issue} is Spec.
 spec.writer-failed	Stopped: the specWriter returned {result:partial=partial|failed=failed}: {left}
 spec.reviewer-ranks-below	Stopped: the specReviewer ranks below the specWriter: {text}. Nothing was reviewed; the status of #{issue} is Spec.

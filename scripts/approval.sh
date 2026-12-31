@@ -3,7 +3,7 @@
 # repository? The board route of /next's approval check (nightmill, iteration 101, #490). The rules and the lines are
 # in docs/specs/iteration-101-approval-status-event.md (decisions 2 to 7, rule 3); docs/decisions/0007 records them.
 #
-#   approval.sh --issue <n> [--by-rule | --marked]
+#   approval.sh --issue <n> [--by-rule | --marked | --landed [--pr <pr>]]
 #   approval.sh -h | --help    # print the usage line on standard output and exit 0, in any position
 #
 # Run it from inside any checkout of the project. It reads the base branch's .claude/nightmill.json
@@ -70,6 +70,17 @@
 #   1 refused    Stopped: #<n> passed with approval off (the comment of <t>), but <reason>. ...
 #   1 refused    Stopped: #<n> passed with approval off (the comment of <t>), and approval is on now. ...
 #   4 comments   Stopped: the approval of #<n> could not be read: <what>: <gh's first line>. ...
+#
+# --landed (iteration 155, #275; docs/specs/iteration-155-spec-review-landed.md, decision 2, docs/decisions/0014) checks
+# whether the spec has landed: the spec pull request (--pr <pr>, or the one named by the last comment of its login that
+# starts "Spec: <path> (PR #<pr>).") is merged into the base branch and its checks passed. It runs the two functions
+# --by-rule shares for its conditions 9 (without the author and the editor) and 11, with the same wait for an auto-merge,
+# whatever approval.byRule and approval.required say. It changes nothing on GitHub. Its lines, one on standard output,
+# none on standard error:
+#   0 landed     Landed: the spec pull request #<pr> of #<n> is merged into <base> and its checks passed.
+#   5 not landed The spec of #<n> has not landed: <reason>.
+#   4 stop       Stopped: approval.sh could not check whether the spec of #<n> landed: <what>: <gh's first line>.
+#   2 a usage error or a configuration that cannot be read (standard error only).
 set -uo pipefail
 usage_text="usage: approval.sh --issue <n> [--by-rule | --marked]"
 for a in "$@"; do case $a in -h|--help) echo "$usage_text"; exit 0 ;; esac; done
@@ -79,6 +90,8 @@ usage() { echo "$usage_text" >&2; exit 2; }
 issue=""
 by_rule=""
 marked=""
+landed=""
+lpr=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --issue)
@@ -93,12 +106,23 @@ while [ $# -gt 0 ]; do
     --marked)
       [ -z "$marked" ] || usage
       marked=1 ;;
+    --landed)
+      [ -z "$landed" ] || usage
+      landed=1 ;;
+    --pr)
+      [ $# -ge 2 ] || usage
+      [[ "$2" =~ ^[1-9][0-9]{0,8}$ ]] || usage
+      [ -z "$lpr" ] || usage
+      lpr=$2
+      shift ;;
     *) usage ;;
   esac
   shift
 done
 [ -n "$issue" ] || usage
 [ -z "$by_rule" ] || [ -z "$marked" ] || usage
+[ -z "$landed" ] || [ -z "$by_rule$marked" ] || usage
+[ -z "$lpr" ] || [ -n "$landed" ] || usage
 
 here=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=scripts/lib/json.sh
@@ -156,9 +180,9 @@ first_err() {
 
 # ======================================================================================================================
 # The rule of approval.byRule (iteration 129, decisions 3 to 9). Read only when the key is on,
-# with approval off (iteration 142, decision 3) or with --marked (its decision 7).
+# with approval off (iteration 142, decision 3), with --marked (its decision 7) or with --landed (iteration 155).
 # ======================================================================================================================
-if [ -n "$rule_on$off$marked" ]; then
+if [ -n "$rule_on$off$marked$landed" ]; then
   SR=$(json_text board.statuses.specReview "Spec review")
   base=$(json_text git.baseBranch main)
   spec_dir=$(json_text iterations.specDir docs/specs)
@@ -288,6 +312,41 @@ if [ -n "$rule_on$off$marked" ]; then
       END { print t }' "$t_cmt"
   }
   by_rule_start="Approved by rule: "
+
+  # pr_merged: condition 9 without the author and the editor (shared by --by-rule and --landed, iteration 155): PR #$spr
+  # is MERGED into the base branch, after a wait of at most 18 pauses for an auto-merge that is on and green.
+  # 0 it is; 5 it is not (R_REASON); 4 a read failed (R_WHAT, R_MSG).
+  pr_merged() {
+    local ps k pbase
+    read_pr || return
+    ps=$(row "$t_pr" state)
+    if [ "$ps" = OPEN ] && [ -n "$(row "$t_pr" auto)" ] && [ "$(row "$t_pr" rollup)" = SUCCESS ]; then
+      k=0
+      while [ "$k" -lt 18 ]; do
+        sleep "$pause"
+        k=$((k + 1))
+        gh_read "$t_view" "the state of PR #$spr" pr view "$spr" --repo "$or" --json state --jq .state || return
+        ps=$(LC_ALL=C awk '{ sub(/\r$/, "") } NF { print; exit }' "$t_view")
+        [ "$ps" = OPEN ] || break
+      done
+      if [ "$ps" = OPEN ]; then nope "PR #$spr is still OPEN after $((18 * pause)) s of waiting for its auto-merge"; return; fi
+      if [ "$ps" = MERGED ]; then
+        read_pr || return
+        ps=$(row "$t_pr" state)
+      fi
+    fi
+    [ "$ps" = MERGED ] || { nope "PR #$spr is ${ps:-unknown}, not merged"; return; }
+    pbase=$(row "$t_pr" base)
+    [ "$pbase" = "$base" ] || { nope "PR #$spr was merged into $pbase, not $base"; return; }
+    return 0
+  }
+  # pr_checks: condition 11 (shared by --by-rule and --landed): the rollup of the last commit of PR #$spr is SUCCESS
+  pr_checks() {
+    local a
+    a=$(row "$t_pr" rollup)
+    [ "$a" = SUCCESS ] || { nope "the checks of PR #$spr are ${a:-none}, not SUCCESS"; return; }
+    return 0
+  }
   off_start="Passed with approval off: "
 
   # rule_lists: the conditions 4 and 5 (priority, areas) on the labels rule_eval read
@@ -322,7 +381,7 @@ EOF
   # rule_eval <set|check>: the conditions of decision 3 (set) or of the re-check of decision 9 (check).
   # 0 all hold; 5 one does not (R_REASON); 4 a read failed (R_WHAT, R_MSG).
   rule_eval() {
-    local mode=$1 st a ps k rv
+    local mode=$1 st a rv
     read_me || return
     [ -n "$have_issue" ] || read_issue || return
     # 2. status (set only)
@@ -360,27 +419,8 @@ EOF
       rule_at=$(comment_after "$by_rule_start")
       [ -n "$rule_at" ] || { nope "no comment of $me that starts \"$by_rule_start\" is later than the spec comment of $sct"; return; }
     fi
-    # 9. merged, with the wait for an auto-merge that is on and green
-    read_pr || return
-    ps=$(row "$t_pr" state)
-    if [ "$ps" = OPEN ] && [ -n "$(row "$t_pr" auto)" ] && [ "$(row "$t_pr" rollup)" = SUCCESS ]; then
-      k=0
-      while [ "$k" -lt 18 ]; do
-        sleep "$pause"
-        k=$((k + 1))
-        gh_read "$t_view" "the state of PR #$spr" pr view "$spr" --repo "$or" --json state --jq .state || return
-        ps=$(LC_ALL=C awk '{ sub(/\r$/, "") } NF { print; exit }' "$t_view")
-        [ "$ps" = OPEN ] || break
-      done
-      if [ "$ps" = OPEN ]; then nope "PR #$spr is still OPEN after $((18 * pause)) s of waiting for its auto-merge"; return; fi
-      if [ "$ps" = MERGED ]; then
-        read_pr || return
-        ps=$(row "$t_pr" state)
-      fi
-    fi
-    [ "$ps" = MERGED ] || { nope "PR #$spr is ${ps:-unknown}, not merged"; return; }
-    pbase=$(row "$t_pr" base)
-    [ "$pbase" = "$base" ] || { nope "PR #$spr was merged into $pbase, not $base"; return; }
+    # 9. merged, with the wait for an auto-merge that is on and green (pr_merged), then the author and the editor
+    pr_merged || return
     a=$(row "$t_pr" author)
     [ "$a" = "$me" ] || { nope "PR #$spr was opened by ${a:-an unknown login}, not $me"; return; }
     a=$(row "$t_pr" editor)
@@ -407,8 +447,7 @@ EOF
     rmodel=${rv#*$'\t'}
     [ "$rb" = 0 ] || { nope "the last review of PR #$spr left $rb blocking findings open"; return; }
     # 11. checks
-    a=$(row "$t_pr" rollup)
-    [ "$a" = SUCCESS ] || { nope "the checks of PR #$spr are ${a:-none}, not SUCCESS"; return; }
+    pr_checks || return
     # 12. the story trigger line of the spec on the base branch
     if ! gh_call api -H 'Accept: application/vnd.github.raw+json' "repos/$owner/$repo/contents/$spath?ref=$base" > "$t_spec" 2> "$errf"; then
       if grep -q '404' "$errf"; then nope "the spec $spath is not on $base"; return; fi
@@ -424,6 +463,35 @@ EOF
     [ "$a" = "draft none" ] || { nope "the spec $spath does not say \"Story trigger: none.\""; return; }
     return 0
   }
+fi
+
+# ---------------------------------------------------- --landed -----------------------------------------------------
+if [ -n "$landed" ]; then
+  # landed_pr: the pull request named by the last comment of the login that starts "Spec: <path> (PR #<pr>)." (spr)
+  landed_pr() {
+    local n
+    read_me || return
+    read_comments || return
+    n=$(ME=$me LC_ALL=C awk -F '\t' '{ sub(/\r$/, "") }
+      $1 == ENVIRON["ME"] && $3 ~ /^Spec: [A-Za-z0-9._\/-]+\.md \(PR #[1-9][0-9]*\)\./ {
+        b = $3; sub(/^Spec: [A-Za-z0-9._\/-]+\.md \(PR #/, "", b); sub(/\).*/, "", b); n = b
+      }
+      END { print n }' "$t_cmt")
+    [[ "$n" =~ ^[1-9][0-9]{0,8}$ ]] || { nope "no comment of $me names its spec pull request"; return; }
+    spr=$n
+  }
+  rc=0
+  if [ -n "$lpr" ]; then spr=$lpr; else landed_pr || rc=$?; fi
+  [ "$rc" != 0 ] || pr_merged || rc=$?
+  [ "$rc" != 0 ] || pr_checks || rc=$?
+  case $rc in
+    0) printf 'Landed: the spec pull request #%s of #%s is merged into %s and its checks passed.\n' "$spr" "$issue" "$base"
+       exit 0 ;;
+    5) printf 'The spec of #%s has not landed: %s.\n' "$issue" "$R_REASON"
+       exit 5 ;;
+    *) printf 'Stopped: approval.sh could not check whether the spec of #%s landed: %s: %s.\n' "$issue" "$R_WHAT" "$R_MSG"
+       exit 4 ;;
+  esac
 fi
 
 # ---------------------------------------------------- --by-rule ----------------------------------------------------

@@ -37,8 +37,8 @@ At **Spec**:
 
 | Row | Then |
 |---|---|
-| S1 | auto-merge as in step 4, only when its `autoMergeRequest` is empty and its body does not have `Auto-merge is not enabled`; step 5 with its watch; step 6 |
-| S2 | step 5; step 6 |
+| S1 | auto-merge as in step 4, only when its `autoMergeRequest` is empty and its body does not have `Auto-merge is not enabled`; step 5 (its watch, then the landed call); step 6 |
+| S2 | step 5 (the landed call); step 6 |
 | S4 | "The spec review" from step 1 (round 0, the full `review.maxFixRounds`), then steps 4 to 6 |
 | S5 | the writer with the resume paragraph of its prompt (the prompt call's value `resume`: `committed` or `uncommitted`), the review, steps 4 to 6 |
 | S6 | the writer as today, the review, steps 4 to 6 |
@@ -47,8 +47,22 @@ At **Spec review**:
 
 | Row | Then |
 |---|---|
-| R1 | auto-merge as in S1; the comment of step 5 when it is missing; the label removal of step 5 when the issue has the label; the watch of step 5; step 6 |
-| R2 | the comment of step 5 when it is missing; the label removal of step 5 when the issue has the label; step 6 |
+| R1 | the landed check below; auto-merge as in S1; the comment of step 5 when it is missing; the label removal of step 5 when the issue has the label; the watch of step 5; step 6 |
+| R2 | the landed check below; the comment of step 5 when it is missing; the label removal of step 5 when the issue has the label; step 6 |
+
+**The landed check of R1 and R2** (`docs/decisions/0014-spec-review-means-the-spec-landed.md`). An earlier version set
+Spec review right after it opened the spec pull request, so R1 and R2 first make the landed call read-only,
+`approval.sh --issue <n> --landed --pr <pr>`:
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/approval.sh" --issue <n> --landed --pr <pr>`, with the shell tool's timeout at
+600000 ms.
+- **Exit 0**: the row goes on as the table says; its comment of step 5 when missing and the label removal are made only
+  then.
+- **Exit 5**: the spec has not landed. After **The claim** (with `<expected>` Spec review) set the status back with
+  the step call `bash "${CLAUDE_PLUGIN_ROOT}/scripts/step.sh" --issue <n> [--slot <s>] --status "<board.statuses.spec>"`,
+  print the landed line, and go on as row S1 (from R1) or S2 (from R2): the landed call of step 5 sets Spec review again
+  once the spec pull request is merged into the base branch and its checks passed.
+- **Exit 4** or another failure: print its line (or `approval.sh failed: <the first line of the tool's answer>`) and
+  stop, changing nothing.
 
 Before S1 or R1 enables auto-merge on the reused pull request, it runs the two checks of step 4; when one applies it
 does not enable auto-merge, prints the line and posts it once with `gh pr comment <pr> --body "<the line>"` (only when no

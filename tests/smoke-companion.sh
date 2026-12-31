@@ -2594,7 +2594,7 @@ new_server queues149
 # queues_rows [the dependencies of #41, as Python]: entries in both tables and three stories at Spec review
 queues_rows() {
   fill <<PY
-item(31, "Ready"); item(32, "Spec"); item(33, "Spec review"); item(34, "Spec review"); item(35, "Spec review")
+item(31, "Ready"); item(32, "Spec"); item(33, "Spec review", pr="merged"); item(34, "Spec review", pr="merged"); item(35, "Spec review")
 slot(2, 35)
 item(36, "Done"); item(37, "Ready", labels=("epic",)); item(38, "Ready", labels=("bug",)); item(39, "Ready", deps=(41,))
 item(40, "Approved"); item(41, "Approved", deps=(${1-})); item(42, "In progress"); item(43, "Ready", labels=("bug",))
@@ -2636,6 +2636,7 @@ head, rows = part("Waiting for approval")
 need(head == WAIT, "the columns of the waiting stories: %s" % head)
 got = [(n, flat(row[1])) for n, row in rows]
 need(got == [(33, "your approval"), (34, "your approval"), (35, "in work in slot 2")], "waiting: %s" % got)
+need("A story waits here for your approval once its spec pull request is merged into the base branch and its checks passed (decision 0014)." in LINES, "no paragraph under Waiting for approval with the meaning of Spec review:\n" + ALL[:3000])
 need("The driver takes the first issue of the implementation queue that can start, and a story of the spec queue only when "
      "there is none." in LINES, "no line about the order of the driver:\n" + ALL[:3000])
 free = dict((n, row) for n, row in numbered(FREE))
@@ -2649,6 +2650,23 @@ apage "two queues, paused" <<'PY'
 said = "The project is paused (limits.paused): the driver starts nothing."
 need(LINES.count(said) == 1, "the line stands %d times" % LINES.count(said))
 need("Spec queue" in LINES and LINES.index(said) < LINES.index("Spec queue"), "the line does not stand above the first part")
+PY
+# iteration 155 (#275): a story at Spec review waits for approval only when its spec pull request is merged
+q "UPDATE items SET pr_number = 533, pr_state = 'open' WHERE number = 33" >/dev/null
+q "UPDATE items SET pr_number = NULL, pr_state = NULL WHERE number = 34" >/dev/null
+load "two queues, spec pull requests not merged"
+apage "two queues, spec pull requests not merged" <<'PY'
+head, rows = part("Waiting for approval")
+got = dict((n, flat(row[1])) for n, row in rows)
+need(got.get(33) == "not ready for approval: its spec pull request is open, not merged", "#33: %s" % got.get(33))
+need(got.get(34) == "not ready for approval: no spec pull request was found", "#34: %s" % got.get(34))
+need(got.get(35) == "in work in slot 2", "#35: %s" % got.get(35))
+PY
+q "UPDATE items SET pr_number = 533, pr_state = 'merged' WHERE number = 33" >/dev/null
+load "two queues, spec pull request merged"
+apage "two queues, spec pull request merged" <<'PY'
+got = dict((n, flat(row[1])) for n, row in part("Waiting for approval")[1])
+need(got.get(33) == "your approval", "#33: %s" % got.get(33))
 PY
 cfg "$APPROVAL_ON"
 q "DELETE FROM queue" >/dev/null
@@ -2694,6 +2712,7 @@ need(head == WAIT, "the columns of the waiting stories: %s" % head)
 said = "your approval, or /spec %d run again, which lets it pass when every condition holds"
 got = [(n, flat(row[1])) for n, row in rows]
 need(got == [(33, said % 33), (34, said % 34), (35, "in work in slot 2")], "waiting: %s" % got)
+need("A story waits here for your approval once its spec pull request is merged into the base branch and its checks passed (decision 0014)." in LINES, "no paragraph under Waiting for approval with approval off:\n" + ALL[:3000])
 PY
 q "DELETE FROM queue" >/dev/null
 q "DELETE FROM spec_queue" >/dev/null
