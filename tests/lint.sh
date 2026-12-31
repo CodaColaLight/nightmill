@@ -2356,6 +2356,10 @@ echo "== the run notes are wired"
 # in tests/test-run-notes.sh.
 bash tests/test-run-notes.sh "$PWD" || fail=1
 
+echo "== the engine decision record (#552)"
+# Iteration 153 (#552): the record of what the engine carries out is a file other stories name by number.
+[ -f docs/decisions/0013-the-engine-carries-out-the-fixed-steps.md ] || { echo "FAIL: docs/decisions/0013-the-engine-carries-out-the-fixed-steps.md does not exist"; fail=1; }
+
 echo "== shell"
 for f in scripts/*.sh scripts/lib/*.sh tests/*.sh; do
   bash -n "$f" || { echo "FAIL: $f does not parse"; fail=1; }
