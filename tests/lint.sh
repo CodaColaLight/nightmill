@@ -19,14 +19,14 @@ fail=0
 # --schema-keywords "schema keywords are supported", --schema "every schema key is described" (iteration 93),
 # --role-defaults "the role defaults follow the comparison", --agent-roles "agent roles are defined in the workflow
 # skill", --status-wired "status is wired", --specs "specs follow the template" (bug #280), --skills "skills"
-# (iteration 134). The smoke tests run one section on a small copy of the repository. Any other argument prints the
+# (iteration 134), --event-record "the event record is the one way to write" (iteration 157). The smoke tests run one section on a small copy of the repository. Any other argument prints the
 # usage line and exits 2.
 lint_sel=" "
 for lint_arg in "$@"; do
   case "$lint_arg" in
-    --specs|--words|--release-metadata|--schema-keywords|--schema|--role-defaults|--agent-roles|--status-wired|--skills)
+    --specs|--words|--release-metadata|--schema-keywords|--schema|--role-defaults|--agent-roles|--status-wired|--skills|--event-record)
       case "$lint_sel" in *" $lint_arg "*) ;; *) lint_sel="$lint_sel$lint_arg " ;; esac ;;
-    *) echo "usage: bash tests/lint.sh [--specs] [--words] [--release-metadata] [--schema-keywords] [--schema] [--role-defaults] [--agent-roles] [--status-wired] [--skills]" >&2; exit 2 ;;
+    *) echo "usage: bash tests/lint.sh [--specs] [--words] [--release-metadata] [--schema-keywords] [--schema] [--role-defaults] [--agent-roles] [--status-wired] [--skills] [--event-record]" >&2; exit 2 ;;
   esac
 done
 lint_on() { case "$lint_sel" in *" $1 "*) return 0 ;; esac; return 1; } # lint_on <flag>: the flag was given
@@ -481,6 +481,78 @@ for f in skills/*/SKILL.md; do
   fi
 done
 }
+lint_event_record() {
+echo "== the event record is the one way to write"
+# Iteration 157 (#735), decision 8: every line of the slots' record (events.tsv and its ledger.tsv twin) is written by
+# scripts/event.sh --append (companion/events.py for the companion). Comment lines are never looked at. A *.sh file
+# under scripts/ or hooks/ but scripts/event.sh fails on the word ledger_append and on an output redirection (> or >>,
+# not after a digit, & or <, not before &) whose target word names ledger.tsv or events.tsv, or $ledger, ${ledger},
+# $record or ${record}; a *.py file under companion/ but companion/events.py fails when it names ledger.tsv or
+# events.tsv and opens a file with a mode holding a, w, x or +. The check is textual: a script that hides the path in
+# another variable passes, and review catches that.
+local f out
+while IFS= read -r f; do
+  [ "$f" = scripts/event.sh ] && continue
+  out=$(LC_ALL=C awk -v f="$f" '
+    function target(s,   w, i, c, q) { # the word at the start of s, up to a space, tab, ; | & ) outside quotes
+      w = ""; q = ""
+      for (i = 1; i <= length(s); i++) {
+        c = substr(s, i, 1)
+        if (q != "") { if (c == q) q = ""; w = w c; continue }
+        if (c == "\"" || c == "\047") { q = c; w = w c; continue }
+        if (c == " " || c == "\t" || c == ";" || c == "|" || c == "&" || c == ")") break
+        w = w c
+      }
+      return w
+    }
+    function names(w) {
+      return index(w, "ledger.tsv") || index(w, "events.tsv") ||
+        w ~ /\$(ledger|record)([^A-Za-z0-9_]|$)/ || w ~ /\$\{(ledger|record)\}/
+    }
+    { l = $0; sub(/\r$/, "", l) }
+    l ~ /^[ \t]*#/ { next }
+    l ~ /(^|[^A-Za-z0-9_])ledger_append([^A-Za-z0-9_]|$)/ {
+      printf "FAIL: %s:%d: calls ledger_append; the record is written by scripts/event.sh --append\n", f, NR; next
+    }
+    {
+      n = length(l)
+      for (i = 1; i <= n; i++) {
+        if (substr(l, i, 1) != ">") continue
+        p = (i > 1) ? substr(l, i - 1, 1) : ""
+        j = i + 1
+        if (substr(l, j, 1) == ">") j++
+        nx = substr(l, j, 1)
+        if (p ~ /[0-9&<]/ || nx == "&") { i = j - 1; continue }
+        rest = substr(l, j); sub(/^[ \t]*/, "", rest)
+        if (names(target(rest))) {
+          printf "FAIL: %s:%d: writes the record with a redirection; use scripts/event.sh --append\n", f, NR; next
+        }
+        i = j - 1
+      }
+    }' "$f")
+  [ -z "$out" ] || { printf '%s\n' "$out"; fail=1; }
+done < <(find scripts hooks -name '*.sh' 2>/dev/null | LC_ALL=C sort)
+while IFS= read -r f; do
+  [ "$f" = companion/events.py ] && continue
+  out=$(LC_ALL=C awk -v f="$f" '
+    { l = $0; sub(/\r$/, "", l) }
+    l ~ /^[ \t]*#/ || l ~ /^[ \t]*"""/ { next }
+    index(l, "ledger.tsv") || index(l, "events.tsv") { named = 1 }
+    {
+      s = l
+      while (match(s, /(^|[^A-Za-z0-9_])open\(/)) {
+        s = substr(s, RSTART + RLENGTH)
+        t = s
+        while (match(t, /"[^"]*"|\047[^\047]*\047/)) {
+          m = substr(t, RSTART + 1, RLENGTH - 2); t = substr(t, RSTART + RLENGTH)
+          if (m ~ /^[rwxabt+]+$/ && m ~ /[awx+]/) { at[++k] = NR; break }
+        }
+      }
+    }
+    END { if (named) for (i = 1; i <= k; i++) printf "FAIL: %s:%d: opens the record to write; use companion/events.py\n", f, at[i] }' "$f")
+  [ -z "$out" ] || { printf '%s\n' "$out"; fail=1; }
+done < <(find companion -name '*.py' 2>/dev/null | LC_ALL=C sort)
+}
 if [ "$lint_sel" != " " ]; then
   if lint_on --words; then lint_words; fi
   if lint_on --skills; then lint_skills; fi
@@ -495,6 +567,7 @@ if [ "$lint_sel" != " " ]; then
     . scripts/lib/json.sh
     lint_specs
   fi
+  if lint_on --event-record; then lint_event_record; fi
   [ "$fail" = 0 ] && echo "LINT OK" || { echo "LINT FAILED"; exit 1; }
   exit 0
 fi
@@ -1037,18 +1110,22 @@ grep -qF 'reportRefreshMinutes' README.md || { echo "FAIL: README.md does not me
 
 echo "== the stage record is wired"
 # The time a story spends in each stage is recorded and shown (iteration 41): scripts/slot.sh appends one line per
-# take, report and freeing to <worktrees.root>/.slots/ledger.tsv; scripts/stages.sh prints the table;
+# take, report and freeing to <worktrees.root>/.slots/ledger.tsv through scripts/event.sh (iteration 157); scripts/stages.sh prints the table;
 # the README names the record and the script; no skill writes or mentions the record (the scripts that already run write it).
-f=scripts/slot.sh
+f=scripts/event.sh
 grep -qF 'ledger.tsv' "$f" || { echo "FAIL: $f does not carry the record file: ledger.tsv"; fail=1; }
 f=scripts/stages.sh
 [ -f "$f" ] || { echo "FAIL: $f does not exist"; fail=1; }
 for w in 'ledger.tsv' 'stages.sh'; do
   grep -qF -- "$w" README.md || { echo "FAIL: README.md does not mention the stage record item: $w"; fail=1; }
 done
-if grep -rqF 'ledger.tsv' skills; then
-  echo "FAIL: a file in skills/ mentions ledger.tsv (no skill gets longer for the record): $(grep -rlF 'ledger.tsv' skills | tr '\n' ' ')"; fail=1
-fi
+for w in ledger.tsv events.tsv; do
+  if grep -rqF "$w" skills; then
+    echo "FAIL: a file in skills/ mentions $w (no skill gets longer for the record): $(grep -rlF "$w" skills | tr '\n' ' ')"; fail=1
+  fi
+done
+
+lint_event_record
 
 echo "== history is wired"
 # How the work went (iteration 54, #166): the history scripts, the page renderer, both smoke tests and the expected page

@@ -148,7 +148,7 @@ expect_headers "--agent-roles" "$sc/ka" "$H_AR" --agent-roles
 expect_headers "--release-metadata" "$sc/rel" '== release metadata agrees|' --release-metadata
 expect_headers "--status-wired" "$sc/st" '== status is wired|' --status-wired
 run_flags "$sc/bare" --no-such-section
-usage='usage: bash tests/lint.sh [--specs] [--words] [--release-metadata] [--schema-keywords] [--schema] [--role-defaults] [--agent-roles] [--status-wired] [--skills]'
+usage='usage: bash tests/lint.sh [--specs] [--words] [--release-metadata] [--schema-keywords] [--schema] [--role-defaults] [--agent-roles] [--status-wired] [--skills] [--event-record]'
 set +e; flag_err=$(cd "$sc/bare" && bash tests/lint.sh --no-such-section 2>&1 >/dev/null); set -e
 if [ "$flag_rc" != 2 ] || [ -n "$flag_out" ] || [ "$flag_err" != "$usage" ]; then
   echo "FAIL: lint --no-such-section: exit $flag_rc (wanted 2), stdout '$flag_out' (wanted none), stderr '$flag_err' (wanted the usage line)"; bad=1

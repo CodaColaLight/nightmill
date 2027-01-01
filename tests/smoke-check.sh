@@ -1332,4 +1332,59 @@ awk '/^echo "== init installs the run permissions"/ { p = 1 } /^echo "== \/next 
 [ -s "$sec" ] || fail "lint: tests/lint.sh has no section '== init installs the run permissions'"
 lint_break initps skills/init/SKILL.md 's#`Bash(bash "<P>/scripts/<name>.sh" \*)`\.#&\n    `Bash(powershell -NoProfile -ExecutionPolicy Bypass -File "<P>/scripts/<name>.sh" *)`#' 'writes a PowerShell allow rule'
 
+# event record lint (iteration 157, #735, part 2, decision 8): `bash tests/lint.sh --event-record` on a small copy of the
+# repository, each way to write the record other than scripts/event.sh added once
+erc() { # erc <dir>: a small copy of the files the section reads
+  local d=$1
+  mkdir -p "$d/tests" "$d/scripts" "$d/hooks" "$d/companion"
+  cp "$here/tests/lint.sh" "$d/tests/"
+  cp -R "$here/scripts/lib" "$d/scripts/lib"
+  cp "$here"/scripts/*.sh "$d/scripts/"
+  cp "$here"/hooks/*.sh "$d/hooks/" 2>/dev/null || true
+  cp "$here"/companion/*.py "$d/companion/"
+}
+er_run() { # er_run <dir>: $out and $rc of the section alone
+  set +e; out=$(cd "$1" && bash tests/lint.sh --event-record 2>&1); rc=$?; set -e
+}
+er_bad() { # er_bad <name> <file> <line...>: a copy with that file holding the lines; the lint fails and names the file and its line
+  local d="$tmp/er-$1" f=$2
+  erc "$d"; shift 2
+  mkdir -p "$(dirname "$d/$f")"
+  { case "$f" in *.py) ;; *) printf '#!/usr/bin/env bash\n' ;; esac; printf '%s\n' "$@"; } > "$d/$f"
+  er_run "$d"
+  [ "$rc" != 0 ] || fail "event record lint $1: passed on a copy with $f writing the record another way: $out"
+  grep -qF -- "$f" <<<"$out" || fail "event record lint $1: the output does not name $f: $out"
+  grep -qF 'LINT FAILED' <<<"$out" || fail "event record lint $1: no LINT FAILED in: $out"
+  rm -rf "$d"
+}
+d="$tmp/er-ok"
+erc "$d"
+er_run "$d"
+[ "$rc" = 0 ] || fail "event record lint: fails on the repository as it is: $out"
+grep -qF 'LINT OK' <<<"$out" || fail "event record lint: no LINT OK on the repository as it is: $out"
+grep -qF 'the event record is the one way to write' <<<"$out" || fail "event record lint: the section is not run by --event-record: $out"
+# the forms that pass: a comment, an argument that only starts like the variable, a redirection to something else
+printf '%s\n' '#!/usr/bin/env bash' '# appends to <worktrees.root>/.slots/ledger.tsv (ledger_append)' \
+  'f "$ledger_s" >/dev/null 2>&1' "printf '%s\n' \"\$x\" > \"\$ct\"" > "$d/scripts/zz-ok.sh"
+er_run "$d"
+[ "$rc" = 0 ] || fail "event record lint: a comment, \"\$ledger_s\" >/dev/null 2>&1 and > \"\$ct\" fail: $out"
+rm -rf "$d"
+er_bad redirect scripts/zz-bad.sh 'root=/x' 'printf "%s\n" "$l" >> "$root/.slots/ledger.tsv"'
+er_bad redirect-var scripts/zz-bad.sh 'ledger=/x/y' 'printf "%s\n" "$l" > "$ledger"'
+er_bad redirect-events scripts/zz-bad.sh 'printf "%s\n" "$l" >>"$slots/events.tsv"'
+er_bad append scripts/zz-bad.sh 'ledger_append "$f" take "$stamp"'
+er_bad hook hooks/zz-bad.sh 'ledger_append "$f" take "$stamp"'
+er_bad python companion/zz-bad.py 'import os' 'def w(f):' '    with open(os.path.join(f, "events.tsv"), "ab") as h:' '        h.write(b"x")'
+# the lint names the line of the call
+d="$tmp/er-line"
+erc "$d"
+printf '%s\n' '#!/usr/bin/env bash' 'x=1' 'ledger_append "$f" take' > "$d/scripts/zz-bad.sh"
+er_run "$d"
+grep -qE 'scripts/zz-bad\.sh:3' <<<"$out" || fail "event record lint: the output does not name scripts/zz-bad.sh:3: $out"
+rm -rf "$d"
+# scripts/event.sh itself may write the record; the tree holds no other caller of ledger_append
+if grep -nE '(^|[^A-Za-z0-9_])ledger_append([^A-Za-z0-9_]|$)' "$here"/scripts/*.sh "$here"/scripts/lib/*.sh | grep -v '^[^:]*:[0-9]*:[[:space:]]*#' | grep -v 'scripts/event.sh'; then
+  fail "event record lint: a script still calls or defines ledger_append"
+fi
+
 echo "smoke-check: ok"
