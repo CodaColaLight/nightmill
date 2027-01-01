@@ -305,9 +305,11 @@ Build the full list of changes. Mark each line **create**, **change** or **exist
   - **Apply** with the other settings changes, after **Deny rules** and before **Edit permission**, merging into
     `permissions.deny` without removing or reordering an entry. Read the file back; a read-back that lacks a rule is
     **failed**, naming the first missing one.
-  - **Declined.** `settings.json` gets none of them; the report says
+  - **Declined.** Neither settings file gets any of them; the report says
     `Secret reads: declined (the Read tool and every command can read the gh configuration and .env files)`. A
-    declined Secret reads line does not stop **Sandbox**.
+    declined Secret reads line does not stop **Sandbox** (the sandbox then denies nothing to read). A second run
+    detects the line from the files as they are on disk and proposes the same missing rules again; the report says
+    `declined` only in the run where the line was declined.
   - **Report row**, one of: `added to .claude/settings.json (<k> rules)`, `exists`, `declined (...)`,
     `failed: <reason>`.
 - **Edit permission**: so that `/spec`, `/next` and `/fix` write files without a prompt, add the one rule
@@ -468,7 +470,10 @@ Build the full list of changes. Mark each line **create**, **change** or **exist
   - **Apply** with the other settings changes, last (after **Run permissions**). Read the file back; a read-back that
     lacks a value is **failed**, naming the first missing one.
   - **Declined.** Neither settings file gets any of these entries; the report says
-    `Sandbox: declined (commands reach the whole network and every file the login can read)`.
+    `Sandbox: declined (commands reach the whole network and every file the login can read)`. The same holds when it
+    is not applied because the **Run permissions** line was declined or failed: nothing of it is written. A second run
+    detects the line from the files as they are on disk and proposes the same missing entries again; the report says
+    `declined` only in the run where the line was declined.
   - **Report row**, one of: `added to .claude/settings.local.json (<h> hosts, <e> excluded commands)`, `exists`,
     `not offered: ...`, `by hand: ...`, `declined (...)`, `failed: <reason>`. After an add the report says that the
     excluded script pattern follows the plugin version and that `/init` is run again after an upgrade, as for the
@@ -533,7 +538,8 @@ the command's error, and the run goes on with the lines that do not depend on it
 If the copy itself fails, say so with the command's error, build the board field by field (the plan's
 fallback) and put the reason in the report. A half-made copy is not reused: tell the user its number.
 
-Every line is idempotent, so re-running is safe: a second run finds each line **exists** and applies nothing.
+Every line is idempotent, so re-running is safe: a second run finds each line **exists** and applies nothing. A
+declined line writes nothing, so the next run finds it as the files are and proposes it again.
 
 ## 6. Report
 
