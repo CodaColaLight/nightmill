@@ -73,9 +73,15 @@ Then read these, in this order, and never ask for a value that was found:
 | the git host | the host of `git remote get-url origin` (`https://<host>/…`, `ssh://[<user>@]<host>[:<port>]/…` or `<user>@<host>:…`), without user and port; none when there is no `origin` or no host is read. Only for the **Sandbox** line |
 | the registry files | which files of the table of the **Sandbox** line are at the repository root (tracked or not). Only for the **Sandbox** line |
 | the sandbox tools | on Linux only (`linux`, WSL included): whether `command -v bwrap` and `command -v socat` both succeed. Only for the **Sandbox** line |
+| the owner's type | `gh api repos/<owner>/<repo> --jq .owner.type` (`User` or `Organization`). Only for the `Token:` line |
+| the login's token | `gh auth status --active --hostname <the git host, else github.com>` (its text form). Only for the `Token:` line |
 
 The agent's login and its admin role are not config keys and are never asked; they only feed the `Agent login:` line
-of step 6. Classify the login, first match wins, comparing logins without regard to case: **owner** when it equals
+of step 6, as the owner's type and the login's token only feed its `Token:` line. From the token's output keep only
+`<source>`, the text in parentheses of the `Logged in to … account <login> (<source>)` line (`keyring`, `GH_TOKEN`,
+`GITHUB_TOKEN` or the configuration file); `<prefix>`, the text of the `Token:` line up to its first `*`; and
+`<scopes>`, the list of the `Token scopes:` line, or `none listed` when there is none. Never ask gh to print the whole
+token; nothing of it but the prefix is printed or kept. Classify the login, first match wins, comparing logins without regard to case: **owner** when it equals
 `github.owner`; **maintainer** when it equals `maintainer.name` of the existing config (a name detected in this run
 from the same login is not compared); **admin** when the role read is `true`; **separate** otherwise.
 
@@ -552,7 +558,7 @@ and add `Guard hook: does not run (see above)` to "Still to do by hand:". Use
 `board.statuses.ready` and `board.statuses.approved` for the names. When `git.mergeFlags` does not contain the word
 `--auto`, add `git.mergeFlags is "<value>", without --auto: the guard refuses the skills' merge step; add --auto`.
 
-Last of these lines, always (after the guard line, and after the `git.mergeFlags` line when there is one), with no
+Then, always (after the guard line, and after the `git.mergeFlags` line when there is one), with no
 plan line and nothing asked, print the login line by the classification of step 1. It is a recommendation, not a
 setup step, so it is not added to "Still to do by hand:". `<o>/<r>` is `github.owner`/`github.repo`, and `<tail>` is
 `Ask me to explain the agent login to see how to run it as a machine user (README: Running as a separate login).`
@@ -564,6 +570,34 @@ setup step, so it is not added to "Still to do by hand:". `<o>/<r>` is `github.o
 - role not read (the second call failed, and the login is not owner or maintainer):
   `Agent login: <login>; its role on <o>/<r> could not be read (<the first line of gh's message>). <tail>`
 - login not read: `Agent login: could not be read (<the first line of gh's message>). The skills read it the same way (gh api user --jq .login); an App's installation token cannot. <tail>`
+
+Last of these lines, always, directly after the `Agent login:` line, with no plan line and nothing asked, print the
+token line from the owner's type and the login's token of step 1:
+
+`Token: <kind> from <source>, scopes <scopes>. <reach> <advice>`
+
+`<kind>` by `<prefix>`, and `<reach>` with it:
+
+- `ghp_`: `a classic token`; `It reaches every repository and board its login can reach.`
+- `gho_`: `an OAuth token of gh's browser sign-in`; `It reaches every repository and board its login can reach.`
+- `github_pat_`: `a fine-grained token`; `It reaches the repositories chosen when it was made; that list cannot be read here.`
+- `ghs_`: `an App installation token`; `It reaches its App installation's repositories; the skills stop at gh api user with it.`
+- `ghu_`: `an App user token`; `It reaches every repository and board its login can reach.`
+- any other prefix (unknown kind): `a token of unknown kind`; `It reaches every repository and board its login can reach.`
+
+`<advice>` by the owner's type:
+
+- `Organization`, a fine-grained token: `Check that only <o>/<r> is selected (README: Running as a separate login).`
+- `Organization`, any other token: `Recommended: a fine-grained token with only <o>/<r> selected and the permissions in README: Running as a separate login; its Organization: Projects permission covers every board of <o> the login can open.`
+- `User`: `Recommended: the classic token of a machine user invited to <o>/<r> only and given Write on its board only: a classic token reaches what its login reaches, and a fine-grained token cannot reach a board owned by a user account (README: Running as a separate login).`
+- the owner's type not read: `Recommended: a token that reaches only <o>/<r> and its board; the owner's type could not be read (<the first line of gh's message>), see README: Running as a separate login.`
+
+When `<source>` is `GH_TOKEN` or `GITHUB_TOKEN`, append
+` A token in GH_TOKEN or GITHUB_TOKEN is in every command's environment, inside the sandbox too; a token in gh's keyring is not (README: Running as a separate login).`
+When `gh auth status` fails or prints no `Token:` line, print instead
+`Token: could not be read (<the first line of gh's message>). <advice>`.
+Like the `Agent login:` line it is a recommendation, not a setup step: it is not added to "Still to do by hand:", and
+`/init` never creates, changes or switches a token.
 
 **When the user asks to explain the agent login** (only then, after the report), print at most 12 lines, run no
 command and change nothing: `/init` never creates a user, a token, a collaborator, a ruleset or a `CODEOWNERS` file,
