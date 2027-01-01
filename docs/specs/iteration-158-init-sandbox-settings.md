@@ -1,6 +1,6 @@
 # Iteration 158: /init proposes sandbox settings, secret-read deny rules and a narrower token
 
-Status: draft, awaiting approval (#169)
+Status: delivered in iteration 158 (#169)
 
 Story #169, epic #163. `/init` gets two new plan lines and one new report line. **Secret reads** adds four `Read(...)`
 deny rules for the `gh` configuration folder and `.env` files to the shared `.claude/settings.json`. **Sandbox** turns on
