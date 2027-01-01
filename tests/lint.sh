@@ -2390,6 +2390,118 @@ for w in 'enforced by `scripts/run.sh` when `runner.kind` is `container`' 'no me
   grep -qF -- "$w" <<<"$rn_row" || { echo "FAIL: README.md: the row of 'What is enforced' for the sandbox does not name: $w"; fail=1; }
 done
 
+echo "== init proposes the sandbox, the secret reads and the token line (#169)"
+# Iteration 158 (#169). What is pinned is the contract of the skill's text (the rules, keys, hosts, patterns and the
+# report's lines, which the plan shows and the manual check reads), not a mood. Criterion 1: the plan lines.
+in_skill=skills/init/SKILL.md
+in_step() { awk -v h="$1" '$0 ~ "^## " h { on = 1; next } on && /^## / { exit } on' "$in_skill"; }
+in_bullet() { in_step 3 | awk -v b="$1" 'index($0, "- **" b "**") == 1 { on = 1; print; next } on && (/^- \*\*/ || /^## /) { exit } on'; }
+in_plan=$(in_step 3)
+in_secret=$(in_bullet 'Secret reads')
+in_sandbox=$(in_bullet 'Sandbox')
+[ -n "$in_secret" ] || { echo "FAIL: $in_skill: step 3 has no bullet '**Secret reads**'"; fail=1; }
+[ -n "$in_sandbox" ] || { echo "FAIL: $in_skill: step 3 has no bullet '**Sandbox**'"; fail=1; }
+# the four rules, in their order
+in_prev=-1
+for w in 'Read(~/.config/gh/**)' 'Read(~/AppData/Roaming/GitHub CLI/**)' 'Read(**/.env)' 'Read(**/.env.*)'; do
+  if ! grep -qF -- "$w" <<<"$in_secret"; then echo "FAIL: $in_skill: Secret reads does not hold the rule $w"; fail=1; continue; fi
+  in_head=${in_secret%%"$w"*}
+  if [ "${#in_head}" -le "$in_prev" ]; then echo "FAIL: $in_skill: Secret reads has the rule $w out of order"; fail=1; fi
+  in_prev=${#in_head}
+done
+# the sandbox keys, the eight excluded patterns, the git host and every registry host
+for w in 'sandbox.enabled' 'allowUnsandboxedCommands' 'sandbox.network.allowedDomains' 'sandbox.excludedCommands' \
+  '`gh *`' '`git push *`' '`git fetch *`' '`git pull *`' '`git -C * push *`' '`git -C * fetch *`' '`git -C * pull *`' \
+  'bash "<P>/scripts/*"' 'bwrap' 'socat' 'sandbox.windows.backend' 'Secret reads: declined (' 'Sandbox: declined ('; do
+  grep -qF -- "$w" <<<"$in_plan" || { echo "FAIL: $in_skill: step 3 does not name: $w"; fail=1; }
+done
+in_all=$(cat "$in_skill")
+for w in 'git remote get-url origin' 'registry.npmjs.org' 'registry.yarnpkg.com' 'pypi.org' 'files.pythonhosted.org' \
+  'crates.io' 'index.crates.io' 'static.crates.io' 'proxy.golang.org' 'sum.golang.org' 'rubygems.org' \
+  'repo.maven.apache.org' 'plugins.gradle.org' 'repo.packagist.org' 'api.nuget.org'; do
+  grep -qF -- "$w" <<<"$in_all" || { echo "FAIL: $in_skill does not name the host or command: $w"; fail=1; }
+done
+# the apply order: the secret reads after the deny rules, the sandbox after the run permissions
+in_apply=$(in_step 5)
+in_order='the deny rules, the secret reads, the edit permission, the run permissions, then the sandbox'
+in_folded=$(tr '\n' ' ' <<<"$in_apply" | sed 's/  */ /g')
+grep -qF -- "$in_order" <<<"$in_folded" \
+  || { echo "FAIL: $in_skill: step 5 does not apply settings in the order: $in_order"; fail=1; }
+# the three settings that are left out are named only in the sentence that starts 'Nothing else'
+in_rest=$(awk '/^  - Nothing else/ { skip = 1; next } skip && /^  - / { skip = 0 } !skip' <<<"$in_sandbox")
+in_nothing=$(awk '/^  - Nothing else/ { on = 1; print; next } on && /^  - / { exit } on' <<<"$in_sandbox")
+[ -n "$in_nothing" ] || { echo "FAIL: $in_skill: the Sandbox bullet has no sentence that starts 'Nothing else'"; fail=1; }
+for w in autoAllowBashIfSandboxed failIfUnavailable strictAllowlist; do
+  grep -qF -- "$w" <<<"$in_nothing" || { echo "FAIL: $in_skill: 'Nothing else' does not name $w"; fail=1; }
+  ! grep -qF -- "$w" <<<"$in_rest" || { echo "FAIL: $in_skill: the Sandbox bullet names $w outside 'Nothing else'"; fail=1; }
+done
+
+# Criterion 2: the token line.
+in_report=$(in_step 6)
+for w in 'gh auth status --active' '.owner.type' 'Token: could not be read'; do
+  grep -qF -- "$w" <<<"$in_all" || { echo "FAIL: $in_skill does not name: $w"; fail=1; }
+done
+! grep -qF -- '--show-token' <<<"$in_all" || { echo "FAIL: $in_skill names --show-token"; fail=1; }
+for w in 'ghp_:a classic token' 'gho_:an OAuth token' 'github_pat_:a fine-grained token' 'ghs_:an App installation token' \
+  'ghu_:an App user token' 'unknown kind:a token of unknown kind'; do
+  in_hit=$(grep -F -- "${w%%:*}" <<<"$in_all" || true)
+  grep -qF -- "${w#*:}" <<<"$in_hit" || { echo "FAIL: $in_skill: no line holds both ${w%%:*} and ${w#*:}"; fail=1; }
+done
+in_al=$(grep -n 'Agent login: ' <<<"$in_report" | head -1 | cut -d: -f1 || true)
+in_tk=$(grep -n 'Token: <kind>' <<<"$in_report" | head -1 | cut -d: -f1 || true)
+if [ -z "$in_al" ] || [ -z "$in_tk" ] || [ "$in_tk" -le "$in_al" ]; then
+  echo "FAIL: $in_skill: step 6 has no 'Token: <kind>' line after the 'Agent login: ' line"; fail=1
+fi
+for w in 'Organization|fine-grained:Check that only <o>/<r> is selected' \
+  'Organization:Recommended: a fine-grained token with only <o>/<r> selected' \
+  'User:Recommended: the classic token of a machine user invited to <o>/<r> only and given Write on its board only' \
+  'not read:Recommended: a token that reaches only <o>/<r> and its board; the owner'"'"'s type could not be read'; do
+  in_line=$(grep -F -- "${w#*:}" <<<"$in_report" | head -1 || true)
+  if [ -z "$in_line" ]; then echo "FAIL: $in_skill: step 6 has no line with: ${w#*:}"; fail=1; continue; fi
+  IFS='|' read -r -a in_cases <<<"${w%%:*}"
+  for in_c in "${in_cases[@]}"; do
+    grep -qF -- "$in_c" <<<"$in_line" || { echo "FAIL: $in_skill: the line of '${w#*:}' does not name its case: $in_c"; fail=1; }
+  done
+done
+in_user=$(grep -F 'Recommended: the classic token of a machine user' <<<"$in_report" || true)
+grep -qF 'cannot reach a board owned by a user account' <<<"$in_user" \
+  || { echo "FAIL: $in_skill: the User advice does not say a fine-grained token cannot reach a board owned by a user account"; fail=1; }
+
+# Criterion 3: a declined line changes nothing, and a second run reports the lines as they are.
+grep -qF 'declined (needs the Run permissions line)' <<<"$in_all" || { echo "FAIL: $in_skill does not name: declined (needs the Run permissions line)"; fail=1; }
+for in_b in "$in_secret" "$in_sandbox"; do
+  in_det=$(awk '/^  - \*\*Detect\.\*\*/ { on = 1; print; next } on && /^  - / { exit } on' <<<"$in_b")
+  for w in '.claude/settings.json' '.claude/settings.local.json'; do
+    grep -qF -- "$w" <<<"$in_det" || { echo "FAIL: $in_skill: a Detect rule of Secret reads or Sandbox does not name $w"; fail=1; }
+  done
+done
+# A declined line writes to neither file, is proposed again with the same missing entries, and is reported
+# "declined" only in the run where it was declined (whitespace folded, so a rewrapped line still counts).
+for in_b in "$in_secret" "$in_sandbox"; do
+  in_dec=$(awk '/^  - \*\*Declined\.\*\*/ { on = 1; print; next } on && /^  - / { exit } on' <<<"$in_b" | tr -s ' \n' '  ')
+  for w in 'Neither settings file gets any of' 'detects the line from the files as they are on disk' 'proposes the same missing' 'only in the run where the line was declined'; do
+    grep -qF -- "$w" <<<"$in_dec" || { echo "FAIL: $in_skill: a Declined rule of Secret reads or Sandbox does not say: $w"; fail=1; }
+  done
+done
+grep -qF 'does not stop **Sandbox**' <<<"$(tr -s ' \n' '  ' <<<"$in_secret")" || { echo "FAIL: $in_skill: Secret reads does not say a declined line does not stop Sandbox"; fail=1; }
+grep -qF 'nothing of it is written' <<<"$(tr -s ' \n' '  ' <<<"$in_sandbox")" || { echo "FAIL: $in_skill: Sandbox does not say nothing is written when Run permissions was declined or failed"; fail=1; }
+
+# Criterion 4: the README's table "What is enforced".
+in_tbl=$(awk '/^### What is enforced$/ { on = 1; next } on && /^#{1,3} / { exit } on' README.md)
+in_row() { grep -F -- "| $1 |" <<<"$in_tbl" | head -1 || true; }
+in_r1=$(in_row 'Commands reach only the git host and the package registries')
+in_r2=$(in_row 'The gh configuration folder and .env files cannot be read')
+in_r3=$(in_row 'The token reaches only this repository and its board')
+for in_r in "$in_r1" "$in_r2" "$in_r3"; do
+  if [ -z "$in_r" ]; then echo "FAIL: README.md: 'What is enforced' lacks one of the three rows of #169"; fail=1; continue; fi
+  grep -qF 'issues/169' <<<"$in_r" || { echo "FAIL: README.md: a #169 row of 'What is enforced' does not name issues/169"; fail=1; }
+done
+for w in 'sandbox.excludedCommands' 'native Windows' 'headless' 'subagent'; do
+  grep -qF -- "$w" <<<"$in_r1" || { echo "FAIL: README.md: the sandbox row does not name: $w"; fail=1; }
+done
+grep -qF 'GH_TOKEN' <<<"$in_r2" || { echo "FAIL: README.md: the secret-reads row does not name GH_TOKEN"; fail=1; }
+grep -qF '| not enforced' <<<"$in_r3" || { echo "FAIL: README.md: the token row does not start its state with 'not enforced'"; fail=1; }
+
 echo "== shell"
 for f in scripts/*.sh scripts/lib/*.sh tests/*.sh; do
   bash -n "$f" || { echo "FAIL: $f does not parse"; fail=1; }
