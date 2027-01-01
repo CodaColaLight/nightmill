@@ -2395,7 +2395,7 @@ echo "== init proposes the sandbox, the secret reads and the token line (#169)"
 # report's lines, which the plan shows and the manual check reads), not a mood. Criterion 1: the plan lines.
 in_skill=skills/init/SKILL.md
 in_step() { awk -v h="$1" '$0 ~ "^## " h { on = 1; next } on && /^## / { exit } on' "$in_skill"; }
-in_bullet() { in_step 3 | awk -v b="$1" 'index($0, "- **" b "**") == 1 { on = 1; print; next } on && (/^- \*\*/ || /^## /) { exit } on'; }
+in_bullet() { awk -v b="$1" 'index($0, "- **" b "**") == 1 { on = 1; print; next } on && (/^- \*\*/ || /^## /) { exit } on' <<<"$in_plan"; }
 in_plan=$(in_step 3)
 in_secret=$(in_bullet 'Secret reads')
 in_sandbox=$(in_bullet 'Sandbox')
