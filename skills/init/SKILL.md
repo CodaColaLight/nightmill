@@ -70,9 +70,18 @@ Then read these, in this order, and never ask for a value that was found:
 | `worktrees.slots`, `parallel.maxAgents` | physical memory, one per 8 GB, at least 1 and at most 4 (`/proc/meminfo`, also in Git Bash, or `sysctl hw.memsize`) |
 | `worktrees.ports` | one name per dev server found (`PORT` or `--port` in `package.json` scripts or in config files); none when none |
 | `verification.platform` | the platform Claude Code runs on: Windows (`win32`, also in Git Bash, MSYS or Cygwin) is `windows`; Linux and macOS (`linux`, `darwin`) are `unix`. When the platform is not known: `uname -s` in bash (`MINGW*`, `MSYS*`, `CYGWIN*` give `windows`, anything else `unix`) |
+| the git host | the host of `git remote get-url origin` (`https://<host>/…`, `ssh://[<user>@]<host>[:<port>]/…` or `<user>@<host>:…`), without user and port; none when there is no `origin` or no host is read. Only for the **Sandbox** line |
+| the registry files | which files of the table of the **Sandbox** line are at the repository root (tracked or not). Only for the **Sandbox** line |
+| the sandbox tools | on Linux only (`linux`, WSL included): whether `command -v bwrap` and `command -v socat` both succeed. Only for the **Sandbox** line |
+| the owner's type | `gh api repos/<owner>/<repo> --jq .owner.type` (`User` or `Organization`). Only for the `Token:` line |
+| the login's token | `gh auth status --active --hostname <the git host, else github.com>` (its text form). Only for the `Token:` line |
 
 The agent's login and its admin role are not config keys and are never asked; they only feed the `Agent login:` line
-of step 6. Classify the login, first match wins, comparing logins without regard to case: **owner** when it equals
+of step 6, as the owner's type and the login's token only feed its `Token:` line. From the token's output keep only
+`<source>`, the text in parentheses of the `Logged in to … account <login> (<source>)` line (`keyring`, `GH_TOKEN`,
+`GITHUB_TOKEN` or the configuration file); `<prefix>`, the text of the `Token:` line up to its first `*`; and
+`<scopes>`, the list of the `Token scopes:` line, or `none listed` when there is none. Never ask gh to print the whole
+token; nothing of it but the prefix is printed or kept. Classify the login, first match wins, comparing logins without regard to case: **owner** when it equals
 `github.owner`; **maintainer** when it equals `maintainer.name` of the existing config (a name detected in this run
 from the same login is not compared); **admin** when the role read is `true`; **separate** otherwise.
 
@@ -278,6 +287,31 @@ Build the full list of changes. Mark each line **create**, **change** or **exist
   - **Report row**, one of: `added to .claude/settings.json (<k> rules)`, `exists`, `declined (...)`,
     `failed: <reason>`. After an add the report says that the rules follow `git.baseBranch` and that `/init` is
     run again after it changes (old rules are kept).
+- **Secret reads**: so that the Read tool, and commands inside Claude Code's sandbox where the **Sandbox** line holds,
+  cannot read the `gh` configuration folder or a `.env` file, append four rules to `permissions.deny` of the project's
+  shared `.claude/settings.json` (like **Deny rules**: they only take access away, hold no machine path, `~` being each
+  user's home, and every collaborator's Read tool should be kept from the token). In this order:
+  `Read(~/.config/gh/**)` (Linux and macOS), `Read(~/AppData/Roaming/GitHub CLI/**)` (Windows), `Read(**/.env)`,
+  `Read(**/.env.*)`. Claude Code merges the path of a `Read(…)` deny rule into `sandbox.filesystem.denyRead`, so no
+  second list is written.
+  - **Detect.** A rule is present when it is in `permissions.deny` of `.claude/settings.json` or of
+    `.claude/settings.local.json` (string equality). The line is **exists** when all four are present, else **create**
+    (no `settings.json`) or **change** (only the missing rules are appended).
+  - **Show the exact text** in the plan message, with the other settings texts: for a missing file the whole file
+    (2-space indentation, LF), for a present file the diff. Above it one sentence: these rules keep the Read tool, and
+    commands inside Claude Code's sandbox, from the `gh` configuration and `.env` files; a command outside the sandbox
+    still reads them, and a token in `GH_TOKEN` or `GITHUB_TOKEN` is not a file. When the **Sandbox** line is declined
+    or not offered, the sentence adds that no command is kept from them.
+  - **Apply** with the other settings changes, after **Deny rules** and before **Edit permission**, merging into
+    `permissions.deny` without removing or reordering an entry. Read the file back; a read-back that lacks a rule is
+    **failed**, naming the first missing one.
+  - **Declined.** Neither settings file gets any of them; the report says
+    `Secret reads: declined (the Read tool and every command can read the gh configuration and .env files)`. A
+    declined Secret reads line does not stop **Sandbox** (the sandbox then denies nothing to read). A second run
+    detects the line from the files as they are on disk and proposes the same missing rules again; the report says
+    `declined` only in the run where the line was declined.
+  - **Report row**, one of: `added to .claude/settings.json (<k> rules)`, `exists`, `declined (...)`,
+    `failed: <reason>`.
 - **Edit permission**: so that `/spec`, `/next` and `/fix` write files without a prompt, add the one rule
   `Edit(**)` to `permissions.allow` of the project's `.claude/settings.local.json` (personal, not committed:
   letting an unattended run edit is the choice of whoever runs it, so it stays out of the committed
@@ -372,6 +406,78 @@ Build the full list of changes. Mark each line **create**, **change** or **exist
     `exists (<file or defaultMode>)`, `declined (...)`, `failed: <reason>`. After an add the report says that the
     rules follow `worktrees.slots`, `worktrees.root`, the branch prefixes and the plugin version, and that `/init`
     is run again after any of them changes.
+- **Sandbox**: so that the check, the tests and every other Bash command reach only the git host and the package
+  registries, and read no file the **Secret reads** rules deny, turn on Claude Code's sandbox in the personal
+  `.claude/settings.local.json` (never in `settings.json`: it changes how every Bash command of whoever runs the
+  project works, needs tools on that machine and names the plugin's folder, so it is the choice of whoever runs it).
+  - **When it is offered**, by the platform Claude Code runs on (detected as for `verification.platform`):
+    macOS (`darwin`): offered. Linux (`linux`, WSL included): offered when `command -v bwrap` and `command -v socat`
+    both succeed (step 1); otherwise the line is **by hand**:
+    `install bubblewrap and socat, then run /nightmill:init again`, nothing is written, and the report lists it under
+    "Still to do by hand:" (without them the sandbox starts with a warning and runs commands unsandboxed, which looks
+    like protection and is none). Windows (`win32`, Git Bash, MSYS, Cygwin): not offered; the line reads
+    `not offered: on native Windows the sandbox refuses every command until sandbox.windows.backend is set in your user settings`,
+    counts as **exists** in step 4 (nothing to apply), and the report repeats the text without adding it to "Still to
+    do by hand:".
+  - **Depends on Run permissions.** The slots are writable to sandboxed commands only through rule C of **Run
+    permissions** (Claude Code merges the paths of `Edit(…)` allow rules into the sandbox's write paths). So when the
+    **Run permissions** line is declined in step 4 or is **failed** (the unmatchable root), this line is not applied
+    and its report row is `declined (needs the Run permissions line)`, or `failed: needs the Run permissions line`. A
+    Run permissions line that is **exists** satisfies it.
+  - **The settings**, merged into `.claude/settings.local.json` (the file created as `{}` when missing) without removing
+    or reordering an entry:
+    `sandbox.enabled`: `true`;
+    `sandbox.allowUnsandboxedCommands`: `false`, so the model cannot ask to run a command outside the sandbox (without
+    it the allowlist and the read rules hold only until a call passes `dangerouslyDisableSandbox`);
+    `sandbox.network.allowedDomains`: the hosts of the allowlist below, appended in that order;
+    `sandbox.excludedCommands`, appended in this order: `gh *`, `git push *`, `git fetch *`, `git pull *`,
+    `git -C * push *`, `git -C * fetch *`, `git -C * pull *`, `bash "<P>/scripts/*"` (`<P>` as in **Run
+    permissions**). These need the login's token or reach GitHub's API, and a sandboxed `gh` cannot read its token;
+    each still goes through the permission flow.
+  - Nothing else: no `autoAllowBashIfSandboxed` (commands keep their allow rules and prompts), no `failIfUnavailable`
+    (the platform check above stands in for it, and a `true` would stop Claude Code from starting on a machine where the
+    tools are later removed), no `strictAllowlist` (ignored in a project's files), no `filesystem.allowWrite` (the
+    project folder and rule C of **Run permissions** cover what the skills write).
+  - **The allowlist**, in this order, a host already listed earlier skipped:
+    1. the git host of step 1; none read: no entry, and the plan line says `no git host (origin not read)`;
+    2. the package registries, one group per file found at the repository root (step 1):
+
+       | File at the root | Hosts |
+       |---|---|
+       | `package.json`, `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml` | `registry.npmjs.org` |
+       | `yarn.lock` | `registry.yarnpkg.com`, `registry.npmjs.org` |
+       | `pyproject.toml`, `requirements.txt`, `Pipfile`, `poetry.lock`, `uv.lock` | `pypi.org`, `files.pythonhosted.org` |
+       | `Cargo.toml` | `crates.io`, `index.crates.io`, `static.crates.io` |
+       | `go.mod` | `proxy.golang.org`, `sum.golang.org` |
+       | `Gemfile` | `rubygems.org` |
+       | `pom.xml` | `repo.maven.apache.org` |
+       | `build.gradle`, `build.gradle.kts` | `repo.maven.apache.org`, `plugins.gradle.org` |
+       | `composer.json` | `repo.packagist.org` |
+       | a `*.csproj` or `*.sln` | `api.nuget.org` |
+
+       None found: the git host only, and the plan says
+       `no package registry detected; add one to sandbox.network.allowedDomains by hand`. A private registry, a mirror
+       or a registry named in a tool's own configuration is not detected; the plan sentence names the hosts, so the
+       maintainer sees what is missing.
+  - **Detect.** The effective value of a scalar is the one of `.claude/settings.local.json` when set there, else the one
+    of `.claude/settings.json`. A host or a pattern is present when it is in the list of either file (string
+    equality). The line is **exists** when `sandbox.enabled` is `true`, `sandbox.allowUnsandboxedCommands` is `false`,
+    and every host and every pattern is present. Otherwise **create** (no local file) or **change** (only what is
+    missing or different is written; a scalar set otherwise is shown as changed).
+  - **Show the exact text** in the plan message, with the other settings texts: for a missing file the whole file
+    (2-space indentation, LF), for a present file the diff. Above it these sentences, filled in:
+    `Sandbox: Bash commands run in Claude Code's sandbox and reach only <hosts>; a command outside the list prompts in a session and is denied in a headless run. Outside the sandbox, still with the login's token and the whole network: gh, git push, fetch and pull, and nightmill's scripts, so the check and the warm-up that slot.sh runs (iteration 156's runner covers those with runner.kind container). The Edit, Write and WebFetch tools are not sandboxed.`
+  - **Apply** with the other settings changes, last (after **Run permissions**). Read the file back; a read-back that
+    lacks a value is **failed**, naming the first missing one.
+  - **Declined.** Neither settings file gets any of these entries; the report says
+    `Sandbox: declined (commands reach the whole network and every file the login can read)`. The same holds when it
+    is not applied because the **Run permissions** line was declined or failed: nothing of it is written. A second run
+    detects the line from the files as they are on disk and proposes the same missing entries again; the report says
+    `declined` only in the run where the line was declined.
+  - **Report row**, one of: `added to .claude/settings.local.json (<h> hosts, <e> excluded commands)`, `exists`,
+    `not offered: ...`, `by hand: ...`, `declined (...)`, `failed: <reason>`. After an add the report says that the
+    excluded script pattern follows the plugin version and that `/init` is run again after an upgrade, as for the
+    Run permissions.
 - **Board workflows** (read-only, never applied): the API can list a board's workflows and whether each is
   enabled, but it has **no mutation to create, enable or configure one** (only `deleteProjectV2Workflow`
   exists), and it does not expose which status a workflow sets. So this line only reads
@@ -393,8 +499,8 @@ Dialog `Plan`: Apply every line of the plan above?
 - option `Apply all (Recommended)`: every line of the plan is applied as shown. Costs: every change above is written; a line not wanted is undone by hand. Typed: `apply all`, `yes`
 ```
 
- The CLAUDE.md edit, the `settings.json` edits (the permissions and the deny rules) and the `.claude/settings.local.json` edits (the edit
-permission and the **Run permissions**) are shown in the same message as the exact text or diff that will be
+ The CLAUDE.md edit, the `settings.json` edits (the permissions, the deny rules and the **Secret reads**) and the
+`.claude/settings.local.json` edits (the edit permission, the **Run permissions** and the **Sandbox**) are shown in the same message as the exact text or diff that will be
 written, and so is each draft of the **Standards** lines, so that the one answer covers them. A skipped line is **declined** and is
 not asked about again in this run.
 
@@ -404,7 +510,7 @@ to the report.
 ## 5. Apply
 
 Apply the kept lines in this order: board and fields, view, link, labels, config, forms, the
-standards drafts (LF line endings; an existing file is never changed, and nothing is committed), CLAUDE.md, settings (the permissions, the deny rules, the edit permission, then the run permissions); then read the board workflows (read-only, see the plan). After each GitHub change read it back (`gh project field-list`, `gh label list`,
+standards drafts (LF line endings; an existing file is never changed, and nothing is committed), CLAUDE.md, settings (the permissions, the deny rules, the secret reads, the edit permission, the run permissions, then the sandbox, which is not applied when the run permissions were declined or failed); then read the board workflows (read-only, see the plan). After each GitHub change read it back (`gh project field-list`, `gh label list`,
 the `repositories` and `views` queries); a line whose read-back does not show the change is **failed**, with
 the command's error, and the run goes on with the lines that do not depend on it (the view, the field options and the link depend on the board, the forms on the config; nothing else does).
 
@@ -432,13 +538,15 @@ the command's error, and the run goes on with the lines that do not depend on it
 If the copy itself fails, say so with the command's error, build the board field by field (the plan's
 fallback) and put the reason in the report. A half-made copy is not reused: tell the user its number.
 
-Every line is idempotent, so re-running is safe: a second run finds each line **exists** and applies nothing.
+Every line is idempotent, so re-running is safe: a second run finds each line **exists** and applies nothing. A
+declined line writes nothing, so the next run finds it as the files are and proposes it again.
 
 ## 6. Report
 
 End with one table: line, result (**created**, **changed**, **already there**, **declined**, **failed**,
 **by hand**). Below it, "Still to do by hand:" with exactly the declined, failed and by-hand lines, or
-"nothing". Do not print instructions for lines that were applied.
+"nothing". Do not print instructions for lines that were applied. A **Sandbox** line that is **by hand** (Linux
+without bubblewrap or socat) is listed there with its text; one that is `not offered` (Windows) is not.
 
 When a standards draft was written, print below it:
 `Standards: edit the drafts in <iterations.standardsDir>, then commit and merge them; the agents read them from the base branch.`
@@ -456,7 +564,7 @@ and add `Guard hook: does not run (see above)` to "Still to do by hand:". Use
 `board.statuses.ready` and `board.statuses.approved` for the names. When `git.mergeFlags` does not contain the word
 `--auto`, add `git.mergeFlags is "<value>", without --auto: the guard refuses the skills' merge step; add --auto`.
 
-Last of these lines, always (after the guard line, and after the `git.mergeFlags` line when there is one), with no
+Then, always (after the guard line, and after the `git.mergeFlags` line when there is one), with no
 plan line and nothing asked, print the login line by the classification of step 1. It is a recommendation, not a
 setup step, so it is not added to "Still to do by hand:". `<o>/<r>` is `github.owner`/`github.repo`, and `<tail>` is
 `Ask me to explain the agent login to see how to run it as a machine user (README: Running as a separate login).`
@@ -468,6 +576,34 @@ setup step, so it is not added to "Still to do by hand:". `<o>/<r>` is `github.o
 - role not read (the second call failed, and the login is not owner or maintainer):
   `Agent login: <login>; its role on <o>/<r> could not be read (<the first line of gh's message>). <tail>`
 - login not read: `Agent login: could not be read (<the first line of gh's message>). The skills read it the same way (gh api user --jq .login); an App's installation token cannot. <tail>`
+
+Last of these lines, always, directly after the `Agent login:` line, with no plan line and nothing asked, print the
+token line from the owner's type and the login's token of step 1:
+
+`Token: <kind> from <source>, scopes <scopes>. <reach> <advice>`
+
+`<kind>` by `<prefix>`, and `<reach>` with it:
+
+- `ghp_`: `a classic token`; `It reaches every repository and board its login can reach.`
+- `gho_`: `an OAuth token of gh's browser sign-in`; `It reaches every repository and board its login can reach.`
+- `github_pat_`: `a fine-grained token`; `It reaches the repositories chosen when it was made; that list cannot be read here.`
+- `ghs_`: `an App installation token`; `It reaches its App installation's repositories; the skills stop at gh api user with it.`
+- `ghu_`: `an App user token`; `It reaches every repository and board its login can reach.`
+- any other prefix (unknown kind): `a token of unknown kind`; `It reaches every repository and board its login can reach.`
+
+`<advice>` by the owner's type:
+
+- `Organization`, a fine-grained token: `Check that only <o>/<r> is selected (README: Running as a separate login).`
+- `Organization`, any other token: `Recommended: a fine-grained token with only <o>/<r> selected and the permissions in README: Running as a separate login; its Organization: Projects permission covers every board of <o> the login can open.`
+- `User`: `Recommended: the classic token of a machine user invited to <o>/<r> only and given Write on its board only: a classic token reaches what its login reaches, and a fine-grained token cannot reach a board owned by a user account (README: Running as a separate login).`
+- the owner's type not read: `Recommended: a token that reaches only <o>/<r> and its board; the owner's type could not be read (<the first line of gh's message>), see README: Running as a separate login.`
+
+When `<source>` is `GH_TOKEN` or `GITHUB_TOKEN`, append
+` A token in GH_TOKEN or GITHUB_TOKEN is in every command's environment, inside the sandbox too; a token in gh's keyring is not (README: Running as a separate login).`
+When `gh auth status` fails or prints no `Token:` line, print instead
+`Token: could not be read (<the first line of gh's message>). <advice>`.
+Like the `Agent login:` line it is a recommendation, not a setup step: it is not added to "Still to do by hand:", and
+`/init` never creates, changes or switches a token.
 
 **When the user asks to explain the agent login** (only then, after the report), print at most 12 lines, run no
 command and change nothing: `/init` never creates a user, a token, a collaborator, a ruleset or a `CODEOWNERS` file,
