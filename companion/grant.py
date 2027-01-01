@@ -1,9 +1,10 @@
 """companion/grant.py - one more run for a task that a limit or its used-up rounds stopped (iteration 148, #528,
-decision 3; iteration 150, #712): the check against the slots' record itself, not its copy, and the one line it
-appends there. It changes no limit, no label and no status."""
+decision 3; iteration 150, #712): the check against the slots' record itself, not its copy, and the one event it
+appends there (companion/events.py: events.tsv and its ledger.tsv line). It changes no limit, no label and no status."""
 import os
 import re
 
+import events
 import sync
 import tasks
 
@@ -37,8 +38,7 @@ def give(config, main, issue, stopped_at, open_tasks):
         raise Refused("#%d was not stopped by a limit" % issue)
     if issue not in open_tasks:
         raise Refused("#%d is not an open task" % issue)
-    line = "\t".join(("grant", sync.now(), who(main), stop.at, stop.word, "", "", "", "", "", str(issue))) + "\n"
-    # a last line that was cut short would swallow this one
-    start = "\n" if data and not data.endswith(b"\n") else ""
-    with open(path, "ab") as f:
-        f.write((start + line).encode("utf-8"))
+    # through the event record (iteration 157, #735, decision 5): events.tsv and the same ledger.tsv line as before, the
+    # run "page"; events.append keeps a last line that was cut short from swallowing this one, in both files
+    events.append(os.path.dirname(path), "grant", {"who": who(main), "stopAt": stop.at, "word": stop.word,
+                                                   "issue": str(issue)}, "page", issue)

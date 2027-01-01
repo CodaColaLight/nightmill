@@ -49,6 +49,7 @@ unset GH_MODE GH_ITEMS GH_PAGE GH_RESET NIGHTMILL_SYNC_WAITS PYTHONDONTWRITEBYTE
 # the companion is run from a copy, so that a __pycache__ it leaves is its own
 mkdir -p "$tmp/plugin"
 cp -R "$here/companion" "$tmp/plugin/companion"
+cp -R "$here/schema" "$tmp/plugin/schema"
 find "$tmp/plugin" -name __pycache__ -prune -exec rm -rf {} +
 
 # --- the repository ---
@@ -3583,6 +3584,13 @@ $(grant_line t "$(stamp $((T0 - 3500)))" check-rounds 62)
 $(grant_line t "$(stamp $((T0 - 3400)))" undone-round 63)" ] || fail "rounds, click: the grant lines: $(grant_lines)"
 [ "$(grant_list "$slots/ledger.tsv" | tr '\n' ' ' | sed 's/ $//')" = "61 62 63" ] ||
   fail "rounds, click: the scripts see the open grants '$(grant_list "$slots/ledger.tsv")', 61 62 63 expected"
+# iteration 157 (#735): the page's grant goes through companion/events.py: one event of the version 2 per click, the run
+# "page", the issue in field 5, its ledger form the line above
+[ -s "$slots/events.tsv" ] || fail "events agree: the grant wrote no $slots/events.tsv"
+[ "$(tr -d '\r' < "$slots/events.tsv" | awk -F'\t' '$1 == "2" && $2 == "grant" && NF == 14 { print $4 "|" $5 }' | tr '\n' ' ')" = "page|61 page|62 page|63 " ] ||
+  fail "events agree: the grant events are: $(cat "$slots/events.tsv")"
+[ "$(tr -d '\r' < "$slots/events.tsv" | awk -F'\t' -v OFS='\t' '{ s = $2 OFS $3; for (i = 6; i <= 14; i++) s = s OFS $i; print s }')" = "$(grant_lines)" ] ||
+  fail "events agree: the ledger forms of the events are not the grant lines: $(cat "$slots/events.tsv")"
 
 # the cases of criteria 2, 3 and 6 of iteration 148, one file each: tests/companion-grant-<criterion>.part.sh
 for part in "$here"/tests/companion-grant-*.part.sh; do
