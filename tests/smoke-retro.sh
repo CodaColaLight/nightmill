@@ -53,6 +53,19 @@ git -C "$main" config user.email t@example.com
 git -C "$main" config user.name t
 git -C "$main" checkout -q -b main 2>/dev/null || true
 LEDGER="$c/wt/.slots/ledger.tsv"
+# ev_check <case> <events.tsv> <ledger.tsv> (iteration 157, part 2): every event has 14 fields, the version 2 and a run, and its
+# ledger form (kind, stamp, fields 6 to 14) is a line of the ledger
+ev_check() {
+  local f=$2 l=$3 forms bad
+  [ -s "$f" ] || fail "$1: $f was not written (every writer appends through scripts/event.sh)"
+  forms=$(mktemp "${TMPDIR:-/tmp}/ev-forms.XXXXXX")
+  awk -F'\t' -v OFS='\t' '{ if (NF != 14 || $1 != "2" || $4 == "") { print "bad line: " $0; exit 1 } s = $2 OFS $3; for (i = 6; i <= 14; i++) s = s OFS $i; print s }' "$f" > "$forms" ||
+    { bad=$(head -n 1 "$forms"); rm -f "$forms"; fail "$1: $f holds a line that is not an event of version 2: $bad"; }
+  bad=$(grep -vxFf "$l" "$forms" | head -n 1 || true)
+  rm -f "$forms"
+  [ -z "$bad" ] || fail "$1: the event [$bad] has no twin line in $l"
+}
+unset NIGHTMILL_RUN
 export GH_PRS="$c/prs.json" GH_LOG="$c/gh.log" NIGHTMILL_CLOCK_FILE="$c/clock"
 echo 1800000000 > "$NIGHTMILL_CLOCK_FILE"
 
@@ -369,6 +382,10 @@ want "record both" 0 "retro: recorded the both retrospective started $S1"
 rec=$(sed -n 1p "$LEDGER")
 [ "$(printf '%s\n' "$rec" | awk -F'\t' '{ print NF }')" = 11 ] || fail "record: not 11 fields: $rec"
 [ "$(printf '%s\n' "$rec" | awk -F'\t' '{ print $1 "|" $2 "|" $3 "|" $4 "|" $5 "|" $6 "|" $7 $8 $9 $10 $11 }')" = "retro|2027-01-15T08:00:00Z|$S1|both||0|" ] || fail "record: the line is [$rec]"
+# iteration 157 (#735): --record goes through scripts/event.sh: the event of the version 2 beside the line, no issue
+ev_check "record event" "$c/wt/.slots/events.tsv" "$LEDGER"
+[ "$(grep -c '' "$c/wt/.slots/events.tsv")" = 1 ] || fail "record event: $(grep -c '' "$c/wt/.slots/events.tsv") events, 1 expected"
+[ "$(awk -F'\t' '{ print $2 "|" $4 "|" $5 }' "$c/wt/.slots/events.tsv")" = "retro|interactive|" ] || fail "record event: kind, run and issue are $(awk -F'\t' '{ print $2 "|" $4 "|" $5 }' "$c/wt/.slots/events.tsv")"
 # stories merged after 2026-11-12 are after S1: move the record past them
 run_retro --record both --started 2026-11-20T00:00:00Z --filed 0
 run_retro --due

@@ -51,7 +51,8 @@
 # take killed without a chance to clean up (KILL, a closed window) leaves a claim that is dead once its process has
 # ended.
 # Record (iteration 41): the take, every report and every freeing append one line to <root>/.slots/ledger.tsv (see
-# scripts/stages.sh); a failed append prints one note and changes nothing else.
+# scripts/stages.sh), through scripts/event.sh (iteration 157), which writes its event to events.tsv beside it too; a
+# failed append prints one note and changes nothing else.
 # Criterion, round, issue (iteration 143): a report writes --criterion (numbers joined by ","), --round (<k> or
 # check-<k>) and --issue (without the flag the marker's issue) into fields 8, 9 and 11 of its line, never into the
 # marker. A missing or bad value is recorded as empty and a repeated flag counts once, each with one "report: ..." line
@@ -243,13 +244,25 @@ else
   root=$(cd "$main/$root_rel" && pwd)
 fi
 state="$root/.slots"
-ledger="$state/ledger.tsv"
-# record <kind> <slot> <branch> <name> <skill> <role> <pr> <from> <to> <issues>: one line of the record, stamped now
+# record [--issue <n>] <kind> <field 3> ... <field 11>: one event of the record (step or free), stamped now, through
+# scripts/event.sh with the field names of schema/events.json; a failed append prints one note and changes nothing else
 record() {
+  local ev_issue=() kind names nm args=()
+  if [ "$1" = --issue ]; then ! [[ "$2" =~ ^[1-9][0-9]{0,8}$ ]] || ev_issue=(--issue "$2"); shift 2; fi
+  kind=$1; shift
+  case $kind in
+    step) names="slot branch step skill role criterion round - issue" ;;
+    free) names="slot branch name - - pr from to issues" ;;
+  esac
+  for nm in $names; do
+    [ "$nm" = - ] || args+=("$nm=$1")
+    shift
+  done
   ledger_clock
   # ledger_s is set by ledger_clock (lib/ledger.sh)
   # shellcheck disable=SC2154
-  ledger_append "$ledger" "$1" "$(ledger_stamp "$ledger_s")" "${@:2}"
+  event_append "$kind" --slots "$state" --stamp "$(ledger_stamp "$ledger_s")" ${ev_issue[@]+"${ev_issue[@]}"} "${args[@]}" ||
+    echo "slot: the record was not written ($EVENT_WHY)" >&2
 }
 # pr_times FLAT PREFIX: the createdAt, mergedAt and closing issue numbers (joined by ,) of the PR at PREFIX ([0]) of
 # gh's flat JSON, separated by the unit separator (\037, so that empty fields stay); empty fields when absent
@@ -337,6 +350,12 @@ slot_dir() { echo "$root/slot-$1"; }
 marker() { echo "$state/slot-$1.json"; }
 has_marker() { [ -f "$(marker "$1")" ]; }
 marker_field() { ( json_load "$(marker "$1")" && json_get "$2" ); }
+# marker_issue N: the marker's issue when it is usable (iteration 79), else empty; for the record's free event
+marker_issue() {
+  local f mi=""
+  if f=$(marker_fields "$1" 2>/dev/null); then IFS=$'\037' read -r _ _ _ _ _ _ _ _ mi _ <<<"$f" || true; fi
+  printf '%s' "$mi"
+}
 # marker_fields N: branch, since, skill, role, step, reported, state, pid, issue and issueKind of the marker, separated
 # by the unit separator (\037, not whitespace, so that empty fields stay); empty when absent. issue and issueKind are
 # both empty unless the pair is usable (iteration 79: issue a JSON number of 1 to 999999999 in digits, issueKind the
@@ -475,9 +494,10 @@ reap_all() {
     fi
     git -C "$dir" switch --detach "origin/$base_branch" >/dev/null 2>&1 || continue
     git branch -D "$branch" >/dev/null 2>&1 || true
+    free_issue=$(marker_issue "$n")
     rm -f "$(marker "$n")"
     IFS=$'\037' read -r pr_from pr_to pr_issues <<<"$(pr_times "$flat" "$prkey")" || true
-    record free "$n" "$branch" reaped "" "" "$pr" "$pr_from" "$pr_to" "$pr_issues"
+    record --issue "$free_issue" free "$n" "$branch" reaped "" "" "$pr" "$pr_from" "$pr_to" "$pr_issues"
     echo "Slot $n is free (was $branch, PR #$pr), released automatically."
     freed=$((freed + 1))
   done
@@ -1061,7 +1081,10 @@ finish_take() {
     echo "write marker failed (exit $c); slot $n stays claimed: free it with --abandon $n" >&2; exit 1
   fi
   ledger_clock
-  ledger_append "$ledger" take "$(ledger_stamp "$ledger_s")" "$n" "$take" take "" "" "" "$(ledger_stamp "$claim_at")" "$(ledger_stamp "$ledger_s")" ""
+  take_ev_issue=(); ! [[ "$issue" =~ ^[1-9][0-9]{0,8}$ ]] || take_ev_issue=(--issue "$issue")
+  event_append take --slots "$state" --stamp "$(ledger_stamp "$ledger_s")" ${take_ev_issue[@]+"${take_ev_issue[@]}"} \
+    "slot=$n" "branch=$take" name=take "from=$(ledger_stamp "$claim_at")" "to=$(ledger_stamp "$ledger_s")" ||
+    echo "slot: the record was not written ($EVENT_WHY)" >&2
   hints "$n" "$dir" "$take"
   if [ -n "$behind_k" ] && [ "$behind_k" -gt "$behind_limit" ]; then
     echo "Behind: $take is $behind_k commits behind $base (more than $behind_limit); it was reused as it is, not rebased."
@@ -1185,9 +1208,10 @@ if [ "$release" != 0 ]; then
   git -C "$dir" switch --detach "origin/$base_branch" || { echo "git switch failed" >&2; exit 1; }
   # a branch that cannot be deleted (in use elsewhere) does not keep the slot busy; git's error stays visible
   git branch -D "$branch" || true
+  free_issue=$(marker_issue "$n")
   rm -f "$(marker "$n")"
   IFS=$'\037' read -r pr_from pr_to pr_issues <<<"$(pr_times "$flat" "$prkey")" || true
-  record free "$n" "$branch" released "" "" "$merged" "$pr_from" "$pr_to" "$pr_issues"
+  record --issue "$free_issue" free "$n" "$branch" released "" "" "$merged" "$pr_from" "$pr_to" "$pr_issues"
   echo "Slot $n is free (was $branch, PR #$merged)."
   exit 0
 fi
@@ -1217,8 +1241,9 @@ if [ "$abandon" != 0 ]; then
     on_branch "$n" "$dir" "$branch" || exit 1
     git -C "$dir" switch --detach "$base" || { echo "git switch failed" >&2; exit 1; }
   fi
+  free_issue=$(marker_issue "$n")
   rm -f "$(marker "$n")"
-  record free "$n" "$branch" abandoned "" "" "" "" "" ""
+  record --issue "$free_issue" free "$n" "$branch" abandoned "" "" "" "" "" ""
   echo "Slot $n is free (was $branch; the local branch is kept, delete it yourself if unwanted)."
   exit 0
 fi

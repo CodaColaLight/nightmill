@@ -17,7 +17,9 @@
 #     GRANT_CRASH               how the granted run crashed (exit <code>, no-result or signal): field 7 of the run line
 #                               that ended the use, when it is the issue's last one and no stop or grant-end came later
 #   grant_list RECORD           the issues with an open grant, the oldest grant first, one per line
-#   grant_append RECORD KIND FIELD3 FIELD4 WORD TEXT ISSUE   one line of 11 fields, stamped now; return 1 with the reason in
+#   grant_append RECORD KIND FIELD3 FIELD4 WORD TEXT ISSUE   one line of 11 fields, stamped now, appended through
+#                               scripts/event.sh (iteration 157: its event goes to events.tsv beside RECORD, with the run
+#                               GRANT_RUN when set, else NIGHTMILL_RUN or interactive); return 1 with the reason in
 #                               GRANT_WHY when it could not be written
 #   grant_text                  standard input as the text of a stop line: on one line, without tabs and other control
 #                               characters, at most 200 characters
@@ -98,14 +100,27 @@ grant_list() {
 
 GRANT_WHY=""
 grant_append() {
+  local names nm args=() v i=0 ev_run=()
   GRANT_WHY=""
   ledger_clock
+  case $2 in
+    stop) names="stepStart slot word text issue" ;;
+    stop-end) names="- stopAt - - issue" ;;
+    grant) names="who stopAt word - issue" ;;
+    grant-use) names="stepStart grantAt - - issue" ;;
+    grant-end) names="- grantAt - - issue" ;;
+    *) GRANT_WHY="unknown kind '$2'"; return 1 ;;
+  esac
+  for nm in $names; do
+    i=$((i + 1))
+    case $i in 1) v=$3 ;; 2) v=$4 ;; 3) v=$5 ;; 4) v=$6 ;; *) v=$7 ;; esac
+    [ "$nm" = - ] || args+=("$nm=$v")
+  done
+  [ -z "${GRANT_RUN:-}" ] || ev_run=(--run "$GRANT_RUN")
   # ledger_s is set by ledger_clock (lib/ledger.sh)
   # shellcheck disable=SC2154
-  GRANT_WHY=$(ledger_append "$1" "$2" "$(ledger_stamp "$ledger_s")" "$3" "$4" "$5" "" "$6" "" "" "" "$7" 2>&1)
-  [ -n "$GRANT_WHY" ] || return 0
-  GRANT_WHY=$(printf '%s\n' "$GRANT_WHY" | head -n 1)
-  GRANT_WHY=${GRANT_WHY#slot: the record was not written (}; GRANT_WHY=${GRANT_WHY%)}
+  event_append "$2" --slots "$(dirname "$1")" --stamp "$(ledger_stamp "$ledger_s")" ${ev_run[@]+"${ev_run[@]}"} "${args[@]}" && return 0
+  GRANT_WHY=$EVENT_WHY
   return 1
 }
 

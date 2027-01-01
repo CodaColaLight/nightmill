@@ -42,11 +42,12 @@
 # 10: an issue that waits for another one is named, not started and not counted as tried), retro.sh (the Retrospective line of
 # the summary, docs/specs/iteration-100-retrospective.md decision 7; its gh pr list --state merged; the driver never
 # starts a retrospective) and
-# NIGHTMILL_RUN_STARTED=<s> NIGHTMILL_ISSUES_LEFT=<k> claude -p "<prompt>" --permission-mode manual
+# NIGHTMILL_RUN_STARTED=<s> NIGHTMILL_ISSUES_LEFT=<k> NIGHTMILL_RUN=drive-<start stamp>-<k> claude -p "<prompt>" --permission-mode manual
 # --output-format json --max-turns <T> --max-budget-usd <B> [--model <m>] [--effort <e>] in the main checkout, the last two
 # when unattended.session sets them (docs/specs/iteration-108-session-model.md; never --fallback-model, never a rerun on
 # another model). After every step it appends one
-# run line to <worktrees.root>/.slots/ledger.tsv (lib/ledger.sh), then one tokens line of source usage and one of source model per
+# run line to <worktrees.root>/.slots/ledger.tsv (through scripts/event.sh, which writes its event, named by the step's
+# run NIGHTMILL_RUN, to events.tsv beside it; iteration 157), then one tokens line of source usage and one of source model per
 # entry of the result's modelUsage (at most 20), the tokens the headless run reports, an absent value empty
 # (docs/specs/iteration-107-token-records.md decisions 2, 3 and 10; a record that cannot be written is a note only). Then, only
 # when the file of companion.database exists, it runs python3 companion sync once (sync-<k>.txt in the run's folder; after a signal
@@ -727,7 +728,7 @@ clean_main || cannot "the main checkout is not on $base with a clean tree"
 gate() {
   local line
   gate_rc=0
-  (cd "$main" && env -u NIGHTMILL_RUN_STARTED -u NIGHTMILL_ISSUES_LEFT bash "$here/gate.sh" "$@") > "$run/gate.out" 2> "$run/gate.err" || gate_rc=$?
+  (cd "$main" && env -u NIGHTMILL_RUN_STARTED -u NIGHTMILL_ISSUES_LEFT -u NIGHTMILL_RUN bash "$here/gate.sh" "$@") > "$run/gate.out" 2> "$run/gate.err" || gate_rc=$?
   gate_reason=""
   case "$gate_rc" in
     0) return 0 ;;
@@ -763,13 +764,13 @@ run_line() {
   ledger_clock
   run_stamp=$(ledger_stamp "$ledger_s")
   step_ended[$1]=$2
-  err=$(ledger_append "$ledger" run "$run_stamp" "$(ledger_stamp "$start_s")" "$1" "${step_prompt[$1]}" "$3" "$2" \
-    "$(ledger_stamp "$step_t0")" "$4" "$5" "$6" 2>&1)
-  if [ -n "$err" ]; then
-    err=${err#slot: the record was not written (}; err=${err%)}
-    echo "drive: the run ledger was not written ($err)" >&2
-  fi
+  event_append run --slots "$(dirname "$ledger")" --run "$(step_run "$1")" --stamp "$run_stamp" \
+    "driver=$(ledger_stamp "$start_s")" "step=$1" "prompt=${step_prompt[$1]}" "issues=$3" "ended=$2" \
+    "from=$(ledger_stamp "$step_t0")" "duration=$4" "cost=$5" "turns=$6" ||
+    echo "drive: the run ledger was not written ($EVENT_WHY)" >&2
 }
+# step_run <k>: the run id of step k (iteration 157 decision 4): drive-<the driver run's start stamp>-<k>
+step_run() { printf 'drive-%s-%s' "$(ledger_stamp "$start_s")" "$1"; }
 
 # token_read: the tokens the loaded result reports (iteration 107 decision 3), from JSON_FLAT into tok_usage,
 # tok_models and tok_note; a value is kept only when it is a JSON number of 1 to 15 digits
@@ -821,23 +822,21 @@ token_read() {
 # token_lines <k> <issues>: the tokens lines of step k after its run line (iteration 107 decisions 2 and 10): one of
 # source usage, then one of source model per model row; stops at the first failed write; always returns 0
 token_lines() {
-  local k=$1 iss=$2 drv err="" u1="" u2="" u3="" u4="" name m1 m2 m3 m4
+  local k=$1 iss=$2 drv err="" u1="" u2="" u3="" u4="" name m1 m2 m3 m4 ev
   drv=$(ledger_stamp "$start_s")
   case "$tok_note" in *more*) echo "drive: step $k reported more than 20 models; the first 20 are recorded" >&2 ;; esac
   case "$tok_note" in *escaped*) echo "drive: step $k reported a model name with a backslash, tab or line break; it is recorded without its name" >&2 ;; esac
   [ -z "$tok_usage" ] || IFS=$'\037' read -r u1 u2 u3 u4 <<<"$tok_usage"
-  err=$(ledger_append "$ledger" tokens "$run_stamp" "$drv" "$k" "$iss" usage "" "$u1" "$u2" "$u3" "$u4" 2>&1)
+  ev=(--slots "$(dirname "$ledger")" --run "$(step_run "$k")" --stamp "$run_stamp" "driver=$drv" "step=$k" "issues=$iss")
+  event_append tokens "${ev[@]}" source=usage "input=$u1" "output=$u2" "cacheRead=$u3" "cacheWrite=$u4" || err=$EVENT_WHY
   if [ -z "$err" ] && [ -n "$tok_models" ]; then
     while IFS=$'\037' read -r name m1 m2 m3 m4; do
       [ -n "$name$m1$m2$m3$m4" ] || continue
-      err=$(ledger_append "$ledger" tokens "$run_stamp" "$drv" "$k" "$iss" model "$name" "$m1" "$m2" "$m3" "$m4" 2>&1)
-      [ -z "$err" ] || break
+      event_append tokens "${ev[@]}" source=model "model=$name" "input=$m1" "output=$m2" "cacheRead=$m3" "cacheWrite=$m4" ||
+        { err=$EVENT_WHY; break; }
     done <<<"$tok_models"
   fi
-  if [ -n "$err" ]; then
-    err=$(printf '%s\n' "$err" | head -n 1); err=${err#slot: the record was not written (}; err=${err%)}
-    echo "drive: the token record was not written ($err)" >&2
-  fi
+  [ -z "$err" ] || echo "drive: the token record was not written ($err)" >&2
   return 0
 }
 
@@ -876,8 +875,10 @@ record_stop() {
   grant_read "$ledger" "$1"
   [ "$GRANT_STATE" != open ] || return 0
   mkdir -p "$(dirname "$ledger")" 2>/dev/null || true
+  GRANT_RUN=""; [ "$steps" = 0 ] || GRANT_RUN=$(step_run "$steps")
   grant_append "$ledger" stop "${4-}" "" "$2" "$(printf '%s' "$3" | grant_text)" "$1" ||
     echo "drive: the stop of #$1 was not recorded ($GRANT_WHY)" >&2
+  GRANT_RUN=""
 }
 # after_grant <n>: after the run line of a step whose issue had an open grant (decision 10): when the session's claim used
 # it, the step goes into the summary, and a run that crashed after that gets a stop line with the word of the old stop
@@ -1112,7 +1113,7 @@ run_step() {
   refs_before "$k"
   sync_due=1
   set -m
-  (cd "$main" && NIGHTMILL_RUN_STARTED=$step_t0 NIGHTMILL_ISSUES_LEFT=$left exec claude -p "$prompt" --permission-mode manual --output-format json --max-turns "$3" --max-budget-usd "$4" ${sess_args[@]+"${sess_args[@]}"}) < /dev/null > "$run/step-$k.json" 2> "$run/step-$k.err" &
+  (cd "$main" && NIGHTMILL_RUN_STARTED=$step_t0 NIGHTMILL_ISSUES_LEFT=$left NIGHTMILL_RUN=$(step_run "$k") exec claude -p "$prompt" --permission-mode manual --output-format json --max-turns "$3" --max-budget-usd "$4" ${sess_args[@]+"${sess_args[@]}"}) < /dev/null > "$run/step-$k.json" 2> "$run/step-$k.err" &
   step_pg=$!
   set +m
   rc=0

@@ -973,6 +973,19 @@ CLAIMED='Claimed #11 for agent: assigned now, at Ready.'
 GRANTLINE="Grant: #11 runs on one more run, granted by Alex at $GT, after: the limit was reached."
 removed() { grep -cE '^issue edit 11 (.* )?--remove-label blocked' "$GH_LOG" || true; }
 USE=$(printf 'grant-use\t%s\t\t%s\t\t\t\t\t\t\t11' "$NOW" "$GT")
+# ev_check <case> <events.tsv> <ledger.tsv> (iteration 157, part 2): every event has 14 fields, the version 2 and a run, and its
+# ledger form (kind, stamp, fields 6 to 14) is a line of the ledger
+ev_check() {
+  local f=$2 l=$3 forms bad
+  [ -s "$f" ] || fail "$1: $f was not written (every writer appends through scripts/event.sh)"
+  forms=$(mktemp "${TMPDIR:-/tmp}/ev-forms.XXXXXX")
+  awk -F'\t' -v OFS='\t' '{ if (NF != 14 || $1 != "2" || $4 == "") { print "bad line: " $0; exit 1 } s = $2 OFS $3; for (i = 6; i <= 14; i++) s = s OFS $i; print s }' "$f" > "$forms" ||
+    { bad=$(head -n 1 "$forms"); rm -f "$forms"; fail "$1: $f holds a line that is not an event of version 2: $bad"; }
+  bad=$(grep -vxFf "$l" "$forms" | head -n 1 || true)
+  rm -f "$forms"
+  [ -z "$bad" ] || fail "$1: the event [$bad] has no twin line in $l"
+}
+unset NIGHTMILL_RUN
 
 echo "== claim on a grant: the grant is used up, the line says so and the label blocked is removed"
 rm -rf "$c/wt"; granted 11
@@ -983,6 +996,9 @@ $GRANTLINE"
 want_quiet "claim on a grant"
 [ "$new" = "$USE" ] || fail "claim on a grant: the record got [$new], [$USE] expected"
 [ "$(removed)" = 1 ] || fail "claim on a grant: the label blocked was not removed once: $(cat "$GH_LOG")"
+# iteration 157 (#735): the use goes through scripts/event.sh: the event of the version 2, its issue and its run
+ev_check "claim on a grant event" "$c/wt/.slots/events.tsv" "$RL"
+[ "$(awk -F'\t' '{ print $2 "|" $4 "|" $5 }' "$c/wt/.slots/events.tsv" | tail -n 1)" = "grant-use|interactive|11" ] || fail "claim on a grant event: the last event is $(tail -n 1 "$c/wt/.slots/events.tsv")"
 
 echo "== claim after a granted run: the grant was used by that one run"
 claim 11 story,blocked

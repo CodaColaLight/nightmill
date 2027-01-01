@@ -118,19 +118,16 @@ root_rel=$(json_get worktrees.root); root_rel=${root_rel:-"../$(basename "$main"
 if [ -d "$main/$root_rel" ]; then root=$(cd "$main/$root_rel" && pwd); else root="$main/$root_rel"; fi
 ledger="$root/.slots/ledger.tsv"
 
-# record: one retro line (decision 3) of $scope, $started, $epic and $filed; on failure the line 'retro: the record was
-# not written (<note>)' on standard error (the slot: prefix of ledger_append's note not doubled) and exit 1
+# record: one retro line (decision 3) of $scope, $started, $epic and $filed, through scripts/event.sh (iteration 157);
+# on failure the line 'retro: the record was not written (<note>)' on standard error (the event: prefix and the frame
+# of event.sh's note not doubled) and exit 1
 record() {
-  local note
   mkdir -p "$root/.slots" 2>/dev/null || { echo "retro: the record was not written (cannot make $root/.slots)" >&2; exit 1; }
   ledger_clock
-  note=$( { ledger_append "$ledger" retro "$(ledger_stamp "$ledger_s")" "$started" "$scope" "$epic" "$filed" "" "" "" "" ""; } 2>&1 )
-  if [ -n "$note" ]; then
-    note=${note%%$'\n'*}
-    note=${note#"slot: the record was not written ("}; note=${note%)}
-    echo "retro: the record was not written ($note)" >&2
-    exit 1
-  fi
+  event_append retro --slots "$root/.slots" --stamp "$(ledger_stamp "$ledger_s")" "started=$started" "scope=$scope" \
+    "epic=$epic" "filed=$filed" && return 0
+  echo "retro: the record was not written ($EVENT_WHY)" >&2
+  exit 1
 }
 
 # --- --record: one retro line (decision 3) ---

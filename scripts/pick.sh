@@ -36,7 +36,7 @@
 # after a stop by used-up rounds a line 'Round: ' says that the run has one more fix round or check fix round (iteration
 # 150, #712, decision 3); a
 # grant an earlier run left in use gets its grant-end line; an issue that is stopped and has no grant gets one stop-end
-# line. Without such lines the record is not touched. The refusal of a bug at In progress or Review whose granted run has
+# line (each appended through scripts/event.sh, iteration 157). Without such lines the record is not touched. The refusal of a bug at In progress or Review whose granted run has
 # written nothing for worktrees.stalledAfterMinutes records its stop, so that it can be granted again (decision 9). Every value from the board or gh is printed without control characters (C0, DEL, C1; the escapes \n, \t
 # and \r of a flat record removed).
 # Every line goes to standard output, but the usage error, the warning at 200 items and the issues that wait (standard

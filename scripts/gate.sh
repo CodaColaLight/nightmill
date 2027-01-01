@@ -22,7 +22,8 @@
 # (iteration 130 decisions 7 and 8; that file is the one other thing it writes). It fetches nothing and changes nothing on GitHub; it writes nothing but, with --role and --model, the one launch
 # line of iteration 107 (docs/specs/iteration-107-token-records.md decisions 4 and 5): launch, the stamp, the driver
 # step's start (NIGHTMILL_RUN_STARTED) or empty, the slot, the role, the model, the turns, --tokens, --ms, the issue and
-# an empty cost, appended to the record right after the config is loaded. --model, --tokens and --ms are read in any
+# an empty cost, appended to the record right after the config is loaded, through scripts/event.sh (iteration 157, which
+# writes its event to events.tsv beside it; the stop and the end of a granted run go the same way, lib/grant.sh). --model, --tokens and --ms are read in any
 # position; a bad or missing value is recorded empty with a note on standard error, never an exit; --role needs --turns
 # or --model (without --turns the turns are not compared); no folder <root>/.slots or a record that cannot be written
 # is a note only.
@@ -183,12 +184,9 @@ if [ -n "$seen_model$seen_tokens$seen_ms" ]; then
       ledger_clock
       rs=${NIGHTMILL_RUN_STARTED:-}; rec_step=""
       if [[ "$rs" =~ ^[0-9]{1,12}$ ]]; then rec_step=$(ledger_stamp $((10#$rs))); fi
-      err=$(ledger_append "$root/.slots/ledger.tsv" launch "$(ledger_stamp "$ledger_s")" "$rec_step" "$slot" "$role" \
-        "$rec_model" "$turns" "$rec_tokens" "$rec_ms" "$issue" "" 2>&1)
-      if [ -n "$err" ]; then
-        err=$(printf '%s\n' "$err" | head -n 1); err=${err#slot: the record was not written (}; err=${err%)}
-        echo "gate: the launch was not recorded ($err)" >&2
-      fi
+      event_append launch --slots "$root/.slots" --stamp "$(ledger_stamp "$ledger_s")" "stepStart=$rec_step" "slot=$slot" \
+        "role=$role" "model=$rec_model" "turns=$turns" "tokens=$rec_tokens" "ms=$rec_ms" "issue=$issue" ||
+        echo "gate: the launch was not recorded ($EVENT_WHY)" >&2
     fi
   fi
 fi

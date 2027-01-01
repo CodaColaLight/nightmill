@@ -209,7 +209,7 @@ else
   for w in '--max-turns' '--max-budget-usd' NIGHTMILL_RUN_STARTED NIGHTMILL_ISSUES_LEFT 'gate.' run; do
     grep -qF -- "$w" "$p" || fail "$f: does not contain '$w'"
   done
-  grep -qF ledger_append "$p" || fail "$f: does not contain ledger_append"
+  grep -qF event_append "$p" || fail "$f: does not contain event_append"
   while IFS= read -r l; do
     [ -n "$l" ] || continue
     [[ "$l" == *"issue edit"*"--add-label blocked"* ]] || fail "$f: an 'issue edit' without --add-label blocked on its line: $l"

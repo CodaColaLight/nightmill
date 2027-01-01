@@ -59,7 +59,21 @@ set_cfg() {
 set_cfg ""
 git -C "$main" remote set-head origin main >/dev/null 2>&1
 git -C "$main" fetch -q origin
-reset_ledger() { mkdir -p "$c/wt/.slots"; cp "$fx/ledger.tsv" "$L"; }
+reset_ledger() { mkdir -p "$c/wt/.slots"; cp "$fx/ledger.tsv" "$L"; rm -f "$c/wt/.slots/events.tsv"; }
+# ev_check <case> <events.tsv> <ledger.tsv> (iteration 157, part 2): every event has 14 fields, the version 2 and a run, and its
+# ledger form (kind, stamp, fields 6 to 14) is a line of the ledger
+ev_check() {
+  local f=$2 l=$3 forms bad
+  [ -s "$f" ] || fail "$1: $f was not written (every writer appends through scripts/event.sh)"
+  forms=$(mktemp "${TMPDIR:-/tmp}/ev-forms.XXXXXX")
+  awk -F'\t' -v OFS='\t' '{ if (NF != 14 || $1 != "2" || $4 == "") { print "bad line: " $0; exit 1 } s = $2 OFS $3; for (i = 6; i <= 14; i++) s = s OFS $i; print s }' "$f" > "$forms" ||
+    { bad=$(head -n 1 "$forms"); rm -f "$forms"; fail "$1: $f holds a line that is not an event of version 2: $bad"; }
+  bad=$(grep -vxFf "$l" "$forms" | head -n 1 || true)
+  rm -f "$forms"
+  [ -z "$bad" ] || fail "$1: the event [$bad] has no twin line in $l"
+}
+EVF="$c/wt/.slots/events.tsv"
+unset NIGHTMILL_RUN
 reset_ledger
 epic() { cp "$fx/$1" "$EPIC"; }
 epic epic-none.json
@@ -432,6 +446,10 @@ one_launch launch
 [ "$(lf 9)" = 600000 ] || fail "launch: field 9 (duration) is '$(lf 9)'"
 [ "$(lf 10)" = 21 ] || fail "launch: field 10 (issue) is '$(lf 10)'"
 [ -z "$(lf 11)" ] || fail "launch: field 11 (cost) is '$(lf 11)', empty expected"
+# iteration 157 (#735): the launch goes through scripts/event.sh: one event of the version 2, its issue in field 5, its run
+ev_check "launch event" "$EVF" "$L"
+[ "$(grep -c '' "$EVF")" = 1 ] || fail "launch event: $(grep -c '' "$EVF") events, 1 expected: $(cat "$EVF")"
+[ "$(awk -F'\t' '{ print $2 "|" $4 "|" $5 }' "$EVF")" = "launch|interactive|21" ] || fail "launch event: kind, run and issue are $(awk -F'\t' '{ print $2 "|" $4 "|" $5 }' "$EVF")"
 reset_ledger
 
 echo "== launch: the recording flags in any position"
@@ -980,6 +998,8 @@ want_code 0 "finished"
 [ "$nnew" = 1 ] || fail "finished: $nnew lines written, 1 expected: $newlines"
 want=$(printf 'grant-end\t%s\t\t%s\t\t\t\t\t\t\t21' "$(stamp_at 120)" "$GT")
 [ "$newlines" = "$want" ] || fail "finished: the line is [$newlines], [$want] expected"
+ev_check "finished event" "$EVF" "$L"
+[ "$(awk -F'\t' '{ print $2 "|" $4 "|" $5 }' "$EVF" | tail -n 1)" = "grant-end|interactive|21" ] || fail "finished event: the last event is $(tail -n 1 "$EVF")"
 gate --issue 21; want_code 3 "after finished the cost counts again"
 rgate --issue 21 --finished
 want_code 0 "finished twice"; no_line "finished twice"

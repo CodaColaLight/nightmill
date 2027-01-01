@@ -2613,7 +2613,7 @@ RL="$S1/ledger.tsv"
 RT0=1794038400
 RC="$tmp/clock"; RW="$tmp/warm-clock"
 export NIGHTMILL_CLOCK_FILE="$RC"
-rm -f "$RL"
+rm -f "$RL" "$S1/events.tsv"
 write_cfg "[ { \"command\": \"cat '$RW' > '$RC'\" } ]"
 rclock() { echo $((RT0 + $1)) > "$RC"; } # rclock <seconds after T0>
 rtake() { # rtake <start> <finish> <take arguments...>: a take that starts at T0+start and ends at T0+finish
@@ -2626,6 +2626,19 @@ rline() { sed -n "$1p" "$RL"; } # rline <n>: line n of the record
 rmerged() { printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" "$6" >> "$tmp/fix/merged.txt"; } # branch number commit createdAt mergedAt issues
 rstages() { ( cd "$tmp/work" && bash "$here/scripts/stages.sh" "$@" 2>&1 ); }
 rrow() { printf '  %-20s %4s %8s %6s\n' "$@"; }
+
+# ev_check <case> <events.tsv> <ledger.tsv> (iteration 157, part 2): every event has 14 fields, the version 2 and a run, and its
+# ledger form (kind, stamp, fields 6 to 14) is a line of the ledger; prints the number of events
+ev_check() {
+  local f=$2 l=$3 forms bad
+  [ -s "$f" ] || fail "$1: $f was not written (every writer appends through scripts/event.sh)"
+  forms=$(mktemp "${TMPDIR:-/tmp}/ev-forms.XXXXXX")
+  awk -F'\t' -v OFS='\t' '{ if (NF != 14 || $1 != "2" || $4 == "") { print "bad line: " $0; exit 1 } s = $2 OFS $3; for (i = 6; i <= 14; i++) s = s OFS $i; print s }' "$f" > "$forms" ||
+    { bad=$(head -n 1 "$forms"); rm -f "$forms"; fail "$1: $f holds a line that is not an event of version 2: $bad"; }
+  bad=$(grep -vxFf "$l" "$forms" | head -n 1 || true)
+  rm -f "$forms"
+  [ -z "$bad" ] || fail "$1: the event [$bad] has no twin line in $l"
+}
 
 # 1 a take appends one take line: from the claim to the finish of the take (the warm-up moved the clock by 30 s)
 rtake 0 30 --take feat/st1 --slot 1
@@ -2698,6 +2711,12 @@ rclock 3100
 bash "$S" --abandon 1 >/dev/null 2>&1 || fail "record: --abandon of the second take failed"
 git -C "$tmp/work" branch -D feat/st3 feat/st4 >/dev/null 2>&1 || true
 [ "$(rlines)" = 10 ] || fail "record: the abandon of the second take gave $(rlines) lines in all"
+# iteration 157 (#735): every line of the record has its event in events.tsv, written by scripts/event.sh, with the run
+ev_check "record events" "$S1/events.tsv" "$RL"
+[ "$(wc -l < "$S1/events.tsv" | tr -d ' ')" = "$(rlines)" ] || fail "record events: $(wc -l < "$S1/events.tsv" | tr -d ' ') events for $(rlines) lines"
+[ "$(awk -F'\t' '{ print $4 }' "$S1/events.tsv" | sort -u)" = interactive ] || fail "record events: the run of a session without NIGHTMILL_RUN is not interactive: $(awk -F'\t' '{ print $4 }' "$S1/events.tsv" | sort -u)"
+[ "$(awk -F'\t' '$2 == "take" { print $5 }' "$S1/events.tsv" | sort -u | tr -d '\n')" = "" ] || fail "record events: a take names an issue"
+[ "$(awk -F'\t' '$2 == "step" { print $5 }' "$S1/events.tsv" | sort -u | tr -d '\n')" = 41 ] || fail "record events: the issue of a step is not its field 11"
 
 # 7 a dead claim freed with --abandon appends nothing, because that take wrote no line
 dead=$(dead_pid)

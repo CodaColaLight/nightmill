@@ -920,7 +920,10 @@ the deletion of the branch (delete it by hand to start over). Only `slot.sh` wri
 that already run, so no skill or agent does anything extra: the take appends a `take` line (the claim and the end of
 the take), every report a `step` line (the step name and when it was reported), every freeing a `free` line
 (`released`, `reaped` or `abandoned`, with the merged pull request's number, open and merge time and closing issues).
-One line per event, eleven tab-separated fields, times in UTC; readers skip a line kind they do not know. The driver
+One line per event, eleven tab-separated fields, times in UTC; readers skip a line kind they do not know. Every script
+writes the record through `scripts/event.sh`: the record is `events.tsv`, one event per line with the version of
+`schema/events.json`, its run and its issue, beside the `ledger.tsv` line the previous version reads, and the driver
+names each step's run in `NIGHTMILL_RUN` (`drive-<its start>-<step>`; any other session's events name `interactive`). The driver
 also appends a `run` line after each headless run ([Limits and the kill switch](#limits-and-the-kill-switch)), which
 `stages.*` skips. `scripts/retro.sh --record` appends a `retro` line for each retrospective (its start, its scope `code`, `ci` or
 `both`, the epic and the number of stories it filed), from which `scripts/retro.sh` counts the stories merged and the CI

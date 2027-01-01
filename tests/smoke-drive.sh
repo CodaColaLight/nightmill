@@ -107,6 +107,7 @@ echo "$*" >> "$CLAUDE_LOG"
 model_arg=""; prev=""
 for a in "$@"; do [ "$prev" != "--model" ] || model_arg=$a; prev=$a; done
 echo "left=${NIGHTMILL_ISSUES_LEFT:-} started=${NIGHTMILL_RUN_STARTED:-}" >> "$ENV_LOG"
+echo "${NIGHTMILL_RUN-unset}" >> "$ENV_LOG.run"
 k=0
 [ -f "$STEPFILE" ] && k=$(cat "$STEPFILE")
 k=$((k + 1))
@@ -794,6 +795,23 @@ for k in 1 3; do
   [ "$(printf '%s\n' "$t" | awk -F'\t' '{ print $6 "|" $7 "|" $8 $9 $10 $11 }')" = "usage||" ] || fail "tokens: step $k is not an empty usage line: $t"
 done
 audit tokens
+
+# run id (iteration 157, #735, decision 4): every step's claude -p gets NIGHTMILL_RUN=drive-<start stamp of the driver run>-<k>, and the
+# step's run and tokens events in events.tsv name the same run
+new_case; board board-loop.tsv; loop_script; drive
+want_code 0 "run id"
+EVENTS="$c/wt/.slots/events.tsv"
+[ -s "$EVENTS" ] || fail "run id: $EVENTS was not written"
+dstamp=$(field "$(run_lines | sed -n 1p)" 3)
+[[ "$dstamp" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || fail "run id: the driver's start is not a stamp: $dstamp"
+[ "$(wc -l < "$ENV_LOG.run" | tr -d ' ')" = 3 ] || fail "run id: $(wc -l < "$ENV_LOG.run" | tr -d ' ') steps logged: $(cat "$ENV_LOG.run")"
+for k in 1 2 3; do
+  [ "$(sed -n "${k}p" "$ENV_LOG.run")" = "drive-$dstamp-$k" ] || fail "run id: step $k ran with NIGHTMILL_RUN=$(sed -n "${k}p" "$ENV_LOG.run"), drive-$dstamp-$k expected"
+  got=$(awk -F'\t' -v k="$k" '($2 == "run" || $2 == "tokens") && $7 == k { print $2 "|" $4 }' "$EVENTS" | sort -u | tr '\n' ' ')
+  [ "$got" = "run|drive-$dstamp-$k tokens|drive-$dstamp-$k " ] || fail "run id: the run and tokens events of step $k are '$got'"
+done
+[ "$(awk -F'\t' '($2 == "run" || $2 == "tokens") && $4 !~ /^drive-/' "$EVENTS" | wc -l | tr -d ' ')" = 0 ] || fail "run id: a run or tokens event does not name a driver step"
+audit "run id"
 
 # no usage: the default result gives one usage line with empty numbers and no model line
 new_case; board board-loop.tsv; loop_script; drive
